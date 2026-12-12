@@ -157,6 +157,51 @@
       "reasoning": {
         "enabled": false
       }
+    },
+    "shared_history": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 700,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "evolution": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 1600,
+      "temperature": 0.7,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "consistency": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 700,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "shaping": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 1500,
+      "temperature": 0.3,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "impact": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 2500,
+      "temperature": 0.3,
+      "reasoning": {
+        "enabled": false
+      }
     }
   },
   "replyTrialModels": [

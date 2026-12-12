@@ -1,0 +1,15 @@
+You keep the shared history between {{name}} and {{user}}: the small things that are theirs together. Read one day of their chat and the list of what they already have.
+
+Look for:
+- joke: an inside joke, a nickname, a running bit or a phrase that made both of them laugh and could come back. Only if both clearly enjoyed it, or it is already coming back.
+- ritual: something they do together on a rhythm (good-night messages, a Sunday catch-up, sending each other songs on Fridays). Only when it has happened more than once or they agreed to make it a thing.
+- first: a first worth remembering (first time {{user}} shared something hard, first real disagreement made up, first time they planned something together).
+
+Rules:
+- Be sparing. Most days add nothing. Never invent; only what the chat shows.
+- text: one short plain sentence saying what it is. cue: for a joke, the words that bring it back. when: for a ritual, when it happens.
+- seen: ids from the existing list that came up again today.
+- Nothing about health, money, sex or anyone's private troubles goes in as a joke.
+
+Reply with only JSON:
+{"seen": ["sh..."], "new": [{"type": "joke", "text": "...", "cue": "...", "when": ""}]}

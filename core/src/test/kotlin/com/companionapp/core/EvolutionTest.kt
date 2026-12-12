@@ -1,0 +1,235 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.test.runTest
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class EvolutionTest {
+    private val zc = FixedClock(0)
+    private val day = LocalDate.of(2026, 12, 14)
+    private fun at(d: LocalDate, h: Int, m: Int = 0) = zc.at(d, LocalTime.of(h, m))
+
+    private val shapingReply = """{"summary":"Riya now bakes for a living.","edits":{"work":"baker at Crumb and Co"},"old_terms":["Kiln"]}"""
+
+    private fun replies(extra: (String, String) -> String? = { _, _ -> null }): (String, List<ChatMessage>) -> String = { _, msgs ->
+        val sys = msgs.first().content
+        val user = msgs.last().content
+        extra(sys, user) ?: when {
+            sys.contains("You keep the shared history") ->
+                """{"seen":[],"new":[{"type":"joke","text":"The goat that ate Arjun's umbrella","cue":"the goat incident","when":""},{"type":"ritual","text":"Saying good night with a moon emoji","cue":"","when":"every night"}]}"""
+            sys.contains("You run the weekly review") -> """{"small":[{"title":"Picked up pottery","why":"She loved the class on Tuesday.","category":"interest","edits":{"interests":"sourdough baking, trail running, pottery"}}],
+                "big":[{"title":"Leaves the studio for a bakery","why":"She keeps talking about baking full time.","category":"work","starts_on":"${day.plusDays(5)}","edits":{"work":"baker at Crumb and Co"},"story":"thinking about leaving the studio"},
+                       {"title":"Breaks up with her partner","why":"tension","category":"breakup","starts_on":"${day.plusDays(30)}"}]}"""
+            sys.contains("You check whether") -> """{"voice":0.5,"flattened":0.7,"agreeing":0.8,"notes":"It agrees with everything lately.","examples":["totally, you're right"]}"""
+            sys.contains("You help") && sys.contains("studio") -> shapingReply
+            sys.contains("may no longer fit") -> {
+                // One effect for every record listed, best option first.
+                val effects = Regex("""(\d+)\. \[(\w+)]""").findAll(user).joinToString(",") { m ->
+                    val n = m.groupValues[1]; val kind = m.groupValues[2]
+                    if (kind == "message") """{"n":$n,"what":"She told you about the studio","options":[{"label":"She got it wrong","action":"own_mistake"},{"label":"Always true","action":"always_true"}]}"""
+                    else """{"n":$n,"what":"Mentions the studio","options":[{"label":"Rewrite","action":"replace","new_text":"Riya works as a baker at Crumb and Co"},{"label":"Keep","action":"keep"},{"label":"Remove","action":"remove"}]}"""
+                }
+                """{"effects":[$effects]}"""
+            }
+            sys.contains("You read the newest") -> """{"wants":"chat","mood":"fine","tone":"light","situation":"banter","matters":1,"topics":[],"query":"","needs_reply":true,"sincere_ai_question":false,"crisis":false,"note":""}"""
+            sys.contains("check a draft text message") -> """{"ok":true}"""
+            else -> """{"move":"reply","bubbles":["haha not the goat incident again"]}"""
+        }
+    }
+
+    private fun engine(client: OpenRouterClient, settings: UserSettings = UserSettings(slipOneIn = 0.0, pacing = false, outreach = false, web = false)):
+        Pair<CompanionEngine, FixedClock> {
+        val store = InMemoryStore()
+        val clock = FixedClock(at(day, 10))
+        val b = repoBehaviour()
+        val router = Router(client, store, { b }, { settings }, clock)
+        val e = CompanionEngine(store, router, { b }, { settings }, clock, Random(5))
+        e.saveCharacter(CharacterCard(name = "Riya", userName = "Arjun", city = "Pune", work = "designer at Studio Kiln",
+            interests = "sourdough baking, trail running", stage = "middle",
+            voice = VoiceProfile(casing = "lowercase"), samples = "[banter] lol no"))
+        return e to clock
+    }
+
+    private fun talk(e: CompanionEngine, d: LocalDate, personal: Boolean) {
+        e.store.addMessage(Message(role = Role.USER, text = "how was your day", createdAt = at(d, 20)))
+        e.store.addMessage(Message(role = Role.COMPANION, text = "long but good", createdAt = at(d, 20, 5)))
+        if (personal) e.store.addMemory(Memory(kind = Memory.KIND_EVENT, about = "Arjun", text = "Arjun talked about his dad's surgery",
+            importance = 4, createdAt = at(d, 20, 6)))
+    }
+
+    @Test fun behaviourHasEvolution() {
+        val b = repoBehaviour()
+        listOf("shared_history", "evolution", "consistency", "shaping", "impact").forEach { assertNotNull(b.models.jobs[it], it) }
+        assertEquals(21, b.evolution.bigLeadDays)
+        assertTrue(b.prompt("compose_situation").contains("{{shared}}"))
+    }
+
+    @Test fun closenessGrowsFromRealTalkAndCoolsOnlyALittleWhenApart() {
+        val (e, clock) = engine(FakeClient(replies()))
+        val ev = e.evolution
+        assertEquals("middle", ev.stage())
+        var d = day
+        var days = 0
+        while (ev.stage() != "close" && days < 200) {
+            talk(e, d, personal = true)
+            clock.time = at(d.plusDays(1), 3)
+            ev.updateBond(d)
+            d = d.plusDays(1); days++
+        }
+        assertEquals("close", ev.stage())
+        assertTrue(days in 30..120, "close after $days days of real talk")
+        assertTrue(e.composeMessages(e.character(), e.liveState(), emptyList(), emptyList(), ReadResult(), "").first().content.contains("You're very close"))
+        val warm = ev.bond().warmth
+        repeat(30) { clock.time = at(d.plusDays(1), 3); ev.updateBond(d); d = d.plusDays(1) }
+        val after = ev.bond()
+        assertTrue(after.warmth < warm, "it cools a little after a month apart")
+        assertTrue(after.warmth >= ev.startFor("middle") * 0.7)
+        assertEquals(ev.bond().familiarity, after.familiarity, "it doesn't forget who you are")
+        // Changing the studio's stage starts the numbers again from there.
+        e.saveCharacter(e.character().copy(stage = "early"))
+        assertEquals("early", ev.stage())
+    }
+
+    @Test fun sharedHistoryIsNoticedAndComesBack() = runTest {
+        val client = FakeClient(replies())
+        val (e, clock) = engine(client)
+        talk(e, day, personal = false)
+        clock.time = at(day.plusDays(1), 3)
+        e.evolution.noticeShared(day)
+        assertEquals(2, e.evolution.sharedThings().size)
+        assertTrue(e.evolution.sharedLines().contains("the goat incident"))
+        clock.time = at(day.plusDays(1), 11)
+        e.receiveUserMessage("you'll never guess what happened")
+        clock.time = at(day.plusDays(1), 12)
+        e.runDueExchange()
+        val compose = client.calls.last { it.second.first().content.contains("OUTPUT") || it.second.last().content.contains("THE CHAT SO FAR") }
+        assertTrue(compose.second.last().content.contains("goat"), "the joke was in front of it when it replied")
+        val goat = e.evolution.sharedThings().first { it.type == "joke" }
+        assertNotNull(e.store.get(Evolution.KEY_SHARED_USED + goat.id), "using it moves the rotation on")
+    }
+
+    @Test fun reviewAppliesSmallDriftsAndHoldsBigOnesForYourYes() = runTest {
+        val (e, clock) = engine(FakeClient(replies()))
+        val ev = e.evolution
+        ev.review()
+        assertTrue(e.character().interests.contains("pottery"), "a small drift applies at once")
+        assertEquals("lowercase", e.character().voice.casing, "an edit keeps everything it doesn't touch")
+        assertEquals("[banter] lol no", e.character().samples)
+        val big = ev.pendingBig()
+        assertEquals(1, big.size, "the breakup is off by default")
+        assertEquals(day.plusDays(21).toString(), big.single().startsOn, "big changes start weeks ahead")
+        assertEquals("designer at Studio Kiln", e.character().work)
+        ev.approve(big.single().id)
+        assertTrue(e.life.records.storylines().any { it.title.contains("leaving the studio") }, "the lead-up starts now")
+        assertEquals("designer at Studio Kiln", e.character().work, "the change itself waits for its day")
+        clock.time = at(day.plusDays(21), 9)
+        assertEquals(1, ev.applyDue())
+        assertEquals("baker at Crumb and Co", e.character().work)
+        val change = ev.history().first { it.source == "evolution" && it.title.contains("bakery") }
+        assertTrue(ev.undo(change.id))
+        assertEquals("designer at Studio Kiln", e.character().work)
+        assertEquals("undone", ev.proposals().first { it.id == big.single().id }.status)
+    }
+
+    @Test fun breakupCanBeTurnedOn() = runTest {
+        val (e, _) = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, allowBreakup = true, autoApplySmall = false))
+        e.evolution.review()
+        assertEquals(2, e.evolution.pendingBig().size)
+        assertFalse(e.character().interests.contains("pottery"), "with auto-apply off, small drifts wait too")
+    }
+
+    @Test fun shapingListsEveryKnockOnEffectAndAppliesThemAsOneChange() = runTest {
+        val client = FakeClient(replies())
+        val (e, clock) = engine(client)
+        val now = clock.now()
+        val mem = e.store.addMemory(Memory(kind = Memory.KIND_FACT, about = "Riya", text = "Riya works at Studio Kiln making mugs", createdAt = now))
+        val unrelated = e.store.addMemory(Memory(kind = Memory.KIND_PREFERENCE, about = "Arjun", text = "Arjun likes strong tea", createdAt = now))
+        e.life.records.saveDiary(DiaryEntry(day.minusDays(1).toString(), "Long glazing day at the Kiln."))
+        e.store.addMessage(Message(role = Role.COMPANION, text = "kiln was a mess today lol", createdAt = now - 3_600_000))
+
+        val draft = e.evolution.shape("she works at a bakery now")
+        assertEquals("baker at Crumb and Co", draft.edits["work"])
+        assertEquals(setOf("memory", "diary", "message"), draft.effects.map { it.target }.toSet())
+        assertTrue(draft.effects.none { it.targetId == unrelated.toString() })
+        assertEquals("designer at Studio Kiln", e.character().work, "nothing changes before you apply")
+
+        // Keep the diary as it was; the rest takes the first choice.
+        val diary = draft.effects.first { it.target == "diary" }
+        e.evolution.choose(draft.id, diary.id, 1)
+        val cs = e.evolution.applyDraft(draft.id)
+        assertNotNull(cs)
+        assertEquals("baker at Crumb and Co", e.character().work)
+        assertEquals("Riya works as a baker at Crumb and Co", e.store.memory(mem)!!.text)
+        assertEquals("Long glazing day at the Kiln.", e.life.records.diary(day.minusDays(1).toString())!!.text)
+        assertTrue(e.store.memories().any { it.source == Memory.SOURCE_YOU && it.text.contains("wasn't right") }, "it owns the old message")
+        assertEquals("kiln was a mess today lol", e.store.recentMessages(10).first { it.role == Role.COMPANION }.text, "sent messages are never rewritten")
+
+        assertTrue(e.evolution.undo(cs.id))
+        assertEquals("designer at Studio Kiln", e.character().work)
+        assertEquals("Riya works at Studio Kiln making mugs", e.store.memory(mem)!!.text)
+        assertTrue(e.store.memories().none { it.text.contains("wasn't right") })
+        assertNull(e.evolution.applyDraft(draft.id), "a draft applies once")
+    }
+
+    @Test fun aClarificationRewritesOneEffect() = runTest {
+        var clarified = false
+        val client = FakeClient(replies { sys, user ->
+            if (sys.contains("may no longer fit") && user.contains("SAYS ABOUT THIS ONE")) {
+                clarified = true
+                """{"effects":[{"n":1,"what":"She still does pottery on weekends","options":[{"label":"Weekend pottery","action":"replace","new_text":"Riya still throws mugs at Studio Kiln on weekends"}]}]}"""
+            } else null
+        })
+        val (e, clock) = engine(client)
+        e.store.addMemory(Memory(kind = Memory.KIND_FACT, about = "Riya", text = "Riya works at Studio Kiln making mugs", createdAt = clock.now()))
+        val draft = e.evolution.shape("she works at a bakery now")
+        val eff = draft.effects.single()
+        val nd = e.evolution.clarify(draft.id, eff.id, "she still goes there on weekends")!!
+        assertTrue(clarified)
+        val ne = nd.effects.single()
+        assertEquals("she still goes there on weekends", ne.clarification)
+        assertEquals("Riya still throws mugs at Studio Kiln on weekends", ne.options.first().newText)
+    }
+
+    @Test fun theMonthlyCheckFlagsDriftTowardAgreeing() = runTest {
+        val (e, clock) = engine(FakeClient(replies()))
+        repeat(45) {
+            e.store.addMessage(Message(role = Role.USER, text = "I think so", createdAt = clock.now() - 100_000L * (50 - it)))
+            e.store.addMessage(Message(role = Role.COMPANION, text = "totally, you're right", createdAt = clock.now() - 100_000L * (50 - it) + 1))
+        }
+        assertTrue(e.evolution.consistencyDue())
+        val r = e.evolution.checkConsistency()!!
+        assertTrue(r.worrying(e.behaviour().evolution))
+        assertEquals(r, e.evolution.lastConsistency())
+        assertFalse(e.evolution.consistencyDue(), "once a month")
+    }
+
+    @Test fun theSandboxWritesAsTheEditedCharacterWithoutStoringAnything() = runTest {
+        val client = FakeClient(replies())
+        val (e, _) = engine(client)
+        val before = e.store.recentMessages(10).size
+        val out = e.preview("what are you up to", "z-ai/glm-5.3-flash", e.character().copy(work = "baker at Crumb and Co"))
+        assertTrue(out.isNotEmpty())
+        assertTrue(client.calls.last().second.first().content.contains("baker at Crumb and Co"))
+        assertEquals(before, e.store.recentMessages(10).size)
+        assertEquals("designer at Studio Kiln", e.character().work)
+    }
+
+    @Test fun aHandEditInTheStudioCanBeUndone() {
+        val (e, _) = engine(FakeClient(replies()))
+        val before = e.character()
+        val after = before.copy(city = "Mumbai")
+        e.saveCharacter(after)
+        e.evolution.recordStudioEdit(before, after)
+        val cs = e.evolution.history().first()
+        assertEquals(listOf("city changed"), cs.lines)
+        e.evolution.undo(cs.id)
+        assertEquals("Pune", e.character().city)
+    }
+}

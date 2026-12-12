@@ -10,6 +10,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +24,7 @@ import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.VoiceProfile
 
 @Composable
-fun StudioScreen(app: CompanionApp, onDone: () -> Unit) {
+fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = {}) {
     val existing = remember { app.engine.hasCharacter() }
     var c by remember { mutableStateOf(app.engine.character()) }
     var v by remember { mutableStateOf(c.voice) }
@@ -31,8 +32,12 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Studio", onBack = if (existing) onDone else null) {
+            if (existing) TextButton(onClick = onGrowing) { Text("Shape and grow") }
             Button(enabled = c.name.isNotBlank(), onClick = {
-                app.engine.saveCharacter(c.copy(voice = v, schedule = s))
+                val before = app.engine.character()
+                val after = c.copy(voice = v, schedule = s)
+                app.engine.saveCharacter(after)
+                if (existing) app.engine.evolution.recordStudioEdit(before, after)
                 onDone()
             }) { Text("Save") }
         }
@@ -68,7 +73,8 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit) {
                         modifier = Modifier.padding(end = 8.dp))
                 }
             }
-            Note("Early is friendly but careful; middle teases and has opinions; close is shorthand, comfortable silence, bluntness.")
+            Note("Early is friendly but careful; middle teases and has opinions; close is shorthand, comfortable silence, bluntness. " +
+                "This is where it starts; closeness then grows from your conversations (see Shape and grow). Changing it here starts again from the stage you pick.")
 
             Section("How they text")
             Row {

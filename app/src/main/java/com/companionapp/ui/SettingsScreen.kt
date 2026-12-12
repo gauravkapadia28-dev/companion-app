@@ -231,6 +231,14 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
                 }
             }
 
+            Section("Change over time")
+            Note("Closeness grows from your conversations, it keeps inside jokes and rituals, and once a week its life is reviewed the way " +
+                "time changes a person. Big changes wait for your yes in the studio under Shape and grow; every change can be undone there.")
+            SwitchRow("Let it change over time", s.evolution) { s = s.copy(evolution = it) }
+            SwitchRow("Apply small drifts by themselves", s.autoApplySmall) { s = s.copy(autoApplySmall = it) }
+            SwitchRow("Allow a breakup of its own relationship", s.allowBreakup) { s = s.copy(allowBreakup = it) }
+            SwitchRow("Allow a permanent move to another city", s.allowMove) { s = s.copy(allowMove = it) }
+
             Section("Spending")
             val spent = remember(version) { app.router.spentToday() }
             Note("Today: $" + "%.4f".format(spent) + " of a $" + cap + " cap. Background work will slow first as it nears the cap in later builds.")

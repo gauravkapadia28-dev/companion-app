@@ -73,6 +73,8 @@ class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         runLife(app)
         // Then a look around the web for its own interests, every couple of days.
         runScout(app)
+        // Then how it changes: closeness, shared history, due changes, the weekly review and the monthly check.
+        runEvolution(app)
         // Then what it might text you first today, with its day and its finds in view.
         runOutreachPlan(app, midday = false)
         app.memoryScheduler.schedule()
@@ -104,6 +106,13 @@ suspend fun runScout(app: CompanionApp, force: Boolean = false): String {
     ) + (fest?.takeIf { it != "already checked" }?.let { "; festival dates: $it" } ?: "")
     app.store.put(Scout.KEY_LAST, "${app.clock.now()}|$line")
     return line
+}
+
+/** Closeness for yesterday, shared history, approved changes whose day has come, and the weekly and monthly checks when due. */
+suspend fun runEvolution(app: CompanionApp): String {
+    if (!app.engine.settings().evolution) return "Change over time is off."
+    val r = runCatching { app.engine.evolution.daily() }
+    return r.fold({ it.lines.joinToString("; ") }, { "failed: ${it.message}" })
 }
 
 class LifeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

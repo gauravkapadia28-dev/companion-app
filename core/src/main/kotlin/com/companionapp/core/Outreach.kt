@@ -266,6 +266,14 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             appendLine("THINGS $name CAME ACROSS ONLINE")
             appendLine(runCatching { engine.scout.promptLines(now) }.getOrDefault("").ifBlank { "(nothing)" })
             appendLine()
+            if (engine.settings().evolution) {
+                appendLine("WHAT'S YOURS TOGETHER (inside jokes, rituals)")
+                appendLine(runCatching { engine.evolution.sharedLines(now) }.getOrDefault("").ifBlank { "(nothing yet)" })
+                val missed = runCatching { engine.evolution.missedRituals(d) }.getOrDefault(emptyList())
+                if (missed.isNotEmpty()) appendLine("Rituals that haven't happened lately (it may notice, lightly, never as a complaint): " +
+                    missed.joinToString("; ") { it.text })
+                appendLine()
+            }
             appendLine("OPEN THREADS (things said that may need coming back to)")
             appendLine(open.joinToString("\n") { "- ${it.id}: ${it.topic}" + (it.followUpOn?.let { f -> " (follow up on $f)" } ?: "") }
                 .ifBlank { "(none)" })

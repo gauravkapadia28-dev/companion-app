@@ -1,0 +1,31 @@
+{
+  "dailyGain": 0.004,
+  "personalGain": 0.008,
+  "sharedGain": 0.006,
+  "awayGraceDays": 4,
+  "decayPerDayAway": 0.0015,
+  "floorShare": 0.7,
+  "earlyBelow": 0.4,
+  "closeFrom": 0.75,
+  "startEarly": 0.2,
+  "startMiddle": 0.55,
+  "startClose": 0.85,
+  "reviewEveryDays": 7,
+  "consistencyEveryDays": 30,
+  "consistencyMessages": 120,
+  "consistencyVoiceMin": 0.6,
+  "consistencyFlatMax": 0.5,
+  "consistencyAgreeMax": 0.5,
+  "bigLeadDays": 21,
+  "maxSmallPerReview": 2,
+  "maxBigPending": 2,
+  "sharedInPrompt": 3,
+  "sharedTranscriptMessages": 160,
+  "impactMaxRecords": 40,
+  "breakupCategories": [
+    "breakup"
+  ],
+  "moveCategories": [
+    "move"
+  ]
+}

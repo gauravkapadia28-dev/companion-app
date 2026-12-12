@@ -24,6 +24,7 @@ object Screens {
     const val MEMORY = "memory"
     const val LIFE = "life"
     const val PHONE = "phone"
+    const val GROWING = "growing"
 }
 
 @Composable
@@ -43,7 +44,8 @@ fun Root(app: CompanionApp) {
                 Screens.SETUP -> SetupScreen(app) {
                     screen = if (app.engine.hasCharacter()) Screens.CHAT else Screens.STUDIO
                 }
-                Screens.STUDIO -> StudioScreen(app, onDone = { screen = Screens.CHAT })
+                Screens.STUDIO -> StudioScreen(app, onDone = { screen = Screens.CHAT }, onGrowing = { screen = Screens.GROWING })
+                Screens.GROWING -> GrowingScreen(app, onBack = { screen = Screens.STUDIO })
                 Screens.SETTINGS -> SettingsScreen(app, onBack = { screen = Screens.CHAT }, onPhone = { screen = Screens.PHONE })
                 Screens.PHONE -> PhoneSetupScreen(app, onBack = { screen = Screens.CHAT })
                 Screens.MEMORY -> MemoryScreen(app, onBack = { screen = Screens.CHAT })

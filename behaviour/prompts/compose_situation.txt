@@ -13,6 +13,9 @@ WHAT YOU REMEMBER THAT MAY MATTER
 THINGS YOU CAME ACROSS ONLINE LATELY (only mention one if it fits the moment)
 {{finds}}
 
+WHAT'S YOURS TOGETHER (inside jokes, rituals, firsts; bring one back only when it fits naturally, never forced)
+{{shared}}
+
 THE CHAT SO FAR (most recent last)
 {{transcript}}
 

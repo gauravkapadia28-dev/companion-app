@@ -65,6 +65,7 @@ class CompanionEngine(
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
     val outreach by lazy { Outreach(this, rnd) }
+    val evolution by lazy { Evolution(this) }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
     var web: () -> WebSearch? = { null }
@@ -242,6 +243,7 @@ class CompanionEngine(
         }
 
         bubbles = scout.guardLinks(bubbles, noticeAt)
+        if (settings().evolution) runCatching { evolution.noteSharedUse(bubbles, noticeAt) }
 
         var correction: String? = null
         if (!crisis && !aiQuestion && composed.move == "reply") {
@@ -408,7 +410,7 @@ class CompanionEngine(
         val b = behaviour()
         val system = fill(b.prompt("compose_system"), mapOf(
             "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
-            "card" to cardText(card), "voice" to voiceText(card), "register" to register(card.stage),
+            "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
             "never_extra" to card.neverList.lines().filter { it.isNotBlank() }.joinToString("\n") { "- ${it.trim()}" },
         ))
         val avoid = variety.avoidList(
@@ -427,6 +429,7 @@ class CompanionEngine(
             "plural" to if (incoming.size > 1) "S" else "",
             "incoming" to incoming.joinToString("\n") { shownText(it) },
             "finds" to runCatching { scout.promptLines(now) }.getOrDefault("").ifBlank { "(nothing in particular)" },
+            "shared" to runCatching { if (settings().evolution) evolution.sharedLines(now) else "" }.getOrDefault("").ifBlank { "(nothing yet)" },
             "read_note" to readNote(read),
             "avoid" to if (avoid.isEmpty()) "" else "\nAvoid for now (you've used these a lot lately): ${avoid.joinToString(", ")}.",
             "extra" to extra,
@@ -450,9 +453,16 @@ class CompanionEngine(
         return ComposeResult(move, bubbles, reaction)
     }
 
-    /** Writes a reply to [text] with [model] without storing anything, for comparing reply models. */
-    suspend fun preview(text: String, model: String): List<String> {
-        val card = character()
+    /** How close it feels now: from the slow numbers when it is allowed to change, otherwise the studio's stage. */
+    fun currentStage(card: CharacterCard): String =
+        if (settings().evolution && hasCharacter()) runCatching { evolution.stage() }.getOrDefault(card.stage) else card.stage
+
+    /**
+     * Writes a reply to [text] with [model] without storing anything, for comparing reply models.
+     * With [cardOverride] it writes as an edited character would: the studio's sandbox.
+     */
+    suspend fun preview(text: String, model: String, cardOverride: CharacterCard? = null): List<String> {
+        val card = cardOverride ?: character()
         val now = clock.now()
         val history = store.recentMessages(30).filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE }
         val incoming = listOf(Message(role = Role.USER, text = text, createdAt = now))
@@ -470,7 +480,7 @@ class CompanionEngine(
     /** Its voice and rules, without the reply format, for writing messages it sends first. */
     fun voiceSystem(card: CharacterCard): String = fill(behaviour().prompt("compose_system"), mapOf(
         "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
-        "card" to cardText(card), "voice" to voiceText(card), "register" to register(card.stage),
+        "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
         "never_extra" to card.neverList.lines().filter { it.isNotBlank() }.joinToString("\n") { "- ${it.trim()}" },
     )).substringBefore("\nOUTPUT").trim()
 

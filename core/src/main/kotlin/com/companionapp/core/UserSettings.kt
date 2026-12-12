@@ -39,4 +39,12 @@ data class UserSettings(
     val neverSearch: String = "",
     /** Let its searches name its city (for local events). Off by default. */
     val allowCityInSearch: Boolean = false,
+    /** Let it change over time: closeness, shared history, the weekly review and the monthly check. */
+    val evolution: Boolean = true,
+    /** Apply the review's small drifts at once (each can be undone); off makes them wait for your yes too. */
+    val autoApplySmall: Boolean = true,
+    /** Let the review propose a breakup of its own relationship. Off by default. */
+    val allowBreakup: Boolean = false,
+    /** Let the review propose a permanent move to another city. Off by default. */
+    val allowMove: Boolean = false,
 )
