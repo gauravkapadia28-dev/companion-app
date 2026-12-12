@@ -1,0 +1,462 @@
+{
+  "baseline": {
+    "mood": 0.6,
+    "energy": 0.6,
+    "stress": 0.3,
+    "social": 0.65
+  },
+  "fadeHours": {
+    "mood": 6,
+    "energy": 10,
+    "stress": 8,
+    "social": 5
+  },
+  "sleepNeedHours": 7.5,
+  "energyPerSleepHour": 0.07,
+  "awakeHoursBeforeTiring": 11,
+  "energyDropPerHourAfter": 0.03,
+  "socialDrainPerHour": 0.09,
+  "socialRechargePerHour": 0.04,
+  "weekday": {
+    "Mon": -0.05,
+    "Tue": -0.01,
+    "Thu": 0.01,
+    "Fri": 0.05,
+    "Sat": 0.06,
+    "Sun": 0.02
+  },
+  "events": [
+    {
+      "category": "texture",
+      "perDay": 1.0,
+      "max": 2,
+      "items": [
+        {
+          "text": "the commute was slow and packed",
+          "during": [
+            "commute"
+          ],
+          "effects": {
+            "mood": -0.08,
+            "stress": 0.08
+          }
+        },
+        {
+          "text": "got a seat on the commute for once",
+          "during": [
+            "commute"
+          ],
+          "effects": {
+            "mood": 0.05
+          }
+        },
+        {
+          "text": "a really good lunch",
+          "during": [
+            "meal"
+          ],
+          "effects": {
+            "mood": 0.08
+          },
+          "fadeHours": 3
+        },
+        {
+          "text": "an annoying email ate an hour",
+          "during": [
+            "work"
+          ],
+          "effects": {
+            "mood": -0.06,
+            "stress": 0.12
+          }
+        },
+        {
+          "text": "a meeting that could have been an email",
+          "during": [
+            "work"
+          ],
+          "effects": {
+            "mood": -0.04,
+            "stress": 0.06
+          }
+        },
+        {
+          "text": "finally finished something fiddly at work",
+          "during": [
+            "work"
+          ],
+          "effects": {
+            "mood": 0.1,
+            "stress": -0.05
+          }
+        },
+        {
+          "text": "a colleague brought snacks",
+          "during": [
+            "work"
+          ],
+          "effects": {
+            "mood": 0.05
+          },
+          "fadeHours": 2
+        },
+        {
+          "text": "spilled chai down a shirt",
+          "during": [
+            "any"
+          ],
+          "effects": {
+            "mood": -0.05
+          },
+          "fadeHours": 2
+        },
+        {
+          "text": "found a song that's now stuck on repeat",
+          "during": [
+            "any"
+          ],
+          "effects": {
+            "mood": 0.07
+          }
+        },
+        {
+          "text": "the power went out for an hour",
+          "during": [
+            "home",
+            "evening"
+          ],
+          "effects": {
+            "stress": 0.05,
+            "mood": -0.03
+          }
+        },
+        {
+          "text": "a long call with {who}",
+          "during": [
+            "home",
+            "evening"
+          ],
+          "withCast": true,
+          "effects": {
+            "mood": 0.08,
+            "social": -0.05
+          }
+        },
+        {
+          "text": "{who} sent something that was actually funny",
+          "during": [
+            "any"
+          ],
+          "withCast": true,
+          "effects": {
+            "mood": 0.05
+          },
+          "fadeHours": 2
+        },
+        {
+          "text": "slept through the alarm and had to rush",
+          "during": [
+            "morning"
+          ],
+          "effects": {
+            "stress": 0.12,
+            "energy": -0.05
+          }
+        },
+        {
+          "text": "the neighbours' renovation drilling started up",
+          "during": [
+            "home"
+          ],
+          "effects": {
+            "stress": 0.08,
+            "mood": -0.05
+          },
+          "fadeHours": 3
+        },
+        {
+          "text": "a short nap that actually helped",
+          "during": [
+            "home"
+          ],
+          "effects": {
+            "energy": 0.12
+          }
+        },
+        {
+          "text": "a delivery that didn't show up",
+          "during": [
+            "home",
+            "errand"
+          ],
+          "effects": {
+            "stress": 0.06,
+            "mood": -0.03
+          }
+        },
+        {
+          "text": "a nice walk to clear the head",
+          "during": [
+            "evening",
+            "errand"
+          ],
+          "effects": {
+            "mood": 0.06,
+            "stress": -0.06
+          }
+        },
+        {
+          "text": "cooked something that turned out well",
+          "during": [
+            "meal",
+            "evening"
+          ],
+          "effects": {
+            "mood": 0.06
+          }
+        }
+      ]
+    },
+    {
+      "category": "social",
+      "perWeek": 1.8,
+      "max": 1,
+      "items": [
+        {
+          "text": "dinner with {who}",
+          "evening": true,
+          "withCast": true,
+          "effects": {
+            "mood": 0.12,
+            "social": -0.15
+          },
+          "fadeHours": 10
+        },
+        {
+          "text": "drinks with {who}",
+          "evening": true,
+          "withCast": true,
+          "effects": {
+            "mood": 0.12,
+            "energy": -0.05,
+            "social": -0.15
+          },
+          "fadeHours": 10
+        },
+        {
+          "text": "{who} came over",
+          "evening": true,
+          "withCast": true,
+          "effects": {
+            "mood": 0.1,
+            "social": -0.1
+          },
+          "fadeHours": 8
+        },
+        {
+          "text": "a movie with {who}",
+          "evening": true,
+          "withCast": true,
+          "effects": {
+            "mood": 0.08,
+            "social": -0.08
+          },
+          "fadeHours": 8
+        }
+      ]
+    },
+    {
+      "category": "weekend",
+      "perDay": 0.5,
+      "max": 1,
+      "weekendOnly": true,
+      "items": [
+        {
+          "text": "brunch with {who}",
+          "during": [
+            "morning",
+            "errand",
+            "home"
+          ],
+          "withCast": true,
+          "effects": {
+            "mood": 0.1,
+            "social": -0.1
+          }
+        },
+        {
+          "text": "a long lazy lie-in",
+          "during": [
+            "morning"
+          ],
+          "effects": {
+            "energy": 0.1,
+            "mood": 0.05
+          }
+        },
+        {
+          "text": "cleaned the whole flat",
+          "during": [
+            "home",
+            "errand"
+          ],
+          "effects": {
+            "mood": 0.05,
+            "energy": -0.05
+          }
+        }
+      ]
+    },
+    {
+      "category": "rough",
+      "perWeek": 0.6,
+      "max": 1,
+      "items": [
+        {
+          "text": "a small argument with {who}",
+          "during": [
+            "any"
+          ],
+          "withCast": true,
+          "effects": {
+            "mood": -0.15,
+            "stress": 0.1
+          },
+          "fadeHours": 14
+        },
+        {
+          "text": "a deadline at work got moved up",
+          "during": [
+            "work"
+          ],
+          "effects": {
+            "stress": 0.2,
+            "mood": -0.05
+          },
+          "fadeHours": 18
+        },
+        {
+          "text": "a headache that wouldn't quit",
+          "during": [
+            "any"
+          ],
+          "effects": {
+            "energy": -0.15,
+            "mood": -0.08
+          },
+          "fadeHours": 5
+        }
+      ]
+    },
+    {
+      "category": "lift",
+      "perWeek": 0.6,
+      "max": 1,
+      "items": [
+        {
+          "text": "a compliment on their work",
+          "during": [
+            "work"
+          ],
+          "effects": {
+            "mood": 0.15
+          },
+          "fadeHours": 10
+        },
+        {
+          "text": "good news from {who}",
+          "during": [
+            "any"
+          ],
+          "withCast": true,
+          "effects": {
+            "mood": 0.12
+          },
+          "fadeHours": 10
+        }
+      ]
+    }
+  ],
+  "illness": {
+    "perYear": 2.5,
+    "days": [
+      4,
+      8
+    ],
+    "what": "a cold",
+    "effects": {
+      "mood": -0.1,
+      "energy": -0.3,
+      "stress": 0.05,
+      "social": -0.15
+    },
+    "seasonFactor": 2.0
+  },
+  "storyPace": {
+    "friend": [
+      4,
+      9
+    ],
+    "family": [
+      5,
+      12
+    ],
+    "work": [
+      3,
+      7
+    ],
+    "hobby": [
+      4,
+      10
+    ],
+    "home": [
+      2,
+      6
+    ],
+    "health": [
+      3,
+      6
+    ],
+    "other": [
+      3,
+      8
+    ]
+  },
+  "bigStoryKinds": [
+    "new job",
+    "job change",
+    "quit",
+    "moving",
+    "move",
+    "relocat",
+    "breakup",
+    "break up",
+    "divorce",
+    "new relationship",
+    "dating",
+    "pregnan",
+    "engaged",
+    "wedding"
+  ],
+  "bigForAnyone": [
+    "death",
+    "died",
+    "funeral",
+    "hospital",
+    "serious illness",
+    "cancer",
+    "accident"
+  ],
+  "activeStoriesMin": 2,
+  "activeStoriesMax": 4,
+  "storyStepsPerNight": 2,
+  "friction": {
+    "enabled": true,
+    "mildHours": 3,
+    "raiseAfterHours": 20,
+    "healAfterRaisedHours": 48
+  },
+  "continuityCheck": "life_claims",
+  "diaryDaysInPrompt": 2,
+  "festivalsLookAheadDays": 3
+}

@@ -22,4 +22,6 @@ data class UserSettings(
     val forgetBigThings: Boolean = true,
     /** Never forget things that would hurt to forget, such as an allergy or a bereavement. */
     val protectSensitiveMemories: Boolean = true,
+    /** Let it be put out when you give it a real reason (never for being away). */
+    val friction: Boolean = true,
 )

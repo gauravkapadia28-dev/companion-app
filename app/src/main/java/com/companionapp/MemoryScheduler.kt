@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.companionapp.core.LifeEngine
 import java.util.concurrent.TimeUnit
 
 /**
@@ -30,11 +31,18 @@ class MemoryScheduler(private val app: CompanionApp) {
             OneTimeWorkRequestBuilder<NightlyWorker>()
                 .setInitialDelay((nightly - now).coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .setConstraints(net).build())
+        // If last night's life pass didn't happen (phone off, no network), catch up once it's morning.
+        val hour = app.clock.zoned(now).hour
+        if (!app.engine.life.nightlyDone(now) && hour >= 4) {
+            wm.enqueueUniqueWork(LIFE_CATCH_UP, ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<LifeWorker>().setConstraints(net).build())
+        }
     }
 
     companion object {
         const val CAPTURE = "memory-capture"
         const val NIGHTLY = "memory-nightly"
+        const val LIFE_CATCH_UP = "life-catch-up"
     }
 }
 
@@ -56,9 +64,25 @@ class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val app = applicationContext as CompanionApp
         val report = app.engine.memory.nightly()
         app.store.put(LAST_NIGHTLY, "${app.clock.now()}|${report.summaries}|${report.curated}|${report.errors.joinToString("; ")}")
+        // Its life comes after memory, so yesterday's diary can use yesterday's summary.
+        runLife(app)
         app.memoryScheduler.schedule()
         return Result.success()
     }
 
     companion object { const val LAST_NIGHTLY = "memory.last_nightly" }
+}
+
+/** Plans its day, writes yesterday's diary, and moves its storylines on. */
+suspend fun runLife(app: CompanionApp) {
+    val r = runCatching { app.engine.life.nightly() }
+    app.store.put(LifeEngine.KEY_LAST, "${app.clock.now()}|${r.getOrNull()?.steps?.joinToString("; ").orEmpty()}|" +
+        (r.exceptionOrNull()?.message ?: r.getOrNull()?.errors?.joinToString("; ").orEmpty()))
+}
+
+class LifeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        runLife(applicationContext as CompanionApp)
+        return Result.success()
+    }
 }

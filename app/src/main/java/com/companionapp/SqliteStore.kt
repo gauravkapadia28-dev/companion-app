@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Everything lives in this one SQLite file, so a backup is a copy of it. */
-class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, 2), Store {
+class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, 3), Store {
 
     private val _changes = MutableStateFlow(0L)
     /** Bumps on every write, so screens can re-read. */
@@ -63,11 +63,26 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         db.execSQL("CREATE INDEX cost_at ON cost_log(at)")
         db.execSQL("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         createMemory(db)
+        createLife(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // One step per version, so any old copy can be brought up to date.
         if (oldVersion < 2) createMemory(db)
+        if (oldVersion < 3) createLife(db)
+    }
+
+    /** Version 3: its life (routine, day plans, events, people, storylines, places, diary, weather...), one JSON record each. */
+    private fun createLife(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE life (
+                kind TEXT NOT NULL,
+                key TEXT NOT NULL,
+                json TEXT NOT NULL,
+                updated INTEGER NOT NULL,
+                PRIMARY KEY (kind, key)
+            )"""
+        )
     }
 
     /** Version 2: memories, summaries, and what you deleted. */
@@ -328,4 +343,25 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     override fun deleteTombstone(id: Long) {
         writableDatabase.delete("tombstones", "id = ?", arrayOf(id.toString())); changed()
     }
+
+    override fun putRecord(kind: String, key: String, json: String?) {
+        val db = writableDatabase
+        if (json == null) db.delete("life", "kind = ? AND key = ?", arrayOf(kind, key))
+        else db.insertWithOnConflict("life", null, ContentValues().apply {
+            put("kind", kind); put("key", key); put("json", json); put("updated", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+        changed()
+    }
+
+    override fun record(kind: String, key: String): String? =
+        readableDatabase.rawQuery("SELECT json FROM life WHERE kind = ? AND key = ?", arrayOf(kind, key)).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+
+    override fun records(kind: String): List<Pair<String, String>> =
+        readableDatabase.rawQuery("SELECT key, json FROM life WHERE kind = ? ORDER BY key", arrayOf(kind)).use {
+            val out = mutableListOf<Pair<String, String>>()
+            while (it.moveToNext()) out += it.getString(0) to it.getString(1)
+            out
+        }
 }

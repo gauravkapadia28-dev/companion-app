@@ -35,6 +35,12 @@ interface Store {
     fun addTombstone(t: Tombstone): Long
     fun tombstones(): List<Tombstone>
     fun deleteTombstone(id: Long)
+
+    /** Its life (plans, events, storylines, cast, places, diary, weather, festivals) as JSON records by kind and key. */
+    fun putRecord(kind: String, key: String, json: String?)
+    fun record(kind: String, key: String): String?
+    /** All records of a kind as (key, json), ordered by key. */
+    fun records(kind: String): List<Pair<String, String>>
 }
 
 class InMemoryStore : Store {
@@ -110,6 +116,14 @@ class InMemoryStore : Store {
     @Synchronized override fun addTombstone(t: Tombstone): Long { val id = nextTombId++; tombs += t.copy(id = id); return id }
     @Synchronized override fun tombstones() = tombs.toList()
     @Synchronized override fun deleteTombstone(id: Long) { tombs.removeAll { it.id == id } }
+
+    private val life = mutableMapOf<String, java.util.TreeMap<String, String>>()
+    @Synchronized override fun putRecord(kind: String, key: String, json: String?) {
+        val m = life.getOrPut(kind) { java.util.TreeMap() }
+        if (json == null) m.remove(key) else m[key] = json
+    }
+    @Synchronized override fun record(kind: String, key: String) = life[kind]?.get(key)
+    @Synchronized override fun records(kind: String) = life[kind]?.entries?.map { it.key to it.value } ?: emptyList()
 
     @Synchronized fun all(): List<Message> = messages.toList()
 }

@@ -12,4 +12,7 @@ Return only a JSON object with these keys:
  "sincere_ai_question": true only if they are sincerely asking whether they are talking to an AI, a bot or a real person (not joking, not a hypothetical),
  "crisis": true only if the message suggests they may be in danger, may harm themselves or end their life, or are being harmed,
  "capture_now": true only if they made or changed a plan with a date, made or asked for a promise, or corrected something {{name}} got wrong about them,
+ "friction": 0, 1 or 2. 1 if the message gives {{name}} a real reason to be mildly put out (brushing off something {{name}} cared about, a careless jab); 2 if it would genuinely hurt a close friend (forgetting a plan you made together, mocking something important to {{name}}). 0 otherwise. Never for being away, slow to reply or busy, and never for disagreeing,
+ "friction_cause": "if friction is 1 or 2, the cause in a few words written as a clause, like \"they laughed off the gig I was excited about\"; otherwise empty",
+ "repair": true only if they apologise for, acknowledge or make up for something that had hurt {{name}} earlier,
  "note": "one short line on anything {{name}} should keep in mind when replying, or empty"}

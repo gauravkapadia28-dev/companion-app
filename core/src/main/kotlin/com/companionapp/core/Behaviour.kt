@@ -114,12 +114,14 @@ class Behaviour(
     val voice: VoiceConfig,
     val guardrails: GuardrailsConfig,
     val memory: MemoryConfig = MemoryConfig(),
+    val life: LifeConfig = LifeConfig(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
     companion object {
         val PROMPTS = listOf("read_system", "compose_system", "compose_situation", "crisis", "honesty_retry",
-            "capture_system", "curate_system", "summary_system")
+            "capture_system", "curate_system", "summary_system",
+            "life_setup_system", "climate_system", "festivals_system", "diary_system", "life_night_system", "continuity_system")
 
         /** [read] returns a file's text by its path inside the behaviour folder, or null. */
         fun load(read: (String) -> String?): Behaviour {
@@ -134,6 +136,7 @@ class Behaviour(
                 voice = parse("settings/voice.json", VoiceConfig.serializer(), VoiceConfig()),
                 guardrails = parse("settings/guardrails.json", GuardrailsConfig.serializer(), GuardrailsConfig()),
                 memory = parse("settings/memory.json", MemoryConfig.serializer(), MemoryConfig()),
+                life = parse("settings/life.json", LifeConfig.serializer(), LifeConfig()),
             )
         }
     }

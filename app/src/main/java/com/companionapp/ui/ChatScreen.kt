@@ -54,7 +54,7 @@ import java.util.Locale
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
-fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit) {
+fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit, onLife: () -> Unit) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -75,10 +75,11 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     val typing = all.any { it.role == Role.COMPANION && it.deliverAt > now && it.deliverAt - it.typingMs <= now }
     val stateBucket = now / 15_000
     val state = remember(stateBucket, version) { app.engine.liveState(now) }
+    val lifeStatus = remember(stateBucket, version) { runCatching { app.engine.life.statusLine(now) }.getOrDefault(state.activity) }
     val status = when {
         typing -> "typing…"
         state.availability == Availability.IN_CONVERSATION -> "online"
-        else -> state.activity
+        else -> lifeStatus
     }
     val lastUserId = visible.lastOrNull { it.role == Role.USER }?.id
     var draft by remember { mutableStateOf("") }
@@ -90,6 +91,7 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            TextButton(onClick = onLife) { Text("Life") }
             TextButton(onClick = onMemory) { Text("Memory") }
             TextButton(onClick = onStudio) { Text("Studio") }
             TextButton(onClick = onSettings) { Text("Settings") }

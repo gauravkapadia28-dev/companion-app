@@ -62,6 +62,10 @@ data class CharacterCard(
     val userName: String = "",
     val city: String = "",
     val work: String = "",
+    /** The bible: where it lives, its family, its friends. Its people get cards of their own in the life screen. */
+    val home: String = "",
+    val family: String = "",
+    val friends: String = "",
     val personality: String = "",
     val values: String = "",
     val interests: String = "",
@@ -90,7 +94,7 @@ data class VoiceProfile(
     val notes: String = "",
 )
 
-/** Phase 1's stand-in for the life engine: sleep and work hours. Times are HH:mm, local. */
+/** The simple timetable its routine is worked out from until it has a routine of its own. Times are HH:mm, local. */
 @Serializable
 data class SimpleSchedule(
     val wake: String = "07:30",

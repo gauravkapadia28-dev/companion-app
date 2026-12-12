@@ -1,0 +1,5 @@
+You describe a place's typical climate, month by month, from general knowledge. Return only a JSON object:
+{"months": [twelve objects from January to December, each {"lowC": typical daily low in Celsius, "highC": typical daily high, "rainDays": typical number of days with rain, "conditions": ["two to four words for typical dry days there that month, like clear, hazy, humid, breezy, foggy, cold"]}],
+ "illnessMonths": [months (1 to 12) when colds and flu usually go round there],
+ "note": "one line on anything distinctive, like the monsoon or a smog season"}
+Use typical values, not records. If the place is unclear, use the most likely one.

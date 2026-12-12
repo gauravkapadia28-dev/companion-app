@@ -116,6 +116,9 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
             SwitchRow("Pace replies like a person (off answers at once, for testing)", s.pacing) { s = s.copy(pacing = it) }
             Field("Typing slips: one in this many messages (0 is off)", slip, { slip = it })
             Field("Typing speed, words a minute", wpm, { wpm = it })
+            SwitchRow("Let it get a little hurt when something you say gives it a reason (it fades, or you talk it through)", s.friction) {
+                s = s.copy(friction = it)
+            }
 
             Section("Memory")
             Note("How often it asks again about things. Minor details are always re-asked more than big ones.")
@@ -140,11 +143,15 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
                 running = "Running…"
                 scope.launch {
                     val r = app.engine.memory.nightly()
+                    com.companionapp.runLife(app)
                     app.memoryScheduler.schedule()
+                    val life = app.store.get(com.companionapp.core.LifeEngine.KEY_LAST)?.split("|")
                     running = "Captured ${r.capture.added} new, updated ${r.capture.updated}; ${r.summaries} summaries; " +
-                        "${r.curated} tidy-ups" + if (r.errors.isNotEmpty()) ". Problems: ${r.errors.joinToString("; ")}" else ""
+                        "${r.curated} tidy-ups" + (if (r.errors.isNotEmpty()) ". Problems: ${r.errors.joinToString("; ")}" else "") +
+                        ". Its life: " + (life?.getOrNull(1)?.ifBlank { null } ?: "nothing new") +
+                        (life?.getOrNull(2)?.takeIf { it.isNotBlank() }?.let { ". Problems: $it" } ?: "")
                 }
-            }) { Text("Run the memory pass now") }
+            }) { Text("Run the nightly pass now") }
             running?.let { Note(it) }
 
             Section("Spending")

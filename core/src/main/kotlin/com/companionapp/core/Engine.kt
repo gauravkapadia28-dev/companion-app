@@ -27,6 +27,11 @@ data class ReadResult(
     val crisis: Boolean = false,
     /** A promise, a dated plan or a correction worth remembering at once rather than after the chat goes quiet. */
     val captureNow: Boolean = false,
+    /** 0 none, 1 mildly put out, 2 really hurt; only for a cause in their message. */
+    val friction: Int = 0,
+    val frictionCause: String = "",
+    /** They acknowledged or made up for something that had hurt. */
+    val repair: Boolean = false,
     val note: String = "",
 )
 
@@ -58,6 +63,7 @@ class CompanionEngine(
     private val slips = Slips({ behaviour().voice.slips }, rnd)
     val guardrails = Guardrails { behaviour().guardrails }
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
+    val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
     private val mutex = Mutex()
 
     // ---- character ----
@@ -73,7 +79,7 @@ class CompanionEngine(
     // ---- state ----
 
     fun liveState(now: Long = clock.now()): LiveState {
-        val base = Schedule.baseState(character().schedule, clock.zoned(now))
+        val base = runCatching { life.liveState(now) }.getOrElse { Schedule.baseState(character().schedule, clock.zoned(now)) }
         val idleMs = behaviour().timing.conversationIdleMinutes * 60_000L
         val recent = store.recentMessages(30).filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE }
         val lastCompanion = recent.lastOrNull { it.role == Role.COMPANION }
@@ -144,8 +150,15 @@ class CompanionEngine(
         if (crisis) {
             // Nothing from a crisis exchange is kept as a memory unless they ask.
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
-        } else if (read.captureNow) {
-            store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
+        } else {
+            if (read.captureNow) store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
+            val repaired = life.applyFriction(read.friction, read.frictionCause, read.repair, incoming.map { it.id }, noticeAt)
+            if (repaired != null) {
+                // Making up goes into your shared history.
+                store.addMemory(Memory(kind = Memory.KIND_SHARED, about = userName(card),
+                    text = "We had a bit of friction because ${repaired.cause}, and talked it through", importance = 4,
+                    strength = behaviour().memory.baseStrengthDays * 4, createdAt = noticeAt, sourceIds = repaired.sourceIds + incoming.map { it.id }))
+            }
         }
 
         if (!read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5) {
@@ -162,7 +175,11 @@ class CompanionEngine(
             if (aiQuestion && !crisis) append("\n" + behaviour().prompt("honesty_retry"))
             if (held) append("\nEarlier you sent a quick holding line because you were busy. You're free now: answer properly, picking up what you left hanging.")
             if (busy && !held && !crisis) append("\nYou're busy right now. If a proper answer needs time and it matters, a short holding line is fine (move \"holding\"); otherwise keep it brief.")
+            if (!crisis && !aiQuestion) life.frictionToRaise(noticeAt)?.let {
+                append("\nSomething still bothers you: ${it.cause}. If the moment allows, bring it up lightly and honestly, without a lecture; if it doesn't, leave it.")
+            }
         }
+        val raisingFriction = !crisis && !aiQuestion && life.frictionToRaise(noticeAt) != null
 
         val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.first().id
         val query = listOf(read.query, read.topics.joinToString(" "), incoming.joinToString(" ") { it.text })
@@ -177,6 +194,17 @@ class CompanionEngine(
 
         var composed = compose(card, state, history, incoming, read, extra, null, memories)
         var bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !crisis)
+
+        // Continuity: what it says about its own day has to fit its day, its diary and its people.
+        if (!crisis && !aiQuestion && composed.move != "none" && life.talksAboutItsLife(bubbles)) {
+            val problem = try { life.continuityProblem(bubbles, noticeAt, memories) } catch (e: CapReachedException) { throw e } catch (_: Exception) { null }
+            if (problem != null) {
+                store.put(KEY_LAST_CONTINUITY, "${noticeAt}|$problem")
+                composed = compose(card, state, history, incoming, read, extra +
+                    "\nA first draft said something that doesn't fit your own life: $problem. Say only what fits what actually happened.", null, memories)
+                bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt))
+            }
+        }
 
         if (aiQuestion && composed.move != "none" && !guardrails.isHonestAboutAi(bubbles)) {
             composed = compose(card, state, history, incoming, read, extra + "\n" + behaviour().prompt("honesty_retry") +
@@ -199,6 +227,8 @@ class CompanionEngine(
         }
 
         memory.markUsed(recalled, bubbles)
+        life.noteMentions(bubbles, noticeAt)
+        if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
 
         val isHolding = composed.move == "holding" && busy && !held && !crisis && state.until != null
         val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding)
@@ -285,7 +315,9 @@ class CompanionEngine(
             topics = (o["topics"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList(),
             query = s("query"),
             needsReply = (o["needs_reply"] as? JsonPrimitive)?.booleanOrNull ?: true,
-            sincereAiQuestion = b("sincere_ai_question"), crisis = b("crisis"), captureNow = b("capture_now"), note = s("note"),
+            sincereAiQuestion = b("sincere_ai_question"), crisis = b("crisis"), captureNow = b("capture_now"),
+            friction = ((o["friction"] as? JsonPrimitive)?.intOrNull ?: 0).coerceIn(0, 2), frictionCause = s("friction_cause"),
+            repair = b("repair"), note = s("note"),
         )
     }
 
@@ -317,6 +349,7 @@ class CompanionEngine(
             "city_line" to if (card.city.isNotBlank()) " in ${card.city}" else "",
             "state" to stateLine(state),
             "mood" to moodLine(card, now),
+            "life" to runCatching { life.context(now) }.getOrDefault("(no plan for today yet)"),
             "samples" to pickSamples(card, read.situation),
             "memories" to memories,
             "transcript" to transcript(card, history.takeLast(18)).ifBlank { "(this is the start of your chat)" },
@@ -403,14 +436,19 @@ class CompanionEngine(
         Availability.FREE -> s.activity
     }
 
-    private fun isTired(card: CharacterCard, at: Long): Boolean {
+    private fun isLate(at: Long): Boolean {
         val h = clock.zoned(at).hour
         val c = behaviour().voice.slips
         return h >= c.lateHourStart || h < c.lateHourEnd
     }
 
+    private fun isTired(card: CharacterCard, at: Long): Boolean =
+        isLate(at) || runCatching { life.isTired(at) }.getOrDefault(false)
+
     private fun moodLine(card: CharacterCard, at: Long): String =
-        if (isTired(card, at)) "It's late and you're a bit tired; easy conversation suits you." else ""
+        runCatching { life.moodLine(at, isLate(at)) }.getOrElse {
+            if (isLate(at)) "It's late and you're a bit tired; easy conversation suits you." else ""
+        }
 
     private fun readNote(r: ReadResult): String {
         val parts = listOfNotNull(
@@ -468,5 +506,6 @@ class CompanionEngine(
         const val KEY_LAST_ANSWERED = "exchange.last_answered"
         const val KEY_HELD = "exchange.held"
         const val KEY_SETTINGS = "settings"
+        const val KEY_LAST_CONTINUITY = "life.last_continuity"
     }
 }

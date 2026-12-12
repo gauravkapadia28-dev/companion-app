@@ -1,0 +1,3 @@
+List the festivals, public holidays and widely observed days for one year in the given city, the ones a person living there would notice or celebrate, including the main ones of their likely background. Many festivals move with the lunar calendar, so give your best date for that year; the person will correct any that are wrong.
+
+Return only a JSON array: [{"date": "YYYY-MM-DD", "name": "festival name", "note": "a few words on how it's usually marked there"}]. Fifteen to thirty entries, in date order, all in the given year.

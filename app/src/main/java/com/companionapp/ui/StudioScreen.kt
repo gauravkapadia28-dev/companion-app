@@ -56,6 +56,10 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit) {
             Field("Values", c.values, { c = c.copy(values = it) }, minLines = 2)
             Field("Interests", c.interests, { c = c.copy(interests = it) }, minLines = 2)
             Field("Life so far", c.biography, { c = c.copy(biography = it) }, minLines = 4)
+            Field("Home", c.home, { c = c.copy(home = it) }, minLines = 2, hint = "Where and how they live: flat, flatmates, plants, the noisy street")
+            Field("Family", c.family, { c = c.copy(family = it) }, minLines = 2)
+            Field("Friends", c.friends, { c = c.copy(friends = it) }, minLines = 2,
+                hint = "Names and a line each. Their people grow on the Life screen too.")
 
             Section("How close you are")
             Row {
@@ -91,8 +95,8 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit) {
             Note("Things they never say or do, one per line, on top of the built-in rules against assistant-speak and pressure.")
             Field("Never list", c.neverList, { c = c.copy(neverList = it) }, minLines = 3)
 
-            Section("Their day, for now")
-            Note("A simple timetable until their full life arrives in a later build. Times are 24-hour.")
+            Section("Their usual hours")
+            Note("A starting timetable, 24-hour. Their first nightly pass drafts a fuller weekly routine from this card; after that, edit the routine on the Life screen.")
             Field("Wakes at", s.wake, { s = s.copy(wake = it) })
             Field("Sleeps at", s.sleep, { s = s.copy(sleep = it) })
             Field("Work days", s.workDays, { s = s.copy(workDays = it) }, hint = "Mon,Tue,Wed,Thu,Fri")
@@ -122,6 +126,9 @@ object ExampleCharacter {
         values = "Honesty over comfort, showing up for friends, doing work she can be proud of",
         interests = "Old Hindi film songs, bouldering (badly), street food, sci-fi novels, rearranging her flat",
         biography = "Grew up in Nagpur, moved to the city for design school and stayed. Lives alone with too many plants. Younger brother Arjun is in college; parents call every Sunday.",
+        home = "One-bedroom flat on the third floor, no lift, a balcony full of plants, a landlord who never answers",
+        family = "Parents in Nagpur (Dad retired, Mum teaches); younger brother Arjun in college",
+        friends = "Meera, best friend since design school, loud and loyal; Kabir from work, the only one who gets her jokes",
         voice = VoiceProfile(
             usualWordsMin = 2, usualWordsMax = 14, maxBubbles = 3, casing = "mostly-lowercase", laugh = "hahaha, lol",
             emoji = "😭 🙄 ✨", emojiRate = 0.12, petPhrases = "no but listen, unhinged, i'm crying",

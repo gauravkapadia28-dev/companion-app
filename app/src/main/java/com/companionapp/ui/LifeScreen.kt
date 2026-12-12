@@ -1,0 +1,437 @@
+package com.companionapp.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import com.companionapp.core.CastMember
+import com.companionapp.core.Climate
+import com.companionapp.core.DiaryEntry
+import com.companionapp.core.Festival
+import com.companionapp.core.LifeEngine
+import com.companionapp.core.LocationPeriod
+import com.companionapp.core.MonthClimate
+import com.companionapp.core.Routine
+import com.companionapp.core.RoutineBlock
+import com.companionapp.core.Storyline
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.TextStyle
+import java.util.Locale
+
+/** One field of an edit dialog: its label, its current text, and how many lines it gets. */
+private data class F(val label: String, val value: String, val lines: Int = 1, val hint: String? = null)
+
+/** A small form in a dialog: Save gets the edited values in order. */
+@Composable
+private fun FormDialog(title: String, fields: List<F>, onDismiss: () -> Unit, onDelete: (() -> Unit)? = null,
+                       error: String? = null, onSave: (List<String>) -> Unit) {
+    // Kept for as long as the dialog is open, so a parent redraw (an error showing) doesn't wipe what's typed.
+    val values = remember { fields.map { mutableStateOf(it.value) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                fields.forEachIndexed { i, f -> Field(f.label, values[i].value, { values[i].value = it }, minLines = f.lines, hint = f.hint) }
+                error?.let { Note(it) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(values.map { it.value.trim() }) }) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+private val timeRe = Regex("""^\d{1,2}:\d{2}$""")
+private fun okTime(t: String) = timeRe.matches(t) && runCatching { LocalTime.parse(t.padStart(5, '0')) }.isSuccess
+private fun okDate(t: String) = runCatching { LocalDate.parse(t) }.isSuccess
+private fun normTime(t: String) = t.padStart(5, '0')
+
+/** Its life as the app keeps it: today, its weekly routine, its people, what's going on, where it is, its diary, its calendar. */
+@Composable
+fun LifeScreen(app: CompanionApp, onBack: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    val life = app.engine.life
+    var tab by remember { mutableStateOf(0) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    fun runBusy(label: String, block: suspend () -> String) {
+        busy = label
+        app.scope.launch { busy = runCatching { block() }.getOrElse { "Failed: ${it.message}" } }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Life", onBack = onBack)
+        Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState())) {
+            listOf("Today", "Routine", "People", "Going on", "Places", "Diary", "Calendar").forEachIndexed { i, label ->
+                FilterChip(selected = tab == i, onClick = { tab = i; busy = null }, label = { Text(label) },
+                    modifier = Modifier.padding(end = 8.dp))
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            busy?.let { Note(it) }
+            when (tab) {
+                0 -> TodayTab(app, version)
+                1 -> RoutineTab(app, version) { runBusy("Drafting from the card…") { if (life.draftLife()) "Drafted. Check it over and fix anything that's off." else "Couldn't draft a routine this time." } }
+                2 -> PeopleTab(app, version)
+                3 -> StoriesTab(app, version)
+                4 -> PlacesTab(app, version)
+                5 -> DiaryTab(app, version)
+                else -> CalendarTab(app, version) { l, b -> runBusy(l, b) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayTab(app: CompanionApp, version: Long) {
+    val life = app.engine.life
+    val now = app.clock.now()
+    val d = life.dateOf(now)
+    var day by remember { mutableStateOf(d) }
+    val plan = remember(version, day) { life.ensureDay(day) }
+    val events = remember(version, day) { life.records.events(day.toString()).orEmpty() }
+    var editing by remember { mutableStateOf<Int?>(null) }
+
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        listOf(-1L to "Yesterday", 0L to "Today", 1L to "Tomorrow").forEach { (off, label) ->
+            FilterChip(selected = day == d.plusDays(off), onClick = { day = d.plusDays(off) }, label = { Text(label) },
+                modifier = Modifier.padding(end = 8.dp))
+        }
+    }
+    if (day == d) {
+        Section("Right now")
+        Text(remember(version, now / 60_000) { life.statusLine(now) })
+        Note(remember(version, now / 60_000) { life.moodLine(now, false).ifBlank { "Feeling ordinary." } })
+        life.frictionNow(now)?.let { fr ->
+            Note("Still on its mind: ${fr.cause}.")
+            TextButton(onClick = { life.records.saveFriction(null) }) { Text("Clear it") }
+        }
+    }
+    Section(day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())))
+    val w = remember(version, day) { life.weather(day) }
+    Note(listOfNotNull(
+        plan.place.ifBlank { null }?.let { "In $it" },
+        w?.let { "${it.conditions}, ${it.lowC.toInt()} to ${it.highC.toInt()}°C" + if (it.rain) ", rain" else "" },
+        life.illnessOn(day)?.let { "under the weather: ${it.what}" },
+        life.festivalsNear(day).filter { it.second == 0L }.joinToString { it.first.name }.ifBlank { null },
+    ).joinToString(" · ").ifBlank { "No weather yet; it's guessed once the climate for its city is written." })
+    Note(when (plan.source) { "nightly" -> "Planned by its nightly pass."; "you" -> "Edited by you."; else -> "Worked out from its routine." })
+    plan.blocks.forEachIndexed { i, b ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = i }) {
+            Column(Modifier.padding(10.dp)) {
+                Text("${life.hm(b.start)}–${life.hm(b.end)}  ${b.what}")
+                Note(listOfNotNull(b.where.ifBlank { null }, b.with.ifBlank { null }?.let { "with $it" }, "phone ${b.phone}",
+                    b.note.ifBlank { null }).joinToString(" · "))
+            }
+        }
+    }
+    if (events.isNotEmpty()) {
+        Section("What happened")
+        events.forEach { Note("${life.hm(it.at)}  ${it.text}") }
+    }
+    editing?.let { i ->
+        val b = plan.blocks[i]
+        FormDialog("Edit this part of the day", listOf(
+            F("What", b.what), F("Where", b.where), F("With", b.with),
+            F("Phone", b.phone, hint = LifeEngine.PHONES.joinToString(", ")), F("Note", b.note, 2),
+        ), onDismiss = { editing = null }) { v ->
+            val nb = b.copy(what = v[0].ifBlank { b.what }, where = v[1], with = v[2],
+                phone = v[3].lowercase().takeIf { it in LifeEngine.PHONES } ?: b.phone, note = v[4])
+            life.records.savePlan(plan.copy(blocks = plan.blocks.toMutableList().also { it[i] = nb }, source = "you"))
+            editing = null
+        }
+    }
+}
+
+@Composable
+private fun RoutineTab(app: CompanionApp, version: Long, onDraft: () -> Unit) {
+    val life = app.engine.life
+    val own = remember(version) { life.hasOwnRoutine() }
+    val routine = remember(version) { life.routine() }
+    var editing by remember { mutableStateOf<Int?>(null) }   // -1 adds a block
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Note(if (own) "Its own weekly routine. Each night its day is worked out from this, with small variations and whatever comes up."
+         else "For now its days come from the usual hours in the studio. Draft a fuller routine from its card, or add blocks yourself.")
+    Row {
+        OutlinedButton(onClick = onDraft, modifier = Modifier.padding(end = 8.dp)) { Text("Draft from the card") }
+        OutlinedButton(onClick = { error = null; editing = -1 }) { Text("Add a block") }
+    }
+    DayOfWeek.values().forEach { dow ->
+        val name = dow.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+        val blocks = routine.blocks.withIndex().filter { (_, b) -> b.days.split(',', ' ').any { it.trim().take(3).equals(name, true) } }
+            .sortedBy { normTime(it.value.start) }
+        Section(dow.getDisplayName(TextStyle.FULL, Locale.getDefault()))
+        if (blocks.isEmpty()) Note("Nothing set; it's free.")
+        blocks.forEach { (i, b) ->
+            Text("${b.start}–${b.end}  ${b.what}" + (if (b.chance < 1.0) "  (some weeks, ${(b.chance * 100).toInt()}%)" else "") +
+                "  · phone ${b.phone}",
+                modifier = Modifier.fillMaxWidth().clickable { error = null; editing = i }.padding(vertical = 4.dp))
+        }
+    }
+    editing?.let { i ->
+        val b = if (i >= 0) routine.blocks[i] else RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "18:00", end = "19:00", what = "")
+        FormDialog(if (i >= 0) "Edit block" else "New block", listOf(
+            F("Days", b.days, hint = "Mon,Tue,Wed"), F("Starts", b.start, hint = "07:30"), F("Ends", b.end),
+            F("What", b.what), F("Where", b.where), F("With", b.with),
+            F("Phone", b.phone, hint = LifeEngine.PHONES.joinToString(", ")),
+            F("Kind", b.kind, hint = "sleep, work, commute, meal, exercise, social, errand, home"),
+            F("How often it happens on those days, 0 to 1", b.chance.toString()),
+        ), error = error, onDismiss = { editing = null },
+            onDelete = if (i >= 0) ({
+                life.records.saveRoutine(Routine(routine.blocks.filterIndexed { j, _ -> j != i }))
+                life.replanFrom(life.dateOf(app.clock.now()))
+                editing = null
+            }) else null,
+        ) { v ->
+            when {
+                !okTime(v[1]) || !okTime(v[2]) -> error = "Times need to look like 07:30."
+                v[3].isBlank() -> error = "Say what it's doing."
+                else -> {
+                    val nb = RoutineBlock(days = v[0].ifBlank { b.days }, start = normTime(v[1]), end = normTime(v[2]), what = v[3],
+                        where = v[4], with = v[5], phone = v[6].lowercase().takeIf { it in LifeEngine.PHONES } ?: "nearby",
+                        kind = v[7].lowercase(), feel = b.feel, chance = v[8].toDoubleOrNull()?.coerceIn(0.05, 1.0) ?: 1.0,
+                        jitterMinutes = b.jitterMinutes)
+                    // Editing the studio's stand-in routine makes it its own from here on.
+                    val list = routine.blocks.toMutableList()
+                    if (i >= 0) list[i] = nb else list += nb
+                    life.records.saveRoutine(Routine(list))
+                    life.replanFrom(life.dateOf(app.clock.now()))
+                    editing = null
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeopleTab(app: CompanionApp, version: Long) {
+    val life = app.engine.life
+    val cast = remember(version) { life.records.cast().sortedBy { it.name } }
+    var editing by remember { mutableStateOf<CastMember?>(null) }
+    Note("The people in its life. It talks about them as it would anyone it knows; new ones appear now and then.")
+    OutlinedButton(onClick = { editing = CastMember("", "") }) { Text("Add someone") }
+    cast.forEach { c ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = c }) {
+            Column(Modifier.padding(10.dp)) {
+                Text(c.name + if (c.relation.isNotBlank()) ", ${c.relation}" else "")
+                if (c.traits.isNotBlank()) Note(c.traits)
+                if (c.notes.isNotBlank()) Note(c.notes)
+            }
+        }
+    }
+    editing?.let { c ->
+        FormDialog(if (c.id.isBlank()) "New person" else c.name, listOf(
+            F("Name", c.name), F("Who they are to it", c.relation), F("What they're like", c.traits, 2), F("Notes", c.notes, 2),
+        ), onDismiss = { editing = null }, onDelete = if (c.id.isNotBlank()) ({ life.records.deleteCast(c.id); editing = null }) else null) { v ->
+            if (v[0].isNotBlank()) {
+                life.records.saveCast(c.copy(id = c.id.ifBlank { life.records.newId("c") }, name = v[0], relation = v[1], traits = v[2], notes = v[3]))
+                editing = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoriesTab(app: CompanionApp, version: Long) {
+    val life = app.engine.life
+    val stories = remember(version) { life.records.storylines().sortedWith(compareByDescending<Storyline> { it.active }.thenBy { it.nextStepOn }) }
+    var editing by remember { mutableStateOf<Storyline?>(null) }
+    Note("Threads running through its life, a few at a time. The nightly pass moves one or two on, a step at a time. Big changes to its own life wait for your yes in a later build.")
+    OutlinedButton(onClick = { editing = Storyline("", "", nextStepOn = life.dateOf(app.clock.now()).plusDays(3).toString()) }) { Text("Start one") }
+    stories.forEach { s ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = s }) {
+            Column(Modifier.padding(10.dp)) {
+                Text(s.title + if (!s.active) " (over)" else "")
+                Note("${if (s.who == "self") "its own" else s.who} · ${s.kind} · ${Storyline.STAGES.getOrElse(s.stage) { "" }}" +
+                    if (s.active) " · next step around ${s.nextStepOn}" else "")
+                s.steps.forEach { Note("${it.date}: ${it.text}") }
+                if (s.active) TextButton(onClick = { life.records.saveStory(s.copy(active = false, stage = 4)) }) { Text("End it") }
+            }
+        }
+    }
+    editing?.let { s ->
+        val today = life.dateOf(app.clock.now()).toString()
+        FormDialog(if (s.id.isBlank()) "New storyline" else "Edit storyline", listOf(
+            F("Title", s.title), F("Whose (a person's name, or self)", s.who), F("Kind", s.kind, hint = "work, friend, family, hobby, home, health"),
+            F(if (s.id.isBlank()) "How it starts" else "Add what happened next (optional)", "", 2),
+        ), onDismiss = { editing = null },
+            onDelete = if (s.id.isNotBlank()) ({ life.records.deleteStory(s.id); editing = null }) else null,
+        ) { v ->
+            if (v[0].isNotBlank()) {
+                val steps = if (v[3].isNotBlank()) s.steps + com.companionapp.core.StoryStep(today, s.stage, v[3]) else s.steps
+                life.records.saveStory(s.copy(id = s.id.ifBlank { life.records.newId("s") }, title = v[0], who = v[1].ifBlank { "self" },
+                    kind = v[2].ifBlank { "other" }, steps = steps))
+                editing = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlacesTab(app: CompanionApp, version: Long) {
+    val life = app.engine.life
+    val places = remember(version) { life.records.places().sortedByDescending { it.start } }
+    var editing by remember { mutableStateOf<LocationPeriod?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val today = life.dateOf(app.clock.now())
+    Note("Home is ${app.engine.character().city.ifBlank { "the city in the studio" }}. Add a stretch somewhere else, like a work trip or a month at its parents'. Its routine pauses while it's away.")
+    OutlinedButton(onClick = { error = null; editing = LocationPeriod("", "", today.plusDays(7).toString(), today.plusDays(10).toString()) }) { Text("Add a trip or stay") }
+    places.forEach { p ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { error = null; editing = p }) {
+            Column(Modifier.padding(10.dp)) {
+                Text("${p.place}, ${p.start} to ${p.end}")
+                if (p.reason.isNotBlank()) Note(p.reason)
+            }
+        }
+    }
+    editing?.let { p ->
+        FormDialog(if (p.id.isBlank()) "New stay" else "Edit stay", listOf(
+            F("Place", p.place), F("From", p.start, hint = "2026-12-20"), F("Until (inclusive)", p.end), F("Why", p.reason),
+        ), error = error, onDismiss = { editing = null },
+            onDelete = if (p.id.isNotBlank()) ({ life.records.deletePlace(p.id); life.replanFrom(today); editing = null }) else null,
+        ) { v ->
+            when {
+                v[0].isBlank() -> error = "Where is it going?"
+                !okDate(v[1]) || !okDate(v[2]) -> error = "Dates need to look like 2026-12-20."
+                LocalDate.parse(v[2]).isBefore(LocalDate.parse(v[1])) -> error = "It ends before it starts."
+                else -> {
+                    life.records.savePlace(p.copy(id = p.id.ifBlank { life.records.newId("p") }, place = v[0], start = v[1], end = v[2], reason = v[3]))
+                    life.replanFrom(today)
+                    editing = null
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiaryTab(app: CompanionApp, version: Long) {
+    val life = app.engine.life
+    val entries = remember(version) { life.records.diaryAll().sortedByDescending { it.date } }
+    var editing by remember { mutableStateOf<DiaryEntry?>(null) }
+    Note("Its own notes on each day, written overnight. It draws on the last couple when you ask how things have been. Tap one to correct it.")
+    if (entries.isEmpty()) Note("Nothing yet; the first entry is written the night after its first full day.")
+    entries.forEach { e ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = e }) {
+            Column(Modifier.padding(10.dp)) {
+                Text(e.date, style = MaterialTheme.typography.labelMedium)
+                Text(e.text)
+            }
+        }
+    }
+    editing?.let { e ->
+        FormDialog(e.date, listOf(F("Entry", e.text, 6)), onDismiss = { editing = null }) { v ->
+            if (v[0].isNotBlank()) life.records.saveDiary(e.copy(text = v[0]))
+            editing = null
+        }
+    }
+}
+
+@Composable
+private fun CalendarTab(app: CompanionApp, version: Long, runBusy: (String, suspend () -> String) -> Unit) {
+    val life = app.engine.life
+    val city = app.engine.character().city.trim()
+    val year = life.dateOf(app.clock.now()).year
+    val climates = remember(version) { life.records.climates() }
+    val festivals = remember(version) { life.records.festivals(year).orEmpty() }
+    var editClimate by remember { mutableStateOf<Climate?>(null) }
+    var editFestival by remember { mutableStateOf<Int?>(null) }  // -1 adds
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Section("Weather")
+    Note("Its weather is guessed day by day from a typical year for where it is. Correct any month that looks wrong.")
+    if (city.isNotBlank()) OutlinedButton(onClick = {
+        runBusy("Writing the climate for $city…") { if (life.writeClimate(city)) "Done." else "Couldn't write it this time." }
+    }) { Text(if (life.records.climate(city) == null) "Write the climate for $city" else "Rewrite the climate for $city") }
+    climates.forEach { c ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { error = null; editClimate = c }) {
+            Column(Modifier.padding(10.dp)) {
+                Text(c.place)
+                c.months.forEachIndexed { i, m ->
+                    Note("${java.time.Month.of(i + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault())}: ${m.lowC.toInt()} to ${m.highC.toInt()}°C, " +
+                        "${m.rainDays.toInt()} rainy days, ${m.conditions.joinToString()}")
+                }
+                if (c.note.isNotBlank()) Note(c.note)
+            }
+        }
+    }
+    editClimate?.let { c ->
+        FormDialog(c.place, c.months.mapIndexed { i, m ->
+            F(java.time.Month.of(i + 1).getDisplayName(TextStyle.FULL, Locale.getDefault()),
+                "${m.lowC.toInt()}, ${m.highC.toInt()}, ${m.rainDays.toInt()}, ${m.conditions.joinToString(" ")}",
+                hint = "low, high, rainy days, conditions")
+        } + F("Months when colds go round", c.illnessMonths.joinToString(", ")), error = error, onDismiss = { editClimate = null }) { v ->
+            val months = v.take(12).map { line ->
+                val p = line.split(',').map { it.trim() }
+                val lo = p.getOrNull(0)?.toDoubleOrNull(); val hi = p.getOrNull(1)?.toDoubleOrNull()
+                if (lo == null || hi == null) null
+                else MonthClimate(minOf(lo, hi), maxOf(lo, hi), p.getOrNull(2)?.toDoubleOrNull()?.coerceIn(0.0, 30.0) ?: 3.0,
+                    p.getOrNull(3)?.split(' ')?.filter { it.isNotBlank() }?.ifEmpty { null } ?: listOf("clear"))
+            }
+            if (months.any { it == null }) error = "Each month needs at least a low and a high, like 14, 30, 1, clear hazy."
+            else {
+                life.records.saveClimate(c.copy(months = months.filterNotNull(),
+                    illnessMonths = v[12].split(',', ' ').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..12 }))
+                editClimate = null
+            }
+        }
+    }
+
+    Section("Festivals and holidays, $year")
+    Note("What it would mark or notice where it lives. These come from the model's own knowledge, so check the dates.")
+    Row {
+        if (city.isNotBlank()) OutlinedButton(onClick = {
+            runBusy("Listing festivals for $year…") { if (life.writeFestivals(year)) "Done." else "Couldn't list them this time." }
+        }, modifier = Modifier.padding(end = 8.dp)) { Text(if (festivals.isEmpty()) "List them" else "List again") }
+        OutlinedButton(onClick = { error = null; editFestival = -1 }) { Text("Add one") }
+    }
+    festivals.forEachIndexed { i, f ->
+        Text("${f.date}  ${f.name}" + if (f.note.isNotBlank()) " · ${f.note}" else "",
+            modifier = Modifier.fillMaxWidth().clickable { error = null; editFestival = i }.padding(vertical = 4.dp))
+    }
+    editFestival?.let { i ->
+        val f = if (i >= 0) festivals[i] else Festival("$year-", "")
+        FormDialog(if (i >= 0) f.name else "New date", listOf(F("Date", f.date, hint = "$year-12-25"), F("Name", f.name), F("Note", f.note)),
+            error = error, onDismiss = { editFestival = null },
+            onDelete = if (i >= 0) ({ life.records.saveFestivals(year, festivals.filterIndexed { j, _ -> j != i }); editFestival = null }) else null,
+        ) { v ->
+            if (!okDate(v[0]) || LocalDate.parse(v[0]).year != year || v[1].isBlank()) error = "Needs a date in $year, like $year-12-25, and a name."
+            else {
+                val list = festivals.toMutableList()
+                val nf = Festival(v[0], v[1], v[2])
+                if (i >= 0) list[i] = nf else list += nf
+                life.records.saveFestivals(year, list)
+                editFestival = null
+            }
+        }
+    }
+}

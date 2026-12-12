@@ -50,6 +50,60 @@
       "fallback": "nvidia/nemotron-3.5-embed-1b",
       "maxTokens": 0,
       "temperature": 0.0
+    },
+    "life_setup": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1500,
+      "temperature": 0.7,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "climate": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 900,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "festivals": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1400,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "life_night": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1500,
+      "temperature": 0.8,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "diary": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 350,
+      "temperature": 0.7,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "continuity": {
+      "model": "tencent/hy4-flash",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 120,
+      "temperature": 0.0,
+      "reasoning": {
+        "enabled": false
+      }
     }
   },
   "replyTrialModels": [

@@ -112,8 +112,8 @@ class EngineTest {
         val (e, clock) = engine(client)
         clock.time = at(2)
         val due = e.receiveUserMessage("you up?")
-        assertTrue(due >= at(7, 30), "waits until it wakes")
-        assertTrue(due <= at(8, 15))
+        assertTrue(due >= at(7, 5), "waits until it wakes (its wake time varies a little day to day)")
+        assertTrue(due <= at(8, 35))
     }
 
     @Test fun crisisAnswersAtOnceWithResources() = runTest {
@@ -226,7 +226,9 @@ class EngineTest {
         val out = e.runDueExchange() as ExchangeOutcome.Replied
         assertEquals(Message.KIND_HOLDING, out.messages.single().kind)
         val follow = assertNotNull(out.nextDueAt)
-        assertTrue(follow >= zoneClock.at(LocalDate.of(2026, 12, 14), LocalTime.of(18, 30)))
+        // Its next free moment is lunch, which sits inside the working day.
+        assertTrue(follow >= zoneClock.at(LocalDate.of(2026, 12, 14), LocalTime.of(12, 45)))
+        assertEquals(Availability.FREE, e.liveState(follow).availability)
         clock.time = follow
         val out2 = e.runDueExchange() as ExchangeOutcome.Replied
         assertEquals("ok back. so what happened", out2.messages.single().text)
