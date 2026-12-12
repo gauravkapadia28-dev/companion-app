@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.companionapp.core.Behaviour
+import com.companionapp.core.BehaviourSync
+import com.companionapp.core.GitHubBehaviourSource
 import com.companionapp.core.Clock
 import com.companionapp.core.CompanionEngine
 import com.companionapp.core.DeepSeekWeb
@@ -17,15 +19,20 @@ import com.companionapp.core.lenientJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class CompanionApp : Application() {
     lateinit var store: SqliteStore
     lateinit var vault: KeyVault
     /** The separate DeepSeek key for web search, if you added one. */
     lateinit var webVault: KeyVault
+    /** A read-only GitHub token for pulling behaviour releases from the repo, if you added one. */
+    lateinit var githubVault: KeyVault
+    lateinit var sync: BehaviourSync
     lateinit var previewer: LinkPreviewer
     lateinit var engine: CompanionEngine
     lateinit var router: Router
+    lateinit var client: OpenRouterClient
     lateinit var behaviour: Behaviour
     lateinit var scheduler: ExchangeScheduler
     lateinit var memoryScheduler: MemoryScheduler
@@ -37,8 +44,13 @@ class CompanionApp : Application() {
         instance = this
         store = SqliteStore(this)
         vault = KeyVault(this)
-        behaviour = Behaviour.load { path -> runCatching { assets.open(path).bufferedReader().use { it.readText() } }.getOrNull() }
-        val client = OpenRouterClient({ vault.get() })
+        githubVault = KeyVault(this, "companion-github", "github.")
+        val bundled: (String) -> String? = { path -> runCatching { assets.open(path).bufferedReader().use { it.readText() } }.getOrNull() }
+        sync = BehaviourSync(store, bundled, clock) {
+            if (githubVault.hasKey()) GitHubBehaviourSource({ settings().syncRepo }, { githubVault.get() }) else null
+        }
+        behaviour = runCatching { sync.current() }.getOrElse { Behaviour.load(bundled) }
+        client = OpenRouterClient({ vault.get() })
         router = Router(client, store, { behaviour }, { settings() }, clock)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
         webVault = KeyVault(this, "companion-deepseek", "deepseek.")
@@ -57,6 +69,26 @@ class CompanionApp : Application() {
         engine.dueAt()?.let { scheduler.schedule(it) }
         memoryScheduler.schedule()
         OutreachAlarm.schedule(this)
+        // Look for a newer behaviour release each time the app starts.
+        scope.launch { checkBehaviour() }
+    }
+
+    /** Checks GitHub for a newer behaviour release and switches to it if it passes its checks. */
+    suspend fun checkBehaviour(): String {
+        val line = sync.check()
+        behaviour = sync.current()
+        return line
+    }
+
+    /** After a reply: replies that keep failing soon after a switch put the last good release back. */
+    fun noteReply(ok: Boolean) {
+        if (sync.noteOutcome(ok) != null) behaviour = sync.current()
+    }
+
+    fun rollBackBehaviour(): String {
+        val line = sync.rollBack()
+        behaviour = sync.current()
+        return line
     }
 
     fun settings(): UserSettings = store.get(CompanionEngine.KEY_SETTINGS)

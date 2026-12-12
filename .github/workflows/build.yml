@@ -57,6 +57,19 @@ jobs:
           git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build log ${GITHUB_RUN_NUMBER}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-logs
 
+      - name: Tag the behaviour release
+        if: steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Phones with a GitHub token pick up behaviour-vN releases without a new app; a VERSION already tagged is left alone.
+          TAG="behaviour-v$(tr -d '[:space:]' < behaviour/VERSION)"
+          if gh api "repos/${{ github.repository }}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            echo "${TAG} already exists"
+          else
+            gh api "repos/${{ github.repository }}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}" && echo "Tagged ${TAG}"
+          fi
+
       - name: Publish the app
         if: steps.build.outcome == 'success'
         env:

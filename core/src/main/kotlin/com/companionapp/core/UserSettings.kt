@@ -47,4 +47,10 @@ data class UserSettings(
     val allowBreakup: Boolean = false,
     /** Let the review propose a permanent move to another city. Off by default. */
     val allowMove: Boolean = false,
+    /** Models to take turns on, by job ("compose", "life_night"…). Empty uses the one model set for that job. */
+    val cycleModels: Map<String, List<String>> = emptyMap(),
+    /** Take turns each "day" or on each "call". */
+    val cycleEach: String = "day",
+    /** Repository that behaviour releases come from, as owner/name. */
+    val syncRepo: String = "gauravkapadia28-dev/companion-app",
 )

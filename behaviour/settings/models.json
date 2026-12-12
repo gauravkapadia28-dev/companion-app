@@ -202,6 +202,33 @@
       "reasoning": {
         "enabled": false
       }
+    },
+    "replay_review": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 1200,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "sim_user": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 200,
+      "temperature": 1.0,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "sim_review": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 1800,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
     }
   },
   "replyTrialModels": [

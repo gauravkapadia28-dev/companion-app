@@ -49,10 +49,14 @@ class ExchangeScheduler(private val app: CompanionApp) {
             when (out) {
                 is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)
                 is ExchangeOutcome.Replied -> {
+                    app.noteReply(true)
                     out.nextDueAt?.let { app.scheduler.schedule(it) }
                     deliver(app, out.messages)
                 }
-                is ExchangeOutcome.Failed -> out.nextDueAt?.let { app.scheduler.schedule(it) }
+                is ExchangeOutcome.Failed -> {
+                    if (out.byBehaviour) app.noteReply(false)
+                    out.nextDueAt?.let { app.scheduler.schedule(it) }
+                }
                 ExchangeOutcome.Nothing -> Unit
             }
         }

@@ -41,6 +41,11 @@ interface Store {
     fun record(kind: String, key: String): String?
     /** All records of a kind as (key, json), ordered by key. */
     fun records(kind: String): List<Pair<String, String>>
+
+    /** Empties one part: "messages", "memory" (memories, summaries, what you deleted), "life" (every record) or "costs". */
+    fun wipe(part: String)
+    fun deleteKvPrefix(prefix: String)
+    fun kvKeys(prefix: String): List<String>
 }
 
 class InMemoryStore : Store {
@@ -126,4 +131,14 @@ class InMemoryStore : Store {
     @Synchronized override fun records(kind: String) = life[kind]?.entries?.map { it.key to it.value } ?: emptyList()
 
     @Synchronized fun all(): List<Message> = messages.toList()
+    @Synchronized override fun wipe(part: String) {
+        when (part) {
+            "messages" -> messages.clear()
+            "memory" -> { mems.clear(); sums.clear(); tombs.clear() }
+            "life" -> life.clear()
+            "costs" -> costs.clear()
+        }
+    }
+    @Synchronized override fun deleteKvPrefix(prefix: String) { kv.keys.removeAll { it.startsWith(prefix) } }
+    @Synchronized override fun kvKeys(prefix: String) = kv.keys.filter { it.startsWith(prefix) }.sorted()
 }

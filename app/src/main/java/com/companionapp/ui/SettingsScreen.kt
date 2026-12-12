@@ -33,7 +33,7 @@ import java.util.Locale
 private val stamp = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 
 @Composable
-fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
+fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, onData: () -> Unit = {}, onTesting: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val scope = rememberCoroutineScope()
     var s by remember { mutableStateOf(app.settings()) }
@@ -56,12 +56,27 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
     var compareText by remember { mutableStateOf("") }
     var compare by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var comparing by remember { mutableStateOf(false) }
+    var newGithub by remember { mutableStateOf("") }
+    var syncRepo by remember { mutableStateOf(s.syncRepo) }
+    var showJobs by remember { mutableStateOf(false) }
+    var jobModels by remember { mutableStateOf(s.jobModels) }
+    var cycles by remember { mutableStateOf(s.cycleModels.mapValues { it.value.joinToString(", ") }) }
+    val pinnedReply = s.replyModel ?: defaults.jobs["compose"]?.model.orEmpty()
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings", onBack = onBack) {
             Button(onClick = {
+                // The reply model is pinned: a new one needs a replay of the test conversations first.
+                val wanted = replyModel.trim().ifBlank { defaults.jobs["compose"]?.model.orEmpty() }
+                val tested = wanted == pinnedReply || com.companionapp.core.ReplayRunner(app.engine).runs()
+                    .any { it.model == wanted && app.clock.now() - it.at < 7 * 86_400_000L }
+                if (!tested) replyModel = pinnedReply
                 s = s.copy(
-                    replyModel = replyModel.trim().ifBlank { null },
+                    replyModel = if (tested) replyModel.trim().ifBlank { null } else s.replyModel,
+                    jobModels = jobModels.filterValues { it.isNotBlank() }.mapValues { it.value.trim() },
+                    cycleModels = cycles.mapValues { (_, v) -> v.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() } }
+                        .filterValues { it.size >= 2 },
+                    syncRepo = syncRepo.trim().ifBlank { s.syncRepo },
                     readModel = readModel.trim().ifBlank { null },
                     dailyCapUsd = cap.toDoubleOrNull(),
                     slipOneIn = slip.toDoubleOrNull(),
@@ -76,14 +91,23 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
                 com.companionapp.OutreachAlarm.schedule(app)
                 if (newKey.length > 10) { app.vault.set(newKey); newKey = "" }
                 if (newWebKey.length > 10) { app.webVault.set(newWebKey); newWebKey = "" }
-                saved = "Saved"
+                if (newGithub.length > 10) { app.githubVault.set(newGithub); newGithub = "" }
+                saved = if (tested) "Saved" else "Saved, but the reply model stays $pinnedReply until $wanted passes the test conversations (Testing)."
             }) { Text("Save") }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             saved?.let { Note(it) }
+            Row {
+                OutlinedButton(onClick = onData, modifier = Modifier.padding(end = 8.dp)) { Text("You and your data") }
+                OutlinedButton(onClick = onTesting) { Text("Testing") }
+            }
+            val warnings = remember(version) { app.router.privacyWarnings() }
+            if (warnings.isNotEmpty()) Note("No provider that keeps nothing was left for ${warnings.joinToString(", ")} in the last week, " +
+                "so those calls fell through to the next model. Pick another model for the jobs that use them.")
 
             Section("Reply model")
-            Note("Try both for a while, then keep the voice you like. Every call asks for zero-retention providers only.")
+            Note("Try both for a while, then keep the voice you like. Every call asks for zero-retention providers only. " +
+                "A new reply model only takes over after it passes the test conversations under Testing.")
             Row {
                 trial.forEach { m ->
                     FilterChip(selected = replyModel == m, onClick = { replyModel = m }, label = { Text(m.substringAfter('/')) },
@@ -92,6 +116,24 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
             }
             Field("Reply model (OpenRouter id)", replyModel, { replyModel = it })
             Field("Model that reads your messages", readModel, { readModel = it })
+            OutlinedButton(onClick = { showJobs = !showJobs }) { Text(if (showJobs) "Hide the model for every job" else "Show the model for every job") }
+            if (showJobs) {
+                Note("Leave a box empty to use the behaviour layer's choice. To take turns, list two or more models separated by commas; " +
+                    "each falls back to the job's own models if it fails. The reply model never takes turns.")
+                Row {
+                    listOf("day" to "Turns each day", "call" to "Turns each call").forEach { (v, label) ->
+                        FilterChip(selected = s.cycleEach == v, onClick = { s = s.copy(cycleEach = v) }, label = { Text(label) },
+                            modifier = Modifier.padding(end = 8.dp))
+                    }
+                }
+                defaults.jobs.filterKeys { it != "compose" && it != "read" }.toSortedMap().forEach { (job, cfg) ->
+                    val chain = (listOfNotNull(cfg.model, cfg.fallback) + cfg.fallbacks).joinToString(" → ") { it.substringAfter('/') }
+                    Text(job, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    Note(chain)
+                    Field("Model", jobModels[job].orEmpty(), { v -> jobModels = jobModels + (job to v) })
+                    if (job != "embed") Field("Take turns between", cycles[job].orEmpty(), { v -> cycles = cycles + (job to v) })
+                }
+            }
             OutlinedButton(onClick = {
                 checks = listOf("Checking…")
                 scope.launch {
@@ -241,7 +283,7 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
 
             Section("Spending")
             val spent = remember(version) { app.router.spentToday() }
-            Note("Today: $" + "%.4f".format(spent) + " of a $" + cap + " cap. Background work will slow first as it nears the cap in later builds.")
+            Note("Today: $" + "%.4f".format(spent) + " of a $" + cap + " cap. When it reaches the cap, it stops calling models until midnight.")
             Field("Daily cap in dollars", cap, { cap = it })
             val costs = remember(version) { app.store.recentCosts(40) }
             costs.forEach { c ->
@@ -253,6 +295,28 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
             Section("OpenRouter key")
             Note(if (app.vault.hasKey()) "A key is saved on this phone." else "No key saved.")
             Field("Replace key", newKey, { newKey = it.trim() }, hint = "sk-or-…")
+
+            Section("Behaviour updates")
+            Note("The prompts and settings that shape how it behaves come from the app itself, or from a newer release tagged in the GitHub " +
+                "repo. A release is checked before it's used, and if replies keep failing in the two days after a switch it goes back to the " +
+                "last good one. It looks when the app opens and each night. This needs a read-only GitHub token for the repo; it stays on this phone.")
+            val syncState = remember(version) { app.sync.state() }
+            Note("In use: ${app.sync.describe()}." + (syncState.lastResult.takeIf { it.isNotBlank() }?.let { " Last check" +
+                (syncState.lastCheck?.let { t -> " ${stamp.format(Date(t))}" } ?: "") + ": $it" } ?: ""))
+            if (syncState.bad.isNotEmpty()) Note("Releases it won't use: ${syncState.bad.joinToString(", ")}")
+            Field("Repo (owner/name)", syncRepo, { syncRepo = it })
+            Note(if (app.githubVault.hasKey()) "A GitHub token is saved on this phone." else "No GitHub token yet, so it uses the app's own copy.")
+            Field(if (app.githubVault.hasKey()) "Replace GitHub token" else "GitHub token (read-only)", newGithub, { newGithub = it.trim() },
+                hint = "github_pat_…")
+            var syncing by remember { mutableStateOf<String?>(null) }
+            Row {
+                OutlinedButton(enabled = syncing != "Checking…", onClick = {
+                    syncing = "Checking…"
+                    scope.launch { syncing = app.checkBehaviour() }
+                }, modifier = Modifier.padding(end = 8.dp)) { Text("Check now") }
+                if (syncState.active != null) OutlinedButton(onClick = { syncing = app.rollBackBehaviour() }) { Text("Roll back") }
+            }
+            syncing?.let { Note(it) }
 
             Section("About")
             Note("Behaviour version ${app.behaviour.version}. App build ${com.companionapp.BuildConfig.VERSION_NAME}.")

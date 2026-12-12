@@ -42,7 +42,8 @@ sealed class ExchangeOutcome {
     data class NotYet(val dueAt: Long) : ExchangeOutcome()
     /** [lastDeliverAt] is when its last bubble lands; [nextDueAt] is a follow-up it has planned. */
     data class Replied(val messages: List<Message>, val lastDeliverAt: Long, val nextDueAt: Long?) : ExchangeOutcome()
-    data class Failed(val error: String, val nextDueAt: Long?) : ExchangeOutcome()
+    /** [byBehaviour] is a failure the prompts or settings could cause (not the network, a key or the cap); repeated ones roll a behaviour release back. */
+    data class Failed(val error: String, val nextDueAt: Long?, val byBehaviour: Boolean = false) : ExchangeOutcome()
 }
 
 /**
@@ -147,7 +148,7 @@ class CompanionEngine(
             ExchangeOutcome.Failed(e.message ?: "cap", null)
         } catch (e: Exception) {
             notice("Couldn't get a reply: ${e.message}. Send another message to try again.")
-            ExchangeOutcome.Failed(e.message ?: e.toString(), null)
+            ExchangeOutcome.Failed(e.message ?: e.toString(), null, byBehaviour = e !is java.io.IOException)
         }
     }
 

@@ -215,6 +215,39 @@ class Router(
         return if (override.isNullOrBlank()) base else base.copy(model = override)
     }
 
+    /** The models a call tries, in order: an override alone, else the turn-taking pick, the job's model and its fallbacks. */
+    fun chain(job: String, modelOverride: String? = null): List<String> {
+        if (modelOverride != null) return listOf(modelOverride)
+        val cfg = jobConfig(job)
+        return (listOfNotNull(cyclePick(job), cfg.model, cfg.fallback) + cfg.fallbacks).filter { it.isNotBlank() }.distinct()
+    }
+
+    /** With turn-taking on for [job], the model whose turn it is. */
+    fun cyclePick(job: String): String? {
+        val list = settings().cycleModels[job]?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct().orEmpty()
+        if (list.size < 2) return list.firstOrNull()
+        val n = if (settings().cycleEach == "call") {
+            val k = KEY_CYCLE + job
+            val c = (store.get(k)?.toLongOrNull() ?: -1L) + 1
+            store.put(k, c.toString())
+            c
+        } else clock.startOfToday() / 86_400_000L
+        return list[(n % list.size).toInt()]
+    }
+
+    private fun noPrivateProvider(e: LlmException): Boolean {
+        val b = (e.body ?: e.message ?: "").lowercase()
+        return e.status == 404 && ("no endpoints" in b || "data policy" in b || "zdr" in b)
+    }
+
+    /** Models that recently had no provider left that keeps nothing, so you can pick another. */
+    fun privacyWarnings(withinDays: Int = 7): List<String> {
+        val since = clock.now() - withinDays * 86_400_000L
+        val models = behaviour().models.jobs.values.flatMap { listOfNotNull(it.model, it.fallback) + it.fallbacks } +
+            settings().cycleModels.values.flatten() + listOfNotNull(settings().replyModel, settings().readModel) + settings().jobModels.values
+        return models.distinct().filter { (store.get(KEY_NO_PRIVATE + it)?.toLongOrNull() ?: 0L) >= since }
+    }
+
     fun dailyCap(): Double = settings().dailyCapUsd ?: behaviour().models.dailyCapUsd
     fun spentToday(): Double = store.costSince(clock.startOfToday())
 
@@ -228,14 +261,15 @@ class Router(
         val spent = spentToday()
         val cap = dailyCap()
         if (cap > 0 && spent >= cap) throw CapReachedException(spent, cap)
-        val models = listOfNotNull(modelOverride ?: cfg.model, if (modelOverride == null) cfg.fallback else null).distinct()
+        val models = chain(job, modelOverride)
         var last: Exception? = null
         for (model in models) {
             try {
-                return attempt(job, model, messages, maxTokensOverride ?: cfg.maxTokens, cfg)
+                return attempt(job, model, messages, maxTokensOverride ?: cfg.maxTokens, cfg).also { store.put(KEY_NO_PRIVATE + model, null) }
             } catch (e: LlmException) {
                 last = e
                 if (e.status == 401 || e.status == 402) throw e
+                if (noPrivateProvider(e)) store.put(KEY_NO_PRIVATE + model, clock.now().toString())
             }
         }
         throw last ?: LlmException("No model to call for $job")
@@ -306,5 +340,10 @@ class Router(
             promptTokens = r.promptTokens, completionTokens = r.completionTokens, cachedTokens = r.cachedTokens,
             costUsd = r.costUsd, latencyMs = r.latencyMs, ok = true))
         r
+    }
+
+    companion object {
+        const val KEY_NO_PRIVATE = "router.no_private."
+        const val KEY_CYCLE = "router.cycle."
     }
 }

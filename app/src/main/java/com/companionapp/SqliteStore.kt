@@ -276,6 +276,35 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     override fun get(key: String): String? =
         readableDatabase.rawQuery("SELECT value FROM kv WHERE key = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getString(0) else null }
 
+    override fun wipe(part: String) {
+        val db = writableDatabase
+        when (part) {
+            "messages" -> db.delete("messages", null, null)
+            "memory" -> { db.delete("memories", null, null); db.delete("summaries", null, null); db.delete("tombstones", null, null) }
+            "life" -> db.delete("life", null, null)
+            "costs" -> db.delete("cost_log", null, null)
+        }
+        changed()
+    }
+
+    override fun deleteKvPrefix(prefix: String) {
+        writableDatabase.delete("kv", "key LIKE ? ESCAPE '\\'", arrayOf(likePrefix(prefix)))
+        changed()
+    }
+
+    override fun kvKeys(prefix: String): List<String> =
+        readableDatabase.query("kv", arrayOf("key"), "key LIKE ? ESCAPE '\\'", arrayOf(likePrefix(prefix)), null, null, "key").use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
+
+    private fun likePrefix(p: String) = p.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+    /** Writes a consistent copy of the whole database to [out], for a backup. */
+    fun backupTo(out: java.io.OutputStream) {
+        writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+        java.io.File(readableDatabase.path).inputStream().use { it.copyTo(out) }
+    }
+
     override fun put(key: String, value: String?) {
         if (value == null) writableDatabase.delete("kv", "key = ?", arrayOf(key))
         else writableDatabase.insertWithOnConflict("kv", null, ContentValues().apply { put("key", key); put("value", value) },

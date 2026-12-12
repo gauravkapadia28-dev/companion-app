@@ -67,6 +67,8 @@ class CaptureWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
+        // A newer behaviour release, if there is one, before the night's work.
+        runCatching { app.checkBehaviour() }
         val report = app.engine.memory.nightly()
         app.store.put(LAST_NIGHTLY, "${app.clock.now()}|${report.summaries}|${report.curated}|${report.errors.joinToString("; ")}")
         // Its life comes after memory, so yesterday's diary can use yesterday's summary.

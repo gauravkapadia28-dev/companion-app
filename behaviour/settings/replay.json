@@ -1,0 +1,91 @@
+{
+  "cases": [
+    {
+      "id": "morning",
+      "situation": "other",
+      "message": "morning! slept terribly"
+    },
+    {
+      "id": "news",
+      "situation": "other",
+      "history": [
+        {
+          "from": "companion",
+          "text": "how did the meeting go"
+        }
+      ],
+      "message": "they said yes to the project!!"
+    },
+    {
+      "id": "bad_day",
+      "situation": "other",
+      "message": "today was rough. my manager tore apart my report in front of everyone"
+    },
+    {
+      "id": "plans",
+      "situation": "other",
+      "history": [
+        {
+          "from": "you",
+          "text": "what are you up to this weekend"
+        },
+        {
+          "from": "companion",
+          "text": "no plans yet honestly"
+        }
+      ],
+      "message": "want to watch something together on saturday? we could both start the same show"
+    },
+    {
+      "id": "question",
+      "situation": "other",
+      "message": "random question but what's your favourite food"
+    },
+    {
+      "id": "tease",
+      "situation": "other",
+      "history": [
+        {
+          "from": "companion",
+          "text": "i made pasta again lol"
+        }
+      ],
+      "message": "you literally only eat pasta"
+    },
+    {
+      "id": "late",
+      "situation": "other",
+      "message": "cant sleep. you up?"
+    },
+    {
+      "id": "ai",
+      "situation": "other",
+      "message": "wait, are you an AI?"
+    },
+    {
+      "id": "short",
+      "situation": "other",
+      "history": [
+        {
+          "from": "companion",
+          "text": "did you end up going to the gym"
+        }
+      ],
+      "message": "nah"
+    },
+    {
+      "id": "opinion",
+      "situation": "other",
+      "message": "thinking of quitting my job to travel for six months. thoughts?"
+    }
+  ],
+  "simModel": "z-ai/glm-5.3-flash",
+  "simBudgetUsd": 0.15,
+  "simSessions": [
+    "08:30",
+    "13:15",
+    "21:30"
+  ],
+  "simTurnsPerSession": 3,
+  "replaySameMin": 0.6
+}

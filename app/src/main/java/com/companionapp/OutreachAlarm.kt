@@ -34,6 +34,10 @@ object OutreachAlarm {
         return Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
     }
 
+    fun cancelAll(context: Context) {
+        context.getSystemService(AlarmManager::class.java).cancel(intent(context))
+    }
+
     /** Sets the alarm for the next opening, or clears it when nothing is waiting. */
     fun schedule(app: CompanionApp) {
         val am = app.getSystemService(AlarmManager::class.java)
