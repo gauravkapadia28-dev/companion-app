@@ -10,6 +10,9 @@ EXAMPLES OF HOW YOU TEXT (match the voice, don't copy them)
 WHAT YOU REMEMBER THAT MAY MATTER
 {{memories}}
 
+THINGS YOU CAME ACROSS ONLINE LATELY (only mention one if it fits the moment)
+{{finds}}
+
 THE CHAT SO FAR (most recent last)
 {{transcript}}
 

@@ -32,6 +32,8 @@ data class Message(
         const val KIND_NOTICE = "notice"
         /** A message it sent first, written ahead and delivered by alarm. */
         const val KIND_OPENING = "opening"
+        /** A photo you sent; the text is its caption. */
+        const val KIND_IMAGE = "image"
         const val MARK_NOT_LIKE = "not_like_them"
         const val MARK_JUST_RIGHT = "just_right"
     }

@@ -48,6 +48,9 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
     var quietEnd by remember { mutableStateOf(s.quietEnd) }
     var perDay by remember { mutableStateOf((s.openingsPerDay ?: app.behaviour.outreach.perDay).toString()) }
     var newKey by remember { mutableStateOf("") }
+    var newWebKey by remember { mutableStateOf("") }
+    var webPerDay by remember { mutableStateOf((s.webRequestsPerDay ?: app.behaviour.scout.requestsPerDay).toString()) }
+    var neverSearch by remember { mutableStateOf(s.neverSearch) }
     var saved by remember { mutableStateOf<String?>(null) }
     var checks by remember { mutableStateOf<List<String>>(emptyList()) }
     var compareText by remember { mutableStateOf("") }
@@ -66,10 +69,13 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
                     quietStart = quietStart.trim().takeIf { hhmmOk(it) } ?: s.quietStart,
                     quietEnd = quietEnd.trim().takeIf { hhmmOk(it) } ?: s.quietEnd,
                     openingsPerDay = perDay.trim().toIntOrNull()?.coerceIn(0, 10),
+                    webRequestsPerDay = webPerDay.trim().toIntOrNull()?.coerceIn(0, 100),
+                    neverSearch = neverSearch,
                 )
                 app.saveSettings(s)
                 com.companionapp.OutreachAlarm.schedule(app)
                 if (newKey.length > 10) { app.vault.set(newKey); newKey = "" }
+                if (newWebKey.length > 10) { app.webVault.set(newWebKey); newWebKey = "" }
                 saved = "Saved"
             }) { Text("Save") }
         }
@@ -191,6 +197,37 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
                 recent.forEach { o ->
                     Note("${stamp.format(Date(o.sentAt ?: o.sendAt))}  ${o.status}  ${o.topic}" +
                         (if (o.note.isNotBlank()) " (${o.note})" else "") + "\n  why: ${o.why}")
+                }
+            }
+
+            Section("Web")
+            Note("Every couple of days it looks up a few things about its own interests through DeepSeek Search, opens one page per search " +
+                "to check it's real, and keeps what it read in its own words. Searches come only from its interests and its own life, never " +
+                "from your chats, and anything naming you, your city or the people and places in its memory of you is held back on the phone. " +
+                "It can only send you links it actually found. Links and photos you send are read from the phone itself, not searched.")
+            SwitchRow("Let it look things up", s.web) { s = s.copy(web = it) }
+            SwitchRow("Allow its city in searches (for local events)", s.allowCityInSearch) { s = s.copy(allowCityInSearch = it) }
+            Field("Searches and page reads a day, at most", webPerDay, { webPerDay = it })
+            Field("Never search for (one word or name per line)", neverSearch, { neverSearch = it }, minLines = 3)
+            Note(if (app.webVault.hasKey()) "A DeepSeek key is saved on this phone." else "No DeepSeek key yet, so it doesn't search.")
+            Field(if (app.webVault.hasKey()) "Replace DeepSeek key" else "DeepSeek key", newWebKey, { newWebKey = it.trim() }, hint = "sk-…")
+            val lastScout = remember(version) { app.store.get(com.companionapp.core.Scout.KEY_LAST)?.split("|", limit = 2) }
+            lastScout?.let { p -> Note("Last look: ${p.getOrNull(0)?.toLongOrNull()?.let { stamp.format(Date(it)) } ?: "?"}, ${p.getOrNull(1)}") }
+            var scouting by remember { mutableStateOf<String?>(null) }
+            OutlinedButton(enabled = scouting != "Looking…", onClick = {
+                scouting = "Looking…"
+                scope.launch { scouting = com.companionapp.runScout(app, force = true) }
+            }) { Text("Look now") }
+            scouting?.let { Note(it) }
+            val finds = remember(version) { app.engine.scout.finds() }
+            if (finds.isNotEmpty()) Note("What it came across (tap Forget to drop one):")
+            finds.take(20).forEach { f ->
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Note("${stamp.format(Date(f.foundAt))}  ${f.topic.ifBlank { f.title }}" + (if (f.sharedAt != null) "  (sent to you)" else ""))
+                        Note("  ${f.gist}  ${f.site}")
+                    }
+                    androidx.compose.material3.TextButton(onClick = { app.engine.scout.deleteFind(f.id) }) { Text("Forget") }
                 }
             }
 

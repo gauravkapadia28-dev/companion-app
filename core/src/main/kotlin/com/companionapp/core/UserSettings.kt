@@ -31,4 +31,12 @@ data class UserSettings(
     val quietEnd: String = "08:00",
     /** At most this many first messages a day; null uses the behaviour layer's number (3). */
     val openingsPerDay: Int? = null,
+    /** Let it look things up on the web about its own interests (needs a DeepSeek key). */
+    val web: Boolean = true,
+    /** Web searches and page reads a day; null uses the behaviour layer's number (12). */
+    val webRequestsPerDay: Int? = null,
+    /** Words and names it must never put in a search, one per line. */
+    val neverSearch: String = "",
+    /** Let its searches name its city (for local events). Off by default. */
+    val allowCityInSearch: Boolean = false,
 )

@@ -122,6 +122,41 @@
       "reasoning": {
         "enabled": false
       }
+    },
+    "scout_queries": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 300,
+      "temperature": 0.8,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "scout_digest": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 900,
+      "temperature": 0.4,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "festival_check": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 900,
+      "temperature": 0.1,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "vision": {
+      "model": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 250,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
     }
   },
   "replyTrialModels": [

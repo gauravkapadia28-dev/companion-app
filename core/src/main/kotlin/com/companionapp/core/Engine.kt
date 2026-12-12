@@ -65,7 +65,17 @@ class CompanionEngine(
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
     val outreach by lazy { Outreach(this, rnd) }
+
+    /** The web search it uses for its own interests; set by the app once there is a key. */
+    var web: () -> WebSearch? = { null }
+    val scout by lazy { Scout(this) { web() } }
+    /** Reads a photo you sent from the phone's storage, by the path stored with the message. Set by the app. */
+    var imageBytes: (String) -> ByteArray? = { null }
+    /** Looks at a link you sent, straight from the phone (no model, no search). Set by the app. */
+    var linkPreview: suspend (String) -> LinkPreview? = { null }
     private val mutex = Mutex()
+
+    init { memory.shown = { shownText(it) } }
 
     // ---- character ----
 
@@ -95,10 +105,22 @@ class CompanionEngine(
     // ---- incoming ----
 
     /** Stores your message and returns when it will notice it. Interrupts any bubbles not yet sent. */
-    fun receiveUserMessage(text: String): Long {
-        val now = clock.now()
+    fun receiveUserMessage(text: String): Long = receive(Message(role = Role.USER, text = text.trim(), createdAt = clock.now()))
+
+    /** Stores a photo you sent (already saved on the phone at [path]) with an optional caption. */
+    fun receiveUserImage(path: String, caption: String = ""): Long {
+        val m = Message(role = Role.USER, text = caption.trim(), createdAt = clock.now(), kind = Message.KIND_IMAGE)
+        return receive(m) { id -> store.put(KEY_IMAGE_PATH + id, path) }
+    }
+
+    fun imagePath(messageId: Long): String? = store.get(KEY_IMAGE_PATH + messageId)
+    fun imageDescription(messageId: Long): String? = store.get(KEY_IMAGE_DESC + messageId)
+
+    private fun receive(m: Message, after: (Long) -> Unit = {}): Long {
+        val now = m.createdAt
+        val text = m.text
         store.deleteUndelivered(now)
-        store.addMessage(Message(role = Role.USER, text = text.trim(), createdAt = now))
+        after(store.addMessage(m))
         val crisis = guardrails.crisisByRule(text)
         val computed = when {
             crisis || !settings().pacing -> now
@@ -144,6 +166,7 @@ class CompanionEngine(
         val history = store.recentMessages(60)
             .filter { it.visibleAt(noticeAt) && it.kind != Message.KIND_NOTICE && it.id !in incoming.map { m -> m.id } }
 
+        understand(card, incoming)
         val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt)
         val crisis = read.crisis || incoming.any { guardrails.crisisByRule(it.text) }
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
@@ -183,7 +206,7 @@ class CompanionEngine(
         val raisingFriction = !crisis && !aiQuestion && life.frictionToRaise(noticeAt) != null
 
         val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.first().id
-        val query = listOf(read.query, read.topics.joinToString(" "), incoming.joinToString(" ") { it.text })
+        val query = listOf(read.query, read.topics.joinToString(" "), incoming.joinToString(" ") { shownText(it) })
             .filter { it.isNotBlank() }.joinToString(". ")
         val recalled = if (crisis) emptyList() else try {
             memory.recallFor(query, windowStart)
@@ -217,6 +240,8 @@ class CompanionEngine(
             bubbles.none { b -> crisisNumbers().any { it in b } }) {
             bubbles = bubbles + behaviour().guardrails.crisisResources
         }
+
+        bubbles = scout.guardLinks(bubbles, noticeAt)
 
         var correction: String? = null
         if (!crisis && !aiQuestion && composed.move == "reply") {
@@ -283,6 +308,51 @@ class CompanionEngine(
         return out
     }
 
+    // ---- photos and links you send ----
+
+    /** A message as the model sees it: a photo becomes its description, a link gets what the page says it is. */
+    fun shownText(m: Message): String {
+        if (m.role != Role.USER) return m.text
+        val links = store.get(KEY_LINK_DESC + m.id)?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""
+        return if (m.kind == Message.KIND_IMAGE) {
+            val desc = imageDescription(m.id)?.takeIf { it.isNotBlank() } ?: "a photo you couldn't open"
+            "(sent a photo: $desc)" + (if (m.text.isNotBlank()) " ${m.text}" else "") + links
+        } else m.text + links
+    }
+
+    /** Looks at the photos once (one model call each, cached) and the links (straight from the phone, cached). */
+    suspend fun understand(card: CharacterCard, incoming: List<Message>) {
+        for (m in incoming) {
+            if (m.kind == Message.KIND_IMAGE && imageDescription(m.id) == null) {
+                val desc = try { describeImage(card, m) } catch (e: CapReachedException) { throw e } catch (_: Exception) { null }
+                if (desc != null) store.put(KEY_IMAGE_DESC + m.id, desc)
+            }
+            val urls = LinkPreviewer.urlsIn(m.text)
+            if (urls.isNotEmpty() && store.get(KEY_LINK_DESC + m.id) == null) {
+                val parts = urls.take(3).map { u ->
+                    val p = runCatching { linkPreview(u) }.getOrNull()
+                    when {
+                        p == null || !p.ok -> "(link to ${LinkPreviewer.host(u)}; you couldn't open it)"
+                        p.isImage -> "(link to a picture on ${p.site.ifBlank { LinkPreviewer.host(u) }})"
+                        else -> "(link: ${p.title.ifBlank { LinkPreviewer.host(u) }}" +
+                            (p.description.takeIf { it.isNotBlank() }?.let { " - ${it.take(200)}" } ?: "") + ")"
+                    }
+                }
+                store.put(KEY_LINK_DESC + m.id, parts.joinToString(" "))
+            }
+        }
+    }
+
+    private suspend fun describeImage(card: CharacterCard, m: Message): String? {
+        val path = imagePath(m.id) ?: return null
+        val bytes = imageBytes(path) ?: return null
+        val url = "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(bytes)
+        val sys = fill(behaviour().prompt("vision_system"), mapOf("name" to name(card), "user" to userName(card)))
+        val ask = "${userName(card)} sent this photo" + (if (m.text.isNotBlank()) " with the words: ${m.text}" else ".")
+        val r = router.call("vision", listOf(ChatMessage("system", sys), ChatMessage("user", ask, imageDataUrl = url)))
+        return r.text.trim().removeSurrounding("\"").take(500).ifBlank { null }
+    }
+
     // ---- model calls ----
 
     private suspend fun readMessage(card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>, at: Long): ReadResult {
@@ -293,7 +363,7 @@ class CompanionEngine(
             appendLine(transcript(card, history).ifBlank { "(nothing yet)" })
             appendLine()
             appendLine("New from ${userName(card)}:")
-            incoming.forEach { appendLine(it.text) }
+            incoming.forEach { appendLine(shownText(it)) }
         }
         return try {
             val r = router.call("read", listOf(ChatMessage("system", system), ChatMessage("user", user)))
@@ -355,7 +425,8 @@ class CompanionEngine(
             "memories" to memories,
             "transcript" to transcript(card, history.takeLast(18)).ifBlank { "(this is the start of your chat)" },
             "plural" to if (incoming.size > 1) "S" else "",
-            "incoming" to incoming.joinToString("\n") { it.text },
+            "incoming" to incoming.joinToString("\n") { shownText(it) },
+            "finds" to runCatching { scout.promptLines(now) }.getOrDefault("").ifBlank { "(nothing in particular)" },
             "read_note" to readNote(read),
             "avoid" to if (avoid.isEmpty()) "" else "\nAvoid for now (you've used these a lot lately): ${avoid.joinToString(", ")}.",
             "extra" to extra,
@@ -499,7 +570,7 @@ class CompanionEngine(
             val at = if (m.role == Role.USER) m.createdAt else m.deliverAt
             val stamp = if (at - lastAt > 30 * 60_000L) "[${formatTime(at)}] " else ""
             lastAt = at
-            val text = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else m.text
+            val text = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else shownText(m)
             "$stamp$who: $text"
         }
     }
@@ -528,5 +599,8 @@ class CompanionEngine(
         const val KEY_HELD = "exchange.held"
         const val KEY_SETTINGS = "settings"
         const val KEY_LAST_CONTINUITY = "life.last_continuity"
+        const val KEY_IMAGE_PATH = "image.path."
+        const val KEY_IMAGE_DESC = "image.desc."
+        const val KEY_LINK_DESC = "link.desc."
     }
 }

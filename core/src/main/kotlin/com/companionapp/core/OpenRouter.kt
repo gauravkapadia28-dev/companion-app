@@ -23,7 +23,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class ChatMessage(val role: String, val content: String)
+/** One message to the model. [imageDataUrl] adds a picture (a data: URL) for models that read images. */
+data class ChatMessage(val role: String, val content: String, val imageDataUrl: String? = null)
 
 data class LlmResult(
     val text: String,
@@ -67,7 +68,14 @@ open class OpenRouterClient(
         val body = buildJsonObject {
             put("model", model)
             put("messages", buildJsonArray {
-                for (m in messages) add(buildJsonObject { put("role", m.role); put("content", m.content) })
+                for (m in messages) add(buildJsonObject {
+                    put("role", m.role)
+                    if (m.imageDataUrl == null) put("content", m.content)
+                    else put("content", buildJsonArray {
+                        add(buildJsonObject { put("type", "text"); put("text", m.content) })
+                        add(buildJsonObject { put("type", "image_url"); put("image_url", buildJsonObject { put("url", m.imageDataUrl) }) })
+                    })
+                })
             })
             put("max_tokens", maxTokens)
             put("temperature", temperature)

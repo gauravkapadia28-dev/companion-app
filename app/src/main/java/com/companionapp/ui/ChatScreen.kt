@@ -4,7 +4,21 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import com.companionapp.Images
+import com.companionapp.core.LinkPreview
+import com.companionapp.core.LinkPreviewer
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -84,6 +98,20 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     }
     val lastUserId = visible.lastOrNull { it.role == Role.USER }?.id
     var draft by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var photoError by remember { mutableStateOf<String?>(null) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { Images.save(app, uri) }
+                .onSuccess { path ->
+                    val due = app.engine.receiveUserImage(path, draft)
+                    draft = ""
+                    app.scheduler.schedule(due)
+                    photoError = null
+                }
+                .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
+        }
+    }
     var marking by remember { mutableStateOf<Message?>(null) }
 
     Column(Modifier.fillMaxSize()) {
@@ -117,7 +145,7 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             if (typing) item(key = "typing") { TypingBubble() }
             items(visible.reversed(), key = { it.id }) { m ->
                 Column {
-                    Bubble(m, onLongPress = { if (m.role == Role.COMPANION) marking = m })
+                    Bubble(app, m, onLongPress = { if (m.role == Role.COMPANION) marking = m })
                     if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                         Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -126,7 +154,11 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 }
             }
         }
+        photoError?.let { Note(it) }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                Text("Photo")
+            }
             OutlinedTextField(
                 value = draft, onValueChange = { draft = it },
                 placeholder = { Text("Message") },
@@ -179,7 +211,7 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: Message, onLongPress: () -> Unit) {
+private fun Bubble(app: CompanionApp, m: Message, onLongPress: () -> Unit) {
     if (m.role == Role.SYSTEM) {
         Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
@@ -198,11 +230,23 @@ private fun Bubble(m: Message, onLongPress: () -> Unit) {
                 .then(if (reaction) Modifier else Modifier.background(if (mine) colors.primary else colors.surfaceVariant, shape))
                 .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
         ) {
-            Text(
-                m.text,
-                color = if (mine) colors.onPrimary else colors.onSurfaceVariant,
-                fontSize = if (reaction) 28.sp else 16.sp,
-            )
+            Column {
+                if (m.kind == Message.KIND_IMAGE) {
+                    val path = remember(m.id) { app.engine.imagePath(m.id) }
+                    val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = path?.let { Images.local(it) } }
+                    bmp?.let {
+                        Image(it.asImageBitmap(), contentDescription = "Your photo", contentScale = ContentScale.Fit,
+                            modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
+                    } ?: Text("(photo)", color = if (mine) colors.onPrimary else colors.onSurfaceVariant)
+                }
+                if (m.text.isNotBlank() || m.kind != Message.KIND_IMAGE) Text(
+                    m.text,
+                    color = if (mine) colors.onPrimary else colors.onSurfaceVariant,
+                    fontSize = if (reaction) 28.sp else 16.sp,
+                )
+                val url = remember(m.id) { if (reaction) null else LinkPreviewer.urlsIn(m.text).firstOrNull() }
+                if (url != null) LinkCard(app, url, mine)
+            }
         }
         if (m.mark != null) {
             Text(if (m.mark == Message.MARK_JUST_RIGHT) "✓" else "✗",
@@ -221,5 +265,31 @@ private fun TypingBubble() {
             modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+    }
+}
+
+/** A small preview under a bubble with a link: the site's own title and picture, fetched from the phone. */
+@Composable
+private fun LinkCard(app: CompanionApp, url: String, mine: Boolean) {
+    val preview by produceState<LinkPreview?>(app.previewer.cached(url), url) {
+        if (value == null) value = runCatching { app.previewer.preview(url) }.getOrNull()
+    }
+    val p = preview ?: return
+    if (!p.ok) return
+    val uri = LocalUriHandler.current
+    val colors = MaterialTheme.colorScheme
+    val imageUrl = if (p.isImage) p.url else p.image
+    val bmp by produceState<android.graphics.Bitmap?>(null, imageUrl) { value = imageUrl?.let { Images.remote(it) } }
+    Column(Modifier.padding(top = 6.dp).widthIn(max = 276.dp)
+        .background(if (mine) colors.primaryContainer else colors.surface, RoundedCornerShape(10.dp))
+        .clickable { runCatching { uri.openUri(p.url) } }.padding(8.dp)) {
+        bmp?.let {
+            Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp).clip(RoundedCornerShape(8.dp)))
+        }
+        if (!p.isImage && p.title.isNotBlank()) Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+            color = if (mine) colors.onPrimaryContainer else colors.onSurface)
+        Text(p.site.ifBlank { LinkPreviewer.host(p.url) }, style = MaterialTheme.typography.labelSmall,
+            color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant)
     }
 }

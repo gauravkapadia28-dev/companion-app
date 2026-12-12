@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SetupScreen(app: CompanionApp, onDone: () -> Unit) {
     var key by remember { mutableStateOf("") }
+    var webKey by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -29,10 +30,13 @@ fun SetupScreen(app: CompanionApp, onDone: () -> Unit) {
         Text("Set up", style = MaterialTheme.typography.headlineSmall)
         Note("Paste your OpenRouter key. It stays on this phone, encrypted, and is only sent to OpenRouter. Every call asks for providers that keep no copy of your messages.")
         Field("OpenRouter key", key, { key = it.trim() }, hint = "sk-or-…")
+        Note("Optional: a DeepSeek key lets it look up its own interests on the web through DeepSeek Search (about $0.75 per 1,000 lookups). You can add it later in Settings.")
+        Field("DeepSeek key (optional)", webKey, { webKey = it.trim() }, hint = "sk-…")
         Button(enabled = key.length > 10 && !busy, onClick = {
             busy = true
             status = "Checking the key…"
             app.vault.set(key)
+            if (webKey.length > 10) app.webVault.set(webKey)
             scope.launch {
                 val model = app.router.jobConfig("compose").model
                 val r = app.router.ping(model)

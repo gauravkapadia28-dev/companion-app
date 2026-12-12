@@ -9,6 +9,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.companionapp.core.LifeEngine
+import com.companionapp.core.Scout
 import java.util.concurrent.TimeUnit
 
 /**
@@ -70,7 +71,9 @@ class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         app.store.put(LAST_NIGHTLY, "${app.clock.now()}|${report.summaries}|${report.curated}|${report.errors.joinToString("; ")}")
         // Its life comes after memory, so yesterday's diary can use yesterday's summary.
         runLife(app)
-        // Then what it might text you first today, with its day in view.
+        // Then a look around the web for its own interests, every couple of days.
+        runScout(app)
+        // Then what it might text you first today, with its day and its finds in view.
         runOutreachPlan(app, midday = false)
         app.memoryScheduler.schedule()
         return Result.success()
@@ -84,6 +87,23 @@ suspend fun runLife(app: CompanionApp) {
     val r = runCatching { app.engine.life.nightly() }
     app.store.put(LifeEngine.KEY_LAST, "${app.clock.now()}|${r.getOrNull()?.steps?.joinToString("; ").orEmpty()}|" +
         (r.exceptionOrNull()?.message ?: r.getOrNull()?.errors?.joinToString("; ").orEmpty()))
+}
+
+/** Lets it look up its own interests (only when due, unless [force]), and checks this year's festival dates once. */
+suspend fun runScout(app: CompanionApp, force: Boolean = false): String {
+    val scout = app.engine.scout
+    if (!scout.available()) return "Web is off, or there's no DeepSeek key yet."
+    if (!force && !scout.due()) return "Not due yet."
+    val r = runCatching { scout.run() }
+    val year = app.engine.life.dateOf(app.clock.now()).year
+    val fest = runCatching { scout.checkFestivals(year) }.getOrNull()
+    val line = r.fold(
+        { "searched ${it.searched}, opened ${it.fetched}, kept ${it.kept}" +
+            (if (it.blocked.isNotEmpty()) "; held back ${it.blocked.joinToString(", ")}" else "") },
+        { "failed: ${it.message}" },
+    ) + (fest?.takeIf { it != "already checked" }?.let { "; festival dates: $it" } ?: "")
+    app.store.put(Scout.KEY_LAST, "${app.clock.now()}|$line")
+    return line
 }
 
 class LifeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

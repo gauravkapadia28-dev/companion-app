@@ -72,6 +72,9 @@ class MemoryKeeper(
         return maxOf(due, wait)
     }
 
+    /** How a message reads to the model: the engine turns a photo into its description and adds what a link is. */
+    var shown: (Message) -> String = { it.text }
+
     private fun time(m: Message) = if (m.role == Role.COMPANION) m.deliverAt else m.createdAt
 
     /** Messages it may learn from: delivered, not notices, and nothing from a crisis exchange. */
@@ -543,7 +546,7 @@ class MemoryKeeper(
             val day = dayLabel(at)
             val head = if (day != lastDay) { lastDay = day; "-- $day --\n" } else ""
             val who = if (m.role == Role.USER) user else name
-            val t = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else m.text
+            val t = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else shown(m)
             head + (if (ids) "[#${m.id}] " else "") + "${clock.zoned(at).format(HM)} $who: $t"
         }
     }

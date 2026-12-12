@@ -8,6 +8,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.companionapp.core.Behaviour
 import com.companionapp.core.Clock
 import com.companionapp.core.CompanionEngine
+import com.companionapp.core.DeepSeekWeb
+import com.companionapp.core.LinkPreviewer
 import com.companionapp.core.OpenRouterClient
 import com.companionapp.core.Router
 import com.companionapp.core.UserSettings
@@ -19,6 +21,9 @@ import kotlinx.coroutines.Dispatchers
 class CompanionApp : Application() {
     lateinit var store: SqliteStore
     lateinit var vault: KeyVault
+    /** The separate DeepSeek key for web search, if you added one. */
+    lateinit var webVault: KeyVault
+    lateinit var previewer: LinkPreviewer
     lateinit var engine: CompanionEngine
     lateinit var router: Router
     lateinit var behaviour: Behaviour
@@ -36,6 +41,12 @@ class CompanionApp : Application() {
         val client = OpenRouterClient({ vault.get() })
         router = Router(client, store, { behaviour }, { settings() }, clock)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
+        webVault = KeyVault(this, "companion-deepseek", "deepseek.")
+        val web = DeepSeekWeb({ webVault.get() })
+        engine.web = { if (webVault.hasKey()) web else null }
+        previewer = LinkPreviewer(store, clock)
+        engine.linkPreview = { url -> previewer.preview(url) }
+        engine.imageBytes = { path -> Images.read(this, path) }
         scheduler = ExchangeScheduler(this)
         memoryScheduler = MemoryScheduler(this)
         val nm = getSystemService(NotificationManager::class.java)

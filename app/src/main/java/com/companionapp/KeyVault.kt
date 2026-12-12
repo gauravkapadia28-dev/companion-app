@@ -10,10 +10,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Keeps your OpenRouter key on the phone only, encrypted with a key held by Android's keystore. */
-class KeyVault(context: Context) {
+/** Keeps an API key on the phone only, encrypted with a key held by Android's keystore. */
+class KeyVault(context: Context, private val alias: String = "companion-openrouter", private val prefix: String = "") {
     private val prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
-    private val alias = "companion-openrouter"
 
     @Volatile private var cached: String? = null
 
@@ -32,7 +31,7 @@ class KeyVault(context: Context) {
 
     fun set(apiKey: String?) {
         if (apiKey.isNullOrBlank()) {
-            prefs.edit().remove("key").remove("iv").apply()
+            prefs.edit().remove("${prefix}key").remove("${prefix}iv").apply()
             cached = null
             return
         }
@@ -40,16 +39,16 @@ class KeyVault(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val enc = cipher.doFinal(apiKey.trim().toByteArray())
         prefs.edit()
-            .putString("key", Base64.encodeToString(enc, Base64.NO_WRAP))
-            .putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString("${prefix}key", Base64.encodeToString(enc, Base64.NO_WRAP))
+            .putString("${prefix}iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             .apply()
         cached = apiKey.trim()
     }
 
     fun get(): String? {
         cached?.let { return it }
-        val enc = prefs.getString("key", null) ?: return null
-        val iv = prefs.getString("iv", null) ?: return null
+        val enc = prefs.getString("${prefix}key", null) ?: return null
+        val iv = prefs.getString("${prefix}iv", null) ?: return null
         return runCatching {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))

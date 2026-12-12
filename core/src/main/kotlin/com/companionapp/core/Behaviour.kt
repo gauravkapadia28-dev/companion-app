@@ -116,6 +116,7 @@ class Behaviour(
     val memory: MemoryConfig = MemoryConfig(),
     val life: LifeConfig = LifeConfig(),
     val outreach: OutreachConfig = OutreachConfig(),
+    val scout: ScoutConfig = ScoutConfig(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -123,7 +124,8 @@ class Behaviour(
         val PROMPTS = listOf("read_system", "compose_system", "compose_situation", "crisis", "honesty_retry",
             "capture_system", "curate_system", "summary_system",
             "life_setup_system", "climate_system", "festivals_system", "diary_system", "life_night_system", "continuity_system",
-            "outreach_plan_system", "outreach_write")
+            "outreach_plan_system", "outreach_write",
+            "scout_queries_system", "scout_digest_system", "festival_check_system", "vision_system")
 
         /** [read] returns a file's text by its path inside the behaviour folder, or null. */
         fun load(read: (String) -> String?): Behaviour {
@@ -140,6 +142,7 @@ class Behaviour(
                 memory = parse("settings/memory.json", MemoryConfig.serializer(), MemoryConfig()),
                 life = parse("settings/life.json", LifeConfig.serializer(), LifeConfig()),
                 outreach = parse("settings/outreach.json", OutreachConfig.serializer(), OutreachConfig()),
+                scout = parse("settings/scout.json", ScoutConfig.serializer(), ScoutConfig()),
             )
         }
     }

@@ -263,6 +263,9 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             appendLine("$name'S DAY")
             appendLine(runCatching { life.context(max(now, clock.at(d, LocalTime.of(7, 0)))) }.getOrDefault("(no plan)"))
             appendLine()
+            appendLine("THINGS $name CAME ACROSS ONLINE")
+            appendLine(runCatching { engine.scout.promptLines(now) }.getOrDefault("").ifBlank { "(nothing)" })
+            appendLine()
             appendLine("OPEN THREADS (things said that may need coming back to)")
             appendLine(open.joinToString("\n") { "- ${it.id}: ${it.topic}" + (it.followUpOn?.let { f -> " (follow up on $f)" } ?: "") }
                 .ifBlank { "(none)" })
@@ -402,6 +405,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             "samples" to engine.samplesFor(card, "banter"),
             "transcript" to recentLines(now).ifBlank { "(no messages yet)" },
             "openings" to list,
+            "finds" to runCatching { engine.scout.promptLines(now) }.getOrDefault("").ifBlank { "(none)" },
         ))
         val job = "outreach_write"
         val text = engine.router.call(job, listOf(ChatMessage("system", sys), ChatMessage("user", user)),
@@ -479,7 +483,8 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         return null
     }
 
-    private fun send(o: Opening, now: Long, background: Boolean): List<Message> {
+    private fun send(opening: Opening, now: Long, background: Boolean): List<Message> {
+        val o = opening.copy(bubbles = engine.scout.guardLinks(opening.bubbles, now))
         val exchangeId = now
         store.put("$KEY_WHY$exchangeId", o.why)
         var t = now
