@@ -146,7 +146,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         put("source_ids", idsText(sourceIds)); put("source", source)
         put("pinned", if (pinned) 1 else 0); put("never_forget", if (neverForget) 1 else 0); put("protected", if (protected) 1 else 0)
         put("derived_from", idsText(derivedFrom))
-        if (embedding != null) put("embedding", Vectors.toBytes(embedding)) else putNull("embedding")
+        val e = embedding; if (e != null) put("embedding", Vectors.toBytes(e)) else putNull("embedding")
         put("embed_model", embedModel)
     }
 
@@ -159,7 +159,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     private fun Summary.values() = ContentValues().apply {
         put("period", period); put("start", start); put("end", end); put("text", text); put("created_at", createdAt)
         put("needs_rewrite", if (needsRewrite) 1 else 0)
-        if (embedding != null) put("embedding", Vectors.toBytes(embedding)) else putNull("embedding")
+        val e = embedding; if (e != null) put("embedding", Vectors.toBytes(e)) else putNull("embedding")
         put("embed_model", embedModel)
     }
 
@@ -313,7 +313,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
 
     override fun addTombstone(t: Tombstone): Long = writableDatabase.insertOrThrow("tombstones", null, ContentValues().apply {
         put("text", t.text); put("about", t.about); put("deleted_at", t.deletedAt)
-        if (t.embedding != null) put("embedding", Vectors.toBytes(t.embedding)) else putNull("embedding")
+        val e = t.embedding; if (e != null) put("embedding", Vectors.toBytes(e)) else putNull("embedding")
         put("embed_model", t.embedModel)
     }).also { changed() }
 
