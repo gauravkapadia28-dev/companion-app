@@ -5,17 +5,61 @@
       "fallback": "z-ai/glm-5.3-flash",
       "maxTokens": 350,
       "temperature": 0.2,
-      "reasoning": {"enabled": false}
+      "reasoning": {
+        "enabled": false
+      }
     },
     "compose": {
       "model": "z-ai/glm-5.3-flash",
       "fallback": "deepseek/deepseek-v4.1-flash",
       "maxTokens": 500,
       "temperature": 0.9,
-      "reasoning": {"enabled": false}
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "capture": {
+      "model": "tencent/hy4-flash",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 900,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "curate": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1200,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "summary": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 400,
+      "temperature": 0.4,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "embed": {
+      "model": "qwen/qwen3-embedding-8b",
+      "fallback": "nvidia/nemotron-3.5-embed-1b",
+      "maxTokens": 0,
+      "temperature": 0.0
     }
   },
-  "replyTrialModels": ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash"],
-  "provider": {"zdr": true, "dataCollection": "deny", "allowFallbacks": true},
+  "replyTrialModels": [
+    "z-ai/glm-5.3-flash",
+    "deepseek/deepseek-v4.1-flash"
+  ],
+  "provider": {
+    "zdr": true,
+    "dataCollection": "deny",
+    "allowFallbacks": true
+  },
   "dailyCapUsd": 0.5
 }

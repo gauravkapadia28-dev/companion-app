@@ -117,6 +117,36 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
             Field("Typing slips: one in this many messages (0 is off)", slip, { slip = it })
             Field("Typing speed, words a minute", wpm, { wpm = it })
 
+            Section("Memory")
+            Note("How often it asks again about things. Minor details are always re-asked more than big ones.")
+            Row {
+                listOf("Less" to 0.5, "Normal" to 1.0, "More" to 2.0).forEach { (label, v) ->
+                    FilterChip(selected = s.reaskScale == v, onClick = { s = s.copy(reaskScale = v) }, label = { Text(label) },
+                        modifier = Modifier.padding(end = 8.dp))
+                }
+            }
+            SwitchRow("Let it occasionally forget something bigger", s.forgetBigThings) { s = s.copy(forgetBigThings = it) }
+            SwitchRow("Never forget things that would hurt to forget (allergies, a loss, health)", s.protectSensitiveMemories) {
+                s = s.copy(protectSensitiveMemories = it)
+            }
+            val last = remember(version) { app.store.get(com.companionapp.NightlyWorker.LAST_NIGHTLY) }
+            last?.split("|")?.let { p ->
+                Note("Last nightly pass: ${p.getOrNull(0)?.toLongOrNull()?.let { stamp.format(Date(it)) } ?: "?"}, " +
+                    "${p.getOrNull(1) ?: 0} summaries, ${p.getOrNull(2) ?: 0} tidy-ups" +
+                    (p.getOrNull(3)?.takeIf { it.isNotBlank() }?.let { ". Problems: $it" } ?: ""))
+            }
+            var running by remember { mutableStateOf<String?>(null) }
+            OutlinedButton(enabled = running != "Running…", onClick = {
+                running = "Running…"
+                scope.launch {
+                    val r = app.engine.memory.nightly()
+                    app.memoryScheduler.schedule()
+                    running = "Captured ${r.capture.added} new, updated ${r.capture.updated}; ${r.summaries} summaries; " +
+                        "${r.curated} tidy-ups" + if (r.errors.isNotEmpty()) ". Problems: ${r.errors.joinToString("; ")}" else ""
+                }
+            }) { Text("Run the memory pass now") }
+            running?.let { Note(it) }
+
             Section("Spending")
             val spent = remember(version) { app.router.spentToday() }
             Note("Today: $" + "%.4f".format(spent) + " of a $" + cap + " cap. Background work will slow first as it nears the cap in later builds.")

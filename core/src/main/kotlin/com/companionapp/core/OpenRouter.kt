@@ -36,6 +36,15 @@ data class LlmResult(
     val latencyMs: Long,
 )
 
+data class EmbedResult(
+    val vectors: List<FloatArray>,
+    val model: String,
+    val provider: String?,
+    val promptTokens: Int,
+    val costUsd: Double,
+    val latencyMs: Long,
+)
+
 class LlmException(message: String, val status: Int = 0, val body: String? = null) : IOException(message)
 class CapReachedException(val spent: Double, val cap: Double) :
     IOException("Today's spending cap of $" + "%.2f".format(cap) + " is reached")
@@ -98,6 +107,47 @@ open class OpenRouterClient(
                 costUsd = (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull ?: 0.0,
                 latencyMs = latency,
             )
+        }
+    }
+
+    /** Embeds [inputs] with [model]; vectors come back in input order. */
+    open suspend fun embed(model: String, inputs: List<String>, policy: ProviderPolicy): EmbedResult = withContext(Dispatchers.IO) {
+        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val body = buildJsonObject {
+            put("model", model)
+            put("input", buildJsonArray { inputs.forEach { add(JsonPrimitive(it)) } })
+            put("provider", buildJsonObject {
+                put("zdr", policy.zdr)
+                put("data_collection", policy.dataCollection)
+                put("allow_fallbacks", policy.allowFallbacks)
+            })
+        }
+        val req = Request.Builder()
+            .url("$baseUrl/embeddings")
+            .header("Authorization", "Bearer $key")
+            .header("X-Title", "Companion")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        val started = System.currentTimeMillis()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val latency = System.currentTimeMillis() - started
+            if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, model), resp.code, text)
+            val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
+                .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
+            json["error"]?.let { if (it !is JsonNull) throw LlmException(errorMessage(resp.code, text, model), resp.code, text) }
+            val data = json["data"] as? JsonArray ?: throw LlmException("OpenRouter returned no embeddings", resp.code, text)
+            val byIndex = data.mapIndexed { i, el ->
+                val o = el.jsonObject
+                val idx = (o["index"] as? JsonPrimitive)?.intOrNull ?: i
+                val vec = o["embedding"]?.jsonArray?.map { (it as JsonPrimitive).doubleOrNull?.toFloat() ?: 0f }?.toFloatArray()
+                    ?: throw LlmException("Embedding missing", resp.code, text)
+                idx to vec
+            }.sortedBy { it.first }.map { it.second }
+            if (byIndex.size != inputs.size) throw LlmException("Got ${byIndex.size} embeddings for ${inputs.size} inputs")
+            val usage = json["usage"] as? JsonObject
+            EmbedResult(byIndex, model, json["provider"].asText().ifEmpty { null },
+                usage?.get("prompt_tokens").asInt(), (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull ?: 0.0, latency)
         }
     }
 
@@ -208,6 +258,35 @@ class Router(
             )
             throw e
         }
+    }
+
+    /**
+     * Embeds texts for memory search, with the embed job's model and its fallback. Vectors from
+     * different models can't be compared, so callers keep [EmbedResult.model] beside each vector.
+     */
+    suspend fun embed(texts: List<String>): EmbedResult {
+        val cfg = jobConfig("embed")
+        val spent = spentToday()
+        val cap = dailyCap()
+        if (cap > 0 && spent >= cap) throw CapReachedException(spent, cap)
+        var last: Exception? = null
+        for (model in listOfNotNull(cfg.model, cfg.fallback).distinct()) {
+            val started = clock.now()
+            try {
+                val r = client.embed(model, texts, behaviour().models.provider)
+                store.addCost(CostEntry(at = started, job = "embed", model = model, provider = r.provider,
+                    promptTokens = r.promptTokens, completionTokens = 0, cachedTokens = 0, costUsd = r.costUsd,
+                    latencyMs = r.latencyMs, ok = true))
+                return r
+            } catch (e: LlmException) {
+                store.addCost(CostEntry(at = started, job = "embed", model = model, provider = null, promptTokens = 0,
+                    completionTokens = 0, cachedTokens = 0, costUsd = 0.0, latencyMs = clock.now() - started, ok = false,
+                    error = e.message))
+                last = e
+                if (e.status == 401 || e.status == 402) throw e
+            }
+        }
+        throw last ?: LlmException("No embedding model configured")
     }
 
     /** A tiny zero-retention call to check that a model is reachable; returns the provider that served it. */

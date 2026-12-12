@@ -18,6 +18,23 @@ interface Store {
 
     fun get(key: String): String?
     fun put(key: String, value: String?)
+
+    /** Visible messages whose time (sent, or delivered for the companion) falls in [start, end). */
+    fun messagesBetween(start: Long, end: Long): List<Message>
+
+    fun addMemory(m: Memory): Long
+    fun updateMemory(m: Memory)
+    fun memory(id: Long): Memory?
+    fun memories(): List<Memory>
+    fun deleteMemories(ids: Collection<Long>)
+
+    fun addSummary(s: Summary): Long
+    fun updateSummary(s: Summary)
+    fun summaries(): List<Summary>
+
+    fun addTombstone(t: Tombstone): Long
+    fun tombstones(): List<Tombstone>
+    fun deleteTombstone(id: Long)
 }
 
 class InMemoryStore : Store {
@@ -68,6 +85,31 @@ class InMemoryStore : Store {
     @Synchronized override fun put(key: String, value: String?) {
         if (value == null) kv.remove(key) else kv[key] = value
     }
+
+    @Synchronized override fun messagesBetween(start: Long, end: Long): List<Message> =
+        messages.filter { val t = if (it.role == Role.COMPANION) it.deliverAt else it.createdAt; t >= start && t < end }
+            .sortedWith(compareBy({ it.deliverAt }, { it.id }))
+
+    private val mems = mutableListOf<Memory>()
+    private val sums = mutableListOf<Summary>()
+    private val tombs = mutableListOf<Tombstone>()
+    private var nextMemId = 1L
+    private var nextSumId = 1L
+    private var nextTombId = 1L
+
+    @Synchronized override fun addMemory(m: Memory): Long { val id = nextMemId++; mems += m.copy(id = id); return id }
+    @Synchronized override fun updateMemory(m: Memory) { val i = mems.indexOfFirst { it.id == m.id }; if (i >= 0) mems[i] = m }
+    @Synchronized override fun memory(id: Long) = mems.firstOrNull { it.id == id }
+    @Synchronized override fun memories() = mems.toList()
+    @Synchronized override fun deleteMemories(ids: Collection<Long>) { mems.removeAll { it.id in ids } }
+
+    @Synchronized override fun addSummary(s: Summary): Long { val id = nextSumId++; sums += s.copy(id = id); return id }
+    @Synchronized override fun updateSummary(s: Summary) { val i = sums.indexOfFirst { it.id == s.id }; if (i >= 0) sums[i] = s }
+    @Synchronized override fun summaries() = sums.toList()
+
+    @Synchronized override fun addTombstone(t: Tombstone): Long { val id = nextTombId++; tombs += t.copy(id = id); return id }
+    @Synchronized override fun tombstones() = tombs.toList()
+    @Synchronized override fun deleteTombstone(id: Long) { tombs.removeAll { it.id == id } }
 
     @Synchronized fun all(): List<Message> = messages.toList()
 }

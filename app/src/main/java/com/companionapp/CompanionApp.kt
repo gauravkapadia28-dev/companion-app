@@ -23,6 +23,7 @@ class CompanionApp : Application() {
     lateinit var router: Router
     lateinit var behaviour: Behaviour
     lateinit var scheduler: ExchangeScheduler
+    lateinit var memoryScheduler: MemoryScheduler
     val clock = Clock()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -36,12 +37,14 @@ class CompanionApp : Application() {
         router = Router(client, store, { behaviour }, { settings() }, clock)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
         scheduler = ExchangeScheduler(this)
+        memoryScheduler = MemoryScheduler(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(Notifier.CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH)
         )
         // If anything was planned while the app was closed, make sure it is still scheduled.
         engine.dueAt()?.let { scheduler.schedule(it) }
+        memoryScheduler.schedule()
     }
 
     fun settings(): UserSettings = store.get(CompanionEngine.KEY_SETTINGS)

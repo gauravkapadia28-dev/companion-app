@@ -11,4 +11,5 @@ Return only a JSON object with these keys:
  "needs_reply": true or false (false only for something like a thumbs up or an "ok" that closes a thread),
  "sincere_ai_question": true only if they are sincerely asking whether they are talking to an AI, a bot or a real person (not joking, not a hypothetical),
  "crisis": true only if the message suggests they may be in danger, may harm themselves or end their life, or are being harmed,
+ "capture_now": true only if they made or changed a plan with a date, made or asked for a promise, or corrected something {{name}} got wrong about them,
  "note": "one short line on anything {{name}} should keep in mind when replying, or empty"}

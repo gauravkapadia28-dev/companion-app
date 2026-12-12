@@ -6,14 +6,21 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.companionapp.core.CostEntry
+import com.companionapp.core.Memory
 import com.companionapp.core.Message
 import com.companionapp.core.Role
 import com.companionapp.core.Store
+import com.companionapp.core.Summary
+import com.companionapp.core.Tombstone
+import com.companionapp.core.Vectors
+import com.companionapp.core.lenientJson
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Everything lives in this one SQLite file, so a backup is a copy of it. */
-class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, 1), Store {
+class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, 2), Store {
 
     private val _changes = MutableStateFlow(0L)
     /** Bumps on every write, so screens can re-read. */
@@ -55,14 +62,106 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         )
         db.execSQL("CREATE INDEX cost_at ON cost_log(at)")
         db.execSQL("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        createMemory(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Later phases add migrations here, one version at a time.
+        // One step per version, so any old copy can be brought up to date.
+        if (oldVersion < 2) createMemory(db)
+    }
+
+    /** Version 2: memories, summaries, and what you deleted. */
+    private fun createMemory(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                about TEXT NOT NULL DEFAULT '',
+                text TEXT NOT NULL,
+                importance INTEGER NOT NULL,
+                strength REAL NOT NULL,
+                mentions INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                last_used_at INTEGER NOT NULL,
+                event_at INTEGER,
+                source_ids TEXT NOT NULL DEFAULT '[]',
+                source TEXT NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                never_forget INTEGER NOT NULL DEFAULT 0,
+                protected INTEGER NOT NULL DEFAULT 0,
+                derived_from TEXT NOT NULL DEFAULT '[]',
+                embedding BLOB,
+                embed_model TEXT
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE summaries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                period TEXT NOT NULL,
+                start INTEGER NOT NULL,
+                end INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                needs_rewrite INTEGER NOT NULL DEFAULT 0,
+                embedding BLOB,
+                embed_model TEXT
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE tombstones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                text TEXT NOT NULL,
+                about TEXT NOT NULL DEFAULT '',
+                deleted_at INTEGER NOT NULL,
+                embedding BLOB,
+                embed_model TEXT
+            )"""
+        )
     }
 
     private fun Cursor.str(c: String): String? = getColumnIndex(c).let { if (it < 0 || isNull(it)) null else getString(it) }
     private fun Cursor.long(c: String): Long? = getColumnIndex(c).let { if (it < 0 || isNull(it)) null else getLong(it) }
+
+    private fun Cursor.blob(c: String): ByteArray? = getColumnIndex(c).let { if (it < 0 || isNull(it)) null else getBlob(it) }
+    private fun Cursor.dbl(c: String): Double = getDouble(getColumnIndexOrThrow(c))
+
+    private val longs = ListSerializer(Long.serializer())
+    private fun ids(s: String?): List<Long> = s?.let { runCatching { lenientJson.decodeFromString(longs, it) }.getOrNull() } ?: emptyList()
+    private fun idsText(l: List<Long>) = lenientJson.encodeToString(longs, l)
+
+    private fun Cursor.toMemory() = Memory(
+        id = long("id")!!, kind = str("kind")!!, about = str("about") ?: "", text = str("text")!!,
+        importance = (long("importance") ?: 3).toInt(), strength = dbl("strength"), mentions = (long("mentions") ?: 1).toInt(),
+        createdAt = long("created_at")!!, updatedAt = long("updated_at")!!, lastUsedAt = long("last_used_at")!!,
+        eventAt = long("event_at"), sourceIds = ids(str("source_ids")), source = str("source")!!,
+        pinned = long("pinned") == 1L, neverForget = long("never_forget") == 1L, protected = long("protected") == 1L,
+        derivedFrom = ids(str("derived_from")), embedding = blob("embedding")?.let { Vectors.fromBytes(it) }, embedModel = str("embed_model"),
+    )
+
+    private fun Memory.values() = ContentValues().apply {
+        put("kind", kind); put("about", about); put("text", text); put("importance", importance); put("strength", strength)
+        put("mentions", mentions); put("created_at", createdAt); put("updated_at", updatedAt); put("last_used_at", lastUsedAt)
+        if (eventAt != null) put("event_at", eventAt) else putNull("event_at")
+        put("source_ids", idsText(sourceIds)); put("source", source)
+        put("pinned", if (pinned) 1 else 0); put("never_forget", if (neverForget) 1 else 0); put("protected", if (protected) 1 else 0)
+        put("derived_from", idsText(derivedFrom))
+        if (embedding != null) put("embedding", Vectors.toBytes(embedding)) else putNull("embedding")
+        put("embed_model", embedModel)
+    }
+
+    private fun Cursor.toSummary() = Summary(
+        id = long("id")!!, period = str("period")!!, start = long("start")!!, end = long("end")!!, text = str("text")!!,
+        createdAt = long("created_at")!!, needsRewrite = long("needs_rewrite") == 1L,
+        embedding = blob("embedding")?.let { Vectors.fromBytes(it) }, embedModel = str("embed_model"),
+    )
+
+    private fun Summary.values() = ContentValues().apply {
+        put("period", period); put("start", start); put("end", end); put("text", text); put("created_at", createdAt)
+        put("needs_rewrite", if (needsRewrite) 1 else 0)
+        if (embedding != null) put("embedding", Vectors.toBytes(embedding)) else putNull("embedding")
+        put("embed_model", embedModel)
+    }
 
     private fun Cursor.toMessage() = Message(
         id = long("id")!!,
@@ -167,5 +266,66 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         else writableDatabase.insertWithOnConflict("kv", null, ContentValues().apply { put("key", key); put("value", value) },
             SQLiteDatabase.CONFLICT_REPLACE)
         changed()
+    }
+
+    override fun messagesBetween(start: Long, end: Long): List<Message> =
+        queryMessages(
+            "SELECT * FROM messages WHERE (CASE WHEN role = ? THEN deliver_at ELSE created_at END) >= ? " +
+                "AND (CASE WHEN role = ? THEN deliver_at ELSE created_at END) < ? ORDER BY deliver_at, id",
+            arrayOf(Role.COMPANION.name, start.toString(), Role.COMPANION.name, end.toString()),
+        )
+
+    override fun addMemory(m: Memory): Long = writableDatabase.insertOrThrow("memories", null, m.values()).also { changed() }
+
+    override fun updateMemory(m: Memory) {
+        writableDatabase.update("memories", m.values(), "id = ?", arrayOf(m.id.toString())); changed()
+    }
+
+    override fun memory(id: Long): Memory? =
+        readableDatabase.rawQuery("SELECT * FROM memories WHERE id = ?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.toMemory() else null }
+
+    override fun memories(): List<Memory> =
+        readableDatabase.rawQuery("SELECT * FROM memories ORDER BY id", emptyArray()).use { c ->
+            val out = ArrayList<Memory>(c.count); while (c.moveToNext()) out += c.toMemory(); out
+        }
+
+    override fun deleteMemories(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            ids.forEach { db.delete("memories", "id = ?", arrayOf(it.toString())) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        changed()
+    }
+
+    override fun addSummary(s: Summary): Long = writableDatabase.insertOrThrow("summaries", null, s.values()).also { changed() }
+
+    override fun updateSummary(s: Summary) {
+        writableDatabase.update("summaries", s.values(), "id = ?", arrayOf(s.id.toString())); changed()
+    }
+
+    override fun summaries(): List<Summary> =
+        readableDatabase.rawQuery("SELECT * FROM summaries ORDER BY start", emptyArray()).use { c ->
+            val out = ArrayList<Summary>(c.count); while (c.moveToNext()) out += c.toSummary(); out
+        }
+
+    override fun addTombstone(t: Tombstone): Long = writableDatabase.insertOrThrow("tombstones", null, ContentValues().apply {
+        put("text", t.text); put("about", t.about); put("deleted_at", t.deletedAt)
+        if (t.embedding != null) put("embedding", Vectors.toBytes(t.embedding)) else putNull("embedding")
+        put("embed_model", t.embedModel)
+    }).also { changed() }
+
+    override fun tombstones(): List<Tombstone> =
+        readableDatabase.rawQuery("SELECT * FROM tombstones ORDER BY deleted_at", emptyArray()).use { c ->
+            val out = ArrayList<Tombstone>(c.count)
+            while (c.moveToNext()) out += Tombstone(id = c.long("id")!!, text = c.str("text")!!, about = c.str("about") ?: "",
+                deletedAt = c.long("deleted_at")!!, embedding = c.blob("embedding")?.let { Vectors.fromBytes(it) }, embedModel = c.str("embed_model"))
+            out
+        }
+
+    override fun deleteTombstone(id: Long) {
+        writableDatabase.delete("tombstones", "id = ?", arrayOf(id.toString())); changed()
     }
 }

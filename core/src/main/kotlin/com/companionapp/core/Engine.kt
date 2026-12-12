@@ -3,6 +3,7 @@ package com.companionapp.core
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,6 +25,8 @@ data class ReadResult(
     val needsReply: Boolean = true,
     val sincereAiQuestion: Boolean = false,
     val crisis: Boolean = false,
+    /** A promise, a dated plan or a correction worth remembering at once rather than after the chat goes quiet. */
+    val captureNow: Boolean = false,
     val note: String = "",
 )
 
@@ -54,6 +57,7 @@ class CompanionEngine(
     private val variety = VarietyTracker { behaviour().voice.variety }
     private val slips = Slips({ behaviour().voice.slips }, rnd)
     val guardrails = Guardrails { behaviour().guardrails }
+    val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     private val mutex = Mutex()
 
     // ---- character ----
@@ -137,6 +141,13 @@ class CompanionEngine(
         val crisis = read.crisis || incoming.any { guardrails.crisisByRule(it.text) }
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
 
+        if (crisis) {
+            // Nothing from a crisis exchange is kept as a memory unless they ask.
+            incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
+        } else if (read.captureNow) {
+            store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
+        }
+
         if (!read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5) {
             // A closing "ok" or thumbs up: it has seen it, and that is the whole answer.
             store.put(KEY_LAST_ANSWERED, incoming.last().id.toString())
@@ -153,12 +164,23 @@ class CompanionEngine(
             if (busy && !held && !crisis) append("\nYou're busy right now. If a proper answer needs time and it matters, a short holding line is fine (move \"holding\"); otherwise keep it brief.")
         }
 
-        var composed = compose(card, state, history, incoming, read, extra, null)
+        val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.first().id
+        val query = listOf(read.query, read.topics.joinToString(" "), incoming.joinToString(" ") { it.text })
+            .filter { it.isNotBlank() }.joinToString(". ")
+        val recalled = if (crisis) emptyList() else try {
+            memory.recallFor(query, windowStart)
+        } catch (e: CapReachedException) { throw e } catch (_: Exception) { emptyList() }
+        val memories = recalled.joinToString("\n") { it.line }.ifBlank { "(nothing that seems relevant)" }
+        store.put(recallKey(noticeAt), lenientJson.encodeToString(
+            STRINGS,
+            recalled.map { it.line }))
+
+        var composed = compose(card, state, history, incoming, read, extra, null, memories)
         var bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !crisis)
 
         if (aiQuestion && composed.move != "none" && !guardrails.isHonestAboutAi(bubbles)) {
             composed = compose(card, state, history, incoming, read, extra + "\n" + behaviour().prompt("honesty_retry") +
-                " This is required.", null)
+                " This is required.", null, memories)
             bubbles = polisher.polish(composed.bubbles, card, tired = false)
             if (!guardrails.isHonestAboutAi(bubbles)) bubbles = listOf(behaviour().guardrails.honestFallback) + bubbles
         }
@@ -175,6 +197,8 @@ class CompanionEngine(
             bubbles = s.bubbles
             correction = s.correction
         }
+
+        memory.markUsed(recalled, bubbles)
 
         val isHolding = composed.move == "holding" && busy && !held && !crisis && state.until != null
         val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding)
@@ -261,22 +285,22 @@ class CompanionEngine(
             topics = (o["topics"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList(),
             query = s("query"),
             needsReply = (o["needs_reply"] as? JsonPrimitive)?.booleanOrNull ?: true,
-            sincereAiQuestion = b("sincere_ai_question"), crisis = b("crisis"), note = s("note"),
+            sincereAiQuestion = b("sincere_ai_question"), crisis = b("crisis"), captureNow = b("capture_now"), note = s("note"),
         )
     }
 
     suspend fun compose(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>,
-        read: ReadResult, extra: String, modelOverride: String?,
+        read: ReadResult, extra: String, modelOverride: String?, memories: String = "(nothing yet)",
     ): ComposeResult {
-        val msgs = composeMessages(card, state, history, incoming, read, extra)
+        val msgs = composeMessages(card, state, history, incoming, read, extra, memories)
         val r = router.call("compose", msgs, modelOverride = modelOverride)
         return parseCompose(r.text)
     }
 
     fun composeMessages(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>,
-        read: ReadResult, extra: String,
+        read: ReadResult, extra: String, memories: String = "(nothing yet)",
     ): List<ChatMessage> {
         val b = behaviour()
         val system = fill(b.prompt("compose_system"), mapOf(
@@ -294,7 +318,7 @@ class CompanionEngine(
             "state" to stateLine(state),
             "mood" to moodLine(card, now),
             "samples" to pickSamples(card, read.situation),
-            "memories" to "(nothing yet)",
+            "memories" to memories,
             "transcript" to transcript(card, history.takeLast(18)).ifBlank { "(this is the start of your chat)" },
             "plural" to if (incoming.size > 1) "S" else "",
             "incoming" to incoming.joinToString("\n") { it.text },
@@ -327,7 +351,10 @@ class CompanionEngine(
         val now = clock.now()
         val history = store.recentMessages(30).filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE }
         val incoming = listOf(Message(role = Role.USER, text = text, createdAt = now))
-        val composed = compose(card, liveState(now), history, incoming, ReadResult(), "", model)
+        val recalled = runCatching { memory.recallFor(text, history.takeLast(18).firstOrNull()?.id ?: Long.MAX_VALUE, embed = false) }
+            .getOrDefault(emptyList())
+        val memories = recalled.joinToString("\n") { it.line }.ifBlank { "(nothing that seems relevant)" }
+        val composed = compose(card, liveState(now), history, incoming, ReadResult(), "", model, memories)
         return polisher.polish(composed.bubbles, card, isTired(card, now)).ifEmpty {
             listOfNotNull(composed.reaction?.let { "(reacts $it)" } ?: "(no reply)")
         }
@@ -420,6 +447,20 @@ class CompanionEngine(
 
     private val timeFmt = DateTimeFormatter.ofPattern("EEEE d MMMM, HH:mm", Locale.ENGLISH)
     fun formatTime(at: Long): String = clock.zoned(at).format(timeFmt)
+
+    /** What it recalled for the exchange that produced a bubble, for the "what it remembered" view. */
+    fun recalledFor(exchangeId: Long): List<String> {
+        val lines = store.get(recallKey(exchangeId))?.let {
+            runCatching { lenientJson.decodeFromString(STRINGS, it) }.getOrNull()
+        } ?: return emptyList()
+        // Anything you've deleted since is left out here too.
+        val tombs = store.tombstones()
+        return lines.filter { !Recall.matchesTombstone(it, null, null, tombs, 0.7) }
+    }
+
+    private fun recallKey(exchangeId: Long) = "recall.$exchangeId"
+
+    private val STRINGS = kotlinx.serialization.builtins.ListSerializer(String.serializer())
 
     companion object {
         const val KEY_CHARACTER = "character"

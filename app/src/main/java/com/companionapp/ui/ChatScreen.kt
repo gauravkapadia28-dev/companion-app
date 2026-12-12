@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,7 +54,7 @@ import java.util.Locale
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
-fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit) {
+fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -88,6 +90,7 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit) 
                 Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            TextButton(onClick = onMemory) { Text("Memory") }
             TextButton(onClick = onStudio) { Text("Studio") }
             TextButton(onClick = onSettings) { Text("Settings") }
         }
@@ -128,10 +131,19 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit) 
     }
 
     marking?.let { m ->
+        val remembered = remember(m.id) { m.exchangeId?.let { app.engine.recalledFor(it) } ?: emptyList() }
         AlertDialog(
             onDismissRequest = { marking = null },
             title = { Text("How did this one land?") },
-            text = { Text("\"${m.text}\"\n\nYour marks help tune its voice.") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("\"${m.text}\"\n\nYour marks help tune its voice.")
+                    Text("What it remembered for this reply", style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                    if (remembered.isEmpty()) Text("Nothing from memory this time.", style = MaterialTheme.typography.bodySmall)
+                    remembered.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
+                }
+            },
             confirmButton = {
                 Row {
                     TextButton(onClick = { app.store.setMark(m.id, Message.MARK_JUST_RIGHT); marking = null }) { Text("Just right") }

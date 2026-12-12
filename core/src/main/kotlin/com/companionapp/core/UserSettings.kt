@@ -16,4 +16,10 @@ data class UserSettings(
     val wordsPerMinute: Double? = null,
     /** Pace replies like a person. Off makes it answer at once (useful for testing). */
     val pacing: Boolean = true,
+    /** How often it re-asks about things: 0.5 less, 1 normal, 2 more. Minor details are always re-asked more. */
+    val reaskScale: Double = 1.0,
+    /** Let it occasionally forget something bigger, as people do. */
+    val forgetBigThings: Boolean = true,
+    /** Never forget things that would hurt to forget, such as an allergy or a bereavement. */
+    val protectSensitiveMemories: Boolean = true,
 )

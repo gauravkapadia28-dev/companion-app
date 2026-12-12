@@ -21,6 +21,23 @@ class FakeClient(val replies: (String, List<ChatMessage>) -> String) : OpenRoute
         calls += model to messages
         return LlmResult(replies(model, messages), model, "TestProvider", 100, 20, 0, 0.0001, 5)
     }
+
+    var embedFails = false
+    val embedded = mutableListOf<String>()
+    override suspend fun embed(model: String, inputs: List<String>, policy: ProviderPolicy): EmbedResult {
+        if (embedFails) throw LlmException("down", 503)
+        embedded += inputs
+        return EmbedResult(inputs.map { hashVector(it) }, model, "TestProvider", inputs.size * 10, 0.000001, 3)
+    }
+
+    companion object {
+        /** A stand-in for meaning: words hashed into 64 dimensions. */
+        fun hashVector(text: String): FloatArray {
+            val v = FloatArray(64)
+            Words.tokens(text).forEach { v[(it.hashCode() and 0x7fffffff) % 64] += 1f }
+            return v
+        }
+    }
 }
 
 fun repoBehaviour(): Behaviour {

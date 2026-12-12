@@ -43,7 +43,10 @@ class ExchangeScheduler(private val app: CompanionApp) {
 
         /** Runs a due exchange, then waits for its bubbles to land and notifies if the app is closed. */
         suspend fun runAndDeliver(app: CompanionApp) {
-            when (val out = app.engine.runDueExchange()) {
+            val out = app.engine.runDueExchange()
+            // The conversation moved on, so the quiet-time capture moves with it.
+            if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
+            when (out) {
                 is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)
                 is ExchangeOutcome.Replied -> {
                     out.nextDueAt?.let { app.scheduler.schedule(it) }
