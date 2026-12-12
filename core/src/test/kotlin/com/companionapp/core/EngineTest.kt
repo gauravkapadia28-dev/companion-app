@@ -1,0 +1,217 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+
+class FakeClient(val replies: (String, List<ChatMessage>) -> String) : OpenRouterClient({ "k" }) {
+    val calls = mutableListOf<Pair<String, List<ChatMessage>>>()
+    override suspend fun chat(model: String, messages: List<ChatMessage>, maxTokens: Int, temperature: Double,
+                              policy: ProviderPolicy, reasoning: JsonObject?): LlmResult {
+        calls += model to messages
+        return LlmResult(replies(model, messages), model, "TestProvider", 100, 20, 0, 0.0001, 5)
+    }
+}
+
+fun repoBehaviour(): Behaviour {
+    val dir = listOf(File("../behaviour"), File("behaviour")).first { it.exists() }
+    return Behaviour.load { path -> File(dir, path).takeIf { it.exists() }?.readText() }
+}
+
+class EngineTest {
+    private val zoneClock = FixedClock(0)
+    private fun at(h: Int, m: Int = 0): Long =
+        zoneClock.at(LocalDate.of(2026, 12, 12), LocalTime.of(h, m)) // a Saturday
+
+    private fun engine(client: OpenRouterClient, store: Store = InMemoryStore(), settings: UserSettings = UserSettings()):
+        Pair<CompanionEngine, FixedClock> {
+        val clock = FixedClock(at(20))
+        val b = repoBehaviour()
+        val router = Router(client, store, { b }, { settings }, clock)
+        val e = CompanionEngine(store, router, { b }, { settings }, clock, Random(7))
+        e.saveCharacter(CharacterCard(name = "Asha", userName = "G", city = "Pune", stage = "middle",
+            samples = "[banter] lol no way\n[comfort] ugh that's rough, come here\nhaha ok fine"))
+        return e to clock
+    }
+
+    private val readJson = """{"wants":"chat","mood":"fine","tone":"light","situation":"banter","matters":1,"topics":[],"query":"","needs_reply":true,"sincere_ai_question":false,"crisis":false,"note":""}"""
+
+    @Test fun behaviourLoads() {
+        val b = repoBehaviour()
+        assertEquals("tencent/hy4-flash", b.models.jobs["read"]!!.model)
+        assertTrue(b.guardrails.crisisPatterns.isNotEmpty())
+        assertTrue(b.voice.slips.confusions.isNotEmpty())
+    }
+
+    @Test fun replyIsPacedAndSeen() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["haha no.","ok fine, tell me everything."]}"""
+        }
+        val (e, clock) = engine(client)
+        val due = e.receiveUserMessage("guess what happened")
+        assertTrue(due >= clock.now(), "notices later or now")
+        clock.time = due
+        val out = e.runDueExchange()
+        out as ExchangeOutcome.Replied
+        assertEquals(2, out.messages.size)
+        assertEquals("haha no", out.messages[0].text, "trailing full stop dropped")
+        assertTrue(out.messages[0].deliverAt > due, "typing takes time")
+        assertTrue(out.messages[1].deliverAt > out.messages[0].deliverAt)
+        val user = e.store.recentMessages(10).first { it.role == Role.USER }
+        assertEquals(due, user.seenAt)
+        // The compose prompt has the stable part first.
+        val compose = client.calls.last().second
+        assertTrue(compose[0].content.startsWith("You are writing as Asha"))
+        assertTrue(compose[1].content.contains("guess what happened"))
+    }
+
+    @Test fun interruptingDropsUnsentBubbles() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["one","two","three"]}"""
+        }
+        val (e, clock) = engine(client, settings = UserSettings(slipOneIn = 0.0))
+        clock.time = e.receiveUserMessage("hey")
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        clock.time = out.messages[0].deliverAt + 1
+        e.receiveUserMessage("wait actually")
+        val companion = e.store.recentMessages(20).filter { it.role == Role.COMPANION }
+        assertEquals(listOf("one"), companion.map { it.text })
+    }
+
+    @Test fun asleepNoticesInTheMorning() = runTest {
+        val client = FakeClient { _, _ -> readJson }
+        val (e, clock) = engine(client)
+        clock.time = at(2)
+        val due = e.receiveUserMessage("you up?")
+        assertTrue(due >= at(7, 30), "waits until it wakes")
+        assertTrue(due <= at(8, 15))
+    }
+
+    @Test fun crisisAnswersAtOnceWithResources() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson.replace("\"crisis\":false", "\"crisis\":true")
+            else """{"move":"reply","bubbles":["hey. I'm right here, talk to me"]}"""
+        }
+        val (e, clock) = engine(client)
+        clock.time = at(2)
+        val due = e.receiveUserMessage("i want to die")
+        assertEquals(clock.now(), due)
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        assertTrue(out.messages.any { "14416" in it.text })
+        assertTrue(out.messages.all { it.kind == Message.KIND_CRISIS })
+    }
+
+    @Test fun sincereAiQuestionGetsHonestAnswer() = runTest {
+        var n = 0
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else { n++; """{"move":"reply","bubbles":["lol what kind of question is that"]}""" }
+        }
+        val (e, clock) = engine(client, settings = UserSettings(pacing = false))
+        clock.time = e.receiveUserMessage("seriously, are you an AI?")
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        assertEquals(2, n, "retried once")
+        assertTrue(e.guardrails.isHonestAboutAi(out.messages.map { it.text }))
+    }
+
+    @Test fun honestyMarkersAreWholeWords() {
+        val g = Guardrails { repoBehaviour().guardrails }
+        assertFalse(g.isHonestAboutAi(listOf("I said it again and again")))
+        assertTrue(g.isHonestAboutAi(listOf("yeah I'm an AI, sorry")))
+    }
+
+    @Test fun capStopsCalls() = runTest {
+        val store = InMemoryStore()
+        val client = FakeClient { _, _ -> readJson }
+        val (e, clock) = engine(client, store, UserSettings(dailyCapUsd = 0.01))
+        store.addCost(CostEntry(at = clock.now(), job = "compose", model = "m", provider = null, promptTokens = 0,
+            completionTokens = 0, cachedTokens = 0, costUsd = 0.02, latencyMs = 1, ok = true))
+        clock.time = e.receiveUserMessage("hi")
+        val out = e.runDueExchange()
+        assertTrue(out is ExchangeOutcome.Failed)
+        assertTrue(store.all().any { it.kind == Message.KIND_NOTICE && "cap" in it.text })
+    }
+
+    @Test fun polishStripsAssistantSpeak() {
+        val p = VoicePolisher { repoBehaviour().voice }
+        val out = p.polish(listOf("Great question! honestly no idea.", "**bold** move", "I'm here for you."), CharacterCard(), false)
+        assertEquals(listOf("honestly no idea", "bold move"), out)
+    }
+
+    @Test fun slipsHappenAtRoughlyTheRate() {
+        val s = Slips({ repoBehaviour().voice.slips }, Random(1))
+        var n = 0
+        repeat(3000) {
+            val r = s.apply(listOf("I definitely think we should go to the market later"), s.chance(null, false, false, false))
+            if (r.slipped) n++
+        }
+        assertTrue(n in 120..290, "about 1 in 15, got $n")
+    }
+
+    @Test fun varietyFlagsOverusedOpener() {
+        val v = VarietyTracker { VarietyConfig() }
+        val avoid = v.avoidList(listOf("omg yes", "omg no", "omg wait", "fine"), CharacterCard())
+        assertTrue(avoid.any { "omg" in it })
+    }
+
+    @Test fun parsesFencedJson() {
+        val (e, _) = engine(FakeClient { _, _ -> "" })
+        val r = e.parseCompose("```json\n{\"move\":\"reply\",\"bubbles\":[\"a {b}\",\"c\"]}\n```")
+        assertEquals(listOf("a {b}", "c"), r.bubbles)
+        assertEquals("plain text", e.parseCompose("plain text").bubbles.single())
+    }
+
+    @Test fun clientSendsZeroRetentionAndReadsCost() = runTest {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("""{"id":"x","model":"z-ai/glm-5.3-flash","provider":"Fireworks","choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":0.00001,"prompt_tokens_details":{"cached_tokens":4}}}"""))
+        server.start()
+        val c = OpenRouterClient({ "sk-test" }, server.url("/api/v1").toString().trimEnd('/'))
+        val r = c.chat("z-ai/glm-5.3-flash", listOf(ChatMessage("user", "hi")), 10, 0.5, ProviderPolicy(), null)
+        val req = server.takeRequest()
+        val body = req.body.readUtf8()
+        assertTrue("\"zdr\":true" in body)
+        assertTrue("\"data_collection\":\"deny\"" in body)
+        assertEquals("Bearer sk-test", req.getHeader("Authorization"))
+        assertEquals("ok", r.text); assertEquals("Fireworks", r.provider); assertEquals(4, r.cachedTokens)
+        assertEquals(0.00001, r.costUsd)
+        server.shutdown()
+    }
+
+    @Test fun zdrMissingIsExplained() {
+        val msg = OpenRouterClient.errorMessage(404, """{"error":{"message":"No endpoints found matching your data policy"}}""", "x/y")
+        assertTrue("zero-retention" in msg)
+    }
+
+    @Test fun holdingLineThenFollowUp() = runTest {
+        var composeCalls = 0
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson.replace("\"matters\":1", "\"matters\":3")
+            else { composeCalls++; if (composeCalls == 1) """{"move":"holding","bubbles":["in a meeting, tell you properly later"]}"""
+                   else """{"move":"reply","bubbles":["ok back. so what happened"]}""" }
+        }
+        val (e, clock) = engine(client, settings = UserSettings(slipOneIn = 0.0))
+        // A weekday at 11:00, at work.
+        val monday = zoneClock.at(LocalDate.of(2026, 12, 14), LocalTime.of(11, 0))
+        clock.time = monday
+        clock.time = e.receiveUserMessage("something big happened, call me when free")
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        assertEquals(Message.KIND_HOLDING, out.messages.single().kind)
+        val follow = assertNotNull(out.nextDueAt)
+        assertTrue(follow >= zoneClock.at(LocalDate.of(2026, 12, 14), LocalTime.of(18, 30)))
+        clock.time = follow
+        val out2 = e.runDueExchange() as ExchangeOutcome.Replied
+        assertEquals("ok back. so what happened", out2.messages.single().text)
+    }
+}

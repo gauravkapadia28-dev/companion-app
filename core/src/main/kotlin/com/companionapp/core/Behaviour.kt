@@ -1,0 +1,143 @@
+package com.companionapp.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+val lenientJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    encodeDefaults = true
+    explicitNulls = false
+}
+
+@Serializable
+data class JobConfig(
+    val model: String,
+    val fallback: String? = null,
+    val maxTokens: Int = 400,
+    val temperature: Double = 0.7,
+    /** Passed through as OpenRouter's `reasoning` object; dropped on retry if a provider rejects it. */
+    val reasoning: JsonObject? = null,
+)
+
+@Serializable
+data class ProviderPolicy(
+    val zdr: Boolean = true,
+    val dataCollection: String = "deny",
+    val allowFallbacks: Boolean = true,
+    val sort: String? = null,
+)
+
+@Serializable
+data class ModelsConfig(
+    val jobs: Map<String, JobConfig> = emptyMap(),
+    val replyTrialModels: List<String> = emptyList(),
+    val provider: ProviderPolicy = ProviderPolicy(),
+    val dailyCapUsd: Double = 0.5,
+)
+
+/** Delays in seconds unless named otherwise. */
+@Serializable
+data class TimingConfig(
+    val conversationIdleMinutes: Int = 10,
+    val inConversationNotice: List<Double> = listOf(2.0, 6.0, 20.0),
+    val freeNotice: List<Double> = listOf(5.0, 30.0, 150.0),
+    val busyNearbyGlanceMinutes: List<Double> = listOf(5.0, 20.0),
+    val busyAwayGlanceMinutes: List<Double> = listOf(45.0, 90.0),
+    val withPeopleGlanceMinutes: List<Double> = listOf(20.0, 40.0),
+    val wakeNoticeMinutes: List<Double> = listOf(3.0, 40.0),
+    val readBaseSeconds: Double = 1.5,
+    val readCharsPerSecond: Double = 30.0,
+    val thinkSeconds: List<Double> = listOf(2.0, 6.0),
+    val heavyThinkFactor: Double = 2.0,
+    val wordsPerMinute: Double = 36.0,
+    val typingJitter: Double = 0.2,
+    val minTypingSeconds: Double = 1.2,
+    val betweenBubblesSeconds: List<Double> = listOf(0.6, 2.2),
+    val crisisTypingSeconds: Double = 2.0,
+)
+
+@Serializable
+data class SlipConfig(
+    /** One visible slip in this many messages, at baseline. */
+    val oneInMessages: Double = 15.0,
+    val tiredFactor: Double = 2.0,
+    val rushedFactor: Double = 1.5,
+    val seriousFactor: Double = 0.5,
+    val substitution: Double = 0.56,
+    val omission: Double = 0.33,
+    val insertion: Double = 0.11,
+    val correctMeaningChangeChance: Double = 0.7,
+    /** Pairs of "intended" -> "what autocorrect produced". */
+    val confusions: Map<String, String> = emptyMap(),
+    val lateHourStart: Int = 23,
+    val lateHourEnd: Int = 6,
+)
+
+@Serializable
+data class VarietyConfig(
+    val window: Int = 200,
+    val openerWindow: Int = 30,
+    val openerMax: Int = 3,
+    val emojiWindow: Int = 40,
+    val emojiMax: Int = 4,
+    val phraseWindow: Int = 25,
+    val phraseMax: Int = 2,
+)
+
+@Serializable
+data class VoiceConfig(
+    val slips: SlipConfig = SlipConfig(),
+    val variety: VarietyConfig = VarietyConfig(),
+    /** Regexes (case-insensitive) for assistant-speak; a sentence matching one is removed. */
+    val neverPatterns: List<String> = emptyList(),
+    /** Regexes for pressure tactics; a sentence matching one is removed. */
+    val pressurePatterns: List<String> = emptyList(),
+)
+
+@Serializable
+data class GuardrailsConfig(
+    val crisisPatterns: List<String> = emptyList(),
+    val aiQuestionPatterns: List<String> = emptyList(),
+    /** At least one must appear in a reply to a sincere "are you an AI" question. */
+    val honestyMarkers: List<String> = emptyList(),
+    val honestFallback: String = "honestly? I'm an AI. I'm a companion app running on a language model, not a person",
+    val crisisResources: String = "",
+)
+
+class Behaviour(
+    val version: String,
+    val prompts: Map<String, String>,
+    val models: ModelsConfig,
+    val timing: TimingConfig,
+    val voice: VoiceConfig,
+    val guardrails: GuardrailsConfig,
+) {
+    fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
+
+    companion object {
+        val PROMPTS = listOf("read_system", "compose_system", "compose_situation", "crisis", "honesty_retry")
+
+        /** [read] returns a file's text by its path inside the behaviour folder, or null. */
+        fun load(read: (String) -> String?): Behaviour {
+            val prompts = PROMPTS.associateWith { read("prompts/$it.txt") ?: error("missing prompts/$it.txt") }
+            fun <T> parse(path: String, s: kotlinx.serialization.KSerializer<T>, default: T): T =
+                read(path)?.let { lenientJson.decodeFromString(s, it) } ?: default
+            return Behaviour(
+                version = read("VERSION")?.trim() ?: "dev",
+                prompts = prompts,
+                models = parse("settings/models.json", ModelsConfig.serializer(), ModelsConfig()),
+                timing = parse("settings/timing.json", TimingConfig.serializer(), TimingConfig()),
+                voice = parse("settings/voice.json", VoiceConfig.serializer(), VoiceConfig()),
+                guardrails = parse("settings/guardrails.json", GuardrailsConfig.serializer(), GuardrailsConfig()),
+            )
+        }
+    }
+}
+
+fun fill(template: String, values: Map<String, String>): String {
+    var out = template
+    for ((k, v) in values) out = out.replace("{{$k}}", v)
+    return out
+}

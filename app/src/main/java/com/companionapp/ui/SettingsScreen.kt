@@ -1,0 +1,139 @@
+package com.companionapp.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val stamp = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
+
+@Composable
+fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    val scope = rememberCoroutineScope()
+    var s by remember { mutableStateOf(app.settings()) }
+    val defaults = app.behaviour.models
+    val trial = defaults.replyTrialModels
+    var replyModel by remember { mutableStateOf(s.replyModel ?: defaults.jobs["compose"]?.model.orEmpty()) }
+    var readModel by remember { mutableStateOf(s.readModel ?: defaults.jobs["read"]?.model.orEmpty()) }
+    var cap by remember { mutableStateOf((s.dailyCapUsd ?: defaults.dailyCapUsd).toString()) }
+    var slip by remember { mutableStateOf((s.slipOneIn ?: app.behaviour.voice.slips.oneInMessages).toString()) }
+    var wpm by remember { mutableStateOf((s.wordsPerMinute ?: app.behaviour.timing.wordsPerMinute).toString()) }
+    var newKey by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf<String?>(null) }
+    var checks by remember { mutableStateOf<List<String>>(emptyList()) }
+    var compareText by remember { mutableStateOf("") }
+    var compare by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var comparing by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Settings", onBack = onBack) {
+            Button(onClick = {
+                s = s.copy(
+                    replyModel = replyModel.trim().ifBlank { null },
+                    readModel = readModel.trim().ifBlank { null },
+                    dailyCapUsd = cap.toDoubleOrNull(),
+                    slipOneIn = slip.toDoubleOrNull(),
+                    wordsPerMinute = wpm.toDoubleOrNull(),
+                )
+                app.saveSettings(s)
+                if (newKey.length > 10) { app.vault.set(newKey); newKey = "" }
+                saved = "Saved"
+            }) { Text("Save") }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            saved?.let { Note(it) }
+
+            Section("Reply model")
+            Note("Try both for a while, then keep the voice you like. Every call asks for zero-retention providers only.")
+            Row {
+                trial.forEach { m ->
+                    FilterChip(selected = replyModel == m, onClick = { replyModel = m }, label = { Text(m.substringAfter('/')) },
+                        modifier = Modifier.padding(end = 8.dp))
+                }
+            }
+            Field("Reply model (OpenRouter id)", replyModel, { replyModel = it })
+            Field("Model that reads your messages", readModel, { readModel = it })
+            OutlinedButton(onClick = {
+                checks = listOf("Checking…")
+                scope.launch {
+                    val models = (trial + replyModel + readModel).filter { it.isNotBlank() }.distinct()
+                    checks = models.map { m -> async { m to app.router.ping(m) } }.awaitAll().map { (m, r) ->
+                        r.fold({ "$m: ok via ${it.provider ?: "?"} in ${it.latencyMs} ms" }, { "$m: ${it.message}" })
+                    }
+                }
+            }) { Text("Check these models") }
+            checks.forEach { Note(it) }
+
+            Section("Compare replies")
+            Note("Type a message to see how each trial model would answer it. Nothing is sent to the chat.")
+            Field("Message", compareText, { compareText = it })
+            OutlinedButton(enabled = compareText.isNotBlank() && !comparing, onClick = {
+                comparing = true
+                scope.launch {
+                    compare = trial.map { m ->
+                        async { m to runCatching { app.engine.preview(compareText, m).joinToString("\n") }.getOrElse { "Failed: ${it.message}" } }
+                    }.awaitAll()
+                    comparing = false
+                }
+            }) { Text(if (comparing) "Writing…" else "Compare") }
+            compare.forEach { (m, text) ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(m.substringAfter('/'), style = MaterialTheme.typography.labelMedium)
+                        Text(text)
+                    }
+                }
+            }
+
+            Section("Feel")
+            SwitchRow("Show \"Seen\" under your messages", s.readReceipts) { s = s.copy(readReceipts = it) }
+            SwitchRow("Pace replies like a person (off answers at once, for testing)", s.pacing) { s = s.copy(pacing = it) }
+            Field("Typing slips: one in this many messages (0 is off)", slip, { slip = it })
+            Field("Typing speed, words a minute", wpm, { wpm = it })
+
+            Section("Spending")
+            val spent = remember(version) { app.router.spentToday() }
+            Note("Today: $" + "%.4f".format(spent) + " of a $" + cap + " cap. Background work will slow first as it nears the cap in later builds.")
+            Field("Daily cap in dollars", cap, { cap = it })
+            val costs = remember(version) { app.store.recentCosts(40) }
+            costs.forEach { c ->
+                Note("${stamp.format(Date(c.at))}  ${c.job}  ${c.model.substringAfter('/')}  ${c.provider ?: ""}  " +
+                    "${c.promptTokens}+${c.completionTokens} tok  $" + "%.5f".format(c.costUsd) + "  ${c.latencyMs} ms" +
+                    (if (!c.ok) "  failed: ${c.error}" else ""))
+            }
+
+            Section("OpenRouter key")
+            Note(if (app.vault.hasKey()) "A key is saved on this phone." else "No key saved.")
+            Field("Replace key", newKey, { newKey = it.trim() }, hint = "sk-or-…")
+
+            Section("About")
+            Note("Behaviour version ${app.behaviour.version}. App build ${com.companionapp.BuildConfig.VERSION_NAME}.")
+        }
+    }
+}

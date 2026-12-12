@@ -1,0 +1,49 @@
+package com.companionapp.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.companionapp.CompanionApp
+
+object Screens {
+    const val SETUP = "setup"
+    const val CHAT = "chat"
+    const val STUDIO = "studio"
+    const val SETTINGS = "settings"
+}
+
+@Composable
+fun Root(app: CompanionApp) {
+    val first = when {
+        !app.vault.hasKey() -> Screens.SETUP
+        !app.engine.hasCharacter() -> Screens.STUDIO
+        else -> Screens.CHAT
+    }
+    var screen by rememberSaveable { mutableStateOf(first) }
+    BackHandler(enabled = screen != Screens.CHAT && app.vault.hasKey() && app.engine.hasCharacter()) {
+        screen = Screens.CHAT
+    }
+    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            when (screen) {
+                Screens.SETUP -> SetupScreen(app) {
+                    screen = if (app.engine.hasCharacter()) Screens.CHAT else Screens.STUDIO
+                }
+                Screens.STUDIO -> StudioScreen(app, onDone = { screen = Screens.CHAT })
+                Screens.SETTINGS -> SettingsScreen(app, onBack = { screen = Screens.CHAT })
+                else -> ChatScreen(app, onStudio = { screen = Screens.STUDIO }, onSettings = { screen = Screens.SETTINGS })
+            }
+        }
+    }
+}

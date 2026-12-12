@@ -1,0 +1,21 @@
+{
+  "jobs": {
+    "read": {
+      "model": "tencent/hy4-flash",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 350,
+      "temperature": 0.2,
+      "reasoning": {"enabled": false}
+    },
+    "compose": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 500,
+      "temperature": 0.9,
+      "reasoning": {"enabled": false}
+    }
+  },
+  "replyTrialModels": ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash"],
+  "provider": {"zdr": true, "dataCollection": "deny", "allowFallbacks": true},
+  "dailyCapUsd": 0.5
+}

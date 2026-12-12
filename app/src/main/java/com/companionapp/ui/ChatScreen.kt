@@ -1,0 +1,193 @@
+package com.companionapp.ui
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.companionapp.CompanionApp
+import com.companionapp.Notifier
+import com.companionapp.core.Availability
+import com.companionapp.core.Message
+import com.companionapp.core.Role
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+@Composable
+fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    var now by remember { mutableLongStateOf(app.clock.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(400)
+            now = app.clock.now()
+        }
+    }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && !Notifier.canNotify(app)) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    val all = remember(version) { app.store.recentMessages(400) }
+    val settings = remember(version) { app.settings() }
+    val card = remember(version) { app.engine.character() }
+    val visible = all.filter { it.visibleAt(now) }
+    val typing = all.any { it.role == Role.COMPANION && it.deliverAt > now && it.deliverAt - it.typingMs <= now }
+    val stateBucket = now / 15_000
+    val state = remember(stateBucket, version) { app.engine.liveState(now) }
+    val status = when {
+        typing -> "typing…"
+        state.availability == Availability.IN_CONVERSATION -> "online"
+        else -> state.activity
+    }
+    val lastUserId = visible.lastOrNull { it.role == Role.USER }?.id
+    var draft by remember { mutableStateOf("") }
+    var marking by remember { mutableStateOf<Message?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
+                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onStudio) { Text("Studio") }
+            TextButton(onClick = onSettings) { Text("Settings") }
+        }
+        HorizontalDivider()
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp),
+            reverseLayout = true,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (typing) item(key = "typing") { TypingBubble() }
+            items(visible.reversed(), key = { it.id }) { m ->
+                Column {
+                    Bubble(m, onLongPress = { if (m.role == Role.COMPANION) marking = m })
+                    if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
+                        Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = TextAlign.End)
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = draft, onValueChange = { draft = it },
+                placeholder = { Text("Message") },
+                modifier = Modifier.weight(1f), maxLines = 5,
+            )
+            Button(
+                enabled = draft.isNotBlank(),
+                onClick = {
+                    val due = app.engine.receiveUserMessage(draft)
+                    draft = ""
+                    app.scheduler.schedule(due)
+                },
+                modifier = Modifier.padding(start = 6.dp),
+            ) { Text("Send") }
+        }
+    }
+
+    marking?.let { m ->
+        AlertDialog(
+            onDismissRequest = { marking = null },
+            title = { Text("How did this one land?") },
+            text = { Text("\"${m.text}\"\n\nYour marks help tune its voice.") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { app.store.setMark(m.id, Message.MARK_JUST_RIGHT); marking = null }) { Text("Just right") }
+                    TextButton(onClick = { app.store.setMark(m.id, Message.MARK_NOT_LIKE); marking = null }) { Text("Not like them") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { app.store.setMark(m.id, null); marking = null }) { Text("Clear") }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Bubble(m: Message, onLongPress: () -> Unit) {
+    if (m.role == Role.SYSTEM) {
+        Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp))
+        return
+    }
+    val mine = m.role == Role.USER
+    val reaction = m.kind == Message.KIND_REACTION
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        val colors = MaterialTheme.colorScheme
+        val shape = RoundedCornerShape(18.dp)
+        Box(
+            Modifier
+                .widthIn(max = 300.dp)
+                .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                .then(if (reaction) Modifier else Modifier.background(if (mine) colors.primary else colors.surfaceVariant, shape))
+                .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
+        ) {
+            Text(
+                m.text,
+                color = if (mine) colors.onPrimary else colors.onSurfaceVariant,
+                fontSize = if (reaction) 28.sp else 16.sp,
+            )
+        }
+        if (m.mark != null) {
+            Text(if (m.mark == Message.MARK_JUST_RIGHT) "✓" else "✗",
+                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.BottomEnd))
+        }
+    }
+}
+
+@Composable
+private fun TypingBubble() {
+    var dots by remember { mutableStateOf(1) }
+    LaunchedEffect(Unit) { while (true) { delay(350); dots = dots % 3 + 1 } }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        Text("•".repeat(dots).padEnd(3, ' '),
+            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+    }
+}

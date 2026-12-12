@@ -1,0 +1,18 @@
+{
+  "conversationIdleMinutes": 10,
+  "inConversationNotice": [2, 6, 20],
+  "freeNotice": [5, 30, 150],
+  "busyNearbyGlanceMinutes": [5, 20],
+  "busyAwayGlanceMinutes": [45, 90],
+  "withPeopleGlanceMinutes": [20, 40],
+  "wakeNoticeMinutes": [3, 40],
+  "readBaseSeconds": 1.5,
+  "readCharsPerSecond": 30,
+  "thinkSeconds": [2, 6],
+  "heavyThinkFactor": 2,
+  "wordsPerMinute": 36,
+  "typingJitter": 0.2,
+  "minTypingSeconds": 1.2,
+  "betweenBubblesSeconds": [0.6, 2.2],
+  "crisisTypingSeconds": 2
+}

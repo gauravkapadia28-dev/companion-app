@@ -1,0 +1,223 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+data class ChatMessage(val role: String, val content: String)
+
+data class LlmResult(
+    val text: String,
+    val model: String,
+    val provider: String?,
+    val promptTokens: Int,
+    val completionTokens: Int,
+    val cachedTokens: Int,
+    val costUsd: Double,
+    val latencyMs: Long,
+)
+
+class LlmException(message: String, val status: Int = 0, val body: String? = null) : IOException(message)
+class CapReachedException(val spent: Double, val cap: Double) :
+    IOException("Today's spending cap of $" + "%.2f".format(cap) + " is reached")
+
+/** One chat-completions call to OpenRouter. Knows nothing about jobs, caps or logging. */
+open class OpenRouterClient(
+    private val apiKey: () -> String?,
+    private val baseUrl: String = "https://openrouter.ai/api/v1",
+    private val http: OkHttpClient = defaultHttp(),
+) {
+    open suspend fun chat(
+        model: String,
+        messages: List<ChatMessage>,
+        maxTokens: Int,
+        temperature: Double,
+        policy: ProviderPolicy,
+        reasoning: JsonObject?,
+    ): LlmResult = withContext(Dispatchers.IO) {
+        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val body = buildJsonObject {
+            put("model", model)
+            put("messages", buildJsonArray {
+                for (m in messages) add(buildJsonObject { put("role", m.role); put("content", m.content) })
+            })
+            put("max_tokens", maxTokens)
+            put("temperature", temperature)
+            put("provider", buildJsonObject {
+                put("zdr", policy.zdr)
+                put("data_collection", policy.dataCollection)
+                put("allow_fallbacks", policy.allowFallbacks)
+                policy.sort?.let { put("sort", it) }
+            })
+            if (reasoning != null) put("reasoning", reasoning)
+        }
+        val req = Request.Builder()
+            .url("$baseUrl/chat/completions")
+            .header("Authorization", "Bearer $key")
+            .header("X-Title", "Companion")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        val started = System.currentTimeMillis()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val latency = System.currentTimeMillis() - started
+            if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, model), resp.code, text)
+            val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
+                .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
+            json["error"]?.let { if (it !is JsonNull) throw LlmException(errorMessage(resp.code, text, model), resp.code, text) }
+            val choice = json["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                ?: throw LlmException("OpenRouter returned no choices", resp.code, text)
+            val content = choice["message"]?.jsonObject?.get("content").asText()
+            val usage = json["usage"] as? JsonObject
+            LlmResult(
+                text = content,
+                model = json["model"].asText().ifEmpty { model },
+                provider = json["provider"].asText().ifEmpty { null },
+                promptTokens = usage?.get("prompt_tokens").asInt(),
+                completionTokens = usage?.get("completion_tokens").asInt(),
+                cachedTokens = (usage?.get("prompt_tokens_details") as? JsonObject)?.get("cached_tokens").asInt(),
+                costUsd = (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull ?: 0.0,
+                latencyMs = latency,
+            )
+        }
+    }
+
+    companion object {
+        fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .callTimeout(120, TimeUnit.SECONDS)
+            .build()
+
+        fun errorMessage(code: Int, body: String, model: String): String {
+            val msg = runCatching {
+                lenientJson.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.get("message").asText()
+            }.getOrNull().orEmpty()
+            val lower = (msg + body).lowercase()
+            return when {
+                code == 401 -> "OpenRouter didn't accept the key (401)"
+                code == 402 -> "OpenRouter says the account is out of credit (402)"
+                code == 404 && ("data policy" in lower || "zdr" in lower || "endpoints" in lower) ->
+                    "No zero-retention provider is serving $model right now"
+                code == 429 -> "OpenRouter is rate limiting $model (429)"
+                msg.isNotEmpty() -> "OpenRouter error $code for $model: $msg"
+                else -> "OpenRouter error $code for $model"
+            }
+        }
+    }
+}
+
+internal fun JsonElement?.asText(): String = when (this) {
+    null, is JsonNull -> ""
+    is JsonPrimitive -> contentOrNull ?: ""
+    is JsonArray -> joinToString("") { (it as? JsonObject)?.get("text").asText() }
+    else -> toString()
+}
+
+internal fun JsonElement?.asInt(): Int = (this as? JsonPrimitive)?.intOrNull ?: 0
+
+/**
+ * The shell's router: picks each job's model from the behaviour layer and the phone's settings,
+ * refuses calls past the day's cap, falls back once, and logs cost and speed for every call.
+ */
+class Router(
+    private val client: OpenRouterClient,
+    private val store: Store,
+    private val behaviour: () -> Behaviour,
+    private val settings: () -> UserSettings,
+    private val clock: Clock,
+) {
+    fun jobConfig(job: String): JobConfig {
+        val base = behaviour().models.jobs[job] ?: error("No model configured for job '$job'")
+        val s = settings()
+        val override = when (job) {
+            "compose" -> s.replyModel
+            "read" -> s.readModel
+            else -> s.jobModels[job]
+        }
+        return if (override.isNullOrBlank()) base else base.copy(model = override)
+    }
+
+    fun dailyCap(): Double = settings().dailyCapUsd ?: behaviour().models.dailyCapUsd
+    fun spentToday(): Double = store.costSince(clock.startOfToday())
+
+    suspend fun call(
+        job: String,
+        messages: List<ChatMessage>,
+        modelOverride: String? = null,
+        maxTokensOverride: Int? = null,
+    ): LlmResult {
+        val cfg = jobConfig(job)
+        val spent = spentToday()
+        val cap = dailyCap()
+        if (cap > 0 && spent >= cap) throw CapReachedException(spent, cap)
+        val models = listOfNotNull(modelOverride ?: cfg.model, if (modelOverride == null) cfg.fallback else null).distinct()
+        var last: Exception? = null
+        for (model in models) {
+            try {
+                return attempt(job, model, messages, maxTokensOverride ?: cfg.maxTokens, cfg)
+            } catch (e: LlmException) {
+                last = e
+                if (e.status == 401 || e.status == 402) throw e
+            }
+        }
+        throw last ?: LlmException("No model to call for $job")
+    }
+
+    private suspend fun attempt(job: String, model: String, messages: List<ChatMessage>, maxTokens: Int, cfg: JobConfig): LlmResult {
+        val policy = behaviour().models.provider
+        val started = clock.now()
+        return try {
+            val r = try {
+                client.chat(model, messages, maxTokens, cfg.temperature, policy, cfg.reasoning)
+            } catch (e: LlmException) {
+                // Some providers reject the reasoning switch; try once without it.
+                if (cfg.reasoning != null && e.status == 400 && (e.body ?: "").contains("reasoning", ignoreCase = true)) {
+                    client.chat(model, messages, maxTokens, cfg.temperature, policy, null)
+                } else throw e
+            }
+            store.addCost(
+                CostEntry(at = started, job = job, model = r.model, provider = r.provider, promptTokens = r.promptTokens,
+                    completionTokens = r.completionTokens, cachedTokens = r.cachedTokens, costUsd = r.costUsd,
+                    latencyMs = r.latencyMs, ok = true)
+            )
+            r
+        } catch (e: LlmException) {
+            store.addCost(
+                CostEntry(at = started, job = job, model = model, provider = null, promptTokens = 0, completionTokens = 0,
+                    cachedTokens = 0, costUsd = 0.0, latencyMs = clock.now() - started, ok = false, error = e.message)
+            )
+            throw e
+        }
+    }
+
+    /** A tiny zero-retention call to check that a model is reachable; returns the provider that served it. */
+    suspend fun ping(model: String): Result<LlmResult> = runCatching {
+        val started = clock.now()
+        val r = client.chat(model, listOf(ChatMessage("user", "Reply with the single word: ok")), 16, 0.0,
+            behaviour().models.provider, null)
+        store.addCost(CostEntry(at = started, job = "check", model = r.model, provider = r.provider,
+            promptTokens = r.promptTokens, completionTokens = r.completionTokens, cachedTokens = r.cachedTokens,
+            costUsd = r.costUsd, latencyMs = r.latencyMs, ok = true))
+        r
+    }
+}
