@@ -17,7 +17,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object IDs, which actions/checkout cannot fetch, so check out with git.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
 
       - uses: actions/setup-java@v4
         with:
@@ -36,7 +42,7 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/logs && cd /tmp/logs
-          git init -q && git checkout -q -b ci-logs
+          git init -q --object-format=sha256 && git checkout -q -b ci-logs
           {
             echo "commit: ${GITHUB_SHA}"
             echo "run: ${GITHUB_RUN_NUMBER}"
