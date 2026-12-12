@@ -54,7 +54,8 @@ import java.util.Locale
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
-fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit, onLife: () -> Unit) {
+fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit, onLife: () -> Unit,
+               onPhone: () -> Unit) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -97,6 +98,17 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         HorizontalDivider()
+        val needsSetup = remember(version, stateBucket) {
+            settings.outreach && app.store.get(KEY_PHONE_SETUP_DONE) == null && !phoneReady(app)
+        }
+        if (needsSetup) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("So it can text you first on time, the phone needs a one-time setup.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = onPhone) { Text("Set up") }
+            }
+            HorizontalDivider()
+        }
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp),
             reverseLayout = true,
@@ -134,12 +146,18 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 
     marking?.let { m ->
         val remembered = remember(m.id) { m.exchangeId?.let { app.engine.recalledFor(it) } ?: emptyList() }
+        val why = remember(m.id) { if (m.kind == Message.KIND_OPENING) app.engine.outreach.whyFor(m.exchangeId) else null }
         AlertDialog(
             onDismissRequest = { marking = null },
             title = { Text("How did this one land?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("\"${m.text}\"\n\nYour marks help tune its voice.")
+                    if (why != null) {
+                        Text("Why it wrote first", style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        Text(why, style = MaterialTheme.typography.bodySmall)
+                    }
                     Text("What it remembered for this reply", style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                     if (remembered.isEmpty()) Text("Nothing from memory this time.", style = MaterialTheme.typography.bodySmall)

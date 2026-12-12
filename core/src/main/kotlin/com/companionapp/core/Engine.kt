@@ -64,6 +64,7 @@ class CompanionEngine(
     val guardrails = Guardrails { behaviour().guardrails }
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
+    val outreach by lazy { Outreach(this, rnd) }
     private val mutex = Mutex()
 
     // ---- character ----
@@ -391,6 +392,26 @@ class CompanionEngine(
         return polisher.polish(composed.bubbles, card, isTired(card, now)).ifEmpty {
             listOfNotNull(composed.reaction?.let { "(reacts $it)" } ?: "(no reply)")
         }
+    }
+
+    // ---- pieces the outreach planner shares ----
+
+    /** Its voice and rules, without the reply format, for writing messages it sends first. */
+    fun voiceSystem(card: CharacterCard): String = fill(behaviour().prompt("compose_system"), mapOf(
+        "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
+        "card" to cardText(card), "voice" to voiceText(card), "register" to register(card.stage),
+        "never_extra" to card.neverList.lines().filter { it.isNotBlank() }.joinToString("\n") { "- ${it.trim()}" },
+    )).substringBefore("\nOUTPUT").trim()
+
+    fun samplesFor(card: CharacterCard, situation: String) = pickSamples(card, situation)
+
+    /** The same voice polish and autocorrect-style slips as a reply, for a message written ahead. */
+    fun polishOpening(bubbles: List<String>, card: CharacterCard, at: Long): List<String> {
+        val tired = isTired(card, at)
+        val out = polisher.polish(bubbles, card, tired)
+        if (out.isEmpty()) return out
+        val s = slips.apply(out, slips.chance(settings().slipOneIn, tired, rushed = false, serious = false))
+        return s.bubbles + listOfNotNull(s.correction)
     }
 
     // ---- prompt pieces ----

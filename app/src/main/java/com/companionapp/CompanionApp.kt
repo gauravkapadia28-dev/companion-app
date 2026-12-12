@@ -45,6 +45,7 @@ class CompanionApp : Application() {
         // If anything was planned while the app was closed, make sure it is still scheduled.
         engine.dueAt()?.let { scheduler.schedule(it) }
         memoryScheduler.schedule()
+        OutreachAlarm.schedule(this)
     }
 
     fun settings(): UserSettings = store.get(CompanionEngine.KEY_SETTINGS)

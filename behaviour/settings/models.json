@@ -104,6 +104,24 @@
       "reasoning": {
         "enabled": false
       }
+    },
+    "outreach_plan": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1400,
+      "temperature": 0.5,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "outreach_write": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 700,
+      "temperature": 0.9,
+      "reasoning": {
+        "enabled": false
+      }
     }
   },
   "replyTrialModels": [

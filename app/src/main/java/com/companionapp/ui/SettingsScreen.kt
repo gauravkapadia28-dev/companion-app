@@ -33,7 +33,7 @@ import java.util.Locale
 private val stamp = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 
 @Composable
-fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
+fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val scope = rememberCoroutineScope()
     var s by remember { mutableStateOf(app.settings()) }
@@ -44,6 +44,9 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
     var cap by remember { mutableStateOf((s.dailyCapUsd ?: defaults.dailyCapUsd).toString()) }
     var slip by remember { mutableStateOf((s.slipOneIn ?: app.behaviour.voice.slips.oneInMessages).toString()) }
     var wpm by remember { mutableStateOf((s.wordsPerMinute ?: app.behaviour.timing.wordsPerMinute).toString()) }
+    var quietStart by remember { mutableStateOf(s.quietStart) }
+    var quietEnd by remember { mutableStateOf(s.quietEnd) }
+    var perDay by remember { mutableStateOf((s.openingsPerDay ?: app.behaviour.outreach.perDay).toString()) }
     var newKey by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf<String?>(null) }
     var checks by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -60,8 +63,12 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
                     dailyCapUsd = cap.toDoubleOrNull(),
                     slipOneIn = slip.toDoubleOrNull(),
                     wordsPerMinute = wpm.toDoubleOrNull(),
+                    quietStart = quietStart.trim().takeIf { hhmmOk(it) } ?: s.quietStart,
+                    quietEnd = quietEnd.trim().takeIf { hhmmOk(it) } ?: s.quietEnd,
+                    openingsPerDay = perDay.trim().toIntOrNull()?.coerceIn(0, 10),
                 )
                 app.saveSettings(s)
+                com.companionapp.OutreachAlarm.schedule(app)
                 if (newKey.length > 10) { app.vault.set(newKey); newKey = "" }
                 saved = "Saved"
             }) { Text("Save") }
@@ -154,6 +161,39 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
             }) { Text("Run the nightly pass now") }
             running?.let { Note(it) }
 
+            Section("Texting first")
+            Note("It plans what it might bring up each night and again at midday, writes those messages ahead, and sends them when its day allows. " +
+                "Long-press one of them to see why it wrote. It stops after two in a row go unanswered, until you reply.")
+            SwitchRow("Let it text you first now and then", s.outreach) { s = s.copy(outreach = it) }
+            Field("Quiet hours start (24-hour, e.g. 23:00)", quietStart, { quietStart = it })
+            Field("Quiet hours end", quietEnd, { quietEnd = it })
+            Field("At most this many a day", perDay, { perDay = it })
+            OutlinedButton(onClick = onPhone) { Text("Phone setup") }
+            val lastPlan = remember(version) { app.store.get(com.companionapp.OutreachAlarm.KEY_LAST_PLAN)?.split("|") }
+            lastPlan?.let { p ->
+                Note("Last plan: ${p.getOrNull(0)?.toLongOrNull()?.let { stamp.format(Date(it)) } ?: "?"} (${p.getOrNull(1)}): ${p.getOrNull(2)}")
+            }
+            val lastSend = remember(version) { app.store.get(com.companionapp.core.Outreach.KEY_LAST)?.split("|") }
+            lastSend?.let { p ->
+                Note("Last delivery check: ${p.getOrNull(0)?.toLongOrNull()?.let { stamp.format(Date(it)) } ?: "?"}, ${p.drop(1).joinToString(", ")}")
+            }
+            var planning by remember { mutableStateOf<String?>(null) }
+            OutlinedButton(enabled = planning != "Planning…", onClick = {
+                planning = "Planning…"
+                scope.launch { planning = com.companionapp.runOutreachPlan(app, midday = false) }
+            }) { Text("Plan today's now") }
+            planning?.let { Note(it) }
+            var peek by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { peek = !peek }) { Text(if (peek) "Hide what's planned" else "Show what's planned (spoils the surprise)") }
+            if (peek) {
+                val recent = remember(version) { app.engine.outreach.openings().takeLast(12).reversed() }
+                if (recent.isEmpty()) Note("Nothing planned yet.")
+                recent.forEach { o ->
+                    Note("${stamp.format(Date(o.sentAt ?: o.sendAt))}  ${o.status}  ${o.topic}" +
+                        (if (o.note.isNotBlank()) " (${o.note})" else "") + "\n  why: ${o.why}")
+                }
+            }
+
             Section("Spending")
             val spent = remember(version) { app.router.spentToday() }
             Note("Today: $" + "%.4f".format(spent) + " of a $" + cap + " cap. Background work will slow first as it nears the cap in later builds.")
@@ -174,3 +214,5 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit) {
         }
     }
 }
+
+private fun hhmmOk(t: String) = Regex("""^([01]?\d|2[0-3]):[0-5]\d$""").matches(t)

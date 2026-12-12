@@ -30,6 +30,8 @@ data class Message(
         const val KIND_CRISIS = "crisis"
         const val KIND_CORRECTION = "correction"
         const val KIND_NOTICE = "notice"
+        /** A message it sent first, written ahead and delivered by alarm. */
+        const val KIND_OPENING = "opening"
         const val MARK_NOT_LIKE = "not_like_them"
         const val MARK_JUST_RIGHT = "just_right"
     }

@@ -36,7 +36,11 @@ class MemoryScheduler(private val app: CompanionApp) {
         if (!app.engine.life.nightlyDone(now) && hour >= 4) {
             wm.enqueueUniqueWork(LIFE_CATCH_UP, ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<LifeWorker>().setConstraints(net).build())
+        } else {
+            // Its day is planned, so the messages it might send first can be planned too.
+            OutreachAlarm.catchUp(app)
         }
+        OutreachAlarm.scheduleMidday(app)
     }
 
     companion object {
@@ -66,6 +70,8 @@ class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         app.store.put(LAST_NIGHTLY, "${app.clock.now()}|${report.summaries}|${report.curated}|${report.errors.joinToString("; ")}")
         // Its life comes after memory, so yesterday's diary can use yesterday's summary.
         runLife(app)
+        // Then what it might text you first today, with its day in view.
+        runOutreachPlan(app, midday = false)
         app.memoryScheduler.schedule()
         return Result.success()
     }
@@ -82,7 +88,9 @@ suspend fun runLife(app: CompanionApp) {
 
 class LifeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        runLife(applicationContext as CompanionApp)
+        val app = applicationContext as CompanionApp
+        runLife(app)
+        if (!app.engine.outreach.plannedToday()) runOutreachPlan(app, midday = false)
         return Result.success()
     }
 }

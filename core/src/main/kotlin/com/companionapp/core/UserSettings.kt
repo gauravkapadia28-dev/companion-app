@@ -24,4 +24,11 @@ data class UserSettings(
     val protectSensitiveMemories: Boolean = true,
     /** Let it be put out when you give it a real reason (never for being away). */
     val friction: Boolean = true,
+    /** Let it text first now and then, with a reason. */
+    val outreach: Boolean = true,
+    /** Nothing it sends first arrives between these times (24-hour, your time). */
+    val quietStart: String = "23:00",
+    val quietEnd: String = "08:00",
+    /** At most this many first messages a day; null uses the behaviour layer's number (3). */
+    val openingsPerDay: Int? = null,
 )

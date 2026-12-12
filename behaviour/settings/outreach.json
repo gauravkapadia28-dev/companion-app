@@ -1,0 +1,20 @@
+{
+  "perDay": 3,
+  "minGapMinutes": 90,
+  "pauseAfterUnanswered": 2,
+  "deferIfChattingMinutes": 25,
+  "deferMinutes": 45,
+  "catchUpLateMinutes": 30,
+  "weights": { "matters": 0.35, "timely": 0.25, "fresh": 0.15, "balance": 0.15, "fit": 0.10 },
+  "minScore": 0.42,
+  "ideasMax": 8,
+  "freshnessDays": 3,
+  "middayAt": "13:00",
+  "earliest": "08:00",
+  "latest": "22:45",
+  "slotMinutes": 15,
+  "jitterMinutes": 7,
+  "coveredOverlap": 0.5,
+  "memoriesInPrompt": 14,
+  "transcriptMessages": 40
+}

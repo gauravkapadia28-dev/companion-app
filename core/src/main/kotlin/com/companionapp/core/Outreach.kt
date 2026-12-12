@@ -1,0 +1,508 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.random.Random
+
+/** Something said in conversation that it may come back to, with the day it would naturally ask. */
+@Serializable
+data class ChatThread(
+    val id: String,
+    val topic: String,
+    val about: String = "you",
+    val openedOn: String,
+    val followUpOn: String? = null,
+    val open: Boolean = true,
+    val updatedAt: Long = 0,
+)
+
+/** One thing it could bring up, from the idea pass, before code scores it. */
+@Serializable
+data class OutreachIdea(
+    /** followup, its_news, share, callback, affection */
+    val kind: String,
+    val topic: String,
+    val why: String,
+    val matters: Int,
+    val timely: Double,
+    val bestAt: String,
+    val staleAfter: String,
+    val tone: String = "light",
+    val thread: String? = null,
+    val again: Boolean = false,
+)
+
+/** A message it means to send first: written ahead, delivered by alarm, dropped by code if it goes stale. */
+@Serializable
+data class Opening(
+    val id: String,
+    val date: String,
+    val sendAt: Long,
+    val staleAt: Long,
+    val kind: String,
+    val topic: String,
+    val why: String,
+    val bubbles: List<String>,
+    val score: Double,
+    val createdAt: Long,
+    /** pending, sent or dropped */
+    val status: String = "pending",
+    val note: String = "",
+    val sentAt: Long? = null,
+    val messageIds: List<Long> = emptyList(),
+)
+
+@Serializable
+data class OutreachWeights(
+    val matters: Double = 0.35,
+    val timely: Double = 0.25,
+    val fresh: Double = 0.15,
+    val balance: Double = 0.15,
+    val fit: Double = 0.10,
+)
+
+@Serializable
+data class OutreachConfig(
+    val perDay: Int = 3,
+    val minGapMinutes: Int = 90,
+    val pauseAfterUnanswered: Int = 2,
+    /** Don't open a new conversation if you two texted within this many minutes. */
+    val deferIfChattingMinutes: Int = 25,
+    val deferMinutes: Int = 45,
+    /** An alarm this late means the phone was off or asleep: send one catch-up at most. */
+    val catchUpLateMinutes: Int = 30,
+    val weights: OutreachWeights = OutreachWeights(),
+    val minScore: Double = 0.42,
+    val ideasMax: Int = 8,
+    val freshnessDays: Int = 3,
+    val middayAt: String = "13:00",
+    /** Bounds on the day, on top of your quiet hours and its own sleep. */
+    val earliest: String = "08:00",
+    val latest: String = "22:45",
+    val slotMinutes: Int = 15,
+    val jitterMinutes: Int = 7,
+    /** Topic overlap with something said since a draft was written that makes it redundant. */
+    val coveredOverlap: Double = 0.5,
+    val memoriesInPrompt: Int = 14,
+    val transcriptMessages: Int = 40,
+)
+
+data class OutreachReport(val planned: Int, val note: String)
+data class DeliveryReport(val sent: List<Message>, val dropped: List<Opening>, val nextAt: Long?)
+
+/**
+ * Writing first, as in the design doc: a daily review keeps the thread tracker's follow-up dates,
+ * an idea pass lists what it could bring up, code scores and places the best into its day, and
+ * one call writes them ahead in its voice. Delivery is by alarm, and code drops anything stale.
+ */
+class Outreach(private val engine: CompanionEngine, private val rnd: Random = Random.Default) {
+    private val store get() = engine.store
+    private val clock get() = engine.clock
+    private val life get() = engine.life
+    private fun cfg() = engine.behaviour().outreach
+    private val mutex = Mutex()
+
+    // ---- records ----
+
+    private fun <T> all(kind: String, s: KSerializer<T>): List<T> =
+        store.records(kind).mapNotNull { runCatching { lenientJson.decodeFromString(s, it.second) }.getOrNull() }
+
+    fun threads(): List<ChatThread> = all(K_THREAD, ChatThread.serializer())
+    fun saveThread(t: ChatThread) = store.putRecord(K_THREAD, t.id, lenientJson.encodeToString(ChatThread.serializer(), t))
+    fun openings(): List<Opening> = all(K_OPENING, Opening.serializer()).sortedBy { it.sendAt }
+    fun saveOpening(o: Opening) = store.putRecord(K_OPENING, o.id, lenientJson.encodeToString(Opening.serializer(), o))
+    fun pending() = openings().filter { it.status == "pending" }
+    fun nextAt(): Long? = pending().minOfOrNull { it.sendAt }
+
+    /** Why it wrote first, for the long-press view. */
+    fun whyFor(exchangeId: Long?): String? = exchangeId?.let { store.get("$KEY_WHY$it") }
+
+    // ---- rules shared by planning and delivery ----
+
+    private fun hm(t: String): LocalTime? = runCatching { LocalTime.parse(t.trim().padStart(5, '0')) }.getOrNull()
+
+    fun inQuietHours(at: Long): Boolean {
+        val s = engine.settings()
+        val start = hm(s.quietStart) ?: return false
+        val end = hm(s.quietEnd) ?: return false
+        val t = clock.zoned(at).toLocalTime()
+        return if (start <= end) t >= start && t < end else t >= start || t < end
+    }
+
+    /** When your quiet hours end next, after [at]. */
+    private fun quietEndsAfter(at: Long): Long {
+        val end = hm(engine.settings().quietEnd) ?: return at
+        val d = clock.zoned(at).toLocalDate()
+        val today = clock.at(d, end)
+        return if (today > at) today else clock.at(d.plusDays(1), end)
+    }
+
+    private fun perDay() = engine.settings().openingsPerDay ?: cfg().perDay
+
+    private fun sentOn(d: LocalDate) = openings().filter { it.status == "sent" && it.sentAt != null && life.dateOf(it.sentAt) == d }
+
+    private fun lastUserMessageAt(): Long? = store.recentMessages(200).lastOrNull { it.role == Role.USER }?.createdAt
+
+    /** Two openings in a row with no reply: it waits for you. */
+    fun paused(): Boolean {
+        val lastUser = lastUserMessageAt() ?: Long.MIN_VALUE
+        return openings().count { it.status == "sent" && (it.sentAt ?: 0) > lastUser } >= cfg().pauseAfterUnanswered
+    }
+
+    private fun recentlyChatting(now: Long): Boolean {
+        val window = cfg().deferIfChattingMinutes * 60_000L
+        val recent = store.recentMessages(30).filter { it.kind != Message.KIND_NOTICE }
+        val lastUser = recent.lastOrNull { it.role == Role.USER }?.createdAt
+        val lastCompanion = recent.lastOrNull { it.role == Role.COMPANION && it.kind != Message.KIND_OPENING }?.deliverAt
+        return (lastUser != null && now - lastUser < window) ||
+            (lastCompanion != null && (lastCompanion > now || now - lastCompanion < window)) ||
+            engine.dueAt() != null
+    }
+
+    private fun stateAllows(at: Long): Boolean {
+        val s = runCatching { life.liveState(at) }.getOrNull() ?: return true
+        return s.availability == Availability.FREE || s.availability == Availability.BUSY_NEARBY
+    }
+
+    // ---- planning ----
+
+    fun plannedToday(now: Long = clock.now()) = store.get(KEY_PLANNED) == life.dateOf(now).toString()
+
+    /** The nightly run plans the whole day; the midday run redoes what's left of it if you've talked since. */
+    suspend fun plan(midday: Boolean = false): OutreachReport = mutex.withLock {
+        val now = clock.now()
+        val d = life.dateOf(now)
+        val s = engine.settings()
+        if (midday) {
+            val since = store.get(KEY_PLANNED_AT)?.toLongOrNull() ?: 0L
+            if (store.recentMessages(40).none { it.role == Role.USER && it.createdAt > since })
+                return@withLock OutreachReport(0, "nothing new since the morning")
+        }
+        // Drafts from another day are let go; at midday, the rest of today's are written again.
+        pending().filter { life.dateOf(it.sendAt) != d || (midday && it.sendAt > now + 30 * 60_000L) }.forEach {
+            saveOpening(it.copy(status = "dropped", note = if (midday) "replanned at midday" else "not sent that day"))
+        }
+        store.put(KEY_PLANNED, d.toString())
+        store.put(KEY_PLANNED_AT, now.toString())
+        if (!s.outreach) return@withLock OutreachReport(0, "writing first is off")
+        if (!engine.hasCharacter()) return@withLock OutreachReport(0, "no character yet")
+        if (paused()) return@withLock OutreachReport(0, "waiting for you to reply to its last two")
+        val left = perDay() - sentOn(d).size - pending().count { life.dateOf(it.sendAt) == d }
+        if (left <= 0) return@withLock OutreachReport(0, "already has today's planned")
+
+        val ideas = ideaPass(now, d)
+        val chosen = choose(ideas, now, d, left)
+        if (chosen.isEmpty()) return@withLock OutreachReport(0, "nothing worth saying first today")
+        val drafts = write(chosen, now)
+        var n = 0
+        chosen.forEachIndexed { i, (idea, at, stale, score) ->
+            val bubbles = drafts.getOrNull(i).orEmpty()
+            if (bubbles.isEmpty()) return@forEachIndexed
+            saveOpening(Opening(life.records.newId("o"), d.toString(), at, stale, idea.kind, idea.topic, idea.why,
+                bubbles, score, now))
+            n++
+        }
+        OutreachReport(n, "planned $n")
+    }
+
+    private fun recentLines(now: Long): String {
+        val msgs = store.messagesBetween(now - 36 * 3_600_000L, now + 1)
+            .filter { it.kind != Message.KIND_NOTICE && it.kind != Message.KIND_CRISIS && it.visibleAt(now) }
+            .takeLast(cfg().transcriptMessages)
+        return engine.transcript(engine.character(), msgs.map { it.copy(text = it.text.take(220)) })
+    }
+
+    private fun memoryLines(now: Long, d: LocalDate): String {
+        val from = clock.at(d.minusDays(1), LocalTime.MIDNIGHT)
+        val to = clock.at(d.plusDays(4), LocalTime.MIDNIGHT)
+        val recent = now - 4 * 86_400_000L
+        val ms = store.memories().filter {
+            (it.eventAt != null && it.eventAt in from until to) ||
+                (it.kind in setOf(Memory.KIND_PLAN, Memory.KIND_PROMISE, Memory.KIND_EVENT) && it.updatedAt > recent) ||
+                (it.kind == Memory.KIND_SHARED)
+        }.sortedWith(compareByDescending<Memory> { it.eventAt != null && it.eventAt in from until to }.thenByDescending { it.importance })
+            .take(cfg().memoriesInPrompt)
+        val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+        return ms.joinToString("\n") { m ->
+            "- (${m.kind}) ${m.text}" + (m.eventAt?.let { " [on ${clock.zoned(it).format(dayFmt)}]" } ?: "")
+        }.ifBlank { "(nothing dated or pressing)" }
+    }
+
+    private fun recentOpeningsLines(now: Long): String {
+        val lastUser = lastUserMessageAt() ?: Long.MIN_VALUE
+        return openings().filter { it.status == "sent" && (it.sentAt ?: 0) > now - cfg().freshnessDays * 86_400_000L }
+            .joinToString("\n") { o ->
+                "- ${engine.formatTime(o.sentAt!!)}: ${o.topic} (${if ((o.sentAt) > lastUser) "no reply yet" else "they replied"})"
+            }.ifBlank { "(none)" }
+    }
+
+    suspend fun ideaPass(now: Long, d: LocalDate): List<OutreachIdea> {
+        val card = engine.character()
+        val name = engine.name(card); val user = engine.userName(card)
+        val open = threads().filter { it.open }.sortedBy { it.followUpOn ?: "9999" }.take(12)
+        val sys = fill(engine.behaviour().prompt("outreach_plan_system"), mapOf("name" to name, "user" to user))
+        val msg = buildString {
+            appendLine("NOW: ${engine.formatTime(now)}. Planning ${d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH))}.")
+            appendLine("$user's quiet hours: ${engine.settings().quietStart} to ${engine.settings().quietEnd}.")
+            appendLine()
+            appendLine("$name'S DAY")
+            appendLine(runCatching { life.context(max(now, clock.at(d, LocalTime.of(7, 0)))) }.getOrDefault("(no plan)"))
+            appendLine()
+            appendLine("OPEN THREADS (things said that may need coming back to)")
+            appendLine(open.joinToString("\n") { "- ${it.id}: ${it.topic}" + (it.followUpOn?.let { f -> " (follow up on $f)" } ?: "") }
+                .ifBlank { "(none)" })
+            appendLine()
+            appendLine("WHAT $name REMEMBERS THAT IS DATED OR RECENT")
+            appendLine(memoryLines(now, d))
+            appendLine()
+            appendLine("THE LAST DAY AND A HALF OF CHAT")
+            appendLine(recentLines(now).ifBlank { "(no messages)" })
+            appendLine()
+            appendLine("MESSAGES $name SENT FIRST RECENTLY")
+            appendLine(recentOpeningsLines(now))
+        }
+        val text = engine.router.call("outreach_plan", listOf(ChatMessage("system", sys), ChatMessage("user", msg))).text
+        val o = extractJsonObject(text) ?: return emptyList()
+        applyThreads(o["threads"] as? JsonArray, d, now)
+        return (o["ideas"] as? JsonArray)?.mapNotNull { parseIdea(it as? JsonObject) }?.take(cfg().ideasMax).orEmpty()
+    }
+
+    private fun str(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+
+    private fun applyThreads(arr: JsonArray?, d: LocalDate, now: Long) {
+        val existing = threads().associateBy { it.id }
+        arr?.forEach { el ->
+            val t = el as? JsonObject ?: return@forEach
+            val id = str(t, "id")
+            val follow = str(t, "follow_up_on").takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
+            val close = (t["close"] as? JsonPrimitive)?.booleanOrNull == true
+            val old = existing[id]
+            if (old != null) saveThread(old.copy(open = !close, followUpOn = follow ?: old.followUpOn, updatedAt = now))
+            else if (!close && str(t, "topic").isNotBlank() && threads().count { it.open } < 30) {
+                saveThread(ChatThread(life.records.newId("t"), str(t, "topic").take(140), str(t, "about").ifBlank { "you" },
+                    d.toString(), follow, true, now))
+            }
+        }
+        // Threads that have sat for a month are let go.
+        threads().filter { it.open && now - it.updatedAt > 30 * 86_400_000L && it.updatedAt > 0 }
+            .forEach { saveThread(it.copy(open = false, updatedAt = now)) }
+    }
+
+    fun parseIdea(o: JsonObject?): OutreachIdea? {
+        if (o == null) return null
+        val topic = str(o, "topic"); val why = str(o, "why")
+        if (topic.isBlank()) return null
+        return OutreachIdea(
+            kind = str(o, "kind").lowercase().ifBlank { "followup" }, topic = topic.take(160), why = why.ifBlank { topic }.take(200),
+            matters = ((o["matters"] as? JsonPrimitive)?.intOrNull ?: 3).coerceIn(0, 10),
+            timely = ((o["timely"] as? JsonPrimitive)?.doubleOrNull ?: 0.5).coerceIn(0.0, 1.0),
+            bestAt = str(o, "best_at"), staleAfter = str(o, "stale_after"), tone = str(o, "tone").lowercase().ifBlank { "light" },
+            thread = str(o, "thread").ifBlank { null }, again = (o["again"] as? JsonPrimitive)?.booleanOrNull == true,
+        )
+    }
+
+    private fun timeOn(d: LocalDate, s: String): Long? {
+        val t = s.trim()
+        runCatching { return clock.at(LocalDateTime.parse(t).toLocalDate(), LocalDateTime.parse(t).toLocalTime()) }
+        return hm(t)?.let { clock.at(d, it) }
+    }
+
+    data class Choice(val idea: OutreachIdea, val at: Long, val staleAt: Long, val score: Double)
+
+    /** Scores the ideas (35/25/15/15/10 by default), then places the best at moments its day allows. */
+    fun choose(ideas: List<OutreachIdea>, now: Long, d: LocalDate, slots: Int): List<Choice> {
+        val c = cfg(); val w = c.weights
+        val companionRecent = store.recentMessages(300)
+            .filter { it.role == Role.COMPANION && it.createdAt > now - c.freshnessDays * 86_400_000L }.map { it.text }
+        val sentRecent = openings().filter { it.status == "sent" && (it.sentAt ?: 0) > now - 7 * 86_400_000L }
+        val sentToday = sentOn(d)
+        fun about(kind: String) = if (kind == "its_news" || kind == "share") "it" else "you"
+        val dayStart = max(now + 10 * 60_000L, clock.at(d, hm(c.earliest) ?: LocalTime.of(8, 0)))
+        val dayEnd = clock.at(d, hm(c.latest) ?: LocalTime.of(22, 45))
+        val taken = (sentToday.mapNotNull { it.sentAt } + pending().filter { life.dateOf(it.sendAt) == d }.map { it.sendAt }).toMutableList()
+        val chosen = mutableListOf<Choice>()
+        val pool = ideas.filter { idea ->
+            // Something already said first today comes back once at most, and only when it's meant as a lighter second try.
+            val sameToday = sentToday.count { Words.overlap(it.topic, idea.topic) >= 0.5 }
+            sameToday == 0 || (sameToday == 1 && idea.again)
+        }.toMutableList()
+        while (chosen.size < slots && pool.isNotEmpty()) {
+            val scored = pool.map { idea ->
+                val fresh = 1.0 - (companionRecent.maxOfOrNull { Words.overlap(idea.topic, it) } ?: 0.0).coerceIn(0.0, 1.0)
+                val group = about(idea.kind)
+                val recentSame = (sentRecent.map { about(it.kind) } + chosen.map { about(it.idea.kind) })
+                val share = if (recentSame.isEmpty()) 0.0 else recentSame.count { it == group }.toDouble() / recentSame.size
+                val balance = 1.0 - 0.8 * share
+                val at = timeOn(d, idea.bestAt) ?: dayStart
+                val f = runCatching { life.feelings(at).f }.getOrNull()
+                val fit = when {
+                    f == null -> 0.8
+                    idea.tone == "light" && f.mood < 0.35 -> 0.4
+                    idea.kind == "its_news" && f.energy < 0.3 -> 0.5
+                    idea.tone == "serious" && f.stress > 0.7 -> 0.6
+                    else -> 1.0
+                }
+                idea to (w.matters * idea.matters / 10.0 + w.timely * idea.timely + w.fresh * fresh + w.balance * balance + w.fit * fit)
+            }.sortedByDescending { it.second }
+            val (best, score) = scored.first()
+            pool.remove(best)
+            if (score < c.minScore) break
+            val stale = timeOn(d, best.staleAfter)?.takeIf { it > now } ?: (dayEnd + 60 * 60_000L)
+            val want = (timeOn(d, best.bestAt) ?: dayStart).coerceAtLeast(dayStart)
+            val slot = findSlot(want, min(stale, dayEnd), taken) ?: continue
+            taken += slot
+            chosen += Choice(best, slot, stale, score)
+        }
+        return chosen.sortedBy { it.at }
+    }
+
+    private fun findSlot(from: Long, until: Long, taken: List<Long>): Long? {
+        val c = cfg()
+        val gap = c.minGapMinutes * 60_000L
+        var t = from
+        while (t <= until) {
+            if (!inQuietHours(t) && stateAllows(t) && taken.none { kotlin.math.abs(it - t) < gap }) {
+                val j = c.jitterMinutes * 60_000L
+                val shifted = t + if (j > 0) rnd.nextLong(-j, j + 1) else 0L
+                return if (shifted in from..until && !inQuietHours(shifted)) shifted else t
+            }
+            t += c.slotMinutes * 60_000L
+        }
+        return null
+    }
+
+    /** One call writes every opening for the day in its voice. */
+    suspend fun write(chosen: List<Choice>, now: Long): List<List<String>> {
+        val card = engine.character()
+        val sys = engine.voiceSystem(card)
+        val list = chosen.mapIndexed { i, ch ->
+            val st = runCatching { life.liveState(ch.at) }.getOrNull()
+            val mood = runCatching { life.moodLine(ch.at, false) }.getOrDefault("")
+            "${i + 1}. At ${engine.formatTime(ch.at)}, while ${st?.activity ?: "free"}. ${mood.ifBlank { "" }}\n" +
+                "   What: ${ch.idea.topic}\n   Why now: ${ch.idea.why}\n   Tone: ${ch.idea.tone}" +
+                if (ch.idea.again) "\n   This is a lighter second try at something they didn't answer earlier." else ""
+        }.joinToString("\n")
+        val user = fill(engine.behaviour().prompt("outreach_write"), mapOf(
+            "name" to engine.name(card), "user" to engine.userName(card),
+            "samples" to engine.samplesFor(card, "banter"),
+            "transcript" to recentLines(now).ifBlank { "(no messages yet)" },
+            "openings" to list,
+        ))
+        val job = "outreach_write"
+        val text = engine.router.call(job, listOf(ChatMessage("system", sys), ChatMessage("user", user)),
+            modelOverride = engine.settings().jobModels[job] ?: engine.settings().replyModel).text
+        val o = extractJsonObject(text)
+        val drafts = (o?.get("drafts") as? JsonArray) ?: extractJsonArray(text) ?: return emptyList()
+        val byN = mutableMapOf<Int, List<String>>()
+        drafts.forEachIndexed { i, el ->
+            val dObj = el as? JsonObject ?: return@forEachIndexed
+            val n = (dObj["n"] as? JsonPrimitive)?.intOrNull ?: (i + 1)
+            val bubbles = (dObj["bubbles"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            if (dObj["skip"].let { (it as? JsonPrimitive)?.booleanOrNull } == true) return@forEachIndexed
+            byN[n] = engine.polishOpening(bubbles, card, chosen.getOrNull(n - 1)?.at ?: now)
+        }
+        return chosen.indices.map { byN[it + 1].orEmpty() }
+    }
+
+    // ---- delivery ----
+
+    /**
+     * Called by the alarm. Sends at most one opening that is due and still right, drops the rest
+     * that are past saving, and moves any that only need to wait. [background] sends the bubbles
+     * close together, as if typed before the phone buzzed.
+     */
+    suspend fun deliverDue(background: Boolean): DeliveryReport = mutex.withLock {
+        val now = clock.now()
+        val c = cfg()
+        val due = pending().filter { it.sendAt <= now }
+        if (due.isEmpty()) return@withLock DeliveryReport(emptyList(), emptyList(), nextAt())
+        val dropped = mutableListOf<Opening>()
+        fun drop(o: Opening, why: String) { val x = o.copy(status = "dropped", note = why); saveOpening(x); dropped += x }
+
+        // After the phone was off, only the newest still-good one goes, once.
+        val late = now - due.last().sendAt > c.catchUpLateMinutes * 60_000L || due.size > 1
+        val candidates = if (late) {
+            val ok = due.filter { it.staleAt > now }
+            due.filter { it !in ok.takeLast(1) }.forEach { drop(it, if (it.staleAt <= now) "went stale" else "missed while the phone was off") }
+            ok.takeLast(1)
+        } else due
+        var sent: List<Message> = emptyList()
+        for (o in candidates) {
+            val why = gate(o, now)
+            when {
+                why == null -> { sent = send(o, now, background); break }
+                why.startsWith("wait:") -> {
+                    val until = why.removePrefix("wait:").toLong()
+                    if (until < o.staleAt) saveOpening(o.copy(sendAt = until)) else drop(o, "couldn't find a moment before it went stale")
+                }
+                else -> drop(o, why)
+            }
+        }
+        DeliveryReport(sent, dropped, nextAt())
+    }
+
+    /** Null when the opening can go now; "wait:<time>" when it only needs to wait; otherwise why it's dropped. */
+    fun gate(o: Opening, now: Long): String? {
+        val c = cfg(); val s = engine.settings()
+        val d = life.dateOf(now)
+        if (!s.outreach) return "writing first is off"
+        if (now >= o.staleAt) return "went stale"
+        if (paused()) return "waiting for you to reply to its last two"
+        if (inQuietHours(now)) return "wait:${quietEndsAfter(now) + rnd.nextLong(5 * 60_000L)}"
+        val sentToday = sentOn(d)
+        if (sentToday.size >= perDay()) return "today's limit was reached"
+        val last = openings().filter { it.status == "sent" }.maxOfOrNull { it.sentAt ?: 0 } ?: 0L
+        if (now - last < c.minGapMinutes * 60_000L) return "wait:${last + c.minGapMinutes * 60_000L}"
+        // It came up anyway since the draft was written.
+        val since = store.messagesBetween(o.createdAt, now + 1).filter { it.kind != Message.KIND_NOTICE && it.visibleAt(now) }
+        if (since.any { Words.overlap(o.topic, it.text) >= c.coveredOverlap }) return "it already came up"
+        if (recentlyChatting(now)) return "wait:${now + c.deferMinutes * 60_000L}"
+        if (!stateAllows(now)) {
+            val next = (1..24).map { now + it * c.slotMinutes * 60_000L }.firstOrNull { stateAllows(it) && !inQuietHours(it) }
+            return if (next != null) "wait:$next" else "its day got in the way"
+        }
+        return null
+    }
+
+    private fun send(o: Opening, now: Long, background: Boolean): List<Message> {
+        val exchangeId = now
+        store.put("$KEY_WHY$exchangeId", o.why)
+        var t = now
+        val out = mutableListOf<Message>()
+        o.bubbles.forEachIndexed { i, text ->
+            val typing = if (background) 0L else engine.timing.typingMs(text, engine.settings().wordsPerMinute)
+            val deliver = if (background) now + i * (1_500L + rnd.nextLong(2_500L)) else t + typing
+            val m = Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = deliver, typingMs = typing,
+                kind = Message.KIND_OPENING, exchangeId = exchangeId)
+            out += m.copy(id = store.addMessage(m))
+            t = deliver + if (background) 0L else engine.timing.betweenBubblesMs()
+        }
+        saveOpening(o.copy(status = "sent", sentAt = now, messageIds = out.map { it.id }))
+        o.bubbles.lastOrNull()?.let { life.noteMentions(o.bubbles, now) }
+        return out
+    }
+
+    companion object {
+        const val K_THREAD = "thread"
+        const val K_OPENING = "opening"
+        const val KEY_PLANNED = "outreach.planned"
+        const val KEY_PLANNED_AT = "outreach.planned_at"
+        const val KEY_WHY = "opening.why."
+        const val KEY_LAST = "outreach.last"
+    }
+}
