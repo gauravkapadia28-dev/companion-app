@@ -19,23 +19,10 @@ android {
         versionName = "0.1.$buildNumber"
     }
 
-    signingConfigs {
-        // A fixed key so each new build installs over the last one and keeps your data.
-        create("sideload") {
-            storeFile = file("sideload.keystore")
-            storePassword = "companion-sideload"
-            keyAlias = "companion"
-            keyPassword = "companion-sideload"
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("sideload")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("sideload")
+            // Signed on CI by .github/scripts/sign.sh, with a key whose password is only in a repository secret.
         }
     }
 

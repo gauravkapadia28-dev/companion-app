@@ -16,9 +16,12 @@ A private Android companion that texts like a close friend or partner, built to 
 ## Building
 
 Pushes build on GitHub Actions. Each successful build is published under Releases as
-`companion-<n>.apk`; open it on the phone to install or update. The app is signed with
-`app/sideload.keystore` so every build installs over the last one and keeps your data. That key
-only matters for this private repository's sideloaded builds; it is not used anywhere else.
+`companion-<n>.apk`; open it on the phone to install or update. The release APK is signed on CI by
+`.github/scripts/sign.sh`. Builds up to 9 were signed with `app/sideload.keystore`, whose password
+was in this repository. Once the `SIGNING_PASSWORD` repository secret exists, CI makes a new key
+locked with that password, commits it to `app/signing/` with a key-rotation lineage, and removes
+the old key. Android (9 and later) then accepts builds signed with the new key as updates over the
+old ones, so your data stays, and the old key can no longer sign updates.
 
 Locally, `./gradlew :core:test` runs without an Android SDK. The app module is included on CI or
 with `-PwithApp=true` when an Android SDK and Google's Maven repository are available.

@@ -74,9 +74,10 @@ jobs:
         if: steps.build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           APK=app/build/outputs/apk/release/companion-${GITHUB_RUN_NUMBER}.apk
-          mv app/build/outputs/apk/release/app-release.apk "$APK"
+          .github/scripts/sign.sh app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
           gh release create "build-${GITHUB_RUN_NUMBER}" "$APK" \
             --target "${GITHUB_SHA}" \
             --title "Companion build ${GITHUB_RUN_NUMBER}" \
