@@ -26,6 +26,17 @@ old ones, so your data stays, and the old key can no longer sign updates.
 Locally, `./gradlew :core:test` runs without an Android SDK. The app module is included on CI or
 with `-PwithApp=true` when an Android SDK and Google's Maven repository are available.
 
+## Behaviour updates from your own server (built, off by default)
+
+Phones take newer behaviour releases from the GitHub repo (a read-only token in Settings), as before. A second
+route is ready for when the app goes to other people: signed releases served as plain files from a server you
+control. `scripts/make_update_key.sh` makes the signing key pair; the public half goes in
+`app/src/main/assets/update-keys/`, the private half in the secret `BEHAVIOUR_SIGNING_KEY`.
+`scripts/publish_behaviour.py` builds and signs a release, and `.github/workflows/publish-behaviour.yml` publishes
+it once its variables and secrets exist (it lists them). A phone uses the server only after "Update server" is
+picked in Settings, and only takes a release whose signature matches a key its build carries. The design doc's
+"Sharing the app" tab has the whole plan.
+
 ## Privacy
 
 Your OpenRouter key is entered in the app, encrypted with the Android keystore, and never stored

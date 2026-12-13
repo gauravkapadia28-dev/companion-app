@@ -58,6 +58,8 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
     var comparing by remember { mutableStateOf(false) }
     var newGithub by remember { mutableStateOf("") }
     var syncRepo by remember { mutableStateOf(s.syncRepo) }
+    var updateSource by remember { mutableStateOf(s.updateSource) }
+    var updateServer by remember { mutableStateOf(s.updateServer) }
     var showJobs by remember { mutableStateOf(false) }
     var jobModels by remember { mutableStateOf(s.jobModels) }
     var cycles by remember { mutableStateOf(s.cycleModels.mapValues { it.value.joinToString(", ") }) }
@@ -77,6 +79,8 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
                     cycleModels = cycles.mapValues { (_, v) -> v.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() } }
                         .filterValues { it.size >= 2 },
                     syncRepo = syncRepo.trim().ifBlank { s.syncRepo },
+                    updateSource = updateSource,
+                    updateServer = updateServer.trim(),
                     readModel = readModel.trim().ifBlank { null },
                     dailyCapUsd = cap.toDoubleOrNull(),
                     slipOneIn = slip.toDoubleOrNull(),
@@ -297,17 +301,30 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             Field("Replace key", newKey, { newKey = it.trim() }, hint = "sk-or-…")
 
             Section("Behaviour updates")
-            Note("The prompts and settings that shape how it behaves come from the app itself, or from a newer release tagged in the GitHub " +
-                "repo. A release is checked before it's used, and if replies keep failing in the two days after a switch it goes back to the " +
-                "last good one. It looks when the app opens and each night. This needs a read-only GitHub token for the repo; it stays on this phone.")
+            Note("The prompts and settings that shape how it behaves come from the app itself, or from a newer release, either tagged in the " +
+                "GitHub repo or published to your update server. A release is checked before it's used, and if replies keep failing in the two days after a switch it goes back to the " +
+                "last good one. It looks when the app opens and each night. The GitHub repo needs a read-only token, which stays on this phone.")
             val syncState = remember(version) { app.sync.state() }
             Note("In use: ${app.sync.describe()}." + (syncState.lastResult.takeIf { it.isNotBlank() }?.let { " Last check" +
                 (syncState.lastCheck?.let { t -> " ${stamp.format(Date(t))}" } ?: "") + ": $it" } ?: ""))
             if (syncState.bad.isNotEmpty()) Note("Releases it won't use: ${syncState.bad.joinToString(", ")}")
-            Field("Repo (owner/name)", syncRepo, { syncRepo = it })
-            Note(if (app.githubVault.hasKey()) "A GitHub token is saved on this phone." else "No GitHub token yet, so it uses the app's own copy.")
-            Field(if (app.githubVault.hasKey()) "Replace GitHub token" else "GitHub token (read-only)", newGithub, { newGithub = it.trim() },
-                hint = "github_pat_…")
+            Row {
+                FilterChip(selected = updateSource != "server", onClick = { updateSource = "github" }, label = { Text("GitHub repo") },
+                    modifier = Modifier.padding(end = 8.dp))
+                FilterChip(selected = updateSource == "server", onClick = { updateSource = "server" }, label = { Text("Update server") })
+            }
+            if (updateSource == "server") {
+                Note("Signed releases from your update server. Each one is checked against the key built into this app before it's used, " +
+                    "so the server can't change how it behaves on its own. Save, then Check now." +
+                    (if (app.updateKeys.isEmpty()) " This build carries no update key yet, so it will keep using its own copy." else ""))
+                Field("Server address", updateServer, { updateServer = it.trim() },
+                    hint = com.companionapp.BuildConfig.UPDATE_SERVER.ifBlank { "https://…/behaviour" })
+            } else {
+                Field("Repo (owner/name)", syncRepo, { syncRepo = it })
+                Note(if (app.githubVault.hasKey()) "A GitHub token is saved on this phone." else "No GitHub token yet, so it uses the app's own copy.")
+                Field(if (app.githubVault.hasKey()) "Replace GitHub token" else "GitHub token (read-only)", newGithub, { newGithub = it.trim() },
+                    hint = "github_pat_…")
+            }
             var syncing by remember { mutableStateOf<String?>(null) }
             Row {
                 OutlinedButton(enabled = syncing != "Checking…", onClick = {

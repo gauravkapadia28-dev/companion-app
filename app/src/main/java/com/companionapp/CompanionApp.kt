@@ -8,6 +8,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.companionapp.core.Behaviour
 import com.companionapp.core.BehaviourSync
 import com.companionapp.core.GitHubBehaviourSource
+import com.companionapp.core.ServerBehaviourSource
+import com.companionapp.core.UpdateSignature
 import com.companionapp.core.Clock
 import com.companionapp.core.CompanionEngine
 import com.companionapp.core.DeepSeekWeb
@@ -46,8 +48,17 @@ class CompanionApp : Application() {
         vault = KeyVault(this)
         githubVault = KeyVault(this, "companion-github", "github.")
         val bundled: (String) -> String? = { path -> runCatching { assets.open(path).bufferedReader().use { it.readText() } }.getOrNull() }
-        sync = BehaviourSync(store, bundled, clock) {
-            if (githubVault.hasKey()) GitHubBehaviourSource({ settings().syncRepo }, { githubVault.get() }) else null
+        val server = ServerBehaviourSource({ updateServer() }, { updateKeys })
+        sync = BehaviourSync(store, bundled, clock, BuildConfig.VERSION_CODE) {
+            if (usesServer()) server.takeIf { updateServer().isNotBlank() && updateKeys.isNotEmpty() }
+            else if (githubVault.hasKey()) GitHubBehaviourSource({ settings().syncRepo }, { githubVault.get() }) else null
+        }
+        sync.noSourceLine = {
+            when {
+                !usesServer() -> "No GitHub token, so behaviour comes from the app itself."
+                updateKeys.isEmpty() -> "This build has no update key, so behaviour comes from the app itself."
+                else -> "No update server is set, so behaviour comes from the app itself."
+            }
         }
         behaviour = runCatching { sync.current() }.getOrElse { Behaviour.load(bundled) }
         client = OpenRouterClient({ vault.get() })
@@ -72,6 +83,20 @@ class CompanionApp : Application() {
         // Look for a newer behaviour release each time the app starts.
         scope.launch { checkBehaviour() }
     }
+
+    /** Public keys that behaviour releases from the update server must be signed with (assets/update-keys/*.pem). */
+    val updateKeys by lazy {
+        runCatching {
+            assets.list("update-keys").orEmpty().filter { it.endsWith(".pem") }.mapNotNull { name ->
+                runCatching { UpdateSignature.publicKey(assets.open("update-keys/$name").bufferedReader().use { it.readText() }) }.getOrNull()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun usesServer(): Boolean = settings().updateSource == "server"
+
+    /** The server address from Settings, else the one this build was made with (empty unless set at build time). */
+    fun updateServer(): String = settings().updateServer.ifBlank { BuildConfig.UPDATE_SERVER }
 
     /** Checks GitHub for a newer behaviour release and switches to it if it passes its checks. */
     suspend fun checkBehaviour(): String {

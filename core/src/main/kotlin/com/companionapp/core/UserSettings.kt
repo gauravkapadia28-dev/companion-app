@@ -53,4 +53,8 @@ data class UserSettings(
     val cycleEach: String = "day",
     /** Repository that behaviour releases come from, as owner/name. */
     val syncRepo: String = "gauravkapadia28-dev/companion-app",
+    /** Where behaviour releases come from: "github" (a private repo and a read-only token) or "server" (signed releases from your update server). */
+    val updateSource: String = "github",
+    /** The update server's address (https://…/behaviour); empty uses the one built into the app, if any. */
+    val updateServer: String = "",
 )

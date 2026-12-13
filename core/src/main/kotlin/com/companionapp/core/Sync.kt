@@ -18,6 +18,10 @@ interface BehaviourSource {
     suspend fun tags(): List<String>
     /** Every file of the behaviour folder at [tag], by its path inside the folder ("prompts/read_system.txt"). */
     suspend fun files(tag: String): Map<String, String>
+    /** Releases the publisher has withdrawn, as tags. Only the update server says this; GitHub has no such list. */
+    suspend fun revoked(): Set<String> = emptySet()
+    /** The oldest app build [tag] works with, if the source knows it before downloading; else null. */
+    suspend fun minAppBuild(tag: String): Int? = null
 }
 
 class SyncException(message: String, val status: Int = 0) : Exception(message)
@@ -99,9 +103,13 @@ class BehaviourSync(
     private val store: Store,
     private val bundled: (String) -> String?,
     private val clock: Clock,
+    /** This app's build number; a release that needs a newer build waits (it isn't marked bad). */
+    private val appBuild: Int = Int.MAX_VALUE,
     private val source: () -> BehaviourSource?,
 ) {
     var failuresToRollBack = 3
+    /** What a check says when there's nowhere to look. */
+    var noSourceLine: () -> String = { "No GitHub token, so behaviour comes from the app itself." }
     var watchHours = 48L
 
     fun state(): SyncState = store.get(KEY_STATE)?.let { runCatching { lenientJson.decodeFromString(SyncState.serializer(), it) }.getOrNull() } ?: SyncState()
@@ -133,14 +141,27 @@ class BehaviourSync(
 
     /** Checks for a newer release, checks it loads, and switches to it. Returns what happened, in a line. */
     suspend fun check(): String {
-        val src = source() ?: return note("No GitHub token, so behaviour comes from the app itself.")
-        val s = state()
+        val src = source() ?: return note(noSourceLine())
         val tags = try { src.tags() } catch (e: Exception) { return note("Couldn't check: ${e.message}") }
+        // Withdrawn releases are never taken, and one in use is dropped at once.
+        val withdrawn = runCatching { src.revoked() }.getOrDefault(emptySet())
+        var rolled: String? = null
+        if (withdrawn.isNotEmpty()) {
+            val before = state()
+            save(before.copy(bad = (before.bad + withdrawn).distinct(),
+                previous = before.previous?.takeIf { it !in withdrawn }))
+            if (before.active in withdrawn) rolled = rollBack("its publisher withdrew it")
+        }
+        val s = state()
         val current = maxOf(bundledVersion(), s.active?.let { versionOf(it) } ?: 0)
         val newest = tags.filter { TAG.matches(it) && it !in s.bad }.maxByOrNull { versionOf(it) }
-            ?: return note("No releases yet.")
-        if (versionOf(newest) <= current) return note("Up to date ($current).")
+            ?: return note(rolled ?: "No releases yet.")
+        if (versionOf(newest) <= current) return note(rolled ?: "Up to date ($current).")
+        val needs = runCatching { src.minAppBuild(newest) }.getOrNull()
+        if (needs != null && needs > appBuild) return note("$newest needs app build $needs or later; this is $appBuild.")
         val f = try { src.files(newest) } catch (e: Exception) { return note("Couldn't download $newest: ${e.message}") }
+        val minApp = f["MIN_APP_BUILD"]?.trim()?.toIntOrNull()
+        if (minApp != null && minApp > appBuild) return note("$newest needs app build $minApp or later; this is $appBuild.")
         val problem = validate(f, newest)
         if (problem != null) {
             save(state().copy(bad = (s.bad + newest).distinct()))
@@ -179,7 +200,7 @@ class BehaviourSync(
     fun rollBack(reason: String = "you asked"): String {
         val s = state()
         val bad = s.active ?: return note("Nothing to roll back; this is the app's own copy.")
-        save(s.copy(active = s.previous?.takeIf { files(it) != null }, previous = null, switchedAt = null,
+        save(s.copy(active = s.previous?.takeIf { it !in s.bad && files(it) != null }, previous = null, switchedAt = null,
             bad = (s.bad + bad).distinct(), failuresSinceSwitch = 0))
         return note("Rolled back from $bad: $reason.")
     }
