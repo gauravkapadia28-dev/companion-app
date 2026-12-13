@@ -39,7 +39,7 @@ rotate() { # <new keystore> <password env var> <lineage out>
 
 sign_new() { # <keystore> <password env var> <lineage> <out>
   "$APKSIGNER" sign --ks "$1" --ks-key-alias "$ALIAS" --ks-pass "env:$2" \
-    --lineage "$3" --min-sdk-version 29 --rotation-min-sdk-version 28 --out "$4" "$ALIGNED"
+    --lineage "$3" --min-sdk-version 29 --rotation-min-sdk-version 28 --v1-signing-enabled false --out "$4" "$ALIGNED"
 }
 
 check() { # <apk> <expected lineage size>
