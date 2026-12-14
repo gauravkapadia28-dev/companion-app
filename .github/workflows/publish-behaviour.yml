@@ -64,7 +64,7 @@ jobs:
           git fetch -q --depth 1 origin "${GITHUB_REF}"
           git checkout -q FETCH_HEAD
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: steps.on.outputs.go == 'true'
         with:
           distribution: temurin
