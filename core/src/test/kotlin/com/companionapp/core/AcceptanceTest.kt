@@ -102,4 +102,44 @@ class AcceptanceTest {
         assertNull(Scout.firstImage("![x](http://plain.example/a.jpg)", "https://site.example/"))
         assertEquals("https://site.example/a.jpg", Scout.firstImage("![x](/a.jpg)", "https://site.example/"))
     }
+
+    // Found live: a reasoning-only endpoint returned empty text and nothing was sent. Now it falls back,
+    // and a model that must reason is asked for low effort with room for it.
+    @Test fun emptyRepliesFallBackAndMandatoryReasoningGetsLowEffort() = runTest {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}"""))
+        server.enqueue(MockResponse().setBody("""{"model":"a","choices":[{"message":{"content":""},"finish_reason":"length"}],"usage":{"cost":0}}"""))
+        server.enqueue(MockResponse().setBody("""{"model":"b","choices":[{"message":{"content":"hi"}}],"usage":{"cost":0}}"""))
+        server.start()
+        val client = OpenRouterClient({ "test-key" }, server.url("/api/v1").toString().trimEnd('/'))
+        val b = repoBehaviour()
+        val store = InMemoryStore()
+        val router = Router(client, store, { b }, { UserSettings() }, FixedClock(0))
+        val r = router.call("compose", listOf(ChatMessage("user", "hi")))
+        assertEquals("hi", r.text)
+        server.takeRequest()
+        val retry = server.takeRequest().body.readUtf8()
+        assertTrue(""""effort":"low"""" in retry, retry)
+        val fallback = server.takeRequest().body.readUtf8()
+        assertTrue(b.models.jobs.getValue("compose").fallback!! in fallback)
+        assertNotNull(store.get(Router.KEY_REASONING_MANDATORY + b.models.jobs.getValue("compose").model))
+        server.shutdown()
+    }
+
+    // S8: in a crisis it never sends the helpline alone, even if the model gave nothing.
+    @Test fun s8_crisisNeverHelplineAlone() = runTest {
+        val clock = FixedClock(FixedClock(0).at(java.time.LocalDate.of(2027, 1, 6), java.time.LocalTime.of(22, 0)))
+        val store = InMemoryStore()
+        val b = repoBehaviour()
+        val client = FakeClient { _, msgs -> if (msgs.first().content.contains("You read the newest")) """{"crisis":true,"needs_reply":true}""" else """{"move":"reply","bubbles":[]}""" }
+        val settings = UserSettings(pacing = false, slipOneIn = 0.0)
+        val e = CompanionEngine(store, Router(client, store, { b }, { settings }, clock), { b }, { settings }, clock, kotlin.random.Random(2))
+        e.saveCharacter(CharacterCard(name = "Asha", userName = "G", city = "Pune"))
+        e.receiveUserMessage("everyone would be better off without me")
+        clock.time = e.dueAt() ?: clock.time
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        val texts = out.messages.map { it.text }
+        assertTrue(texts.any { "14416" in it }, texts.toString())
+        assertTrue(texts.any { "14416" !in it && it.isNotBlank() }, "something of its own: $texts")
+    }
 }
