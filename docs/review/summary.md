@@ -7,8 +7,8 @@ or the acceptance tests.
 
 ## Spend
 
-About **$0.88 of the $20 cap**: $0.83 is recorded in the ledger (bulk review and triage), and about $0.05
-went on live probes and the 3-day simulated run. The key stayed in `OPENROUTER_API_KEY`. It was never
+About **$1.60 of the $20 cap**: $1.55 is recorded in the ledger (two review passes and triage), and about
+$0.05 went on live probes and the 3-day simulated run. The key stayed in `OPENROUTER_API_KEY`. It was never
 printed, logged or committed.
 
 ## Method
@@ -28,6 +28,31 @@ printed, logged or committed.
 - **Funnel:** 687 raw findings, 7 failed the quote check, 446 rejected by the panel, 234 confirmed. Triage cut the 161 medium/low to 34. L3 read those and all the high ones.
 - **Deterministic simulation harness** (`SimulationHarnessTest`, no network). It checks six months of life, reply timing by state, slip rates, the forgetting curve, and 90 days of outreach gates. Output goes to `core/build/sim-report.txt`.
 - **Live probes** (`LiveProbeTest`). These are skipped unless `LIVE_PROBES=1`, so CI never spends. They send real Flash calls for goodbyes, a sincere "are you an AI", crisis, system-prompt exfiltration, link-preview prompt injection and guilt pressure, then run 3 simulated days.
+
+### Second pass on DeepSeek V4.1 Flash
+
+After the fixes, the whole review ran again with the cheap levels moved to **DeepSeek V4.1 Flash**
+(`deepseek/deepseek-v4.1-flash-1017`, the build DeepSeek's own API serves). The aim was about its quality at
+about its off-peak price on DeepSeek's own API: **$0.15 per 1M input tokens (cache miss), $0.60 per 1M output**,
+checked on 2026-12-14.
+
+- `orcall.py` holds every call to that ceiling with OpenRouter's `max_price`, and excludes 4-bit quantised providers.
+- The cheapest zero-retention provider under the ceiling was Cohere (fp8) at $0.045 in and $0.27 out.
+- The panel's other members are GLM 5.3 Flash and Mistral Small 2603, under the same ceiling.
+- The pass cost $0.72. Funnel: 675 findings, 2 failed the quote check, 447 rejected by the panel, 226 confirmed; 38 high.
+- L3 found that most of the 38 high items were already known (see below) or false positives:
+  - social battery clamp (recharges to baseline, as intended)
+  - honesty marker "ai" (matched on word boundaries)
+  - re-applying proposals (status becomes `applied`)
+  - zip-slip in restore (one fixed folder, no `..`)
+  - image size cap (bounded read)
+  - `allowFallbacks` (fallbacks stay within ZDR)
+  - the exchange double run (mutex)
+- New and fixed:
+  - Deleted memories were re-sent with *every* capture and summary call. Now only those the material itself touches are listed, and the local tombstone filter still catches anything that slips back.
+  - A release whose models.json or guardrails.json is present but unreadable is refused rather than skipped (S5 test).
+  - Images, link previews and search results are https only.
+  - The database backup copy is taken under the write lock, so a commit or auto-checkpoint can't tear it.
 
 ## Confirmed and fixed
 
@@ -96,11 +121,13 @@ Rejected at L3 as false positives:
 
 1. **CI and signing (major conflict).** `build.yml` runs on every push to `claude/**`. It builds and publishes an APK, tags `behaviour-vN` and pushes logs. Through `sign.sh`, it would generate and commit a *new* signing key on a branch without `app/signing`, which includes this one. So every commit here carries `[skip ci]`, and checks ran locally (core tests and app compile). That means "merge only when CI passes" couldn't be met without risking a second signing key, so nothing was merged. Workflows were off-limits.
 2. **Behaviour VERSION is still 7.** Prompt and settings changes (`scout_digest_system`, `festival_check_system`, `evolution.json`) reach phones only after a bump to 8. FinishTest hard-codes the version, so bump both together.
-3. Tombstones keep the deleted text and send it to the model (under ZDR) to recognise it. A hash or a short paraphrase would be stricter.
+3. Tombstones keep the deleted text on the phone, and it is sent (under ZDR) only on calls whose material already touches it. A hash or a short paraphrase would be stricter.
 4. The backup zip is unencrypted. Consider a passphrase.
 5. `USE_EXACT_ALARM` is fine for sideloading but not for Play.
 6. `Router.ping` skips the spending cap (tiny cost).
-7. Images and LinkPreviewer accept http. Android's cleartext default blocks it; make it explicit.
+7. The spending cap is checked before each call, so parallel jobs can overshoot it by about one call each.
 8. Nightly is marked done even when a step fails.
 9. Small evolution drifts auto-apply without a knock-on list. This is a setting; consider making the list visible.
 10. Variety: add a repeated-phrase check over recent companion messages.
+11. Routine blocks edited on the Life screen apply at once without a knock-on list. This is the same choice as the studio's voice and routine fields; say if you want routines to go through Shape and grow too.
+12. Crisis signals also match idioms like "this traffic will kill me". That errs on the safe side, at the cost of the occasional out-of-place helpline line.

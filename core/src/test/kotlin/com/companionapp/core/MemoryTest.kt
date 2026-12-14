@@ -113,7 +113,8 @@ class MemoryTest {
         assertTrue(mems.first { "cashews" in it.text }.protected, "allergies are protected by pattern")
         assertNull(r.keeper.captureDueAt(), "nothing left to capture")
         assertTrue(r.client.calls.last().second[1].content.contains("[#$u1]"))
-        assertTrue(r.client.calls.last().second[1].content.contains("NEVER STORE"))
+        assertTrue("Rohan" !in r.client.calls.last().second[1].content, "a deletion the chat doesn't touch stays on the phone")
+        assertTrue(!r.client.calls.last().second[1].content.contains("NEVER STORE"), "and isn't listed at all")
         assertTrue(r.client.embedded.isNotEmpty(), "new memories are embedded")
     }
 
