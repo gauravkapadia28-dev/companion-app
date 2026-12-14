@@ -45,6 +45,8 @@ data class UserSettings(
     val autoApplySmall: Boolean = true,
     /** Let the review propose a breakup of its own relationship. Off by default. */
     val allowBreakup: Boolean = false,
+    /** Roughly how many big changes of its own life a year (default 1). 0 means none. */
+    val bigChangesPerYear: Double? = null,
     /** Let the review propose a permanent move to another city. Off by default. */
     val allowMove: Boolean = false,
     /** Models to take turns on, by job ("compose", "life_night"…). Empty uses the one model set for that job. */

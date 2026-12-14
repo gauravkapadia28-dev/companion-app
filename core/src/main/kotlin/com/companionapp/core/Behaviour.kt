@@ -141,10 +141,11 @@ class Behaviour(
             return Behaviour(
                 version = read("VERSION")?.trim() ?: "dev",
                 prompts = prompts,
-                models = parse("settings/models.json", ModelsConfig.serializer(), ModelsConfig()),
+                models = parse("settings/models.json", ModelsConfig.serializer(), ModelsConfig())
+                    .let { it.copy(provider = SafetyFloor.provider(it.provider)) },
                 timing = parse("settings/timing.json", TimingConfig.serializer(), TimingConfig()),
-                voice = parse("settings/voice.json", VoiceConfig.serializer(), VoiceConfig()),
-                guardrails = parse("settings/guardrails.json", GuardrailsConfig.serializer(), GuardrailsConfig()),
+                voice = SafetyFloor.voice(parse("settings/voice.json", VoiceConfig.serializer(), VoiceConfig())),
+                guardrails = SafetyFloor.guardrails(parse("settings/guardrails.json", GuardrailsConfig.serializer(), GuardrailsConfig())),
                 memory = parse("settings/memory.json", MemoryConfig.serializer(), MemoryConfig()),
                 life = parse("settings/life.json", LifeConfig.serializer(), LifeConfig()),
                 outreach = parse("settings/outreach.json", OutreachConfig.serializer(), OutreachConfig()),

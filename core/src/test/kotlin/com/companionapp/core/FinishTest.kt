@@ -38,29 +38,29 @@ class FinishTest {
         val store = InMemoryStore()
         val clock = FixedClock(at(day, 9))
         val bundled = repoFiles()
-        val src = FakeSource(mutableMapOf("behaviour-v7" to release(7), "v-other" to release(99)))
+        val src = FakeSource(mutableMapOf("behaviour-v8" to release(8), "v-other" to release(99)))
         val sync = BehaviourSync(store, { bundled[it] }, clock) { src }
-        // The app already carries 7, so nothing to do.
+        // The app already carries 8, so nothing to do.
         assertTrue(sync.check().startsWith("Up to date"))
         assertEquals(repoBehaviour().version, sync.current().version)
 
-        src.releases["behaviour-v8"] = release(8)
-        assertEquals("Switched to behaviour-v8.", sync.check())
-        assertEquals("8", sync.current().version)
-        assertTrue(sync.current().prompt("compose_system").endsWith("(v8)"))
-        assertEquals("release behaviour-v8", sync.describe())
+        src.releases["behaviour-v9"] = release(9)
+        assertEquals("Switched to behaviour-v9.", sync.check())
+        assertEquals("9", sync.current().version)
+        assertTrue(sync.current().prompt("compose_system").endsWith("(v9)"))
+        assertEquals("release behaviour-v9", sync.describe())
 
         // A release missing a prompt is skipped and remembered as bad.
-        src.releases["behaviour-v9"] = release(9) { it.remove("prompts/compose_system.txt") }
-        assertTrue(sync.check().startsWith("Skipped behaviour-v9"))
-        assertTrue("behaviour-v9" in sync.state().bad)
-        assertEquals("8", sync.current().version)
+        src.releases["behaviour-v10"] = release(10) { it.remove("prompts/compose_system.txt") }
+        assertTrue(sync.check().startsWith("Skipped behaviour-v10"))
+        assertTrue("behaviour-v10" in sync.state().bad)
+        assertEquals("9", sync.current().version)
         val before = src.downloads
         sync.check()
         assertEquals(before, src.downloads, "a bad release isn't downloaded again")
 
         // A release whose VERSION doesn't match its tag is skipped too.
-        src.releases["behaviour-v10"] = release(10) { it["VERSION"] = "4" }
+        src.releases["behaviour-v11"] = release(11) { it["VERSION"] = "4" }
         assertTrue(sync.check().contains("VERSION"))
     }
 

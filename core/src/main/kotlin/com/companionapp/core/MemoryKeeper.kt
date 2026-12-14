@@ -92,7 +92,10 @@ class MemoryKeeper(
         if (!force && now < due) return CaptureReport()
         val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
         val all = store.messagesAfter(since).filter { it.visibleAt(now) }
-        val window = capturable(all, now).take(cfg().captureWindowMessages)
+        val fresh = capturable(all, now)
+        val window = fresh.take(cfg().captureWindowMessages)
+        // A long conversation is captured in turns, so nothing past the window is skipped.
+        val more = fresh.size > window.size
         if (window.isEmpty()) {
             store.put(KEY_CAPTURED, (all.maxOfOrNull { it.id } ?: since).toString())
             store.put(KEY_CAPTURE_NOW, null)
@@ -125,8 +128,8 @@ class MemoryKeeper(
         val system = fill(behaviour().prompt("capture_system"), mapOf("name" to name, "user" to user))
         val r = router.call("capture", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
         val report = applyCapture(r.text, window, now)
-        store.put(KEY_CAPTURED, window.last().id.coerceAtLeast(all.maxOf { it.id }).toString())
-        store.put(KEY_CAPTURE_NOW, null)
+        store.put(KEY_CAPTURED, (if (more) window.last().id else window.last().id.coerceAtLeast(all.maxOf { it.id })).toString())
+        store.put(KEY_CAPTURE_NOW, if (more) "1" else null)
         runCatching { embedMissing() }
         return report
     }
@@ -338,8 +341,11 @@ class MemoryKeeper(
             val text = summaryCall(s.period, "this ${s.period} again, from the summary below", s.text,
                 "Rewrite the summary below without the deleted items. If nothing is left, reply with an empty line.")
             val tombs = store.tombstones()
-            if (text.isBlank()) { store.updateSummary(s.copy(text = "", needsRewrite = true)); continue }
-            if (Recall.matchesTombstone(text, null, null, tombs, 0.85)) continue
+            // Nothing left, or a rewrite that still carries what was deleted: the summary goes, rather than
+            // keeping the deleted words and asking again every night.
+            if (text.isBlank() || Recall.matchesTombstone(text, null, null, tombs, 0.85)) {
+                store.updateSummary(s.copy(text = "", needsRewrite = false, embedding = null, embedModel = null)); n++; continue
+            }
             store.updateSummary(s.copy(text = text, needsRewrite = false, embedding = null, embedModel = null)); n++
         }
         return n

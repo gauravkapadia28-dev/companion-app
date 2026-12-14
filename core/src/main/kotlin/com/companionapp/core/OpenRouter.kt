@@ -80,8 +80,9 @@ open class OpenRouterClient(
             put("max_tokens", maxTokens)
             put("temperature", temperature)
             put("provider", buildJsonObject {
-                put("zdr", policy.zdr)
-                put("data_collection", policy.dataCollection)
+                // Zero retention is not a setting: a behaviour release can't turn it off.
+                put("zdr", true)
+                put("data_collection", "deny")
                 put("allow_fallbacks", policy.allowFallbacks)
                 policy.sort?.let { put("sort", it) }
             })
@@ -104,6 +105,9 @@ open class OpenRouterClient(
             val choice = json["choices"]?.jsonArray?.firstOrNull()?.jsonObject
                 ?: throw LlmException("OpenRouter returned no choices", resp.code, text)
             val content = choice["message"]?.jsonObject?.get("content").asText()
+            // An empty reply (often reasoning that used up the token budget) is a failure, so the router falls
+            // back to the next model rather than sending nothing.
+            if (content.isBlank()) throw LlmException("$model returned an empty reply (finish: ${choice["finish_reason"].asText().ifBlank { "?" }})", EMPTY_REPLY, text)
             val usage = json["usage"] as? JsonObject
             LlmResult(
                 text = content,
@@ -125,8 +129,8 @@ open class OpenRouterClient(
             put("model", model)
             put("input", buildJsonArray { inputs.forEach { add(JsonPrimitive(it)) } })
             put("provider", buildJsonObject {
-                put("zdr", policy.zdr)
-                put("data_collection", policy.dataCollection)
+                put("zdr", true)
+                put("data_collection", "deny")
                 put("allow_fallbacks", policy.allowFallbacks)
             })
         }
@@ -160,6 +164,9 @@ open class OpenRouterClient(
     }
 
     companion object {
+        /** Status used for a reply that came back with no text. */
+        const val EMPTY_REPLY = 299
+
         fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
@@ -279,12 +286,16 @@ class Router(
         val policy = behaviour().models.provider
         val started = clock.now()
         return try {
+            val mandatory = store.get(KEY_REASONING_MANDATORY + model) != null
             val r = try {
-                client.chat(model, messages, maxTokens, cfg.temperature, policy, cfg.reasoning)
+                if (mandatory) client.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
+                else client.chat(model, messages, maxTokens, cfg.temperature, policy, cfg.reasoning)
             } catch (e: LlmException) {
-                // Some providers reject the reasoning switch; try once without it.
-                if (cfg.reasoning != null && e.status == 400 && (e.body ?: "").contains("reasoning", ignoreCase = true)) {
-                    client.chat(model, messages, maxTokens, cfg.temperature, policy, null)
+                // Some endpoints refuse to switch reasoning off. Leaving the switch out turns it fully on, which
+                // can use the whole token budget and leave an empty reply, so ask for low effort with room for it.
+                if (!mandatory && cfg.reasoning != null && e.status == 400 && (e.body ?: "").contains("reasoning", ignoreCase = true)) {
+                    store.put(KEY_REASONING_MANDATORY + model, clock.now().toString())
+                    client.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
                 } else throw e
             }
             store.addCost(
@@ -344,6 +355,10 @@ class Router(
 
     companion object {
         const val KEY_NO_PRIVATE = "router.no_private."
+        const val KEY_REASONING_MANDATORY = "router.reasoning_mandatory."
+        /** Extra output tokens a model that must reason gets for it, on top of the job's own limit. */
+        const val REASONING_ALLOWANCE = 1200
+        val LOW_REASONING: JsonObject = buildJsonObject { put("effort", "low") }
         const val KEY_CYCLE = "router.cycle."
     }
 }
