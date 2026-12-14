@@ -156,6 +156,9 @@ class BehaviourSync(
     /** Why a release can't be used, or null if it can. */
     fun validate(f: Map<String, String>, tag: String): String? {
         val b = try { loadFiles(f) } catch (e: Exception) { return "it doesn't load (${e.message})" }
+        val rawModels = f["settings/models.json"]?.let { runCatching { lenientJson.decodeFromString(ModelsConfig.serializer(), it) }.getOrNull() }
+        val rawGuard = f["settings/guardrails.json"]?.let { runCatching { lenientJson.decodeFromString(GuardrailsConfig.serializer(), it) }.getOrNull() }
+        SafetyFloor.weakens(rawModels, rawGuard)?.let { return it }
         if (b.version.toIntOrNull() != versionOf(tag)) return "its VERSION file says ${b.version}"
         val have = Behaviour.load(bundled)
         val missing = have.models.jobs.keys - b.models.jobs.keys

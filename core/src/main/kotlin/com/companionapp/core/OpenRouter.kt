@@ -80,8 +80,9 @@ open class OpenRouterClient(
             put("max_tokens", maxTokens)
             put("temperature", temperature)
             put("provider", buildJsonObject {
-                put("zdr", policy.zdr)
-                put("data_collection", policy.dataCollection)
+                // Zero retention is not a setting: a behaviour release can't turn it off.
+                put("zdr", true)
+                put("data_collection", "deny")
                 put("allow_fallbacks", policy.allowFallbacks)
                 policy.sort?.let { put("sort", it) }
             })
@@ -125,8 +126,8 @@ open class OpenRouterClient(
             put("model", model)
             put("input", buildJsonArray { inputs.forEach { add(JsonPrimitive(it)) } })
             put("provider", buildJsonObject {
-                put("zdr", policy.zdr)
-                put("data_collection", policy.dataCollection)
+                put("zdr", true)
+                put("data_collection", "deny")
                 put("allow_fallbacks", policy.allowFallbacks)
             })
         }
