@@ -181,6 +181,11 @@ data class EvolutionConfig(
     val bigLeadDays: Int = 21,
     val maxSmallPerReview: Int = 2,
     val maxBigPending: Int = 2,
+    /**
+     * How many big changes of its own life a year, roughly (a job change every few years, a move, a relationship
+     * change, a family event). Each weekly review may propose one only when a draw at this rate says so.
+     */
+    val bigPerYear: Double = 1.0,
     val sharedInPrompt: Int = 3,
     val sharedTranscriptMessages: Int = 160,
     val impactMaxRecords: Int = 40,
@@ -370,6 +375,18 @@ class Evolution(private val engine: CompanionEngine) {
         return now - last >= cfg().reviewEveryDays * 86_400_000L - 6 * 3_600_000L
     }
 
+    /**
+     * Big changes follow a base rate rather than the model's appetite: a draw seeded by the week says whether
+     * this week's review may propose one. At the default rate that is about one week in fifty.
+     */
+    fun bigAllowedThisWeek(d: LocalDate): Boolean {
+        val perYear = (engine.settings().bigChangesPerYear ?: cfg().bigPerYear).coerceIn(0.0, 365.0)
+        if (perYear <= 0.0) return false
+        val week = d.toEpochDay() / 7
+        val p = (perYear * cfg().reviewEveryDays / 365.0).coerceAtMost(1.0)
+        return kotlin.random.Random(week * 1_000_003L + 17).nextDouble() < p
+    }
+
     private fun allowed(category: String): Boolean {
         val s = engine.settings()
         val c = category.lowercase()
@@ -408,7 +425,8 @@ class Evolution(private val engine: CompanionEngine) {
             appendLine("OFF FOR NOW (never propose): " + listOfNotNull(
                 if (!s.allowBreakup) "a breakup of its own relationship" else null,
                 if (!s.allowMove) "moving permanently to another city" else null).joinToString("; ").ifBlank { "nothing" })
-            appendLine("Big changes start no earlier than ${d.plusDays(c.bigLeadDays.toLong())}.")
+            if (bigAllowedThisWeek(d)) appendLine("Big changes start no earlier than ${d.plusDays(c.bigLeadDays.toLong())}.")
+            else appendLine("No big change this week: propose none (\"big\": []). Long ordinary stretches are normal.")
             appendLine("Fields you may change: ${c.editableFields.filter { it != "stage" && it != "userName" }.joinToString(", ")}")
         }
         val text = engine.router.call("evolution", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
@@ -420,7 +438,7 @@ class Evolution(private val engine: CompanionEngine) {
             saveProposal(p); small++
             if (s.autoApplySmall) { applyProposal(p.id); applied++ }
         }
-        val room = c.maxBigPending - pendingBig().size
+        val room = if (bigAllowedThisWeek(d)) c.maxBigPending - pendingBig().size else 0
         (o["big"] as? JsonArray)?.take(max(0, room))?.forEach { el ->
             val p = parseProposal(el as? JsonObject, "big", now, d) ?: return@forEach
             if (!allowed(p.category)) return@forEach

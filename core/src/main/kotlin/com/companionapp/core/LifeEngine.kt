@@ -818,6 +818,12 @@ class LifeEngine(
             val s = byId[id]?.takeIf { it in due } ?: return@forEach
             val text2 = (st["text"] as? JsonPrimitive)?.content?.trim().orEmpty()
             if (text2.isBlank()) return@forEach
+            // A small storyline can't grow into a big change of its own life step by step: that waits for your yes.
+            val selfStory = s.who.isBlank() || s.who.equals("self", true) || s.who.equals(character().name, true)
+            if (isBigStory(text2.lowercase(), selfStory) && !isBigStory("${s.title} ${s.kind}".lowercase(), selfStory)) {
+                records.saveStory(s.copy(nextStepOn = d.plusDays(pace(s.kind, d, s.id).toLong()).toString()))
+                return@forEach
+            }
             val stage = ((st["stage"] as? JsonPrimitive)?.intOrNull ?: (s.stage + 1)).coerceIn(s.stage, min(4, s.stage + 1))
             val next = d.plusDays(pace(s.kind, d, s.id).toLong())
             records.saveStory(s.copy(stage = stage, steps = s.steps + StoryStep(d.toString(), stage, text2.take(300)),
@@ -834,7 +840,7 @@ class LifeEngine(
             val kind = s("kind").lowercase().ifBlank { "other" }
             val about = (s("title") + " " + s("text") + " " + kind).lowercase()
             val self = s("who").isBlank() || s("who").equals("self", true) || s("who").equals(character().name, true)
-            val big = (self && c.bigStoryKinds.any { about.contains(it) }) || c.bigForAnyone.any { about.contains(it) }
+            val big = isBigStory(about, self)
             if (!big && s("title").isNotBlank() && s("text").isNotBlank()) {
                 val id = records.newId("s")
                 records.saveStory(Storyline(id, s("title").take(80), s("who").ifBlank { "self" }, kind, 0,
@@ -842,6 +848,13 @@ class LifeEngine(
             }
         }
         return true
+    }
+
+    /** A big change (its own job, home, relationship…; anyone's death or serious illness), in config or compiled words. */
+    fun isBigStory(textLower: String, self: Boolean): Boolean {
+        val c = cfg()
+        return (self && (c.bigStoryKinds + BIG_FOR_SELF).any { textLower.contains(it) }) ||
+            (c.bigForAnyone + BIG_FOR_ANYONE).any { textLower.contains(it) }
     }
 
     private fun pace(kind: String, d: LocalDate, id: String): Int {
@@ -852,6 +865,14 @@ class LifeEngine(
 
     companion object {
         val PHONES = setOf("asleep", "away", "nearby", "people", "free")
+        /** Stems that mark a big change of its own life, on top of the behaviour layer's list. */
+        val BIG_FOR_SELF = listOf("new job", "job offer", "offer letter", "resign", "notice period", "handed in", "quit",
+            "laid off", "fired", "promot", "new role", "new firm", "new company", "switching jobs", "leaving the studio",
+            "moving", "move to", "moving out", "relocat", "new flat", "new apartment", "lease", "breakup", "break up",
+            "broke up", "split up", "separat", "divorce", "ended things", "new relationship", "dating", "boyfriend",
+            "girlfriend", "engaged", "propos", "wedding", "married", "pregnan", "baby", "visa", "abroad", "emigrat")
+        val BIG_FOR_ANYONE = listOf("death", "died", "passed away", "funeral", "hospital", "icu", "serious illness",
+            "cancer", "diagnos", "accident", "surgery")
         const val KEY_DONE = "life.nightly_done"
         const val KEY_DRAFTED = "life.drafted"
         const val KEY_LAST = "life.last_nightly"

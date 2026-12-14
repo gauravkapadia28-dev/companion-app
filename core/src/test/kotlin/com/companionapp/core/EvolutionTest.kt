@@ -116,7 +116,8 @@ class EvolutionTest {
     }
 
     @Test fun reviewAppliesSmallDriftsAndHoldsBigOnesForYourYes() = runTest {
-        val (e, clock) = engine(FakeClient(replies()))
+        // A rate this high lets every week's review propose a big change, so the test sees one.
+        val (e, clock) = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, outreach = false, web = false, bigChangesPerYear = 365.0))
         val ev = e.evolution
         ev.review()
         assertTrue(e.character().interests.contains("pottery"), "a small drift applies at once")
@@ -138,8 +139,32 @@ class EvolutionTest {
         assertEquals("undone", ev.proposals().first { it.id == big.single().id }.status)
     }
 
+    @Test fun bigChangesFollowABaseRateNotTheModelsAppetite() = runTest {
+        // The fake model proposes a big change every single week; over three years only about three get through.
+        val (e, clock) = engine(FakeClient(replies()))
+        var proposed = 0
+        for (w in 0 until 156) {
+            clock.time = at(day.plusDays(7L * w), 3)
+            e.evolution.review()
+            proposed += e.evolution.pendingBig().size
+            e.evolution.pendingBig().forEach { e.evolution.decline(it.id) }
+        }
+        assertTrue(proposed in 1..8, "about one a year at the default rate, got $proposed in three years")
+        val none = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, outreach = false, web = false, bigChangesPerYear = 0.0)).first
+        none.evolution.review()
+        assertTrue(none.evolution.pendingBig().isEmpty(), "a rate of 0 means none")
+    }
+
+    @Test fun storylinesCantGrowIntoABigChangeWithoutYourYes() {
+        val (e, _) = engine(FakeClient(replies()))
+        assertTrue(e.life.isBigStory("she's been offered a role at a new firm and is thinking of resigning", self = true))
+        assertTrue(e.life.isBigStory("signing the lease on a new flat", self = true))
+        assertTrue(e.life.isBigStory("her aunt was taken to hospital", self = false))
+        assertFalse(e.life.isBigStory("trying a new sourdough recipe", self = true))
+    }
+
     @Test fun breakupCanBeTurnedOn() = runTest {
-        val (e, _) = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, allowBreakup = true, autoApplySmall = false))
+        val (e, _) = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, allowBreakup = true, autoApplySmall = false, bigChangesPerYear = 365.0))
         e.evolution.review()
         assertEquals(2, e.evolution.pendingBig().size)
         assertFalse(e.character().interests.contains("pottery"), "with auto-apply off, small drifts wait too")

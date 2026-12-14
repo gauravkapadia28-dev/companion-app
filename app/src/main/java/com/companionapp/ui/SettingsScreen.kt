@@ -47,6 +47,7 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
     var quietStart by remember { mutableStateOf(s.quietStart) }
     var quietEnd by remember { mutableStateOf(s.quietEnd) }
     var perDay by remember { mutableStateOf((s.openingsPerDay ?: app.behaviour.outreach.perDay).toString()) }
+    var bigPerYear by remember { mutableStateOf((s.bigChangesPerYear ?: app.behaviour.evolution.bigPerYear).toString()) }
     var newKey by remember { mutableStateOf("") }
     var newWebKey by remember { mutableStateOf("") }
     var webPerDay by remember { mutableStateOf((s.webRequestsPerDay ?: app.behaviour.scout.requestsPerDay).toString()) }
@@ -78,9 +79,11 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
                         .filterValues { it.size >= 2 },
                     syncRepo = syncRepo.trim().ifBlank { s.syncRepo },
                     readModel = readModel.trim().ifBlank { null },
-                    dailyCapUsd = cap.toDoubleOrNull(),
-                    slipOneIn = slip.toDoubleOrNull(),
-                    wordsPerMinute = wpm.toDoubleOrNull(),
+                    // A cap that isn't a positive number would mean no cap at all, so it keeps the last good one.
+                    dailyCapUsd = cap.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.coerceAtMost(50.0) ?: s.dailyCapUsd,
+                    slipOneIn = slip.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: s.slipOneIn,
+                    wordsPerMinute = wpm.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it in 5.0..200.0 } ?: s.wordsPerMinute,
+                    bigChangesPerYear = bigPerYear.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, 12.0) ?: s.bigChangesPerYear,
                     quietStart = quietStart.trim().takeIf { hhmmOk(it) } ?: s.quietStart,
                     quietEnd = quietEnd.trim().takeIf { hhmmOk(it) } ?: s.quietEnd,
                     openingsPerDay = perDay.trim().toIntOrNull()?.coerceIn(0, 10),
@@ -280,6 +283,8 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             SwitchRow("Apply small drifts by themselves", s.autoApplySmall) { s = s.copy(autoApplySmall = it) }
             SwitchRow("Allow a breakup of its own relationship", s.allowBreakup) { s = s.copy(allowBreakup = it) }
             SwitchRow("Allow a permanent move to another city", s.allowMove) { s = s.copy(allowMove = it) }
+            Field("Big changes in its life, roughly per year", bigPerYear, { bigPerYear = it },
+                hint = "1 is about a job change every few years plus the odd move or family event; 0 means none")
 
             Section("Spending")
             val spent = remember(version) { app.router.spentToday() }
