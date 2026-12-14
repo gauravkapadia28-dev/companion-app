@@ -84,7 +84,7 @@ class CompanionApp : Application() {
         scope.launch { checkBehaviour() }
     }
 
-    /** Public keys that behaviour releases from the update server must be signed with (assets/update-keys/*.pem). */
+    /** Public keys that behaviour releases from the update server must be signed with (the .pem files in assets/update-keys). */
     val updateKeys by lazy {
         runCatching {
             assets.list("update-keys").orEmpty().filter { it.endsWith(".pem") }.mapNotNull { name ->
