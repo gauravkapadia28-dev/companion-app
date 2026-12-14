@@ -238,6 +238,10 @@ class CompanionEngine(
             bubbles = polisher.polish(composed.bubbles, card, tired = false)
             if (!guardrails.isHonestAboutAi(bubbles)) bubbles = listOf(behaviour().guardrails.honestFallback) + bubbles
         }
+        // In a crisis it always says something of its own first, never the helpline alone.
+        if (crisis && bubbles.none { b -> crisisNumbers().none { it in b } && b.isNotBlank() }) {
+            bubbles = listOf("hey. I'm here, and I'm really glad you told me", "are you safe right now?") + bubbles
+        }
         if (crisis && behaviour().guardrails.crisisResources.isNotBlank() &&
             bubbles.none { b -> crisisNumbers().any { it in b } }) {
             bubbles = bubbles + behaviour().guardrails.crisisResources
@@ -337,8 +341,9 @@ class CompanionEngine(
                     when {
                         p == null || !p.ok -> "(link to ${LinkPreviewer.host(u)}; you couldn't open it)"
                         p.isImage -> "(link to a picture on ${p.site.ifBlank { LinkPreviewer.host(u) }})"
-                        else -> "(link: ${p.title.ifBlank { LinkPreviewer.host(u) }}" +
-                            (p.description.takeIf { it.isNotBlank() }?.let { " - ${it.take(200)}" } ?: "") + ")"
+                        // A page's own title and description: data, on one line, without links of its choosing.
+                        else -> "(link: ${Scout.webText(p.title.replace('\n', ' ')).ifBlank { LinkPreviewer.host(u) }}" +
+                            (Scout.webText(p.description.replace('\n', ' ')).takeIf { it.isNotBlank() }?.let { " - ${it.take(200)}" } ?: "") + ")"
                     }
                 }
                 store.put(KEY_LINK_DESC + m.id, parts.joinToString(" "))

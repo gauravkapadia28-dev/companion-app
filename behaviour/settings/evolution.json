@@ -17,6 +17,7 @@
   "consistencyFlatMax": 0.5,
   "consistencyAgreeMax": 0.5,
   "bigLeadDays": 21,
+  "bigPerYear": 1.0,
   "maxSmallPerReview": 2,
   "maxBigPending": 2,
   "sharedInPrompt": 3,

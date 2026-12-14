@@ -111,7 +111,9 @@ private fun DraftView(app: CompanionApp, d: ShapingDraft, runBusy: (String, susp
     if (d.effects.isNotEmpty()) Note("Pick what happens to each. Messages it already sent are never rewritten; you choose whether it treats them as always true or owns them as a mix-up. To explain something, write it and press Ask again.")
     d.effects.forEach { e -> EffectCard(app, d, e, runBusy) }
     Row(Modifier.padding(top = 12.dp)) {
-        Button(enabled = d.edits.isNotEmpty(), onClick = {
+        val waiting = ev.unconfirmed(d).size
+        if (waiting > 0) Note("Confirm each effect above ($waiting left) before applying.")
+        Button(enabled = d.edits.isNotEmpty() && waiting == 0, onClick = {
             runBusy("Applying…") { ev.applyDraft(d.id)?.let { "Applied. You can undo it under Changes." } ?: "Nothing to apply." }
         }) { Text("Apply all") }
         TextButton(onClick = { ev.dropDraft(d.id) }) { Text("Drop") }
@@ -134,6 +136,8 @@ private fun EffectCard(app: CompanionApp, d: ShapingDraft, e: Effect, runBusy: (
                 }
             }
             e.options.getOrNull(e.chosen)?.takeIf { it.action == "replace" && it.newText.isNotBlank() }?.let { Note("Becomes: ${it.newText}") }
+            if (e.confirmed) Note("Confirmed: ${e.options.getOrNull(e.chosen)?.label ?: ""}")
+            else TextButton(onClick = { ev.choose(d.id, e.id, e.chosen) }) { Text("Confirm this choice") }
             Field("Explain or correct this one", clar, { clar = it }, minLines = 1)
             OutlinedButton(enabled = clar.isNotBlank() && clar != e.clarification, onClick = {
                 val c = clar

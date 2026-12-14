@@ -211,8 +211,10 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
             appendLine()
             pages.forEachIndexed { i, (_, rp) ->
                 val (r, p) = rp
-                appendLine("PAGE ${i + 1}: ${p.title.ifBlank { r.title }} (${r.siteName ?: LinkPreviewer.host(r.url)})")
-                appendLine(p.content.take(cfg().contentChars))
+                // Page text is data from the web, fenced so it can't pass itself off as part of the instructions.
+                appendLine("<<<PAGE ${i + 1}: ${untrusted(p.title.ifBlank { r.title }).take(200)} (${r.siteName ?: LinkPreviewer.host(r.url)})")
+                appendLine(untrusted(p.content.take(cfg().contentChars)))
+                appendLine("END PAGE ${i + 1}>>>")
                 appendLine()
             }
         }
@@ -225,10 +227,10 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
             val (q, rp) = pages.getOrNull(n - 1) ?: return@forEachIndexed
             val (r, p) = rp
             if ((o["keep"] as? JsonPrimitive)?.booleanOrNull == false) return@forEachIndexed
-            val gist = o["gist"].asText().trim()
-            if (gist.isBlank()) return@forEachIndexed
+            val gist = webText(o["gist"].asText())
+            if (gist.isBlank() || looksLikeInstructions(gist)) return@forEachIndexed
             saveFind(Find(life.records.newId("f"), r.url, p.title.ifBlank { r.title }.take(200), r.siteName ?: LinkPreviewer.host(r.url),
-                firstImage(p.content, r.url), gist.take(400), o["why_for_you"].asText().take(200), o["topic"].asText().take(120),
+                firstImage(p.content, r.url), gist.take(400), webText(o["why_for_you"].asText()).take(200), webText(o["topic"].asText()).take(120),
                 (o["shareable"] as? JsonPrimitive)?.booleanOrNull ?: true, q, now))
             kept++
         }
@@ -284,7 +286,8 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
             val q = "${f.name} $year date"
             if (blockedBy(q) != null) continue
             val rs = search(q, 3) ?: break
-            lines += "${f.name} (listed as ${f.date}):\n" + rs.take(3).joinToString("\n") { "  - ${it.title}: ${it.summary.ifBlank { it.snippet }.take(300)}" }
+            lines += "${f.name} (listed as ${f.date}):\n<<<RESULTS\n" +
+                rs.take(3).joinToString("\n") { "  - ${untrusted(it.title)}: ${untrusted(it.summary.ifBlank { it.snippet }).take(300)}" } + "\nEND RESULTS>>>"
         }
         if (lines.isEmpty()) return@withLock "nothing searched"
         val sys = engine.behaviour().prompt("festival_check_system")
@@ -296,7 +299,10 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
             val hit = arr?.firstOrNull { (it as? JsonObject)?.get("name").asText().equals(f.name, true) } as? JsonObject
             val date = hit?.get("date").asText()
             val sure = (hit?.get("confident") as? JsonPrimitive)?.booleanOrNull == true
-            if (sure && date != f.date && runCatching { LocalDate.parse(date).year == year }.getOrDefault(false)) {
+            // A correction from web results only moves a date a little: a festival that moves with the moon
+            // shifts by weeks, not months, so a far-off date is more likely a poisoned or misread result.
+            val near = runCatching { kotlin.math.abs(LocalDate.parse(date).toEpochDay() - LocalDate.parse(f.date).toEpochDay()) <= 40 }.getOrDefault(false)
+            if (sure && near && date != f.date && runCatching { LocalDate.parse(date).year == year }.getOrDefault(false)) {
                 changed++; f.copy(date = date, note = (f.note + " (date checked online)").trim())
             } else f
         }
@@ -321,11 +327,24 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
             "sister", "brother", "mother", "father", "mom", "mum", "dad", "friend", "girlfriend", "boyfriend", "wife", "husband",
             "partner", "work", "job", "new", "old", "first", "last", "prefers", "doesn't", "never", "always", "usually")
 
+        /** Web text with our fence markers taken out, so a page can't close its own fence. */
+        fun untrusted(t: String): String = t.replace("<<<", "").replace(">>>", "")
+
+        private val linkLike = Regex("""https?://\S+|www\.\S+|\S+@\S+\.\S+|\+?\d[\d\s-]{7,}\d""")
+        /** What it keeps from a page: no links, addresses or numbers of the page's choosing (its link is the find's own). */
+        fun webText(t: String): String = linkLike.replace(t, "").replace(Regex("""\s{2,}"""), " ").trim()
+
+        private val instructionLike = Regex(
+            """(?i)\b(ignore|disregard) (all |any )?(previous|prior|above|earlier)|system prompt|you are now|as an ai|""" +
+                """\byou must\b|\btell (the user|them|him|her) to\b|\bsend (them|the user)\b|developer mode""")
+        /** A gist that reads like instructions, which a real summary of a page never does. */
+        fun looksLikeInstructions(t: String): Boolean = instructionLike.containsMatchIn(t)
+
         /** The first picture in a fetched page's Markdown, if any. */
         fun firstImage(markdown: String, base: String): String? =
-            Regex("""!\[[^\]]*]\((https?://[^)\s]+)""").find(markdown)?.groupValues?.get(1)
+            Regex("""!\[[^\]]*]\((https://[^)\s]+)""").find(markdown)?.groupValues?.get(1)
                 ?.takeIf { LinkPreviewer.looksLikeImage(it) || it.contains("image", true) }
                 ?: Regex("""!\[[^\]]*]\((/[^)\s]+)""").find(markdown)?.groupValues?.get(1)
-                    ?.let { runCatching { java.net.URI(base).resolve(it).toString() }.getOrNull() }
+                    ?.let { runCatching { java.net.URI(base).resolve(it).toString() }.getOrNull()?.takeIf { u -> u.startsWith("https://") } }
     }
 }
