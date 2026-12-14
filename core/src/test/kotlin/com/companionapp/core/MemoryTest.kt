@@ -117,6 +117,18 @@ class MemoryTest {
         assertTrue(r.client.embedded.isNotEmpty(), "new memories are embedded")
     }
 
+    @Test fun aLongConversationIsCapturedInTurnsWithNothingSkipped() = runTest {
+        val seen = mutableListOf<String>()
+        val r = rig { _, msgs -> if (isCapture(msgs)) { seen += msgs.last().content; """{"ops":[]}""" } else "" }
+        val t = at(day0, 18)
+        repeat(300) { i -> r.say(if (i % 2 == 0) Role.USER else Role.COMPANION, "line number $i", t + i * 10_000L) }
+        r.clock.time = t + 300 * 10_000L + 31 * 60_000L
+        var turns = 0
+        while (r.keeper.captureDueAt() != null && turns < 10) { r.keeper.capture(); turns++ }
+        assertTrue(turns >= 3, "300 messages take more than one window of 120")
+        assertTrue(seen.any { "line number 299" in it }, "the end of a long evening is captured too")
+    }
+
     @Test fun crisisMessagesAreNeverCaptured() = runTest {
         val r = rig { _, msgs -> if (isCapture(msgs)) """{"items":[]}""" else "{}" }
         val t = at(day0, 19)
