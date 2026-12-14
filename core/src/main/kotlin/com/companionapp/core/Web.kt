@@ -90,7 +90,7 @@ class DeepSeekWeb(
             val o = el as? JsonObject ?: return@mapNotNull null
             fun s(k: String) = o[k].asText()
             val url = s("url")
-            if (!url.startsWith("http")) return@mapNotNull null
+            if (!url.startsWith("https://")) return@mapNotNull null
             WebResult(s("title"), url, s("snippet"), s("summary"), s("site_name").ifBlank { null }, s("site_icon").ifBlank { null },
                 s("date").ifBlank { null }, (o["rerank_score"] as? JsonPrimitive)?.doubleOrNull ?: 0.0,
                 (o["authority"] as? JsonPrimitive)?.intOrNull ?: -1)
@@ -150,6 +150,8 @@ class LinkPreviewer(
     }
 
     private fun load(url: String): LinkPreview {
+        // Encrypted links only: a plain http:// fetch would show the page you shared to anyone on the network.
+        if (!url.startsWith("https://", ignoreCase = true)) throw IOException("not an https link")
         if (looksLikeImage(url)) return LinkPreview(url, isImage = true, image = url, site = host(url), fetchedAt = clock.now())
         val req = Request.Builder().url(url)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36")

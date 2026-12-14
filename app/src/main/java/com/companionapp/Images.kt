@@ -59,7 +59,7 @@ object Images {
 
     suspend fun remote(url: String, maxSide: Int = 600): Bitmap? = cache.get("u:$url") ?: withContext(Dispatchers.IO) {
         runCatching {
-            if (!url.startsWith("https://") && !url.startsWith("http://")) return@runCatching null
+            if (!url.startsWith("https://")) return@runCatching null
             http.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Android) CompanionApp").build()).execute().use { r ->
                 val body = r.body ?: return@use null
                 if (!r.isSuccessful || (body.contentLength() > MAX_REMOTE_BYTES)) return@use null

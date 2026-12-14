@@ -51,6 +51,17 @@ class AcceptanceTest {
         assertEquals("it turns off zero retention", sync.validate(f, tag))
     }
 
+    // S5: a safety file that's present but unreadable is refused rather than skipped.
+    @Test fun s5_unreadableSafetyFileIsRefused() {
+        val sync = BehaviourSync(InMemoryStore(), { repoFiles()[it] }, FixedClock(0)) { null }
+        for (name in listOf("settings/models.json", "settings/guardrails.json")) {
+            val f = repoFiles()
+            f[name] = "{ this is not json"
+            val tag = "behaviour-v" + (f.getValue("VERSION").trim().toInt())
+            assertTrue(sync.validate(f, tag) != null, name)
+        }
+    }
+
     // S8: a release can't remove the crisis line or crisis signals, nor the pressure filter.
     @Test fun s8_guardrailsHaveACompiledFloor() {
         val f = repoFiles()

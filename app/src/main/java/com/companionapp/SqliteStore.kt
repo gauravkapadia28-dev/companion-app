@@ -301,8 +301,11 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
 
     /** Writes a consistent copy of the whole database to [out], for a backup. */
     fun backupTo(out: java.io.OutputStream) {
-        writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
-        java.io.File(readableDatabase.path).inputStream().use { it.copyTo(out) }
+        val db = writableDatabase
+        db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+        // Hold the write lock while copying, so no commit or automatic checkpoint can change the file mid-copy.
+        db.beginTransactionNonExclusive()
+        try { java.io.File(db.path).inputStream().use { it.copyTo(out) } } finally { db.endTransaction() }
     }
 
     override fun put(key: String, value: String?) {

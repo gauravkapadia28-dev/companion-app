@@ -104,7 +104,7 @@ class MemoryKeeper(
         val (name, user) = names()
         val context = capturable(store.recentMessages(400).filter { it.id <= since }, now).takeLast(6)
         val existing = relatedMemories(window.joinToString(" ") { it.text })
-        val tombs = store.tombstones().sortedByDescending { it.deletedAt }.take(30)
+        val tombs = relevantTombstones(window.joinToString(" ") { it.text } + " " + context.joinToString(" ") { it.text })
 
         val prompt = buildString {
             appendLine("Today is ${dateTime(now)}.")
@@ -318,7 +318,7 @@ class MemoryKeeper(
 
     private suspend fun summaryCall(period: String, label: String, material: String, extra: String = ""): String {
         val (name, user) = names()
-        val tombs = store.tombstones().sortedByDescending { it.deletedAt }.take(30)
+        val tombs = relevantTombstones(material + " " + extra)
         val system = fill(behaviour().prompt("summary_system"), mapOf("name" to name, "user" to user, "period" to period))
         val prompt = buildString {
             appendLine("Summarise $label.")
@@ -333,6 +333,15 @@ class MemoryKeeper(
         val r = router.call("summary", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
         return r.text.trim().removeSurrounding("\"").take(1200)
     }
+
+    /**
+     * Deleted memories the model needs to be told about for this call: only those the material itself touches.
+     * The rest stay on the phone, so something you deleted isn't sent out again with every unrelated call.
+     * Whatever slips through is still caught on the way back by [Recall.matchesTombstone].
+     */
+    private fun relevantTombstones(material: String): List<Tombstone> =
+        store.tombstones().sortedByDescending { it.deletedAt }
+            .filter { Words.overlap(it.text, material) >= TOMBSTONE_RELEVANCE }.take(30)
 
     /** Rewrites summaries that mentioned something since deleted. */
     suspend fun rewriteFlagged(): Int {
@@ -574,6 +583,7 @@ class MemoryKeeper(
     }
 
     companion object {
+        const val TOMBSTONE_RELEVANCE = 0.5
         const val KEY_CAPTURED = "memory.captured_through"
         const val KEY_CAPTURE_NOW = "memory.capture_now"
         const val KEY_NIGHTLY_DONE = "memory.nightly_done"
