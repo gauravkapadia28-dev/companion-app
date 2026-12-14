@@ -122,6 +122,8 @@ data class Effect(
     val options: List<EffectOption>,
     val chosen: Int = 0,
     val clarification: String = "",
+    /** You have looked at this one and confirmed what happens to it. Apply waits until every effect is confirmed. */
+    val confirmed: Boolean = false,
 )
 
 @Serializable
@@ -575,6 +577,24 @@ class Evolution(private val engine: CompanionEngine) {
         return d
     }
 
+    /**
+     * The studio form's edits to its bible go through the same path as a shaping request: the records they
+     * touch are found and listed as knock-on effects for you to confirm one by one. With nothing touched, the
+     * edit is applied at once (still as one change you can undo). Returns the open draft, or null if applied.
+     */
+    suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio"): ShapingDraft? {
+        val card = engine.character()
+        val before = lenientJson.parseToJsonElement(cardJson(card)).jsonObject
+        val editable = cfg().editableFields.toSet()
+        val changed = edits.filter { (k, v) -> k in editable && before[k].asText() != v }
+        if (changed.isEmpty()) return null
+        val effects = impact(card, changed, emptyList(), request)
+        val d = ShapingDraft(life.records.newId("sd"), request, changed.keys.joinToString(", ") + " changed", changed, effects, clock.now())
+        saveDraft(d)
+        if (effects.isEmpty()) { applyDraft(d.id); return null }
+        return d
+    }
+
     /** Records whose words would no longer fit after [edits], found in code. */
     fun affected(card: CharacterCard, edits: Map<String, String>, extraTerms: List<String> = emptyList()): List<Triple<String, String, String>> {
         val before = lenientJson.parseToJsonElement(cardJson(card)).jsonObject
@@ -656,7 +676,7 @@ class Evolution(private val engine: CompanionEngine) {
         val o = arr?.firstOrNull() as? JsonObject
         val opts = parseOptions(o?.get("options") as? JsonArray, e.target)
         val ne = if (opts.isEmpty()) e.copy(clarification = clarification) else
-            e.copy(what = o?.get("what").asText().ifBlank { e.what }, options = opts, chosen = 0, clarification = clarification)
+            e.copy(what = o?.get("what").asText().ifBlank { e.what }, options = opts, chosen = 0, clarification = clarification, confirmed = false)
         val nd = d.copy(effects = d.effects.map { if (it.id == effectId) ne else it })
         saveDraft(nd)
         return nd
@@ -664,16 +684,23 @@ class Evolution(private val engine: CompanionEngine) {
 
     fun choose(draftId: String, effectId: String, option: Int): ShapingDraft? {
         val d = draft(draftId) ?: return null
-        val nd = d.copy(effects = d.effects.map { if (it.id == effectId) it.copy(chosen = option.coerceIn(0, it.options.lastIndex)) else it })
+        val nd = d.copy(effects = d.effects.map {
+            if (it.id == effectId) it.copy(chosen = option.coerceIn(0, it.options.lastIndex), confirmed = true) else it
+        })
         saveDraft(nd)
         return nd
     }
+
+    /** Effects still waiting for you to confirm what happens to them. */
+    fun unconfirmed(d: ShapingDraft): List<Effect> = d.effects.filter { !it.confirmed }
 
     fun dropDraft(draftId: String) { draft(draftId)?.let { saveDraft(it.copy(status = "dropped")) } }
 
     /** Applies the edit and every chosen resolution together, as one change you can undo. */
     fun applyDraft(draftId: String): ChangeSet? {
         val d = draft(draftId)?.takeIf { it.status == "open" } ?: return null
+        // Nothing is applied until every knock-on effect has been confirmed one by one.
+        if (unconfirmed(d).isNotEmpty()) return null
         val card = engine.character()
         val tx = Tx("Studio: ${d.summary.ifBlank { d.request }.take(120)}", "shaping")
         if (d.edits.isNotEmpty()) tx.editCard(d.edits)
@@ -747,6 +774,19 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     /** A change to the studio made by hand, recorded so it can be undone like any other. */
+    /** The fields of who it is (its bible) that differ between two cards, as edits. */
+    fun bibleEdits(before: CharacterCard, after: CharacterCard): Map<String, String> {
+        val a = lenientJson.parseToJsonElement(cardJson(before)).jsonObject
+        val b = lenientJson.parseToJsonElement(cardJson(after)).jsonObject
+        return cfg().editableFields.filter { it != "stage" && a[it].asText() != b[it].asText() }.associateWith { b[it].asText() }
+    }
+
+    /** [card] with its bible fields taken from [from]: everything else (voice, routine, stage) stays. */
+    fun withBible(card: CharacterCard, from: CharacterCard): CharacterCard {
+        val edits = bibleEdits(card, from)
+        return if (edits.isEmpty()) card else cardWith(edits, card)
+    }
+
     fun recordStudioEdit(before: CharacterCard, after: CharacterCard) {
         if (before == after) return
         val id = life.records.newId("cs")

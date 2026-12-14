@@ -22,6 +22,7 @@ import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.VoiceProfile
+import kotlinx.coroutines.launch
 
 @Composable
 fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = {}) {
@@ -29,18 +30,30 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
     var c by remember { mutableStateOf(app.engine.character()) }
     var v by remember { mutableStateOf(c.voice) }
     var s by remember { mutableStateOf(c.schedule) }
+    var saving by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Studio", onBack = if (existing) onDone else null) {
             if (existing) TextButton(onClick = onGrowing) { Text("Shape and grow") }
-            Button(enabled = c.name.isNotBlank(), onClick = {
+            Button(enabled = c.name.isNotBlank() && saving == null, onClick = {
                 val before = app.engine.character()
                 val after = c.copy(voice = v, schedule = s)
-                app.engine.saveCharacter(after)
-                if (existing) app.engine.evolution.recordStudioEdit(before, after)
-                onDone()
+                if (!existing) { app.engine.saveCharacter(after); onDone(); return@Button }
+                // Its voice and routine save at once; edits to who it is go through the knock-on list first.
+                val bible = app.engine.evolution.bibleEdits(before, after)
+                val rest = app.engine.evolution.withBible(after, before)
+                if (rest != before) { app.engine.saveCharacter(rest); app.engine.evolution.recordStudioEdit(before, rest) }
+                if (bible.isEmpty()) { onDone(); return@Button }
+                saving = "Working out what else this touches…"
+                app.scope.launch {
+                    val r = runCatching { app.engine.evolution.draftFromEdits(bible) }
+                    saving = null
+                    r.onSuccess { d -> if (d == null) onDone() else onGrowing() }
+                        .onFailure { saving = "Couldn't work out the knock-on effects (${it.message}). Nothing about who they are changed yet." }
+                }
             }) { Text("Save") }
         }
+        saving?.let { Note(it) }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             if (!existing && c.name.isBlank()) {
                 Note("Describe who you'll be texting. You can change any of this later. To see how the form works, start from an example and rewrite it.")

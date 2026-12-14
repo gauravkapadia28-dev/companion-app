@@ -145,6 +145,23 @@ class EvolutionTest {
         assertFalse(e.character().interests.contains("pottery"), "with auto-apply off, small drifts wait too")
     }
 
+    @Test fun studioFormEditsListKnockOnEffectsToo() = runTest {
+        val (e, clock) = engine(FakeClient(replies()))
+        val now = clock.now()
+        e.store.addMemory(Memory(kind = Memory.KIND_FACT, about = "Riya", text = "Riya works at Studio Kiln making mugs", createdAt = now))
+        val draft = e.evolution.draftFromEdits(mapOf("work" to "baker at Crumb and Co"))
+        assertNotNull(draft, "an edit that touches what it remembers waits for you")
+        assertTrue(draft.effects.isNotEmpty())
+        assertEquals("designer at Studio Kiln", e.character().work, "the form's Save changes nothing yet")
+        draft.effects.forEach { e.evolution.choose(draft.id, it.id, 0) }
+        assertNotNull(e.evolution.applyDraft(draft.id))
+        assertEquals("baker at Crumb and Co", e.character().work)
+        // An edit that touches nothing is applied at once, as one change that can be undone.
+        assertNull(e.evolution.draftFromEdits(mapOf("interests" to "pottery, long walks, old films, bread")))
+        assertEquals("pottery, long walks, old films, bread", e.character().interests)
+        assertTrue(e.evolution.history().first().title.contains("studio", ignoreCase = true))
+    }
+
     @Test fun shapingListsEveryKnockOnEffectAndAppliesThemAsOneChange() = runTest {
         val client = FakeClient(replies())
         val (e, clock) = engine(client)
@@ -163,6 +180,9 @@ class EvolutionTest {
         // Keep the diary as it was; the rest takes the first choice.
         val diary = draft.effects.first { it.target == "diary" }
         e.evolution.choose(draft.id, diary.id, 1)
+        assertNull(e.evolution.applyDraft(draft.id), "nothing applies until every effect is confirmed")
+        assertEquals("designer at Studio Kiln", e.character().work)
+        e.evolution.draft(draft.id)!!.effects.filter { !it.confirmed }.forEach { e.evolution.choose(draft.id, it.id, 0) }
         val cs = e.evolution.applyDraft(draft.id)
         assertNotNull(cs)
         assertEquals("baker at Crumb and Co", e.character().work)
