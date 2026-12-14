@@ -17,11 +17,17 @@ MAX_IN_CHARS = 400_000          # ~100k tokens; larger inputs are refused, not t
 MAX_RETRIES = 2
 
 MODELS = {  # roles in the cost ladder
-    "L0": "tencent/hy4-flash",
-    "L0b": "z-ai/glm-5.3-flash",
-    "L1": "deepseek/deepseek-v4.1-flash",
+    "L0": "deepseek/deepseek-v4.1-flash-1017",   # the build DeepSeek's own API serves as deepseek-flash
+    "L1": "deepseek/deepseek-v4.1-flash-1017",
+    "L0b": "z-ai/glm-5.3-flash",                  # panel members from other families, same price ceiling
     "P3": "mistralai/mistral-small-2603",
 }
+
+# Cheap levels are held to about V4.1 Flash's quality at about its off-peak price on DeepSeek's own API
+# (checked 2026-12-14: $0.15 per 1M input on a cache miss, $0.60 per 1M output). Providers above that, or
+# serving a 4-bit quantisation, are not used.
+MAX_PRICE = {"prompt": 0.15, "completion": 0.60}
+QUANTIZATIONS = ["fp8", "fp16", "bf16", "fp32", "unknown"]
 
 REASONING_ONLY = {"z-ai/glm-5.3-flash"}  # endpoint refuses reasoning off
 
@@ -93,7 +99,8 @@ def call(model: str, system: str, user: str, max_tokens: int = 3000, reasoning=N
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "max_tokens": min(max_tokens, MAX_OUT_TOKENS),
         "temperature": temperature,
-        "provider": {"zdr": True, "data_collection": "deny", "allow_fallbacks": True},
+        "provider": {"zdr": True, "data_collection": "deny", "allow_fallbacks": True,
+                     "max_price": MAX_PRICE, "quantizations": QUANTIZATIONS},
         "usage": {"include": True},
     }
     if model in REASONING_ONLY:
