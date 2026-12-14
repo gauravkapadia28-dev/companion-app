@@ -49,6 +49,8 @@ data class UserSettings(
     val bigChangesPerYear: Double? = null,
     /** Let the review propose a permanent move to another city. Off by default. */
     val allowMove: Boolean = false,
+    /** Let the private companion-2 module connect through the bridge. Off by default. */
+    val intimacyModule: Boolean = false,
     /** Models to take turns on, by job ("compose", "life_night"…). Empty uses the one model set for that job. */
     val cycleModels: Map<String, List<String>> = emptyMap(),
     /** Take turns each "day" or on each "call". */
