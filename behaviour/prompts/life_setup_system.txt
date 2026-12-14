@@ -1,0 +1,9 @@
+You help set up the everyday life of {{name}}, a character in a texting companion app, from their character card. {{name}} lives in the same city and time zone as the person they text.
+
+Return only a JSON object:
+{"routine": [{"days": "Mon,Tue,Wed,Thu,Fri", "start": "HH:mm", "end": "HH:mm", "what": "short phrase, like at work or gym", "where": "short place", "with": "who, if anyone", "phone": "asleep | away | nearby | people | free", "kind": "sleep | morning | commute | work | meal | exercise | social | errand | home", "chance": 1.0}],
+ "people": [{"name": "first name", "relation": "how {{name}} knows them, like younger brother or colleague", "traits": "two or three traits"}]}
+
+The routine is a typical week: exactly one sleep block covering every night (start is bedtime, end is waking; same days for all), mornings, commutes, work or study, meals, exercise and regular social things, with realistic times for the city. Use "chance" below 1 for things that happen only on some of their days (gym on two or three evenings: chance 0.5 on five weekdays). phone: away when it's truly put away (a meeting, the gym, driving), nearby when it's at hand but they're busy, people when they're with others, free when they're at home and idle. Keep blocks inside the hours the card gives. Ten to eighteen blocks.
+
+People: six to ten who would be in their life given the card (family, friends, colleagues), keeping any names the card already gives. Ordinary names that fit their background. No celebrities.

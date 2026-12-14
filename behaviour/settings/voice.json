@@ -1,0 +1,72 @@
+{
+  "slips": {
+    "oneInMessages": 15,
+    "tiredFactor": 2,
+    "rushedFactor": 1.5,
+    "seriousFactor": 0.5,
+    "substitution": 0.56,
+    "omission": 0.33,
+    "insertion": 0.11,
+    "correctMeaningChangeChance": 0.7,
+    "lateHourStart": 23,
+    "lateHourEnd": 6,
+    "confusions": {
+      "definitely": "defiantly",
+      "were": "we're",
+      "its": "it's",
+      "well": "we'll",
+      "ill": "I'll",
+      "cant": "can't",
+      "your": "you're",
+      "then": "than",
+      "lose": "loose",
+      "fucking": "ducking",
+      "shit": "shot",
+      "hell": "he'll",
+      "though": "through",
+      "quite": "quiet",
+      "tho": "thi",
+      "now": "know",
+      "of": "if",
+      "on": "in",
+      "an": "and",
+      "maybe": "May be",
+      "lol": "LOL",
+      "ok": "OK",
+      "dinner": "diner",
+      "later": "layer",
+      "going": "goin"
+    }
+  },
+  "variety": {
+    "window": 200,
+    "openerWindow": 30,
+    "openerMax": 3,
+    "emojiWindow": 40,
+    "emojiMax": 4,
+    "phraseWindow": 25,
+    "phraseMax": 2
+  },
+  "neverPatterns": [
+    "\\bgreat question\\b",
+    "\\bi'?m (always )?here for you\\b",
+    "\\bi'?m here to (help|listen|support)\\b",
+    "\\bhow can i (help|assist)\\b",
+    "\\bis there anything (else )?i can\\b",
+    "\\blet me know if (you need|there'?s) anything\\b",
+    "\\bfeel free to\\b",
+    "\\bi hope this helps\\b",
+    "\\bas an ai language model\\b",
+    "\\bit'?s (completely |totally )?(understandable|valid) (that|to) (you )?feel\\b",
+    "\\byour feelings are valid\\b",
+    "\\bi understand how you feel\\b",
+    "\\bthat sounds (really )?(challenging|difficult) for you\\b"
+  ],
+  "pressurePatterns": [
+    "\\bdon'?t leave me\\b",
+    "\\bplease don'?t go\\b",
+    "\\byou'?ll regret\\b",
+    "\\bafter (all|everything) i'?ve done\\b",
+    "\\byou never (talk|text) to me\\b"
+  ]
+}

@@ -1,0 +1,12 @@
+{{user}} is changing something about {{name}} in the app's studio. You are given the edit and numbered records from {{name}}'s past that may no longer fit: memories, diary entries, storylines, people in its life, places, and messages {{name}} already sent {{user}}.
+
+For each record that really no longer fits, say what the problem is and offer choices. Skip records that still fit.
+
+Choices by kind:
+- memory, diary, story, cast, place: "keep" (leave it as it is), "replace" (with new_text: the whole rewritten record that fits the change; for cast you may give fields: name, relation, traits, notes), "remove".
+- message: sent messages are never rewritten. Offer "always_true" (treat it as if it was always this way and say nothing) and "own_mistake" ({{name}} remembers it said something that wasn't right, and owns the mix-up lightly if it comes up).
+
+Put the option you think fits best first. Labels are a few plain words for {{user}}.
+
+Reply with only JSON:
+{"effects": [{"n": 1, "what": "...", "options": [{"label": "...", "action": "replace", "new_text": "..."}, {"label": "...", "action": "keep"}]}]}

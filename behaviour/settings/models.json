@@ -1,0 +1,244 @@
+{
+  "jobs": {
+    "read": {
+      "model": "tencent/hy4-flash",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 350,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "compose": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 500,
+      "temperature": 0.9,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "capture": {
+      "model": "tencent/hy4-flash",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 900,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "curate": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1200,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "summary": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 400,
+      "temperature": 0.4,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "embed": {
+      "model": "qwen/qwen3-embedding-8b",
+      "fallback": "nvidia/nemotron-3.5-embed-1b",
+      "maxTokens": 0,
+      "temperature": 0.0
+    },
+    "life_setup": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1500,
+      "temperature": 0.7,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "climate": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 900,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "festivals": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1400,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "life_night": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1500,
+      "temperature": 0.8,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "diary": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 350,
+      "temperature": 0.7,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "continuity": {
+      "model": "tencent/hy4-flash",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 120,
+      "temperature": 0.0,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "outreach_plan": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 1400,
+      "temperature": 0.5,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "outreach_write": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 700,
+      "temperature": 0.9,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "scout_queries": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 300,
+      "temperature": 0.8,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "scout_digest": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 900,
+      "temperature": 0.4,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "festival_check": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 900,
+      "temperature": 0.1,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "vision": {
+      "model": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 250,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "shared_history": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 700,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "evolution": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 1600,
+      "temperature": 0.7,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "consistency": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 700,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "shaping": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 1500,
+      "temperature": 0.3,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "impact": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 2500,
+      "temperature": 0.3,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "replay_review": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 1200,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "sim_user": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash",
+      "maxTokens": 200,
+      "temperature": 1.0,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "sim_review": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 1800,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    }
+  },
+  "replyTrialModels": [
+    "z-ai/glm-5.3-flash",
+    "deepseek/deepseek-v4.1-flash"
+  ],
+  "provider": {
+    "zdr": true,
+    "dataCollection": "deny",
+    "allowFallbacks": true
+  },
+  "dailyCapUsd": 0.5
+}

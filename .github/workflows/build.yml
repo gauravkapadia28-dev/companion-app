@@ -1,0 +1,84 @@
+name: Build app
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout cannot fetch, so check out with git.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Test and build
+        id: build
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain :core:test :app:assembleRelease 2>&1 | tee build.log
+
+      - name: Publish the build log
+        if: always()
+        run: |
+          mkdir -p /tmp/logs && cd /tmp/logs
+          git init -q --object-format=sha256 && git checkout -q -b ci-logs
+          {
+            echo "commit: ${GITHUB_SHA}"
+            echo "run: ${GITHUB_RUN_NUMBER}"
+            echo "result: ${{ steps.build.outcome }}"
+            echo
+            grep -E "^e: |^w: |error:|FAILED|BUILD |What went wrong|> " "$GITHUB_WORKSPACE/build.log" | head -300 || true
+            echo
+            echo "----- last 200 lines -----"
+            tail -200 "$GITHUB_WORKSPACE/build.log" || true
+          } > build-summary.txt
+          cp "$GITHUB_WORKSPACE/build.log" build.log 2>/dev/null || true
+          git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build log ${GITHUB_RUN_NUMBER}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-logs
+
+      - name: Tag the behaviour release
+        if: steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Phones with a GitHub token pick up behaviour-vN releases without a new app; a VERSION already tagged is left alone.
+          TAG="behaviour-v$(tr -d '[:space:]' < behaviour/VERSION)"
+          if gh api "repos/${{ github.repository }}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            echo "${TAG} already exists"
+          else
+            gh api "repos/${{ github.repository }}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}" && echo "Tagged ${TAG}"
+          fi
+
+      - name: Publish the app
+        if: steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          APK=app/build/outputs/apk/release/companion-${GITHUB_RUN_NUMBER}.apk
+          .github/scripts/sign.sh app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
+          gh release create "build-${GITHUB_RUN_NUMBER}" "$APK" \
+            --target "${GITHUB_SHA}" \
+            --title "Companion build ${GITHUB_RUN_NUMBER}" \
+            --notes "Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}. Download the .apk on your phone and open it to install or update."

@@ -1,0 +1,132 @@
+name: Publish behaviour to the update server
+
+# Off until it's switched on. It does nothing unless all of these exist:
+#   - repository variable UPDATE_BRANCH: the one branch whose behaviour folder is published (others are skipped)
+#   - repository variable UPDATE_BASE_URL: the public address phones use, e.g. https://updates.example.com/behaviour
+#   - secret BEHAVIOUR_SIGNING_KEY: the private key from scripts/make_update_key.sh
+#   - an upload target, either
+#       S3-compatible storage (Cloudflare R2 and most object stores): secrets UPDATE_S3_BUCKET, UPDATE_S3_ENDPOINT,
+#       UPDATE_S3_ACCESS_KEY_ID, UPDATE_S3_SECRET_ACCESS_KEY, and optional UPDATE_S3_PREFIX (default "behaviour")
+#     or a rented server over SSH: secrets UPDATE_SSH_TARGET (user@host:/srv/www/behaviour) and UPDATE_SSH_KEY
+# Phones keep their GitHub sync until someone picks "Update server" in Settings, and only take releases signed
+# with a key their app build carries.
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["behaviour/**"]
+  workflow_dispatch:
+    inputs:
+      revoke:
+        description: "Versions to withdraw, space-separated (phones on them go back to the one before)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-behaviour
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: vars.UPDATE_BRANCH != '' && github.ref_name == vars.UPDATE_BRANCH
+    env:
+      BASE_URL: ${{ vars.UPDATE_BASE_URL }}
+      SIGNING_KEY: ${{ secrets.BEHAVIOUR_SIGNING_KEY }}
+      S3_BUCKET: ${{ secrets.UPDATE_S3_BUCKET }}
+      S3_ENDPOINT: ${{ secrets.UPDATE_S3_ENDPOINT }}
+      S3_PREFIX: ${{ secrets.UPDATE_S3_PREFIX }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.UPDATE_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.UPDATE_S3_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      SSH_TARGET: ${{ secrets.UPDATE_SSH_TARGET }}
+      SSH_KEY: ${{ secrets.UPDATE_SSH_KEY }}
+    steps:
+      - name: Is it switched on?
+        id: on
+        run: |
+          missing=""
+          [ -n "$BASE_URL" ] || missing="$missing UPDATE_BASE_URL"
+          [ -n "$SIGNING_KEY" ] || missing="$missing BEHAVIOUR_SIGNING_KEY"
+          if [ -z "$S3_BUCKET" ] && [ -z "$SSH_TARGET" ]; then missing="$missing upload-target"; fi
+          if [ -n "$missing" ]; then echo "Not switched on; missing:$missing"; echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+
+      # This repository uses SHA-256 object IDs, which actions/checkout cannot fetch, so check out with git.
+      - name: Check out
+        if: steps.on.outputs.go == 'true'
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+
+      - uses: actions/setup-java@v5
+        if: steps.on.outputs.go == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Check the behaviour layer loads
+        if: steps.on.outputs.go == 'true'
+        run: ./gradlew --no-daemon --console=plain :core:test --tests '*FinishTest*' --tests '*UpdateServerTest*'
+
+      - name: Build and sign the release
+        if: steps.on.outputs.go == 'true'
+        env:
+          REVOKE: ${{ inputs.revoke }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" > /tmp/key.pem
+          umask 022
+          CH="$BASE_URL/stable"
+          mkdir -p site/stable/bundles
+          # Start from what the server holds now, so earlier bundles and withdrawals are kept.
+          curl -fsS "$CH/manifest.json" -o /tmp/live.json || rm -f /tmp/live.json
+          if [ -f /tmp/live.json ]; then
+            # The current bundle and up to ten before it, so a withdrawal can point phones back at an earlier one.
+            for v in $(python3 -c "import json;v=json.load(open('/tmp/live.json'))['version'];print(*range(max(1,v-10),v+1))"); do
+              curl -fsS "$CH/bundles/behaviour-v$v.json" -o "site/stable/bundles/behaviour-v$v.json" || true
+            done
+          fi
+          args=()
+          for v in $REVOKE; do args+=(--revoke "$v"); done
+          python3 -I scripts/publish_behaviour.py --key /tmp/key.pem --out site --live-manifest /tmp/live.json "${args[@]}"
+          # Check the signature the way the phone will, against the public keys the app carries.
+          openssl ec -in /tmp/key.pem -pubout -out /tmp/pub.pem 2>/dev/null
+          ok=false
+          for k in app/src/main/assets/update-keys/*.pem; do
+            [ -f "$k" ] || continue
+            if openssl dgst -sha256 -verify "$k" -signature site/stable/manifest.json.sig site/stable/manifest.json >/dev/null 2>&1; then ok=true; fi
+          done
+          rm -f /tmp/key.pem
+          $ok || { echo "The signing key doesn't match any public key in app/src/main/assets/update-keys, so phones would refuse this release."; exit 1; }
+          cat site/stable/manifest.json
+
+      - name: Upload
+        if: steps.on.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          if [ -n "$S3_BUCKET" ]; then
+            P="${S3_PREFIX:-behaviour}"
+            # Bundles first, the signed manifest last, so a phone never sees a manifest whose bundle isn't there yet.
+            aws s3 cp --recursive --endpoint-url "$S3_ENDPOINT" site/stable/bundles "s3://$S3_BUCKET/$P/stable/bundles" --content-type application/json
+            aws s3 cp --endpoint-url "$S3_ENDPOINT" site/stable/manifest.json.sig "s3://$S3_BUCKET/$P/stable/manifest.json.sig.new" --cache-control no-cache
+            aws s3 cp --endpoint-url "$S3_ENDPOINT" site/stable/manifest.json "s3://$S3_BUCKET/$P/stable/manifest.json.new" --cache-control no-cache --content-type application/json
+            aws s3 mv --endpoint-url "$S3_ENDPOINT" "s3://$S3_BUCKET/$P/stable/manifest.json.sig.new" "s3://$S3_BUCKET/$P/stable/manifest.json.sig" --cache-control no-cache
+            aws s3 mv --endpoint-url "$S3_ENDPOINT" "s3://$S3_BUCKET/$P/stable/manifest.json.new" "s3://$S3_BUCKET/$P/stable/manifest.json" --cache-control no-cache --content-type application/json
+          else
+            umask 077; printf '%s\n' "$SSH_KEY" > /tmp/ssh_key; umask 022
+            HOST="${SSH_TARGET%%:*}"; DIR="${SSH_TARGET#*:}"
+            mkdir -p ~/.ssh && ssh-keyscan -H "${HOST#*@}" >> ~/.ssh/known_hosts 2>/dev/null
+            SSH="ssh -i /tmp/ssh_key -o IdentitiesOnly=yes"
+            rsync -a -e "$SSH" site/stable/bundles/ "$HOST:$DIR/stable/bundles/"
+            rsync -a -e "$SSH" site/stable/manifest.json site/stable/manifest.json.sig "$HOST:$DIR/stable/.incoming/"
+            $SSH "$HOST" "cd '$DIR/stable' && mv .incoming/manifest.json.sig manifest.json.sig && mv .incoming/manifest.json manifest.json"
+            rm -f /tmp/ssh_key
+          fi
+          echo "Published. Phones set to the update server pick it up the next time the app opens."

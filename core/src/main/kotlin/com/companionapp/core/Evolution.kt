@@ -1,0 +1,847 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import java.time.LocalDate
+import kotlin.math.max
+import kotlin.math.min
+
+// ---- records ----
+
+/** Four slow numbers about the two of you, 0..1. Never shown to the model; they only pick its register. */
+@Serializable
+data class Bond(
+    val familiarity: Double,
+    val trust: Double,
+    val warmth: Double,
+    val playfulness: Double,
+    /** The studio stage these started from; changing the stage in the studio starts them again. */
+    val fromStage: String,
+    val updatedOn: String = "",
+) {
+    fun level() = (familiarity + trust + warmth + playfulness) / 4
+}
+
+/** Something that is yours together: an inside joke, a ritual, or a first. */
+@Serializable
+data class SharedThing(
+    val id: String,
+    /** joke, ritual or first */
+    val type: String,
+    val text: String,
+    /** For a joke, the phrase that brings it back. */
+    val cue: String = "",
+    /** For a ritual, when it happens ("every night before sleep", "Sunday mornings"). */
+    val whenText: String = "",
+    val firstOn: String,
+    val lastSeenOn: String,
+    val times: Int = 1,
+)
+
+@Serializable
+data class PlaceChange(val place: String, val start: String, val end: String, val reason: String = "")
+
+/** A change the evolution review suggests. Small ones apply at once (with undo); big ones wait for your yes. */
+@Serializable
+data class Proposal(
+    val id: String,
+    /** small or big */
+    val size: String,
+    val category: String,
+    val title: String,
+    val why: String,
+    /** When a big change happens; it is proposed weeks ahead. */
+    val startsOn: String? = null,
+    /** Character card fields to change, by name. */
+    val edits: Map<String, String> = emptyMap(),
+    /** A storyline that leads up to and follows the change. */
+    val story: String? = null,
+    val place: PlaceChange? = null,
+    /** pending, approved, declined, applied, undone */
+    val status: String = "pending",
+    val createdAt: Long,
+    val decidedAt: Long? = null,
+    val changeId: String? = null,
+)
+
+@Serializable
+data class RecordSnap(val kind: String, val key: String, val json: String?)
+
+@Serializable
+data class MemorySnap(
+    val id: Long, val kind: String, val about: String, val text: String, val importance: Int, val strength: Double,
+    val createdAt: Long, val source: String, val pinned: Boolean = false,
+)
+
+/** One applied change, with everything needed to undo it. */
+@Serializable
+data class ChangeSet(
+    val id: String,
+    val at: Long,
+    val title: String,
+    /** shaping, evolution or studio */
+    val source: String,
+    val cardBefore: String? = null,
+    val records: List<RecordSnap> = emptyList(),
+    /** Memories as they were before (changed or deleted). */
+    val memoriesBefore: List<MemorySnap> = emptyList(),
+    /** Memories this change added, removed again on undo. */
+    val memoriesAdded: List<Long> = emptyList(),
+    val lines: List<String> = emptyList(),
+    val undone: Boolean = false,
+)
+
+@Serializable
+data class EffectOption(
+    val label: String,
+    /** keep, replace, remove, own_mistake, always_true */
+    val action: String,
+    val newText: String = "",
+    /** For a cast member: name, relation, traits or notes to change. */
+    val fields: Map<String, String> = emptyMap(),
+)
+
+/** One knock-on effect of an edit, for you to confirm, change or clarify. */
+@Serializable
+data class Effect(
+    val id: String,
+    /** memory, diary, story, cast, place or message */
+    val target: String,
+    val targetId: String,
+    val current: String,
+    val what: String,
+    val options: List<EffectOption>,
+    val chosen: Int = 0,
+    val clarification: String = "",
+)
+
+@Serializable
+data class ShapingDraft(
+    val id: String,
+    val request: String,
+    val summary: String,
+    val edits: Map<String, String>,
+    val effects: List<Effect>,
+    val createdAt: Long,
+    /** open, applied, dropped */
+    val status: String = "open",
+    val changeId: String? = null,
+)
+
+@Serializable
+data class ConsistencyReport(
+    val at: Long,
+    /** 0..1: how much recent messages sound like it. */
+    val voice: Double,
+    /** 0..1: how much it has gone bland. */
+    val flattened: Double,
+    /** 0..1: how much it has drifted toward agreeing with you. */
+    val agreeing: Double,
+    val notes: String,
+    val examples: List<String> = emptyList(),
+) {
+    fun worrying(c: EvolutionConfig) = voice < c.consistencyVoiceMin || flattened > c.consistencyFlatMax || agreeing > c.consistencyAgreeMax
+}
+
+@Serializable
+data class EvolutionConfig(
+    val startEarly: Double = 0.2,
+    val startMiddle: Double = 0.55,
+    val startClose: Double = 0.85,
+    val earlyBelow: Double = 0.4,
+    val closeFrom: Double = 0.75,
+    /** Rise for a day you talked. */
+    val dailyGain: Double = 0.004,
+    /** Extra rise for a day something personal was shared. */
+    val personalGain: Double = 0.008,
+    /** Extra rise (playfulness, warmth) for a day a joke or ritual came back. */
+    val sharedGain: Double = 0.006,
+    val awayGraceDays: Int = 4,
+    val decayPerDayAway: Double = 0.0015,
+    /** Never drifts below this share of where it started. */
+    val floorShare: Double = 0.7,
+    val reviewEveryDays: Int = 7,
+    val consistencyEveryDays: Int = 30,
+    val consistencyMessages: Int = 120,
+    val consistencyVoiceMin: Double = 0.6,
+    val consistencyFlatMax: Double = 0.5,
+    val consistencyAgreeMax: Double = 0.5,
+    /** How far ahead a big change is proposed. */
+    val bigLeadDays: Int = 21,
+    val maxSmallPerReview: Int = 2,
+    val maxBigPending: Int = 2,
+    val sharedInPrompt: Int = 3,
+    val sharedTranscriptMessages: Int = 160,
+    val impactMaxRecords: Int = 40,
+    /** Card fields the shaping chat and the review may change. */
+    val editableFields: List<String> = listOf("name", "age", "pronouns", "relationship", "stage", "userName", "city", "work",
+        "home", "family", "friends", "personality", "values", "interests", "biography", "neverList"),
+    /** Categories that are off unless you turn them on in settings. */
+    val breakupCategories: List<String> = listOf("breakup"),
+    val moveCategories: List<String> = listOf("move"),
+)
+
+data class DailyReport(val lines: List<String>)
+
+/**
+ * How it changes: closeness that grows from real conversation, shared history (jokes, rituals, firsts),
+ * the weekly evolution review, the monthly consistency check, and the studio's shaping chat with its
+ * list of knock-on effects, history and undo.
+ */
+class Evolution(private val engine: CompanionEngine) {
+    private val store get() = engine.store
+    private val clock get() = engine.clock
+    private val life get() = engine.life
+    private fun cfg() = engine.behaviour().evolution
+    private val mutex = Mutex()
+
+    private fun <T> get(kind: String, key: String, s: kotlinx.serialization.KSerializer<T>): T? =
+        store.record(kind, key)?.let { runCatching { lenientJson.decodeFromString(s, it) }.getOrNull() }
+    private fun <T> all(kind: String, s: kotlinx.serialization.KSerializer<T>): List<T> =
+        store.records(kind).mapNotNull { runCatching { lenientJson.decodeFromString(s, it.second) }.getOrNull() }
+    private fun <T> put(kind: String, key: String, s: kotlinx.serialization.KSerializer<T>, v: T?) =
+        store.putRecord(kind, key, v?.let { lenientJson.encodeToString(s, it) })
+
+    private fun today() = life.dateOf(clock.now())
+
+    // ---- closeness ----
+
+    fun startFor(stage: String): Double = when (stage.lowercase()) {
+        "early" -> cfg().startEarly
+        "close" -> cfg().startClose
+        else -> cfg().startMiddle
+    }
+
+    fun bond(): Bond {
+        val stage = engine.character().stage.ifBlank { "middle" }
+        val b = get(K_STATE, "bond", Bond.serializer())
+        if (b != null && b.fromStage == stage) return b
+        val s = startFor(stage)
+        return Bond(s, s, s, s, stage).also { saveBond(it) }
+    }
+
+    fun saveBond(b: Bond) = put(K_STATE, "bond", Bond.serializer(), b)
+
+    /** early, middle or close, from the slow numbers. */
+    fun stage(): String {
+        val l = bond().level()
+        return when {
+            l < cfg().earlyBelow -> "early"
+            l >= cfg().closeFrom -> "close"
+            else -> "middle"
+        }
+    }
+
+    /** Moves the numbers for one day: up for a day you talked, more if something personal or shared came up; slowly down after days apart. */
+    fun updateBond(d: LocalDate): String {
+        val c = cfg()
+        val b = bond()
+        if (b.updatedOn >= d.toString()) return "bond already updated"
+        val start = clock.at(d, java.time.LocalTime.MIDNIGHT)
+        val end = clock.at(d.plusDays(1), java.time.LocalTime.MIDNIGHT)
+        val msgs = store.messagesBetween(start, end).filter { it.kind != Message.KIND_NOTICE && it.kind != Message.KIND_CRISIS }
+        val talked = msgs.any { it.role == Role.USER } && msgs.any { it.role == Role.COMPANION }
+        val floor = startFor(b.fromStage) * c.floorShare
+        fun up(x: Double, by: Double) = min(1.0, x + by * (1.0 - x) * 1.5)
+        val nb = if (talked) {
+            val personal = store.memories().any { it.createdAt in start until end && it.source == Memory.SOURCE_CHAT && it.importance >= 4 }
+            val shared = sharedThings().any { it.lastSeenOn == d.toString() && it.type != "first" }
+            val g = c.dailyGain
+            b.copy(
+                familiarity = up(b.familiarity, g * 1.5),
+                trust = up(b.trust, g + if (personal) c.personalGain else 0.0),
+                warmth = up(b.warmth, g + (if (personal) c.personalGain / 2 else 0.0) + (if (shared) c.sharedGain / 2 else 0.0)),
+                playfulness = up(b.playfulness, g + if (shared) c.sharedGain else 0.0),
+            )
+        } else {
+            val lastUser = store.recentMessages(400).lastOrNull { it.role == Role.USER && it.createdAt < end }?.createdAt
+            val daysApart = lastUser?.let { ((end - it) / 86_400_000L).toInt() } ?: 0
+            if (daysApart > c.awayGraceDays) {
+                fun down(x: Double) = max(floor, x - c.decayPerDayAway)
+                // Familiarity and trust hold; warmth and playfulness cool a little while you're apart.
+                b.copy(warmth = down(b.warmth), playfulness = down(b.playfulness))
+            } else b
+        }
+        saveBond(nb.copy(updatedOn = d.toString()))
+        return "closeness ${"%.2f".format(b.level())} → ${"%.2f".format(nb.level())} (${stage()})"
+    }
+
+    // ---- shared history ----
+
+    fun sharedThings(): List<SharedThing> = all(K_SHARED, SharedThing.serializer()).sortedByDescending { it.lastSeenOn }
+    fun saveShared(s: SharedThing) = put(K_SHARED, s.id, SharedThing.serializer(), s)
+    fun deleteShared(id: String) = store.putRecord(K_SHARED, id, null)
+
+    /** Looks at one day's conversation for jokes that came back, rituals and firsts. */
+    suspend fun noticeShared(d: LocalDate): String {
+        val start = clock.at(d, java.time.LocalTime.MIDNIGHT)
+        val end = clock.at(d.plusDays(1), java.time.LocalTime.MIDNIGHT)
+        val msgs = store.messagesBetween(start, end)
+            .filter { it.kind != Message.KIND_NOTICE && it.kind != Message.KIND_CRISIS && it.role != Role.SYSTEM }
+            .takeLast(cfg().sharedTranscriptMessages)
+        if (msgs.none { it.role == Role.USER }) return "no conversation"
+        val card = engine.character()
+        val existing = sharedThings()
+        val sys = fill(engine.behaviour().prompt("shared_history_system"), mapOf("name" to engine.name(card), "user" to engine.userName(card)))
+        val user = buildString {
+            appendLine("DATE: $d")
+            appendLine("WHAT YOU ALREADY HAVE")
+            appendLine(existing.joinToString("\n") { "- ${it.id} [${it.type}] ${it.text}" + (if (it.cue.isNotBlank()) " (cue: ${it.cue})" else "") +
+                (if (it.whenText.isNotBlank()) " (when: ${it.whenText})" else "") + " last seen ${it.lastSeenOn}" }.ifBlank { "(nothing yet)" })
+            appendLine()
+            appendLine("THE DAY'S CHAT")
+            appendLine(engine.transcript(card, msgs))
+        }
+        val text = engine.router.call("shared_history", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
+        val o = extractJsonObject(text) ?: return "nothing read"
+        var added = 0; var seen = 0
+        (o["seen"] as? JsonArray)?.forEach { el ->
+            val id = (el as? JsonPrimitive)?.content ?: return@forEach
+            existing.firstOrNull { it.id == id }?.let { saveShared(it.copy(lastSeenOn = d.toString(), times = it.times + 1)); seen++ }
+        }
+        (o["new"] as? JsonArray)?.forEach { el ->
+            val n = el as? JsonObject ?: return@forEach
+            val type = n["type"].asText().lowercase().takeIf { it in TYPES } ?: return@forEach
+            val t = n["text"].asText().trim().take(200)
+            if (t.isBlank() || existing.any { Words.overlap(it.text, t) >= 0.6 }) return@forEach
+            saveShared(SharedThing(life.records.newId("sh"), type, t, n["cue"].asText().take(80), n["when"].asText().take(80),
+                d.toString(), d.toString()))
+            added++
+        }
+        return "shared history: $added new, $seen came back"
+    }
+
+    /** A few shared things for the compose prompt, oldest-used first so the same one doesn't keep coming back. */
+    fun sharedLines(now: Long = clock.now()): String {
+        val d = life.dateOf(now)
+        val items = sharedThings().filter { it.type != "first" || it.times > 0 }
+        if (items.isEmpty()) return ""
+        return items.sortedBy { store.get(KEY_SHARED_USED + it.id) ?: "" }.take(cfg().sharedInPrompt).joinToString("\n") { s ->
+            when (s.type) {
+                "joke" -> "- an inside joke: ${s.text}" + if (s.cue.isNotBlank()) " (\"${s.cue}\")" else ""
+                "ritual" -> "- a ritual of yours: ${s.text}" + (if (s.whenText.isNotBlank()) ", ${s.whenText}" else "") +
+                    " (last ${ago(s.lastSeenOn, d)})"
+                else -> "- a first: ${s.text} (${s.firstOn})"
+            }
+        }
+    }
+
+    /** Marks shared things that a reply used, so the variety rotation moves on. */
+    fun noteSharedUse(bubbles: List<String>, now: Long) {
+        val text = bubbles.joinToString(" ")
+        sharedThings().filter { s -> (s.cue.isNotBlank() && text.contains(s.cue, true)) || Words.overlap(s.text, text) >= 0.5 }
+            .forEach { store.put(KEY_SHARED_USED + it.id, life.dateOf(now).toString()) }
+    }
+
+    /** Rituals that were due and didn't happen, for the idea pass. */
+    fun missedRituals(d: LocalDate): List<SharedThing> = sharedThings().filter {
+        it.type == "ritual" && it.times >= 3 && runCatching { LocalDate.parse(it.lastSeenOn) }.getOrNull()?.let { last ->
+            val gap = d.toEpochDay() - last.toEpochDay()
+            gap in 2..4 && it.whenText.contains("night", true) || gap in 2..4 && it.whenText.contains("day", true) ||
+                gap in 8..10 && it.whenText.contains("week", true)
+        } == true
+    }
+
+    private fun ago(date: String, today: LocalDate): String {
+        val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return date
+        return when (val n = today.toEpochDay() - d.toEpochDay()) { 0L -> "today"; 1L -> "yesterday"; else -> "$n days ago" }
+    }
+
+    // ---- the evolution review ----
+
+    fun proposals(): List<Proposal> = all(K_PROPOSAL, Proposal.serializer()).sortedByDescending { it.createdAt }
+    fun saveProposal(p: Proposal) = put(K_PROPOSAL, p.id, Proposal.serializer(), p)
+    fun pendingBig() = proposals().filter { it.size == "big" && it.status == "pending" }
+
+    fun reviewDue(now: Long = clock.now()): Boolean {
+        if (!engine.settings().evolution || !engine.hasCharacter()) return false
+        val last = store.get(KEY_LAST_REVIEW)?.toLongOrNull() ?: return store.recentMessages(1).isNotEmpty()
+        return now - last >= cfg().reviewEveryDays * 86_400_000L - 6 * 3_600_000L
+    }
+
+    private fun allowed(category: String): Boolean {
+        val s = engine.settings()
+        val c = category.lowercase()
+        if (!s.allowBreakup && c in cfg().breakupCategories) return false
+        if (!s.allowMove && c in cfg().moveCategories) return false
+        return true
+    }
+
+    suspend fun review(): String = mutex.withLock {
+        val now = clock.now()
+        store.put(KEY_LAST_REVIEW, now.toString())
+        val d = today()
+        val card = engine.character()
+        val c = cfg()
+        val s = engine.settings()
+        val diaries = (1..7).mapNotNull { life.records.diary(d.minusDays(it.toLong()).toString()) }.reversed()
+        val stories = life.records.storylines().filter { it.active }
+        val recentChanges = proposals().filter { it.status in setOf("applied", "approved", "pending") }.take(12)
+        val sys = fill(engine.behaviour().prompt("evolution_system"), mapOf("name" to engine.name(card), "user" to engine.userName(card)))
+        val user = buildString {
+            appendLine("TODAY: $d")
+            appendLine("WHO ${engine.name(card).uppercase()} IS")
+            appendLine(cardJson(card))
+            appendLine()
+            appendLine("HOW CLOSE THE TWO OF YOU ARE: ${stage()}")
+            appendLine()
+            appendLine("THE PAST WEEK'S DIARY")
+            appendLine(diaries.joinToString("\n") { "${it.date}: ${it.text}" }.ifBlank { "(no diary yet)" })
+            appendLine()
+            appendLine("ITS STORYLINES")
+            appendLine(stories.joinToString("\n") { "- ${it.title} (${it.who}, ${Storyline.STAGES.getOrElse(it.stage) { "?" }})" }.ifBlank { "(none)" })
+            appendLine()
+            appendLine("CHANGES ALREADY MADE OR WAITING")
+            appendLine(recentChanges.joinToString("\n") { "- [${it.status}] ${it.title}" + (it.startsOn?.let { d -> " on $d" } ?: "") }.ifBlank { "(none)" })
+            appendLine()
+            appendLine("OFF FOR NOW (never propose): " + listOfNotNull(
+                if (!s.allowBreakup) "a breakup of its own relationship" else null,
+                if (!s.allowMove) "moving permanently to another city" else null).joinToString("; ").ifBlank { "nothing" })
+            appendLine("Big changes start no earlier than ${d.plusDays(c.bigLeadDays.toLong())}.")
+            appendLine("Fields you may change: ${c.editableFields.filter { it != "stage" && it != "userName" }.joinToString(", ")}")
+        }
+        val text = engine.router.call("evolution", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
+        val o = extractJsonObject(text) ?: return@withLock "nothing proposed"
+        var small = 0; var big = 0; var applied = 0
+        (o["small"] as? JsonArray)?.take(c.maxSmallPerReview)?.forEach { el ->
+            val p = parseProposal(el as? JsonObject, "small", now, d) ?: return@forEach
+            if (!allowed(p.category)) return@forEach
+            saveProposal(p); small++
+            if (s.autoApplySmall) { applyProposal(p.id); applied++ }
+        }
+        val room = c.maxBigPending - pendingBig().size
+        (o["big"] as? JsonArray)?.take(max(0, room))?.forEach { el ->
+            val p = parseProposal(el as? JsonObject, "big", now, d) ?: return@forEach
+            if (!allowed(p.category)) return@forEach
+            val earliest = d.plusDays(c.bigLeadDays.toLong())
+            val starts = runCatching { LocalDate.parse(p.startsOn) }.getOrNull()?.let { if (it < earliest) earliest else it } ?: earliest
+            saveProposal(p.copy(startsOn = starts.toString())); big++
+        }
+        "review: $small small ($applied applied), $big big waiting for your yes"
+    }
+
+    private fun parseProposal(o: JsonObject?, size: String, now: Long, d: LocalDate): Proposal? {
+        o ?: return null
+        val title = o["title"].asText().trim().take(160)
+        if (title.isBlank()) return null
+        val editable = cfg().editableFields.toSet() - setOf("stage", "userName")
+        val edits = (o["edits"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in editable) k to v.asText().take(1500) else null }?.toMap().orEmpty()
+        val place = (o["place"] as? JsonObject)?.let { p ->
+            val pl = p["place"].asText().trim()
+            val st = p["start"].asText(); val en = p["end"].asText()
+            if (pl.isBlank() || runCatching { LocalDate.parse(st); LocalDate.parse(en) }.isFailure) null
+            else PlaceChange(pl.take(80), st, en, p["reason"].asText().take(160))
+        }
+        return Proposal(life.records.newId("pr"), size, o["category"].asText().lowercase().ifBlank { "other" }.take(30), title,
+            o["why"].asText().take(300), o["starts_on"].asText().takeIf { it.isNotBlank() }, edits,
+            o["story"].asText().trim().takeIf { it.isNotBlank() }?.take(160), place, createdAt = now)
+    }
+
+    /** Your yes to a big change: its lead-up starts now, and the change itself on its date. */
+    fun approve(id: String) {
+        val p = proposals().firstOrNull { it.id == id && it.status == "pending" } ?: return
+        val now = clock.now()
+        saveProposal(p.copy(status = "approved", decidedAt = now))
+        p.story?.let { title ->
+            life.records.saveStory(Storyline(life.records.newId("s"), title, "self", p.category, 0,
+                nextStepOn = today().plusDays(3).toString()))
+        }
+        applyDue()
+    }
+
+    fun decline(id: String) {
+        val p = proposals().firstOrNull { it.id == id && it.status == "pending" } ?: return
+        saveProposal(p.copy(status = "declined", decidedAt = clock.now()))
+    }
+
+    /** Applies approved big changes whose day has come. */
+    fun applyDue(): Int {
+        val d = today().toString()
+        var n = 0
+        proposals().filter { it.status == "approved" && (it.startsOn ?: d) <= d }.forEach { applyProposal(it.id); n++ }
+        return n
+    }
+
+    fun applyProposal(id: String): ChangeSet? {
+        val p = proposals().firstOrNull { it.id == id } ?: return null
+        val tx = Tx("Change: ${p.title}", "evolution")
+        if (p.edits.isNotEmpty()) tx.editCard(p.edits)
+        p.place?.let { pl -> tx.putPlace(LocationPeriod(life.records.newId("p"), pl.place, pl.start, pl.end, pl.reason)) }
+        if (p.size == "small" && p.story != null) {
+            tx.putStory(Storyline(life.records.newId("s"), p.story, "self", p.category, 0, nextStepOn = today().plusDays(2).toString()))
+        }
+        tx.line(p.why)
+        val cs = tx.commit()
+        saveProposal(p.copy(status = "applied", changeId = cs.id))
+        life.replanFrom(today())
+        return cs
+    }
+
+    // ---- consistency ----
+
+    fun consistencyDue(now: Long = clock.now()): Boolean {
+        if (!engine.settings().evolution) return false
+        val last = store.get(KEY_LAST_CONSISTENCY)?.toLongOrNull()
+        val sent = store.recentMessages(cfg().consistencyMessages * 2).count { it.role == Role.COMPANION }
+        if (sent < 40) return false
+        return last == null || now - last >= cfg().consistencyEveryDays * 86_400_000L - 6 * 3_600_000L
+    }
+
+    fun lastConsistency(): ConsistencyReport? = get(K_STATE, "consistency", ConsistencyReport.serializer())
+
+    suspend fun checkConsistency(): ConsistencyReport? {
+        val now = clock.now()
+        store.put(KEY_LAST_CONSISTENCY, now.toString())
+        val card = engine.character()
+        val msgs = store.recentMessages(cfg().consistencyMessages * 3)
+            .filter { it.kind != Message.KIND_NOTICE && it.kind != Message.KIND_CRISIS && it.role != Role.SYSTEM && it.visibleAt(now) }
+            .takeLast(cfg().consistencyMessages * 2)
+        if (msgs.count { it.role == Role.COMPANION } < 10) return null
+        val sys = fill(engine.behaviour().prompt("consistency_system"), mapOf("name" to engine.name(card), "user" to engine.userName(card)))
+        val user = buildString {
+            appendLine("WHO ${engine.name(card).uppercase()} IS")
+            appendLine(cardJson(card))
+            appendLine("HOW IT TEXTS")
+            appendLine(engine.voiceSystem(card).substringAfter("HOW YOU TEXT").substringBefore("WHERE THE TWO").trim())
+            appendLine("SAMPLE MESSAGES IN ITS VOICE")
+            appendLine(card.samples.lines().filter { it.isNotBlank() }.take(20).joinToString("\n").ifBlank { "(none)" })
+            appendLine()
+            appendLine("RECENT CHAT")
+            appendLine(engine.transcript(card, msgs))
+        }
+        val text = engine.router.call("consistency", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
+        val o = extractJsonObject(text) ?: return null
+        fun d(k: String) = (o[k] as? JsonPrimitive)?.doubleOrNull?.coerceIn(0.0, 1.0) ?: 0.5
+        val r = ConsistencyReport(now, d("voice"), d("flattened"), d("agreeing"), o["notes"].asText().take(600),
+            (o["examples"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.take(200) }?.take(4).orEmpty())
+        put(K_STATE, "consistency", ConsistencyReport.serializer(), r)
+        return r
+    }
+
+    // ---- the daily pass ----
+
+    /** Runs after its life each night: closeness for yesterday, shared history, due changes, and the weekly and monthly checks. */
+    suspend fun daily(): DailyReport {
+        val out = mutableListOf<String>()
+        if (!engine.hasCharacter()) return DailyReport(listOf("no character"))
+        val y = today().minusDays(1)
+        suspend fun step(name: String, f: suspend () -> String) {
+            try { out += f() } catch (e: CapReachedException) { throw e } catch (e: Exception) { out += "$name failed: ${e.message}" }
+        }
+        step("shared") { if (store.get(KEY_SHARED_DONE) == y.toString()) "shared history already done" else noticeShared(y).also { store.put(KEY_SHARED_DONE, y.toString()) } }
+        step("bond") { updateBond(y) }
+        step("due") { "applied ${applyDue()} due change(s)" }
+        if (reviewDue()) step("review") { review() }
+        if (consistencyDue()) step("consistency") { checkConsistency()?.let { "consistency: voice ${"%.2f".format(it.voice)}, flat ${"%.2f".format(it.flattened)}, agreeing ${"%.2f".format(it.agreeing)}" } ?: "consistency: not enough messages" }
+        store.put(KEY_LAST, "${clock.now()}|${out.joinToString("; ")}")
+        return DailyReport(out)
+    }
+
+    // ---- the shaping chat ----
+
+    fun drafts(): List<ShapingDraft> = all(K_DRAFT, ShapingDraft.serializer()).sortedByDescending { it.createdAt }
+    fun draft(id: String) = get(K_DRAFT, id, ShapingDraft.serializer())
+    fun saveDraft(d: ShapingDraft) = put(K_DRAFT, d.id, ShapingDraft.serializer(), d)
+
+    /** Turns your request into exact edits, then finds and lists everything they touch. Nothing is changed yet. */
+    suspend fun shape(request: String): ShapingDraft {
+        val card = engine.character()
+        val sys = fill(engine.behaviour().prompt("shaping_system"), mapOf("name" to engine.name(card), "user" to engine.userName(card)))
+        val user = buildString {
+            appendLine("THE CHARACTER NOW")
+            appendLine(cardJson(card))
+            appendLine("Fields you may change: ${cfg().editableFields.joinToString(", ")}")
+            appendLine()
+            appendLine("${engine.userName(card).uppercase()}'S REQUEST")
+            appendLine(request.trim())
+        }
+        val text = engine.router.call("shaping", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
+        val o = extractJsonObject(text) ?: throw IllegalStateException("couldn't read the proposed edit")
+        val editable = cfg().editableFields.toSet()
+        val edits = (o["edits"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in editable) k to v.asText().take(3000) else null }?.toMap().orEmpty()
+        val extraTerms = (o["old_terms"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+        val effects = if (edits.isEmpty()) emptyList() else impact(card, edits, extraTerms, request)
+        val d = ShapingDraft(life.records.newId("sd"), request.trim(), o["summary"].asText().take(500), edits, effects, clock.now())
+        saveDraft(d)
+        return d
+    }
+
+    /** Records whose words would no longer fit after [edits], found in code. */
+    fun affected(card: CharacterCard, edits: Map<String, String>, extraTerms: List<String> = emptyList()): List<Triple<String, String, String>> {
+        val before = lenientJson.parseToJsonElement(cardJson(card)).jsonObject
+        // The words that the edit takes away: in the old value and not in the new one.
+        val gone = edits.flatMap { (k, v) ->
+            val old = before[k].asText()
+            Words.tokens(old).toSet() - Words.tokens(v).toSet()
+        }.toSet() + extraTerms.flatMap { Words.tokens(it) }
+        val terms = gone.filter { it.length > 2 && it !in GENERIC }.toSet()
+        if (terms.isEmpty()) return emptyList()
+        fun hits(text: String) = Words.tokens(text).any { it in terms }
+        val out = mutableListOf<Triple<String, String, String>>()
+        store.memories().filter { hits(it.text) || hits(it.about) }.forEach { out += Triple("memory", it.id.toString(), "[${it.about}] ${it.text}") }
+        life.records.diaryAll().filter { hits(it.text) }.forEach { out += Triple("diary", it.date, it.text) }
+        life.records.storylines().filter { hits(it.title) || it.steps.any { s -> hits(s.text) } }
+            .forEach { out += Triple("story", it.id, it.title + it.steps.takeLast(3).joinToString("") { s -> "; ${s.date}: ${s.text}" }) }
+        life.records.cast().filter { hits("${it.name} ${it.relation} ${it.traits} ${it.notes}") }
+            .forEach { out += Triple("cast", it.id, "${it.name} (${it.relation}): ${it.traits} ${it.notes}".trim()) }
+        life.records.places().filter { hits("${it.place} ${it.reason}") }.forEach { out += Triple("place", it.id, "${it.place} ${it.start}..${it.end} ${it.reason}") }
+        store.recentMessages(600).filter { it.role == Role.COMPANION && hits(it.text) }.takeLast(8)
+            .forEach { out += Triple("message", it.id.toString(), "${engine.formatTime(it.deliverAt)}: ${it.text}") }
+        return out.take(cfg().impactMaxRecords)
+    }
+
+    private suspend fun impact(card: CharacterCard, edits: Map<String, String>, extraTerms: List<String>, request: String): List<Effect> {
+        val found = affected(card, edits, extraTerms)
+        if (found.isEmpty()) return emptyList()
+        val sys = fill(engine.behaviour().prompt("impact_system"), mapOf("name" to engine.name(card), "user" to engine.userName(card)))
+        val user = buildString {
+            appendLine("THE REQUEST: $request")
+            appendLine("THE EDIT")
+            edits.forEach { (k, v) -> appendLine("$k: was \"${lenientJson.parseToJsonElement(cardJson(card)).jsonObject[k].asText()}\", becomes \"$v\"") }
+            appendLine()
+            appendLine("RECORDS THAT MAY NO LONGER FIT")
+            found.forEachIndexed { i, (t, _, text) -> appendLine("${i + 1}. [$t] ${text.take(400)}") }
+        }
+        val text = engine.router.call("impact", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
+        val arr = extractJsonObject(text)?.get("effects") as? JsonArray ?: extractJsonArray(text) ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val n = (o["n"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val (t, id, current) = found.getOrNull(n - 1) ?: return@mapNotNull null
+            val opts = parseOptions(o["options"] as? JsonArray, t)
+            if (opts.isEmpty()) return@mapNotNull null
+            Effect(life.records.newId("ef"), t, id, current.take(400), o["what"].asText().take(300), opts)
+        }
+    }
+
+    private fun parseOptions(arr: JsonArray?, target: String): List<EffectOption> {
+        val okActions = if (target == "message") setOf("own_mistake", "always_true") else setOf("keep", "replace", "remove")
+        return arr?.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val action = o["action"].asText().lowercase().takeIf { it in okActions } ?: return@mapNotNull null
+            val fields = (o["fields"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in CAST_FIELDS) k to v.asText().take(300) else null }?.toMap().orEmpty()
+            val nt = o["new_text"].asText().take(1000)
+            if (action == "replace" && nt.isBlank() && fields.isEmpty()) return@mapNotNull null
+            EffectOption(o["label"].asText().ifBlank { action }.take(80), action, nt, fields)
+        }?.take(4).orEmpty()
+    }
+
+    /** Sends your clarification for one effect back to the model, which offers new choices for it. */
+    suspend fun clarify(draftId: String, effectId: String, clarification: String): ShapingDraft? {
+        val d = draft(draftId) ?: return null
+        val e = d.effects.firstOrNull { it.id == effectId } ?: return d
+        val card = engine.character()
+        val sys = fill(engine.behaviour().prompt("impact_system"), mapOf("name" to engine.name(card), "user" to engine.userName(card)))
+        val user = buildString {
+            appendLine("THE REQUEST: ${d.request}")
+            appendLine("THE EDIT"); d.edits.forEach { (k, v) -> appendLine("$k becomes \"$v\"") }
+            appendLine()
+            appendLine("RECORDS THAT MAY NO LONGER FIT")
+            appendLine("1. [${e.target}] ${e.current}")
+            appendLine()
+            appendLine("${engine.userName(card).uppercase()} SAYS ABOUT THIS ONE: ${clarification.trim()}")
+            appendLine("Offer options that follow what they said; put the one that does it exactly first.")
+        }
+        val text = engine.router.call("impact", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
+        val arr = extractJsonObject(text)?.get("effects") as? JsonArray ?: extractJsonArray(text)
+        val o = arr?.firstOrNull() as? JsonObject
+        val opts = parseOptions(o?.get("options") as? JsonArray, e.target)
+        val ne = if (opts.isEmpty()) e.copy(clarification = clarification) else
+            e.copy(what = o?.get("what").asText().ifBlank { e.what }, options = opts, chosen = 0, clarification = clarification)
+        val nd = d.copy(effects = d.effects.map { if (it.id == effectId) ne else it })
+        saveDraft(nd)
+        return nd
+    }
+
+    fun choose(draftId: String, effectId: String, option: Int): ShapingDraft? {
+        val d = draft(draftId) ?: return null
+        val nd = d.copy(effects = d.effects.map { if (it.id == effectId) it.copy(chosen = option.coerceIn(0, it.options.lastIndex)) else it })
+        saveDraft(nd)
+        return nd
+    }
+
+    fun dropDraft(draftId: String) { draft(draftId)?.let { saveDraft(it.copy(status = "dropped")) } }
+
+    /** Applies the edit and every chosen resolution together, as one change you can undo. */
+    fun applyDraft(draftId: String): ChangeSet? {
+        val d = draft(draftId)?.takeIf { it.status == "open" } ?: return null
+        val card = engine.character()
+        val tx = Tx("Studio: ${d.summary.ifBlank { d.request }.take(120)}", "shaping")
+        if (d.edits.isNotEmpty()) tx.editCard(d.edits)
+        for (e in d.effects) {
+            val opt = e.options.getOrNull(e.chosen) ?: continue
+            when (opt.action) {
+                "keep", "always_true" -> Unit
+                "remove" -> when (e.target) {
+                    "memory" -> e.targetId.toLongOrNull()?.let { tx.deleteMemory(it) }
+                    "diary" -> tx.putRecord(LifeRecords.K_DIARY, e.targetId, null)
+                    "story" -> tx.putRecord(LifeRecords.K_STORY, e.targetId, null)
+                    "cast" -> tx.putRecord(LifeRecords.K_CAST, e.targetId, null)
+                    "place" -> tx.putRecord(LifeRecords.K_PLACE, e.targetId, null)
+                }
+                "replace" -> when (e.target) {
+                    "memory" -> e.targetId.toLongOrNull()?.let { tx.updateMemory(it, opt.newText) }
+                    "diary" -> tx.putRecord(LifeRecords.K_DIARY, e.targetId,
+                        lenientJson.encodeToString(DiaryEntry.serializer(), DiaryEntry(e.targetId, opt.newText)))
+                    "story" -> life.records.storylines().firstOrNull { it.id == e.targetId }?.let {
+                        tx.putStory(it.copy(title = opt.newText.ifBlank { it.title }))
+                    }
+                    "cast" -> life.records.cast().firstOrNull { it.id == e.targetId }?.let { c ->
+                        val f = opt.fields
+                        tx.putRecord(LifeRecords.K_CAST, c.id, lenientJson.encodeToString(CastMember.serializer(), c.copy(
+                            name = f["name"] ?: c.name, relation = f["relation"] ?: c.relation,
+                            traits = f["traits"] ?: c.traits, notes = f["notes"] ?: opt.newText.ifBlank { c.notes })))
+                    }
+                    "place" -> life.records.places().firstOrNull { it.id == e.targetId }?.let {
+                        tx.putPlace(it.copy(place = opt.newText.ifBlank { it.place }))
+                    }
+                }
+                "own_mistake" -> tx.addMemory(Memory(kind = Memory.KIND_FACT, about = engine.name(card),
+                    text = "I once told ${engine.userName(card)} something that wasn't right: \"${e.current.substringAfter(": ").take(160)}\". " +
+                        "The truth is what my life says now. If it comes up, I own the mix-up lightly.",
+                    importance = 3, createdAt = clock.now(), source = Memory.SOURCE_YOU))
+            }
+            if (e.clarification.isNotBlank()) tx.line("You said about \"${e.what.take(60)}\": ${e.clarification}")
+        }
+        val cs = tx.commit()
+        saveDraft(d.copy(status = "applied", changeId = cs.id))
+        life.replanFrom(today())
+        return cs
+    }
+
+    /** The character as it would be with [edits], without saving it: what the sandbox writes as. */
+    fun cardWith(edits: Map<String, String>, card: CharacterCard = engine.character()): CharacterCard {
+        val full = lenientJson.parseToJsonElement(lenientJson.encodeToString(CharacterCard.serializer(), card)).jsonObject.toMutableMap()
+        edits.forEach { (k, v) -> if (k in cfg().editableFields) full[k] = JsonPrimitive(v) }
+        return lenientJson.decodeFromString(CharacterCard.serializer(), JsonObject(full).toString())
+    }
+
+    // ---- history and undo ----
+
+    fun history(): List<ChangeSet> = all(K_CHANGE, ChangeSet.serializer()).sortedByDescending { it.at }
+
+    fun undo(changeId: String): Boolean {
+        val cs = all(K_CHANGE, ChangeSet.serializer()).firstOrNull { it.id == changeId && !it.undone } ?: return false
+        cs.cardBefore?.let { store.put(CompanionEngine.KEY_CHARACTER, it) }
+        cs.records.reversed().forEach { store.putRecord(it.kind, it.key, it.json) }
+        store.deleteMemories(cs.memoriesAdded)
+        cs.memoriesBefore.forEach { m ->
+            val existing = store.memory(m.id)
+            if (existing != null) store.updateMemory(existing.copy(text = m.text, about = m.about, kind = m.kind, importance = m.importance))
+            else store.addMemory(Memory(kind = m.kind, about = m.about, text = m.text, importance = m.importance, strength = m.strength,
+                createdAt = m.createdAt, source = m.source, pinned = m.pinned))
+        }
+        put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
+        proposals().filter { it.changeId == cs.id }.forEach { saveProposal(it.copy(status = "undone")) }
+        life.replanFrom(today())
+        return true
+    }
+
+    /** A change to the studio made by hand, recorded so it can be undone like any other. */
+    fun recordStudioEdit(before: CharacterCard, after: CharacterCard) {
+        if (before == after) return
+        val id = life.records.newId("cs")
+        put(K_CHANGE, id, ChangeSet.serializer(), ChangeSet(id, clock.now(), "Studio edit", "studio",
+            cardBefore = lenientJson.encodeToString(CharacterCard.serializer(), before),
+            lines = diffLines(before, after)))
+    }
+
+    private fun diffLines(a: CharacterCard, b: CharacterCard): List<String> {
+        val ja = lenientJson.parseToJsonElement(cardJson(a)).jsonObject
+        val jb = lenientJson.parseToJsonElement(cardJson(b)).jsonObject
+        return jb.keys.filter { ja[it].toString() != jb[it].toString() }.map { "$it changed" }
+    }
+
+    /** Collects every change, so it is applied together and undone together. */
+    inner class Tx(private val title: String, private val source: String) {
+        private val id = life.records.newId("cs")
+        private var cardBefore: String? = null
+        private val snaps = mutableListOf<RecordSnap>()
+        private val memBefore = mutableListOf<MemorySnap>()
+        private val memAdded = mutableListOf<Long>()
+        private val lines = mutableListOf<String>()
+
+        fun line(s: String) { if (s.isNotBlank()) lines += s }
+
+        fun editCard(edits: Map<String, String>) {
+            val card = engine.character()
+            if (cardBefore == null) cardBefore = lenientJson.encodeToString(CharacterCard.serializer(), card)
+            edits.forEach { (k, v) -> if (k in cfg().editableFields) lines += "$k: $v".take(200) }
+            engine.saveCharacter(cardWith(edits, card))
+        }
+
+        fun putRecord(kind: String, key: String, json: String?) {
+            if (snaps.none { it.kind == kind && it.key == key }) snaps += RecordSnap(kind, key, store.record(kind, key))
+            store.putRecord(kind, key, json)
+        }
+
+        fun putStory(s: Storyline) = putRecord(LifeRecords.K_STORY, s.id, lenientJson.encodeToString(Storyline.serializer(), s))
+        fun putPlace(p: LocationPeriod) = putRecord(LifeRecords.K_PLACE, p.id, lenientJson.encodeToString(LocationPeriod.serializer(), p))
+
+        private fun snap(m: Memory) {
+            if (memBefore.none { it.id == m.id } && m.id !in memAdded)
+                memBefore += MemorySnap(m.id, m.kind, m.about, m.text, m.importance, m.strength, m.createdAt, m.source, m.pinned)
+        }
+
+        fun updateMemory(id: Long, text: String) {
+            val m = store.memory(id) ?: return
+            snap(m)
+            store.updateMemory(m.copy(text = text.take(280), updatedAt = clock.now(), embedding = null, embedModel = null))
+        }
+
+        fun deleteMemory(id: Long) {
+            val m = store.memory(id) ?: return
+            snap(m)
+            store.deleteMemories(listOf(id))
+        }
+
+        fun addMemory(m: Memory) { memAdded += store.addMemory(m) }
+
+        fun commit(): ChangeSet {
+            val cs = ChangeSet(id, clock.now(), title, source, cardBefore, snaps, memBefore, memAdded, lines)
+            put(K_CHANGE, cs.id, ChangeSet.serializer(), cs)
+            return cs
+        }
+    }
+
+    private fun cardJson(c: CharacterCard): String {
+        val o = lenientJson.parseToJsonElement(lenientJson.encodeToString(CharacterCard.serializer(), c)).jsonObject
+        // Every editable field, even ones still at their default, so the model sees the whole card.
+        val full = cfg().editableFields.associateWith { k -> o[k] ?: JsonPrimitive(fieldOf(c, k)) }
+        return JsonObject(full).toString()
+    }
+
+    private fun fieldOf(c: CharacterCard, k: String): String = when (k) {
+        "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
+        "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
+        "friends" -> c.friends; "personality" -> c.personality; "values" -> c.values; "interests" -> c.interests
+        "biography" -> c.biography; "samples" -> c.samples; "neverList" -> c.neverList
+        else -> ""
+    }
+
+    companion object {
+        const val K_STATE = LifeRecords.K_STATE
+        const val K_SHARED = "shared"
+        const val K_PROPOSAL = "proposal"
+        const val K_CHANGE = "change"
+        const val K_DRAFT = "shaping"
+        const val KEY_LAST_REVIEW = "evolution.last_review"
+        const val KEY_LAST_CONSISTENCY = "evolution.last_consistency"
+        const val KEY_SHARED_DONE = "evolution.shared_done"
+        const val KEY_SHARED_USED = "evolution.shared_used."
+        const val KEY_LAST = "evolution.last"
+        val TYPES = setOf("joke", "ritual", "first")
+        val CAST_FIELDS = setOf("name", "relation", "traits", "notes")
+        private val GENERIC = setOf("year", "years", "old", "work", "works", "lives", "live", "like", "likes", "love", "loves",
+            "she", "he", "they", "them", "her", "his", "their", "family", "friend", "friends", "city", "home", "job")
+    }
+}

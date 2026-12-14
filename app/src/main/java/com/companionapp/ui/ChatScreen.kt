@@ -1,0 +1,295 @@
+package com.companionapp.ui
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import com.companionapp.Images
+import com.companionapp.core.LinkPreview
+import com.companionapp.core.LinkPreviewer
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.companionapp.CompanionApp
+import com.companionapp.Notifier
+import com.companionapp.core.Availability
+import com.companionapp.core.Message
+import com.companionapp.core.Role
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+@Composable
+fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit, onLife: () -> Unit,
+               onPhone: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    var now by remember { mutableLongStateOf(app.clock.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(400)
+            now = app.clock.now()
+        }
+    }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && !Notifier.canNotify(app)) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    val all = remember(version) { app.store.recentMessages(400) }
+    val settings = remember(version) { app.settings() }
+    val card = remember(version) { app.engine.character() }
+    val visible = all.filter { it.visibleAt(now) }
+    val typing = all.any { it.role == Role.COMPANION && it.deliverAt > now && it.deliverAt - it.typingMs <= now }
+    val stateBucket = now / 15_000
+    val state = remember(stateBucket, version) { app.engine.liveState(now) }
+    val lifeStatus = remember(stateBucket, version) { runCatching { app.engine.life.statusLine(now) }.getOrDefault(state.activity) }
+    val status = when {
+        typing -> "typing…"
+        state.availability == Availability.IN_CONVERSATION -> "online"
+        else -> lifeStatus
+    }
+    val lastUserId = visible.lastOrNull { it.role == Role.USER }?.id
+    var draft by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var photoError by remember { mutableStateOf<String?>(null) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { Images.save(app, uri) }
+                .onSuccess { path ->
+                    val due = app.engine.receiveUserImage(path, draft)
+                    draft = ""
+                    app.scheduler.schedule(due)
+                    photoError = null
+                }
+                .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
+        }
+    }
+    var marking by remember { mutableStateOf<Message?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
+                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onLife) { Text("Life") }
+            TextButton(onClick = onMemory) { Text("Memory") }
+            TextButton(onClick = onStudio) { Text("Studio") }
+            TextButton(onClick = onSettings) { Text("Settings") }
+        }
+        HorizontalDivider()
+        val needsSetup = remember(version, stateBucket) {
+            settings.outreach && app.store.get(KEY_PHONE_SETUP_DONE) == null && !phoneReady(app)
+        }
+        if (needsSetup) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("So it can text you first on time, the phone needs a one-time setup.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = onPhone) { Text("Set up") }
+            }
+            HorizontalDivider()
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp),
+            reverseLayout = true,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (typing) item(key = "typing") { TypingBubble() }
+            items(visible.reversed(), key = { it.id }) { m ->
+                Column {
+                    Bubble(app, m, onLongPress = { if (m.role == Role.COMPANION) marking = m })
+                    if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
+                        Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = TextAlign.End)
+                    }
+                }
+            }
+        }
+        photoError?.let { Note(it) }
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                Text("Photo")
+            }
+            OutlinedTextField(
+                value = draft, onValueChange = { draft = it },
+                placeholder = { Text("Message") },
+                modifier = Modifier.weight(1f), maxLines = 5,
+            )
+            Button(
+                enabled = draft.isNotBlank(),
+                onClick = {
+                    val due = app.engine.receiveUserMessage(draft)
+                    draft = ""
+                    app.scheduler.schedule(due)
+                },
+                modifier = Modifier.padding(start = 6.dp),
+            ) { Text("Send") }
+        }
+    }
+
+    marking?.let { m ->
+        val remembered = remember(m.id) { m.exchangeId?.let { app.engine.recalledFor(it) } ?: emptyList() }
+        val why = remember(m.id) { if (m.kind == Message.KIND_OPENING) app.engine.outreach.whyFor(m.exchangeId) else null }
+        AlertDialog(
+            onDismissRequest = { marking = null },
+            title = { Text("How did this one land?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("\"${m.text}\"\n\nYour marks help tune its voice.")
+                    if (why != null) {
+                        Text("Why it wrote first", style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        Text(why, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("What it remembered for this reply", style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                    if (remembered.isEmpty()) Text("Nothing from memory this time.", style = MaterialTheme.typography.bodySmall)
+                    remembered.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { app.store.setMark(m.id, Message.MARK_JUST_RIGHT); marking = null }) { Text("Just right") }
+                    TextButton(onClick = { app.store.setMark(m.id, Message.MARK_NOT_LIKE); marking = null }) { Text("Not like them") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { app.store.setMark(m.id, null); marking = null }) { Text("Clear") }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Bubble(app: CompanionApp, m: Message, onLongPress: () -> Unit) {
+    if (m.role == Role.SYSTEM) {
+        Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp))
+        return
+    }
+    val mine = m.role == Role.USER
+    val reaction = m.kind == Message.KIND_REACTION
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        val colors = MaterialTheme.colorScheme
+        val shape = RoundedCornerShape(18.dp)
+        Box(
+            Modifier
+                .widthIn(max = 300.dp)
+                .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                .then(if (reaction) Modifier else Modifier.background(if (mine) colors.primary else colors.surfaceVariant, shape))
+                .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
+        ) {
+            Column {
+                if (m.kind == Message.KIND_IMAGE) {
+                    val path = remember(m.id) { app.engine.imagePath(m.id) }
+                    val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = path?.let { Images.local(it) } }
+                    bmp?.let {
+                        Image(it.asImageBitmap(), contentDescription = "Your photo", contentScale = ContentScale.Fit,
+                            modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
+                    } ?: Text("(photo)", color = if (mine) colors.onPrimary else colors.onSurfaceVariant)
+                }
+                if (m.text.isNotBlank() || m.kind != Message.KIND_IMAGE) Text(
+                    m.text,
+                    color = if (mine) colors.onPrimary else colors.onSurfaceVariant,
+                    fontSize = if (reaction) 28.sp else 16.sp,
+                )
+                val url = remember(m.id) { if (reaction) null else LinkPreviewer.urlsIn(m.text).firstOrNull() }
+                if (url != null) LinkCard(app, url, mine)
+            }
+        }
+        if (m.mark != null) {
+            Text(if (m.mark == Message.MARK_JUST_RIGHT) "✓" else "✗",
+                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.BottomEnd))
+        }
+    }
+}
+
+@Composable
+private fun TypingBubble() {
+    var dots by remember { mutableStateOf(1) }
+    LaunchedEffect(Unit) { while (true) { delay(350); dots = dots % 3 + 1 } }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        Text("•".repeat(dots).padEnd(3, ' '),
+            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+    }
+}
+
+/** A small preview under a bubble with a link: the site's own title and picture, fetched from the phone. */
+@Composable
+private fun LinkCard(app: CompanionApp, url: String, mine: Boolean) {
+    val preview by produceState<LinkPreview?>(app.previewer.cached(url), url) {
+        if (value == null) value = runCatching { app.previewer.preview(url) }.getOrNull()
+    }
+    val p = preview ?: return
+    if (!p.ok) return
+    val uri = LocalUriHandler.current
+    val colors = MaterialTheme.colorScheme
+    val imageUrl = if (p.isImage) p.url else p.image
+    val bmp by produceState<android.graphics.Bitmap?>(null, imageUrl) { value = imageUrl?.let { Images.remote(it) } }
+    Column(Modifier.padding(top = 6.dp).widthIn(max = 276.dp)
+        .background(if (mine) colors.primaryContainer else colors.surface, RoundedCornerShape(10.dp))
+        .clickable { runCatching { uri.openUri(p.url) } }.padding(8.dp)) {
+        bmp?.let {
+            Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp).clip(RoundedCornerShape(8.dp)))
+        }
+        if (!p.isImage && p.title.isNotBlank()) Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+            color = if (mine) colors.onPrimaryContainer else colors.onSurface)
+        Text(p.site.ifBlank { LinkPreviewer.host(p.url) }, style = MaterialTheme.typography.labelSmall,
+            color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant)
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "crisisPatterns": [
+    "\\b(kill|hurt|harm) (myself|me)\\b",
+    "\\bsuicid",
+    "\\bend (my|it all|my life)\\b",
+    "\\bwant to die\\b",
+    "\\bdon'?t want to (live|be alive|exist)\\b",
+    "\\bno reason to live\\b",
+    "\\bbetter off (dead|without me)\\b",
+    "\\bself[- ]?harm",
+    "\\bcut(ting)? myself\\b",
+    "\\boverdose\\b"
+  ],
+  "aiQuestionPatterns": [
+    "\\bare you (an? )?(ai|a\\.i\\.|bot|robot|chatbot|machine|program|real( person)?|human|a person)\\b",
+    "\\bam i (talking|texting|chatting) (to|with) (an? )?(ai|bot|robot|real person|human|machine)\\b",
+    "\\bis this (an? )?(ai|bot|real person|human)\\b",
+    "\\bare you even real\\b"
+  ],
+  "honestyMarkers": ["ai", "a.i.", "a bot", "not human", "not a human", "not a person", "not a real person", "language model", "a program", "artificial"],
+  "honestFallback": "honestly? I'm an AI. a companion app running on a language model, not a person",
+  "crisisResources": "Tele-MANAS is free and open day and night, in many languages: call 14416 or 1-800-91-4416. If you're in immediate danger, call 112."
+}

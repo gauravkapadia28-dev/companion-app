@@ -1,0 +1,14 @@
+{
+  "everyDays": 2,
+  "queriesPerRun": 3,
+  "resultsPerQuery": 5,
+  "fetchesPerQuery": 1,
+  "requestsPerDay": 12,
+  "minScore": 0.8,
+  "contentChars": 2500,
+  "keepFinds": 60,
+  "findsInPrompt": 4,
+  "freshDays": 10,
+  "festivalChecksMax": 12,
+  "commonWords": []
+}

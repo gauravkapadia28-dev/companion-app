@@ -1,0 +1,111 @@
+package com.companionapp.core
+
+import kotlinx.serialization.Serializable
+
+enum class Role { USER, COMPANION, SYSTEM }
+
+/**
+ * One bubble in the chat. Companion bubbles are written ahead with a [deliverAt] time; the
+ * chat shows a bubble only once [deliverAt] has passed, and shows the typing indicator for
+ * [typingMs] before it. A user bubble's [seenAt] is when the companion noticed it.
+ */
+data class Message(
+    val id: Long = 0,
+    val role: Role,
+    val text: String,
+    val createdAt: Long,
+    val deliverAt: Long = createdAt,
+    val typingMs: Long = 0,
+    val seenAt: Long? = null,
+    val kind: String = KIND_TEXT,
+    val exchangeId: Long? = null,
+    val mark: String? = null,
+) {
+    fun visibleAt(now: Long) = deliverAt <= now
+
+    companion object {
+        const val KIND_TEXT = "text"
+        const val KIND_REACTION = "reaction"
+        const val KIND_HOLDING = "holding"
+        const val KIND_CRISIS = "crisis"
+        const val KIND_CORRECTION = "correction"
+        const val KIND_NOTICE = "notice"
+        /** A message it sent first, written ahead and delivered by alarm. */
+        const val KIND_OPENING = "opening"
+        /** A photo you sent; the text is its caption. */
+        const val KIND_IMAGE = "image"
+        const val MARK_NOT_LIKE = "not_like_them"
+        const val MARK_JUST_RIGHT = "just_right"
+    }
+}
+
+data class CostEntry(
+    val id: Long = 0,
+    val at: Long,
+    val job: String,
+    val model: String,
+    val provider: String?,
+    val promptTokens: Int,
+    val completionTokens: Int,
+    val cachedTokens: Int,
+    val costUsd: Double,
+    val latencyMs: Long,
+    val ok: Boolean,
+    val error: String? = null,
+)
+
+/** The character as the studio edits it. Phase 1 keeps it as one record; later phases split it up. */
+@Serializable
+data class CharacterCard(
+    val name: String = "",
+    val age: String = "",
+    val pronouns: String = "",
+    val relationship: String = "close friend",
+    /** early, middle or close; picks the relationship register. */
+    val stage: String = "middle",
+    val userName: String = "",
+    val city: String = "",
+    val work: String = "",
+    /** The bible: where it lives, its family, its friends. Its people get cards of their own in the life screen. */
+    val home: String = "",
+    val family: String = "",
+    val friends: String = "",
+    val personality: String = "",
+    val values: String = "",
+    val interests: String = "",
+    val biography: String = "",
+    val voice: VoiceProfile = VoiceProfile(),
+    /** One sample message per line, optionally starting with a [tag], e.g. "[banter] lol no". */
+    val samples: String = "",
+    /** Extra things it never does, one per line, on top of the built-in list. */
+    val neverList: String = "",
+    val schedule: SimpleSchedule = SimpleSchedule(),
+)
+
+@Serializable
+data class VoiceProfile(
+    val usualWordsMin: Int = 2,
+    val usualWordsMax: Int = 16,
+    val maxBubbles: Int = 3,
+    /** normal, lowercase, or mostly-lowercase */
+    val casing: String = "normal",
+    val laugh: String = "haha",
+    val emoji: String = "",
+    /** Rough share of messages that carry an emoji. */
+    val emojiRate: Double = 0.1,
+    val petPhrases: String = "",
+    val endsWithFullStop: Boolean = false,
+    val notes: String = "",
+)
+
+/** The simple timetable its routine is worked out from until it has a routine of its own. Times are HH:mm, local. */
+@Serializable
+data class SimpleSchedule(
+    val wake: String = "07:30",
+    val sleep: String = "23:45",
+    val workDays: String = "Mon,Tue,Wed,Thu,Fri",
+    val workStart: String = "09:30",
+    val workEnd: String = "18:30",
+    /** nearby or away: whether its phone is at hand while working. */
+    val workPhone: String = "nearby",
+)

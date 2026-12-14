@@ -1,0 +1,83 @@
+package com.companionapp
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.companionapp.core.ExchangeOutcome
+import com.companionapp.core.Message
+import com.companionapp.core.Role
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Runs the exchange when it is due. While the app is open a coroutine waits for the exact moment;
+ * WorkManager is the backstop that also runs it when the app is closed.
+ */
+class ExchangeScheduler(private val app: CompanionApp) {
+    private var inApp: Job? = null
+
+    fun schedule(dueAt: Long) {
+        val delayMs = (dueAt - app.clock.now()).coerceAtLeast(0)
+        val req = OneTimeWorkRequestBuilder<ExchangeWorker>()
+            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(app).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
+
+        inApp?.cancel()
+        inApp = app.scope.launch {
+            delay(delayMs)
+            runAndDeliver(app)
+        }
+    }
+
+    companion object {
+        const val WORK_NAME = "exchange"
+
+        /** Runs a due exchange, then waits for its bubbles to land and notifies if the app is closed. */
+        suspend fun runAndDeliver(app: CompanionApp) {
+            val out = app.engine.runDueExchange()
+            // The conversation moved on, so the quiet-time capture moves with it.
+            if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
+            when (out) {
+                is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)
+                is ExchangeOutcome.Replied -> {
+                    app.noteReply(true)
+                    out.nextDueAt?.let { app.scheduler.schedule(it) }
+                    deliver(app, out.messages)
+                }
+                is ExchangeOutcome.Failed -> {
+                    if (out.byBehaviour) app.noteReply(false)
+                    out.nextDueAt?.let { app.scheduler.schedule(it) }
+                }
+                ExchangeOutcome.Nothing -> Unit
+            }
+        }
+
+        private suspend fun deliver(app: CompanionApp, messages: List<Message>) {
+            val limit = app.clock.now() + 8 * 60_000L
+            for (m in messages.sortedBy { it.deliverAt }) {
+                val wait = (minOf(m.deliverAt, limit) - app.clock.now()).coerceAtLeast(0)
+                delay(wait)
+                // Skip bubbles that were dropped because you interrupted.
+                val still = app.store.recentMessages(40).any { it.id == m.id && it.role == Role.COMPANION }
+                if (still && !app.isForeground()) Notifier.show(app, m)
+            }
+        }
+    }
+}
+
+class ExchangeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as CompanionApp
+        ExchangeScheduler.runAndDeliver(app)
+        return Result.success()
+    }
+}

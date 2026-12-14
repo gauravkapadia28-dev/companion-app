@@ -1,0 +1,138 @@
+package com.companionapp
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.companionapp.core.Outreach
+import kotlinx.coroutines.launch
+import java.time.LocalTime
+import java.util.concurrent.TimeUnit
+
+/**
+ * Messages it writes first are planned at night (and redone at midday) while the network is
+ * there, then delivered by a local alarm, which needs no network and fires with the app closed.
+ */
+object OutreachAlarm {
+    private const val REQUEST = 41
+
+    private fun intent(context: Context) = PendingIntent.getBroadcast(context, REQUEST,
+        Intent(context, OutreachReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    fun canExact(context: Context): Boolean {
+        val am = context.getSystemService(AlarmManager::class.java)
+        return Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+    }
+
+    fun cancelAll(context: Context) {
+        context.getSystemService(AlarmManager::class.java).cancel(intent(context))
+    }
+
+    /** Sets the alarm for the next opening, or clears it when nothing is waiting. */
+    fun schedule(app: CompanionApp) {
+        val am = app.getSystemService(AlarmManager::class.java)
+        val next = app.engine.outreach.nextAt()
+        val pi = intent(app)
+        if (next == null) { am.cancel(pi); return }
+        val at = maxOf(next, app.clock.now() + 1_000L)
+        try {
+            if (canExact(app)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    /** Sends whatever is due. In the background the bubbles land together, each with a notification. */
+    suspend fun deliver(app: CompanionApp) {
+        val fg = app.isForeground()
+        val r = runCatching { app.engine.outreach.deliverDue(background = !fg) }.getOrNull()
+        if (r != null) {
+            app.store.put(Outreach.KEY_LAST, "${app.clock.now()}|sent ${r.sent.size}|dropped ${r.dropped.size}")
+            if (!fg) r.sent.sortedBy { it.deliverAt }.forEach { Notifier.show(app, it) }
+        }
+        schedule(app)
+    }
+
+    /** The midday replan, at the behaviour layer's time each day. */
+    fun scheduleMidday(app: CompanionApp, replace: Boolean = false) {
+        val now = app.clock.now()
+        val t = runCatching { LocalTime.parse(app.behaviour.outreach.middayAt) }.getOrDefault(LocalTime.of(13, 0))
+        val today = app.clock.zoned(now).toLocalDate()
+        var at = app.clock.at(today, t)
+        if (at <= now) at = app.clock.at(today.plusDays(1), t)
+        WorkManager.getInstance(app).enqueueUniqueWork(MIDDAY, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<OutreachPlanWorker>()
+                .setInitialDelay(at - now, TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf(OutreachPlanWorker.MIDDAY to true))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build())
+    }
+
+    /** Plans today's openings now, if that hasn't happened yet (phone off overnight, no network). */
+    fun catchUp(app: CompanionApp) {
+        val now = app.clock.now()
+        if (app.engine.outreach.plannedToday(now) || app.clock.zoned(now).hour < 4) return
+        WorkManager.getInstance(app).enqueueUniqueWork(CATCH_UP, ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<OutreachPlanWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build())
+    }
+
+    const val MIDDAY = "outreach-midday"
+    const val CATCH_UP = "outreach-catch-up"
+    const val KEY_LAST_PLAN = "outreach.last_plan"
+}
+
+/** Plans the openings, records what happened, and sets the alarm. */
+suspend fun runOutreachPlan(app: CompanionApp, midday: Boolean): String {
+    val r = runCatching { app.engine.outreach.plan(midday) }
+    val line = r.getOrNull()?.note ?: ("failed: " + (r.exceptionOrNull()?.message ?: "unknown"))
+    app.store.put(OutreachAlarm.KEY_LAST_PLAN, "${app.clock.now()}|${if (midday) "midday" else "day"}|$line")
+    OutreachAlarm.schedule(app)
+    return line
+}
+
+class OutreachPlanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as CompanionApp
+        val midday = inputData.getBoolean(MIDDAY, false)
+        runOutreachPlan(app, midday)
+        if (midday) OutreachAlarm.scheduleMidday(app, replace = true)
+        return Result.success()
+    }
+
+    companion object { const val MIDDAY = "midday" }
+}
+
+class OutreachReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as CompanionApp
+        val done = goAsync()
+        app.scope.launch {
+            try { OutreachAlarm.deliver(app) } finally { done.finish() }
+        }
+    }
+}
+
+/** Alarms are cleared when the phone restarts, so set them again. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED &&
+            action != "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED") return
+        val app = context.applicationContext as CompanionApp
+        OutreachAlarm.schedule(app)
+        app.memoryScheduler.schedule()
+    }
+}

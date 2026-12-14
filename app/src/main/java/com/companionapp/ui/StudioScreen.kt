@@ -1,0 +1,160 @@
+package com.companionapp.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import com.companionapp.core.CharacterCard
+import com.companionapp.core.SimpleSchedule
+import com.companionapp.core.VoiceProfile
+
+@Composable
+fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = {}) {
+    val existing = remember { app.engine.hasCharacter() }
+    var c by remember { mutableStateOf(app.engine.character()) }
+    var v by remember { mutableStateOf(c.voice) }
+    var s by remember { mutableStateOf(c.schedule) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Studio", onBack = if (existing) onDone else null) {
+            if (existing) TextButton(onClick = onGrowing) { Text("Shape and grow") }
+            Button(enabled = c.name.isNotBlank(), onClick = {
+                val before = app.engine.character()
+                val after = c.copy(voice = v, schedule = s)
+                app.engine.saveCharacter(after)
+                if (existing) app.engine.evolution.recordStudioEdit(before, after)
+                onDone()
+            }) { Text("Save") }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            if (!existing && c.name.isBlank()) {
+                Note("Describe who you'll be texting. You can change any of this later. To see how the form works, start from an example and rewrite it.")
+                OutlinedButton(onClick = {
+                    c = ExampleCharacter.card; v = c.voice; s = c.schedule
+                }) { Text("Start from an example") }
+            }
+
+            Section("Who they are")
+            Field("Name", c.name, { c = c.copy(name = it) })
+            Field("Age", c.age, { c = c.copy(age = it) })
+            Field("Pronouns", c.pronouns, { c = c.copy(pronouns = it) })
+            Field("What they are to you", c.relationship, { c = c.copy(relationship = it) }, hint = "close friend, partner, best friend…")
+            Field("Your name, as they call you", c.userName, { c = c.copy(userName = it) })
+            Field("City", c.city, { c = c.copy(city = it) }, hint = "Your city; it lives where you do")
+            Field("Work", c.work, { c = c.copy(work = it) }, minLines = 2)
+            Field("Personality", c.personality, { c = c.copy(personality = it) }, minLines = 3)
+            Field("Values", c.values, { c = c.copy(values = it) }, minLines = 2)
+            Field("Interests", c.interests, { c = c.copy(interests = it) }, minLines = 2)
+            Field("Life so far", c.biography, { c = c.copy(biography = it) }, minLines = 4)
+            Field("Home", c.home, { c = c.copy(home = it) }, minLines = 2, hint = "Where and how they live: flat, flatmates, plants, the noisy street")
+            Field("Family", c.family, { c = c.copy(family = it) }, minLines = 2)
+            Field("Friends", c.friends, { c = c.copy(friends = it) }, minLines = 2,
+                hint = "Names and a line each. Their people grow on the Life screen too.")
+
+            Section("How close you are")
+            Row {
+                listOf("early", "middle", "close").forEach { st ->
+                    FilterChip(selected = c.stage == st, onClick = { c = c.copy(stage = st) }, label = { Text(st) },
+                        modifier = Modifier.padding(end = 8.dp))
+                }
+            }
+            Note("Early is friendly but careful; middle teases and has opinions; close is shorthand, comfortable silence, bluntness. " +
+                "This is where it starts; closeness then grows from your conversations (see Shape and grow). Changing it here starts again from the stage you pick.")
+
+            Section("How they text")
+            Row {
+                listOf("normal", "mostly-lowercase", "lowercase").forEach { cs ->
+                    FilterChip(selected = v.casing == cs, onClick = { v = v.copy(casing = cs) }, label = { Text(cs) },
+                        modifier = Modifier.padding(end = 8.dp))
+                }
+            }
+            Field("Usual words per message, fewest", v.usualWordsMin.toString(), { t -> t.toIntOrNull()?.let { v = v.copy(usualWordsMin = it) } })
+            Field("Usual words per message, most", v.usualWordsMax.toString(), { t -> t.toIntOrNull()?.let { v = v.copy(usualWordsMax = it) } })
+            Field("Most bubbles in a row", v.maxBubbles.toString(), { t -> t.toIntOrNull()?.let { v = v.copy(maxBubbles = it) } })
+            Field("How they laugh in text", v.laugh, { v = v.copy(laugh = it) }, hint = "haha, lol, hahaha, 😂")
+            Field("Emoji they use", v.emoji, { v = v.copy(emoji = it) })
+            Field("Share of messages with an emoji (0 to 1)", v.emojiRate.toString(), { t -> t.toDoubleOrNull()?.let { v = v.copy(emojiRate = it) } })
+            Field("Phrases that are theirs (comma separated)", v.petPhrases, { v = v.copy(petPhrases = it) }, minLines = 2)
+            SwitchRow("Ends messages with a full stop", v.endsWithFullStop) { v = v.copy(endsWithFullStop = it) }
+            Field("Anything else about how they write", v.notes, { v = v.copy(notes = it) }, minLines = 2)
+
+            Section("Sample messages")
+            Note("Forty to sixty is ideal; a dozen is a fine start. One per line. Tag a line with its situation, like [banter], [comfort], [annoyed], [affection], [busy], [goodnight].")
+            Field("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8)
+
+            Section("Never")
+            Note("Things they never say or do, one per line, on top of the built-in rules against assistant-speak and pressure.")
+            Field("Never list", c.neverList, { c = c.copy(neverList = it) }, minLines = 3)
+
+            Section("Their usual hours")
+            Note("A starting timetable, 24-hour. Their first nightly pass drafts a fuller weekly routine from this card; after that, edit the routine on the Life screen.")
+            Field("Wakes at", s.wake, { s = s.copy(wake = it) })
+            Field("Sleeps at", s.sleep, { s = s.copy(sleep = it) })
+            Field("Work days", s.workDays, { s = s.copy(workDays = it) }, hint = "Mon,Tue,Wed,Thu,Fri")
+            Field("Work starts", s.workStart, { s = s.copy(workStart = it) })
+            Field("Work ends", s.workEnd, { s = s.copy(workEnd = it) })
+            Row {
+                listOf("nearby", "away").forEach { p ->
+                    FilterChip(selected = s.workPhone == p, onClick = { s = s.copy(workPhone = p) },
+                        label = { Text("phone $p at work") }, modifier = Modifier.padding(end = 8.dp))
+                }
+            }
+        }
+    }
+}
+
+object ExampleCharacter {
+    val card = CharacterCard(
+        name = "Riya",
+        age = "29",
+        pronouns = "she/her",
+        relationship = "close friend",
+        stage = "middle",
+        userName = "",
+        city = "",
+        work = "UX designer at a mid-sized fintech; likes the craft, tired of the meetings",
+        personality = "Dry, quick, warm underneath. Teases first and checks in second. Gets properly excited about small things. Impatient with vagueness, patient with people.",
+        values = "Honesty over comfort, showing up for friends, doing work she can be proud of",
+        interests = "Old Hindi film songs, bouldering (badly), street food, sci-fi novels, rearranging her flat",
+        biography = "Grew up in Nagpur, moved to the city for design school and stayed. Lives alone with too many plants. Younger brother Arjun is in college; parents call every Sunday.",
+        home = "One-bedroom flat on the third floor, no lift, a balcony full of plants, a landlord who never answers",
+        family = "Parents in Nagpur (Dad retired, Mum teaches); younger brother Arjun in college",
+        friends = "Meera, best friend since design school, loud and loyal; Kabir from work, the only one who gets her jokes",
+        voice = VoiceProfile(
+            usualWordsMin = 2, usualWordsMax = 14, maxBubbles = 3, casing = "mostly-lowercase", laugh = "hahaha, lol",
+            emoji = "😭 🙄 ✨", emojiRate = 0.12, petPhrases = "no but listen, unhinged, i'm crying",
+            endsWithFullStop = false, notes = "Uses 'no but' to start a counterpoint. Asks follow-ups in a separate bubble.",
+        ),
+        samples = """
+            [banter] no because why would you do that
+            [banter] hahaha ok that's actually unhinged
+            [news] wait wait wait. tell me everything
+            [comfort] ugh. that's so annoying, i'm sorry
+            [comfort] do you want advice or do you want me to be angry on your behalf
+            [busy] in a review, will text properly in a bit
+            [affection] ok fine you were right. don't get used to it
+            [goodnight] going to sleep before i say something stupid. night
+            [plans] are we doing saturday or are you flaking again
+            [annoyed] hm. ok
+            [question] wait which one was the tall guy again
+            ordered pav bhaji at 11pm and i regret nothing
+        """.trimIndent(),
+        neverList = "",
+        schedule = SimpleSchedule(),
+    )
+}

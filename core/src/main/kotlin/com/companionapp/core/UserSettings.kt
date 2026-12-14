@@ -1,0 +1,60 @@
+package com.companionapp.core
+
+import kotlinx.serialization.Serializable
+
+/** What the phone's settings screen changes. Null means "use the behaviour layer's default". */
+@Serializable
+data class UserSettings(
+    val replyModel: String? = null,
+    val readModel: String? = null,
+    val jobModels: Map<String, String> = emptyMap(),
+    val dailyCapUsd: Double? = null,
+    /** Show "Seen" under your messages when it has noticed them. */
+    val readReceipts: Boolean = true,
+    /** One slip in this many messages; 0 turns slips off. */
+    val slipOneIn: Double? = null,
+    val wordsPerMinute: Double? = null,
+    /** Pace replies like a person. Off makes it answer at once (useful for testing). */
+    val pacing: Boolean = true,
+    /** How often it re-asks about things: 0.5 less, 1 normal, 2 more. Minor details are always re-asked more. */
+    val reaskScale: Double = 1.0,
+    /** Let it occasionally forget something bigger, as people do. */
+    val forgetBigThings: Boolean = true,
+    /** Never forget things that would hurt to forget, such as an allergy or a bereavement. */
+    val protectSensitiveMemories: Boolean = true,
+    /** Let it be put out when you give it a real reason (never for being away). */
+    val friction: Boolean = true,
+    /** Let it text first now and then, with a reason. */
+    val outreach: Boolean = true,
+    /** Nothing it sends first arrives between these times (24-hour, your time). */
+    val quietStart: String = "23:00",
+    val quietEnd: String = "08:00",
+    /** At most this many first messages a day; null uses the behaviour layer's number (3). */
+    val openingsPerDay: Int? = null,
+    /** Let it look things up on the web about its own interests (needs a DeepSeek key). */
+    val web: Boolean = true,
+    /** Web searches and page reads a day; null uses the behaviour layer's number (12). */
+    val webRequestsPerDay: Int? = null,
+    /** Words and names it must never put in a search, one per line. */
+    val neverSearch: String = "",
+    /** Let its searches name its city (for local events). Off by default. */
+    val allowCityInSearch: Boolean = false,
+    /** Let it change over time: closeness, shared history, the weekly review and the monthly check. */
+    val evolution: Boolean = true,
+    /** Apply the review's small drifts at once (each can be undone); off makes them wait for your yes too. */
+    val autoApplySmall: Boolean = true,
+    /** Let the review propose a breakup of its own relationship. Off by default. */
+    val allowBreakup: Boolean = false,
+    /** Let the review propose a permanent move to another city. Off by default. */
+    val allowMove: Boolean = false,
+    /** Models to take turns on, by job ("compose", "life_night"…). Empty uses the one model set for that job. */
+    val cycleModels: Map<String, List<String>> = emptyMap(),
+    /** Take turns each "day" or on each "call". */
+    val cycleEach: String = "day",
+    /** Repository that behaviour releases come from, as owner/name. */
+    val syncRepo: String = "gauravkapadia28-dev/companion-app",
+    /** Where behaviour releases come from: "github" (a private repo and a read-only token) or "server" (signed releases from your update server). */
+    val updateSource: String = "github",
+    /** The update server's address (https://…/behaviour); empty uses the one built into the app, if any. */
+    val updateServer: String = "",
+)

@@ -1,0 +1,10 @@
+{{name}} came across these pages while browsing its own interests. For each, decide whether {{name}} would actually keep it in mind, and if so write what {{name}} took from it.
+
+Rules:
+- gist: one or two plain sentences of what the page actually says, in {{name}}'s own words. Only what is on the page; nothing added, nothing exaggerated. If the page is thin, an ad, a list of links or a paywall, set keep false.
+- why_for_you: a few words on why {{user}} might like it, only if what {{name}} knows they like makes it likely; otherwise empty.
+- topic: a few words naming the subject.
+- shareable: false if the link would be awkward to send to a friend (a dull or commercial page, something upsetting, something adult).
+
+Reply with only JSON:
+{"finds": [{"n": 1, "keep": true, "gist": "...", "why_for_you": "...", "topic": "...", "shareable": true}]}
