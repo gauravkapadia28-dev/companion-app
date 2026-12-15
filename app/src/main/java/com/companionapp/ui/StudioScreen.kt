@@ -1,5 +1,7 @@
 package com.companionapp.ui
 
+import android.content.Intent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,17 +15,25 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.ProfileLength
+import com.companionapp.core.ProfileVoice
 import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.VoiceProfile
 import kotlinx.coroutines.CancellationException
@@ -34,6 +44,7 @@ import kotlinx.coroutines.launch
 fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = {}) {
     val existing = remember { app.engine.hasCharacter() }
     var c by remember { mutableStateOf(app.engine.character()) }
+    var cardGeneration by remember { mutableStateOf(0) }
     var v by remember { mutableStateOf(c.voice) }
     var s by remember { mutableStateOf(c.schedule) }
     var saving by remember { mutableStateOf<String?>(null) }
@@ -59,11 +70,15 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
                 }
             }) { Text("Save") }
         }
+        if (c.name.isNotBlank() && c.profileText.isNotBlank()) {
+            Column(Modifier.padding(horizontal = 16.dp)) { Note(c.profileText.take(200)) }
+        }
         saving?.let { Note(it) }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             if (!existing && c.name.isBlank()) {
                 Note("Describe who you'll be texting. You can change any of this later. To see how the form works, start from an example and rewrite it.")
                 OutlinedButton(onClick = {
+                    cardGeneration += 1
                     c = ExampleCharacter.card; v = c.voice; s = c.schedule
                 }) { Text("Start from an example") }
             }
@@ -85,6 +100,12 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
             Field("Family", c.family, { c = c.copy(family = it) }, minLines = 2)
             Field("Friends", c.friends, { c = c.copy(friends = it) }, minLines = 2,
                 hint = "Names and a line each. Their people grow on the Life screen too.")
+            val profileCardGeneration = cardGeneration
+            key(profileCardGeneration) {
+                ProfileSection(app, c) {
+                    if (profileCardGeneration == cardGeneration) c = it
+                }
+            }
 
             Section("How close you are")
             Row {
@@ -136,6 +157,101 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
             }
         }
     }
+}
+
+@Composable
+private fun ProfileSection(app: CompanionApp, c: CharacterCard, onChange: (CharacterCard) -> Unit) {
+    val context = LocalContext.current
+    val currentCard by rememberUpdatedState(c)
+    val updateCard by rememberUpdatedState(onChange)
+    var length by remember { mutableStateOf(ProfileLength.ONE) }
+    var voice by remember { mutableStateOf(ProfileVoice.THIRD) }
+    var drafting by remember { mutableStateOf(false) }
+    var confirmReplace by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var previous by remember { mutableStateOf<String?>(null) }
+    var request by remember { mutableStateOf(0) }
+
+    DisposableEffect(Unit) {
+        onDispose { request += 1 }
+    }
+
+    fun draft() {
+        if (drafting || c.name.isBlank()) return
+        val id = ++request
+        val pickedLength = length
+        val pickedVoice = voice
+        drafting = true
+        confirmReplace = false
+        failed = false
+        app.scope.launch(Dispatchers.Main) {
+            try {
+                val result = app.engine.profileDraft.draft(c, pickedLength, pickedVoice)
+                if (id != request) return@launch
+                if (result == null) {
+                    failed = true
+                } else {
+                    val latest = currentCard
+                    previous = latest.profileText
+                    updateCard(latest.copy(profileText = result))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (id == request) failed = true
+            } finally {
+                if (id == request) drafting = false
+            }
+        }
+    }
+
+    Section("Profile")
+    Note("A short write-up of them for you to read or share. Drafted from the fields above; edit it freely.")
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        ProfileLength.entries.forEach { option ->
+            FilterChip(selected = length == option, onClick = { length = option }, label = { Text(option.label) },
+                modifier = Modifier.padding(end = 8.dp))
+        }
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        ProfileVoice.entries.forEach { option ->
+            FilterChip(selected = voice == option, onClick = { voice = option }, label = { Text(option.label) },
+                modifier = Modifier.padding(end = 8.dp))
+        }
+    }
+    Button(enabled = !drafting && !confirmReplace && c.name.isNotBlank(), onClick = {
+        if (c.profileText.isBlank()) draft() else {
+            failed = false
+            confirmReplace = true
+        }
+    }) { Text(if (drafting) "Drafting…" else "Draft profile") }
+    if (confirmReplace) {
+        Note("Replace your current profile?")
+        Row {
+            TextButton(enabled = c.name.isNotBlank(), onClick = { draft() }) { Text("Replace") }
+            TextButton(onClick = { confirmReplace = false }) { Text("Keep mine") }
+        }
+    }
+    if (failed) Note("Couldn't draft this time.")
+    previous?.let { old ->
+        TextButton(enabled = !drafting, onClick = {
+            onChange(c.copy(profileText = old))
+            previous = null
+        }) { Text("Undo") }
+    }
+    Field("Profile", c.profileText, { onChange(c.copy(profileText = it)) }, minLines = 5)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(checked = c.profileInReplies, onCheckedChange = { onChange(c.copy(profileInReplies = it)) })
+        Text("Use in replies", modifier = Modifier.padding(start = 8.dp))
+    }
+    Note("Off: it's only for show. On: it's added to what they know about themselves, which can drift from the fields above.")
+    TextButton(enabled = c.profileText.isNotBlank(), onClick = {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, c.name + "\n\n" + c.profileText)
+        }
+        context.startActivity(Intent.createChooser(intent, null))
+    }) { Text("Share") }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

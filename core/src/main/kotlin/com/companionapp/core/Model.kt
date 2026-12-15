@@ -76,6 +76,10 @@ data class CharacterCard(
     val values: String = "",
     val interests: String = "",
     val biography: String = "",
+    /** Display text for the studio header and sharing; AI-drafted, user-edited. */
+    val profileText: String = "",
+    /** When on, profileText also goes into the reply prompt. Off by default: the card fields are the source of truth. */
+    val profileInReplies: Boolean = false,
     val voice: VoiceProfile = VoiceProfile(),
     /** One sample message per line, optionally starting with a [tag], e.g. "[banter] lol no". */
     val samples: String = "",

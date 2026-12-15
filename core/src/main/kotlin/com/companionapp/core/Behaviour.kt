@@ -139,7 +139,7 @@ class Behaviour(
             "scout_queries_system", "scout_digest_system", "festival_check_system", "vision_system",
             "shared_history_system", "evolution_system", "consistency_system", "shaping_system", "impact_system",
             "replay_review_system", "sim_user_system", "sim_review_system", "shaping_event_assist_system",
-            "tag_suggest_system")
+            "tag_suggest_system", "profile_draft_system")
 
         /** [read] returns a file's text by its path inside the behaviour folder, or null. */
         fun load(read: (String) -> String?): Behaviour {
