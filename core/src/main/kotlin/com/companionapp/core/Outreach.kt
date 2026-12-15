@@ -205,21 +205,28 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             if (store.recentMessages(40).none { it.role == Role.USER && it.createdAt > since })
                 return@withLock OutreachReport(0, "nothing new since the morning")
         }
-        // Drafts from another day are let go; at midday, the rest of today's are written again.
-        pending().filter { life.dateOf(it.sendAt) != d || (midday && it.sendAt > now + 30 * 60_000L) }.forEach {
-            saveOpening(it.copy(status = "dropped", note = if (midday) "replanned at midday" else "not sent that day"))
+        // Keep the previous drafts until the replacement pass has succeeded.
+        val (replaced, kept) = pending().partition { life.dateOf(it.sendAt) != d || (midday && it.sendAt > now + 30 * 60_000L) }
+        fun complete(n: Int, note: String): OutreachReport {
+            replaced.forEach {
+                saveOpening(it.copy(status = "dropped", note = if (midday) "replanned at midday" else "not sent that day"))
+            }
+            store.put(KEY_PLANNED, d.toString())
+            store.put(KEY_PLANNED_AT, now.toString())
+            return OutreachReport(n, note)
         }
-        store.put(KEY_PLANNED, d.toString())
-        store.put(KEY_PLANNED_AT, now.toString())
-        if (!s.outreach) return@withLock OutreachReport(0, "writing first is off")
-        if (!engine.hasCharacter()) return@withLock OutreachReport(0, "no character yet")
-        if (paused()) return@withLock OutreachReport(0, "waiting for you to reply to its last two")
-        val left = perDay() - sentOn(d).size - pending().count { life.dateOf(it.sendAt) == d }
-        if (left <= 0) return@withLock OutreachReport(0, "already has today's planned")
+        if (!s.outreach) return@withLock complete(0, "writing first is off")
+        if (!engine.hasCharacter()) return@withLock complete(0, "no character yet")
+        if (paused()) return@withLock complete(0, "waiting for you to reply to its last two")
+        val left = perDay() - sentOn(d).size - kept.size
+        if (left <= 0) return@withLock complete(0, "already has today's planned")
 
-        val ideas = ideaPass(now, d)
-        val chosen = choose(ideas, now, d, left)
-        if (chosen.isEmpty()) return@withLock OutreachReport(0, "nothing worth saying first today")
+        val (ideas, threads) = collectIdeas(now, d)
+        val chosen = choose(ideas, now, d, left, kept)
+        if (chosen.isEmpty()) {
+            applyThreads(threads, d, now)
+            return@withLock complete(0, "nothing worth saying first today")
+        }
         val drafts = write(chosen, now)
         var n = 0
         chosen.forEachIndexed { i, (idea, at, stale, score) ->
@@ -229,7 +236,8 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
                 bubbles, score, now, thread = idea.thread))
             n++
         }
-        OutreachReport(n, "planned $n")
+        applyThreads(threads, d, now)
+        complete(n, "planned $n")
     }
 
     private fun recentLines(now: Long): String {
@@ -264,6 +272,12 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     }
 
     suspend fun ideaPass(now: Long, d: LocalDate): List<OutreachIdea> {
+        val (ideas, threads) = collectIdeas(now, d)
+        applyThreads(threads, d, now)
+        return ideas
+    }
+
+    private suspend fun collectIdeas(now: Long, d: LocalDate): Pair<List<OutreachIdea>, JsonArray> {
         migrateThreads(now)
         val card = engine.character()
         val name = engine.name(card); val user = engine.userName(card)
@@ -305,9 +319,12 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             appendLine(recentOpeningsLines(now))
         }
         val text = engine.router.call("outreach_plan", listOf(ChatMessage("system", sys), ChatMessage("user", msg))).text
-        val o = extractJsonObject(text) ?: return emptyList()
-        applyThreads(o["threads"] as? JsonArray, d, now)
-        return (o["ideas"] as? JsonArray)?.mapNotNull { parseIdea(it as? JsonObject) }?.take(cfg().ideasMax).orEmpty()
+        val o = checkNotNull(extractJsonObject(text)) { "Couldn't read the outreach ideas" }
+        val ideas = o.modelObjects("ideas") { str(it, "topic").isNotBlank() }
+        val threads = if ("threads" in o) o.modelObjects("threads") {
+            str(it, "id").isNotBlank() || str(it, "topic").isNotBlank()
+        } else emptyList()
+        return ideas.mapNotNull(::parseIdea).take(cfg().ideasMax) to JsonArray(threads)
     }
 
     private fun str(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
@@ -356,7 +373,10 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     data class Choice(val idea: OutreachIdea, val at: Long, val staleAt: Long, val score: Double)
 
     /** Scores the ideas (35/25/15/15/10 by default), then places the best at moments its day allows. */
-    fun choose(ideas: List<OutreachIdea>, now: Long, d: LocalDate, slots: Int): List<Choice> {
+    fun choose(ideas: List<OutreachIdea>, now: Long, d: LocalDate, slots: Int): List<Choice> =
+        choose(ideas, now, d, slots, pending())
+
+    private fun choose(ideas: List<OutreachIdea>, now: Long, d: LocalDate, slots: Int, existing: List<Opening>): List<Choice> {
         val c = cfg(); val w = c.weights
         val companionRecent = store.recentMessages(300)
             .filter { it.role == Role.COMPANION && it.createdAt > now - c.freshnessDays * 86_400_000L }.map { it.text }
@@ -365,7 +385,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         fun about(kind: String) = if (kind == "its_news" || kind == "share") "it" else "you"
         val dayStart = max(now + 10 * 60_000L, clock.at(d, hm(c.earliest) ?: LocalTime.of(8, 0)))
         val dayEnd = clock.at(d, hm(c.latest) ?: LocalTime.of(22, 45))
-        val taken = (sentToday.mapNotNull { it.sentAt } + pending().filter { life.dateOf(it.sendAt) == d }.map { it.sendAt }).toMutableList()
+        val taken = (sentToday.mapNotNull { it.sentAt } + existing.filter { life.dateOf(it.sendAt) == d }.map { it.sendAt }).toMutableList()
         val chosen = mutableListOf<Choice>()
         val pool = ideas.filter { idea ->
             // Something already said first today comes back once at most, and only when it's meant as a lighter second try.
@@ -439,16 +459,29 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val text = engine.router.call(job, listOf(ChatMessage("system", sys), ChatMessage("user", user)),
             modelOverride = engine.settings().jobModels[job] ?: engine.settings().replyModel).text
         val o = extractJsonObject(text)
-        val drafts = (o?.get("drafts") as? JsonArray) ?: extractJsonArray(text) ?: return emptyList()
+        val drafts = checkNotNull((o?.get("drafts") as? JsonArray) ?: extractJsonArray(text)) {
+            "Couldn't read the outreach drafts"
+        }
         val byN = mutableMapOf<Int, List<String>>()
         drafts.forEachIndexed { i, el ->
-            val dObj = el as? JsonObject ?: return@forEachIndexed
-            val n = (dObj["n"] as? JsonPrimitive)?.intOrNull ?: (i + 1)
-            val bubbles = (dObj["bubbles"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-            if (dObj["skip"].let { (it as? JsonPrimitive)?.booleanOrNull } == true) return@forEachIndexed
-            byN[n] = engine.polishOpening(bubbles, card, chosen.getOrNull(n - 1)?.at ?: now)
+            val draft = checkNotNull(el as? JsonObject) { "Invalid outreach draft" }
+            val n = if ("n" in draft) checkNotNull((draft["n"] as? JsonPrimitive)?.intOrNull) { "Invalid draft number" } else i + 1
+            check(n in 1..chosen.size && n !in byN) { "Unexpected outreach draft number: $n" }
+            if ((draft["skip"] as? JsonPrimitive)?.booleanOrNull == true) {
+                byN[n] = emptyList()
+            } else {
+                val bubbles = checkNotNull(draft["bubbles"] as? JsonArray) { "Missing bubbles for draft $n" }.map {
+                    checkNotNull((it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.takeIf { b -> b.isNotBlank() }) {
+                        "Invalid bubble for draft $n"
+                    }
+                }
+                val polished = engine.polishOpening(bubbles, card, chosen[n - 1].at)
+                check(polished.isNotEmpty()) { "Blank outreach draft $n" }
+                byN[n] = polished
+            }
         }
-        return chosen.indices.map { byN[it + 1].orEmpty() }
+        check(byN.size == chosen.size) { "Missing outreach drafts" }
+        return chosen.indices.map { byN.getValue(it + 1) }
     }
 
     // ---- delivery ----

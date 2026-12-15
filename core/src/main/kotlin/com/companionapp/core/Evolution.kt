@@ -420,7 +420,6 @@ class Evolution(private val engine: CompanionEngine) {
 
     suspend fun review(): String = mutex.withLock {
         val now = clock.now()
-        store.put(KEY_LAST_REVIEW, now.toString())
         val d = today()
         val card = engine.character()
         val c = cfg()
@@ -453,22 +452,27 @@ class Evolution(private val engine: CompanionEngine) {
             appendLine("Fields you may change: ${c.editableFields.filter { it != "stage" && it != "userName" }.joinToString(", ")}")
         }
         val text = engine.router.call("evolution", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
-        val o = extractJsonObject(text) ?: return@withLock "nothing proposed"
+        val o = checkNotNull(extractJsonObject(text)) { "Couldn't read the review" }
+        fun hasTitle(item: JsonObject) =
+            (item["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true
+        val smallProposals = o.modelObjects("small", ::hasTitle)
+        val bigProposals = o.modelObjects("big", ::hasTitle)
         var small = 0; var big = 0; var applied = 0
-        (o["small"] as? JsonArray)?.take(c.maxSmallPerReview)?.forEach { el ->
-            val p = parseProposal(el as? JsonObject, "small", now, d) ?: return@forEach
+        smallProposals.take(c.maxSmallPerReview).forEach { el ->
+            val p = parseProposal(el, "small", now, d) ?: return@forEach
             if (!allowed(p.category)) return@forEach
             saveProposal(p); small++
             if (s.autoApplySmall) { applyProposal(p.id); applied++ }
         }
         val room = if (bigAllowedThisWeek(d)) c.maxBigPending - pendingBig().size else 0
-        (o["big"] as? JsonArray)?.take(max(0, room))?.forEach { el ->
-            val p = parseProposal(el as? JsonObject, "big", now, d) ?: return@forEach
+        bigProposals.take(max(0, room)).forEach { el ->
+            val p = parseProposal(el, "big", now, d) ?: return@forEach
             if (!allowed(p.category)) return@forEach
             val earliest = d.plusDays(c.bigLeadDays.toLong())
             val starts = runCatching { LocalDate.parse(p.startsOn) }.getOrNull()?.let { if (it < earliest) earliest else it } ?: earliest
             saveProposal(p.copy(startsOn = starts.toString())); big++
         }
+        store.put(KEY_LAST_REVIEW, now.toString())
         "review: $small small ($applied applied), $big big waiting for your yes"
     }
 
@@ -547,7 +551,6 @@ class Evolution(private val engine: CompanionEngine) {
 
     suspend fun checkConsistency(): ConsistencyReport? {
         val now = clock.now()
-        store.put(KEY_LAST_CONSISTENCY, now.toString())
         val card = engine.character()
         val msgs = store.recentMessages(cfg().consistencyMessages * 3)
             .filter { it.kind != Message.KIND_NOTICE && it.kind != Message.KIND_CRISIS && it.role != Role.SYSTEM && it.visibleAt(now) }
@@ -566,11 +569,14 @@ class Evolution(private val engine: CompanionEngine) {
             appendLine(engine.transcript(card, msgs))
         }
         val text = engine.router.call("consistency", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
-        val o = extractJsonObject(text) ?: return null
-        fun d(k: String) = (o[k] as? JsonPrimitive)?.doubleOrNull?.coerceIn(0.0, 1.0) ?: 0.5
+        val o = checkNotNull(extractJsonObject(text)) { "Couldn't read the consistency report" }
+        fun d(k: String) = checkNotNull((o[k] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }) {
+            "Invalid $k in the consistency report"
+        }.coerceIn(0.0, 1.0)
         val r = ConsistencyReport(now, d("voice"), d("flattened"), d("agreeing"), o["notes"].asText().take(600),
             (o["examples"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.take(200) }?.take(4).orEmpty())
         put(K_STATE, "consistency", ConsistencyReport.serializer(), r)
+        store.put(KEY_LAST_CONSISTENCY, now.toString())
         return r
     }
 
@@ -582,7 +588,10 @@ class Evolution(private val engine: CompanionEngine) {
         if (!engine.hasCharacter()) return DailyReport(listOf("no character"))
         val y = today().minusDays(1)
         suspend fun step(name: String, f: suspend () -> String) {
-            try { out += f() } catch (e: CapReachedException) { throw e } catch (e: Exception) { out += "$name failed: ${e.message}" }
+            try { out += f() } catch (e: CapReachedException) { throw e } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                out += "$name failed: ${e.message}"
+            }
         }
         step("shared") { if (store.get(KEY_SHARED_DONE) == y.toString()) "shared history already done" else noticeShared(y).also { store.put(KEY_SHARED_DONE, y.toString()) } }
         step("bond") { updateBond(y) }

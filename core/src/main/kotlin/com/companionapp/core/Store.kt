@@ -6,6 +6,7 @@ interface Store {
     fun updateMessage(m: Message)
     /** The last [limit] messages by delivery time, oldest first, including ones not yet delivered. */
     fun recentMessages(limit: Int): List<Message>
+    /** Messages with IDs greater than [id], ordered by delivery time rather than by ID. */
     fun messagesAfter(id: Long): List<Message>
     /** Deletes companion bubbles not yet delivered at [now]; returns how many. */
     fun deleteUndelivered(now: Long): Int

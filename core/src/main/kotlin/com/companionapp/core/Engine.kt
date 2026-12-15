@@ -251,7 +251,7 @@ class CompanionEngine(
             throw e
         } catch (e: CapReachedException) {
             notice("Daily spending cap reached ($" + "%.2f".format(e.cap) + "). It will answer once the cap resets at midnight or you raise it in Settings.")
-            ExchangeOutcome.Failed(e.message ?: "cap", null)
+            ExchangeOutcome.Failed(e.message ?: "cap", deferCappedExchange(store, clock))
         } catch (e: Exception) {
             notice("Couldn't get a reply: ${e.message}. Send another message to try again.")
             ExchangeOutcome.Failed(e.message ?: e.toString(), null, byBehaviour = e !is java.io.IOException)
@@ -411,7 +411,10 @@ class CompanionEngine(
             .filter { it.isNotBlank() }.joinToString(". ")
         val recalled = if (decision.crisis) emptyList() else try {
             memory.recallFor(query, windowStart)
-        } catch (e: CapReachedException) { throw e } catch (_: Exception) { emptyList() }
+        } catch (e: CapReachedException) { throw e } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            emptyList()
+        }
         val memories = recalled.joinToString("\n") { it.line }.ifBlank { "(nothing that seems relevant)" }
         store.put(recallKey(noticeAt), lenientJson.encodeToString(
             STRINGS,
@@ -425,7 +428,11 @@ class CompanionEngine(
 
         // Continuity: what it says about its own day has to fit its day, its diary and its people.
         if (!decision.crisis && !decision.aiQuestion && composed.move != "none" && life.talksAboutItsLife(bubbles)) {
-            val problem = try { life.continuityProblem(bubbles, noticeAt, memories) } catch (e: CapReachedException) { throw e } catch (_: Exception) { null }
+            val problem = try { life.continuityProblem(bubbles, noticeAt, memories) }
+            catch (e: CapReachedException) { throw e } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                null
+            }
             if (problem != null) {
                 store.put(KEY_LAST_CONTINUITY, "${noticeAt}|$problem")
                 composed = compose(card, state, history, incoming, read, extra +
@@ -592,13 +599,16 @@ class CompanionEngine(
     suspend fun understand(card: CharacterCard, incoming: List<Message>) {
         for (m in incoming) {
             if (m.kind == Message.KIND_IMAGE && imageDescription(m.id) == null) {
-                val desc = try { describeImage(card, m) } catch (e: CapReachedException) { throw e } catch (_: Exception) { null }
+                val desc = try { describeImage(card, m) } catch (e: CapReachedException) { throw e } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    null
+                }
                 if (desc != null) store.put(KEY_IMAGE_DESC + m.id, desc)
             }
             val urls = LinkPreviewer.urlsIn(m.text)
             if (urls.isNotEmpty() && store.get(KEY_LINK_DESC + m.id) == null) {
                 val parts = urls.take(3).map { u ->
-                    val p = runCatching { linkPreview(u) }.getOrNull()
+                    val p = runCatching { linkPreview(u) }.onFailure { it.rethrowIfCancellation() }.getOrNull()
                     when {
                         p == null || !p.ok -> "(link to ${LinkPreviewer.host(u)}; you couldn't open it)"
                         p.isImage -> "(link to a picture on ${p.site.ifBlank { LinkPreviewer.host(u) }})"
@@ -646,6 +656,7 @@ class CompanionEngine(
         } catch (e: CapReachedException) {
             throw e
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             ReadResult(note = "")
         }
     }
@@ -789,7 +800,7 @@ class CompanionEngine(
         val history = store.recentMessages(30).filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE }
         val incoming = listOf(Message(role = Role.USER, text = text, createdAt = now))
         val recalled = runCatching { memory.recallFor(text, history.takeLast(18).firstOrNull()?.id ?: Long.MAX_VALUE, embed = false) }
-            .getOrDefault(emptyList())
+            .onFailure { it.rethrowIfCancellation() }.getOrDefault(emptyList())
         val memories = recalled.joinToString("\n") { it.line }.ifBlank { "(nothing that seems relevant)" }
         val composed = compose(card, liveState(now), history, incoming, ReadResult(), "", model, memories)
         return polisher.polish(composed.bubbles, card, isTired(card, now)).ifEmpty {

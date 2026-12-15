@@ -659,13 +659,26 @@ class LifeEngine(
 
     fun nightlyDone(now: Long) = store.get(KEY_DONE) == dateOf(now).toString()
 
-    suspend fun nightly(): LifeReport = mutex.withLock {
+    suspend fun nightly(): LifeReport = nightly(stopOnCap = false)
+
+    internal suspend fun nightly(stopOnCap: Boolean): LifeReport = mutex.withLock {
         val now = clock.now()
         val today = dateOf(now)
         val steps = mutableListOf<String>()
         val errors = mutableListOf<String>()
-        suspend fun step(name: String, block: suspend () -> Boolean) {
-            try { if (block()) steps += name } catch (e: CapReachedException) { throw e } catch (e: Exception) { errors += "$name: ${e.message}" }
+        var requiredSucceeded = true
+        suspend fun step(name: String, required: Boolean = false, block: suspend () -> Boolean) {
+            val succeeded = try {
+                block().also { if (!it && required) errors += "$name: no valid result" }
+            } catch (e: CapReachedException) {
+                throw e
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                errors += "$name: ${e.message}"
+                false
+            }
+            if (succeeded) steps += name
+            if (required && !succeeded) requiredSucceeded = false
         }
         try {
             if (records.cast().isEmpty() && !hasOwnRoutine() && store.get(KEY_DRAFTED) == null) step("drafted its life") { draftLife() }
@@ -677,13 +690,16 @@ class LifeEngine(
                 if (records.festivals(y) == null && character().city.isNotBlank()) step("festivals for $y") { writeFestivals(y) }
             }
             val y = today.minusDays(1)
-            if (records.diary(y.toString()) == null && records.plan(y.toString()) != null) step("diary for $y") { writeDiary(y) }
-            if (records.plan(today.toString())?.source != "nightly") step("plan for $today") { planDay(today) }
-            store.put(KEY_DONE, today.toString())
+            if (records.diary(y.toString()) == null && records.plan(y.toString()) != null)
+                step("diary for $y", required = true) { writeDiary(y) }
+            if (records.plan(today.toString())?.source != "nightly")
+                step("plan for $today", required = true) { planDay(today) }
+            if (requiredSucceeded) store.put(KEY_DONE, today.toString())
         } catch (e: CapReachedException) {
+            if (stopOnCap) throw e
             errors += "daily cap reached; today runs on its routine"
         }
-        runCatching { onNightlyDone(clock.now()) }
+        runCatching { onNightlyDone(clock.now()) }.onFailure { it.rethrowIfCancellation() }
         LifeReport(steps, errors)
     }
 
@@ -730,7 +746,9 @@ class LifeEngine(
         return "Its usual hours: wakes ${s.wake}, sleeps ${s.sleep}; works ${s.workDays} from ${s.workStart} to ${s.workEnd} (phone ${s.workPhone} at work)."
     }
 
-    private fun addPeople(arr: JsonArray?, limit: Int): List<CastMember> {
+    private fun addPeople(
+        arr: JsonArray?, limit: Int, save: (CastMember) -> Unit = { records.saveCast(it) },
+    ): List<CastMember> {
         val existing = records.cast().map { it.name.lowercase() }.toMutableSet()
         val added = mutableListOf<CastMember>()
         arr?.forEach { el ->
@@ -739,7 +757,7 @@ class LifeEngine(
             if (name.isBlank() || name.lowercase() in existing || added.size >= limit || existing.size >= 14) return@forEach
             val c = CastMember(records.newId("c"), name, (p["relation"] as? JsonPrimitive)?.content?.trim().orEmpty(),
                 (p["traits"] as? JsonPrimitive)?.content?.trim().orEmpty())
-            records.saveCast(c); existing += name.lowercase(); added += c
+            save(c); existing += name.lowercase(); added += c
         }
         return added
     }
@@ -849,63 +867,102 @@ class LifeEngine(
         val sleep = code.blocks.lastOrNull { it.kind == "sleep" }
         val wake = sleepBlockOn(d.minusDays(1))?.end ?: code.blocks.first().start
         val dayEnd = sleep?.start ?: at(d.plusDays(1), LocalTime.MIDNIGHT)
-        val modelBlocks = (o["plan"] as? JsonArray)?.mapNotNull { el ->
-            val b = el as? JsonObject ?: return@mapNotNull null
-            fun s(k: String) = (b[k] as? JsonPrimitive)?.content?.trim() ?: ""
-            val st = runCatching { LocalTime.parse(s("start").padStart(5, '0')) }.getOrNull() ?: return@mapNotNull null
-            val en = runCatching { LocalTime.parse(s("end").padStart(5, '0')) }.getOrNull() ?: return@mapNotNull null
+        val blocks = o["plan"] as? JsonArray ?: return false
+        val modelBlocks = blocks.mapNotNull { el ->
+            val b = el as? JsonObject ?: return false
+            fun s(k: String) = (b[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            val st = runCatching { LocalTime.parse(s("start").padStart(5, '0')) }.getOrNull() ?: return false
+            val en = runCatching { LocalTime.parse(s("end").padStart(5, '0')) }.getOrNull() ?: return false
             val start = at(d, st)
             val end = if (!en.isAfter(st)) at(d.plusDays(1), en) else at(d, en)
-            if (s("what").isBlank() || s("kind") == "sleep") return@mapNotNull null
+            if (s("what").isBlank()) return false
+            if (s("kind") == "sleep") return@mapNotNull null
             val cs = max(start, wake)
             val ce = min(end, dayEnd)
             if (ce - cs < 5 * 60_000L) return@mapNotNull null
             PlanBlock(cs, ce, s("what").take(80), s("where").take(60), s("with").take(60), normPhone(s("phone")), s("kind"), "", s("note").take(200))
-        }.orEmpty()
+        }
+        val storySteps = if ("steps" in o) o.modelObjects("steps") { step ->
+            (step["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true &&
+                (step["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true
+        } else emptyList()
+        val people = if ("new_people" in o) o.modelObjects("new_people") { person ->
+            (person["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true
+        } else emptyList()
+        val newStory = when (val story = o["new_story"]) {
+            null, kotlinx.serialization.json.JsonNull -> null
+            is JsonObject -> story
+            else -> return false
+        }
         val covered = modelBlocks.sumOf { it.end - it.start }
         val plan = if (modelBlocks.size >= 3 && covered >= (dayEnd - wake) * 0.5) {
             val tl = code.blocks.toMutableList()
             modelBlocks.sortedByDescending { it.end - it.start }.forEach { paint(tl, it) }
             withEvents(code.copy(blocks = tl.sortedBy { it.start }, source = "nightly"), events)
         } else code.copy(source = "nightly")
-        records.savePlan(plan)
 
-        // Storyline steps, only for the ones that were due, and at most one stage on.
-        val byId = active.associateBy { it.id }
-        (o["steps"] as? JsonArray)?.forEach { el ->
-            val st = el as? JsonObject ?: return@forEach
-            val id = (st["id"] as? JsonPrimitive)?.content ?: return@forEach
-            val s = byId[id]?.takeIf { it in due } ?: return@forEach
-            val text2 = (st["text"] as? JsonPrimitive)?.content?.trim().orEmpty()
-            if (text2.isBlank()) return@forEach
-            // A small storyline can't grow into a big change of its own life step by step: that waits for your yes.
-            val selfStory = s.who.isBlank() || s.who.equals("self", true) || s.who.equals(character().name, true)
-            if (isBigStory(text2.lowercase(), selfStory) && !isBigStory("${s.title} ${s.kind}".lowercase(), selfStory)) {
-                records.saveStory(s.copy(nextStepOn = d.plusDays(pace(s.kind, d, s.id).toLong()).toString()))
-                return@forEach
-            }
-            val stage = ((st["stage"] as? JsonPrimitive)?.intOrNull ?: (s.stage + 1)).coerceIn(s.stage, min(4, s.stage + 1))
-            val next = d.plusDays(pace(s.kind, d, s.id).toLong())
-            records.saveStory(s.copy(stage = stage, steps = s.steps + StoryStep(d.toString(), stage, text2.take(300)),
-                nextStepOn = next.toString(), active = stage < 4))
+        // Keep the plan as the last write, and restore touched records if the pass fails.
+        val before = linkedMapOf<Pair<String, String>, String?>()
+        fun remember(kind: String, key: String) {
+            val record = kind to key
+            if (record !in before) before[record] = store.record(kind, key)
         }
-        // A finished storyline (aftermath reached) stops being active.
-        records.storylines().filter { it.active && it.stage >= 4 }.forEach { records.saveStory(it.copy(active = false)) }
-
-        // A new small storyline, never one of the big kinds (those wait for your yes, later).
-        addPeople(o["new_people"] as? JsonArray, 2)
-        val ns = o["new_story"] as? JsonObject
-        if (wantNew && ns != null && records.storylines().count { it.active } < c.activeStoriesMax) {
-            fun s(k: String) = (ns[k] as? JsonPrimitive)?.content?.trim().orEmpty()
-            val kind = s("kind").lowercase().ifBlank { "other" }
-            val about = (s("title") + " " + s("text") + " " + kind).lowercase()
-            val self = s("who").isBlank() || s("who").equals("self", true) || s("who").equals(character().name, true)
-            val big = isBigStory(about, self)
-            if (!big && s("title").isNotBlank() && s("text").isNotBlank()) {
-                val id = records.newId("s")
-                records.saveStory(Storyline(id, s("title").take(80), s("who").ifBlank { "self" }, kind, 0,
-                    d.plusDays(pace(kind, d, id).toLong()).toString(), listOf(StoryStep(d.toString(), 0, s("text").take(300)))))
+        fun saveStory(story: Storyline) {
+            remember(LifeRecords.K_STORY, story.id)
+            records.saveStory(story)
+        }
+        try {
+            // Storyline steps, only for the ones that were due, and at most one stage on.
+            val byId = active.associateBy { it.id }
+            storySteps.forEach { st ->
+                val id = (st["id"] as? JsonPrimitive)?.content ?: return@forEach
+                val s = byId[id]?.takeIf { it in due } ?: return@forEach
+                val text2 = (st["text"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                if (text2.isBlank()) return@forEach
+                // A small storyline can't grow into a big change of its own life step by step: that waits for your yes.
+                val selfStory = s.who.isBlank() || s.who.equals("self", true) || s.who.equals(character().name, true)
+                if (isBigStory(text2.lowercase(), selfStory) && !isBigStory("${s.title} ${s.kind}".lowercase(), selfStory)) {
+                    saveStory(s.copy(nextStepOn = d.plusDays(pace(s.kind, d, s.id).toLong()).toString()))
+                    return@forEach
+                }
+                val stage = ((st["stage"] as? JsonPrimitive)?.intOrNull ?: (s.stage + 1)).coerceIn(s.stage, min(4, s.stage + 1))
+                val next = d.plusDays(pace(s.kind, d, s.id).toLong())
+                saveStory(s.copy(stage = stage, steps = s.steps + StoryStep(d.toString(), stage, text2.take(300)),
+                    nextStepOn = next.toString(), active = stage < 4))
             }
+            // A finished storyline (aftermath reached) stops being active.
+            records.storylines().filter { it.active && it.stage >= 4 }.forEach { saveStory(it.copy(active = false)) }
+
+            // A new small storyline, never one of the big kinds (those wait for your yes, later).
+            addPeople(JsonArray(people), 2) { person ->
+                remember(LifeRecords.K_CAST, person.id)
+                records.saveCast(person)
+            }
+            val ns = newStory
+            if (wantNew && ns != null && records.storylines().count { it.active } < c.activeStoriesMax) {
+                fun s(k: String) = (ns[k] as? JsonPrimitive)?.content?.trim().orEmpty()
+                val kind = s("kind").lowercase().ifBlank { "other" }
+                val about = (s("title") + " " + s("text") + " " + kind).lowercase()
+                val self = s("who").isBlank() || s("who").equals("self", true) || s("who").equals(character().name, true)
+                val big = isBigStory(about, self)
+                if (!big && s("title").isNotBlank() && s("text").isNotBlank()) {
+                    val id = records.newId("s")
+                    saveStory(Storyline(id, s("title").take(80), s("who").ifBlank { "self" }, kind, 0,
+                        d.plusDays(pace(kind, d, id).toLong()).toString(), listOf(StoryStep(d.toString(), 0, s("text").take(300)))))
+                }
+            }
+            remember(LifeRecords.K_PLAN, d.toString())
+            records.savePlan(plan)
+        } catch (e: Exception) {
+            before.entries.toList().asReversed().forEach { (key, json) ->
+                try {
+                    store.putRecord(key.first, key.second, json)
+                } catch (restore: Exception) {
+                    restore.rethrowIfCancellation()
+                    if (restore !== e) e.addSuppressed(restore)
+                }
+            }
+            throw e
         }
         return true
     }

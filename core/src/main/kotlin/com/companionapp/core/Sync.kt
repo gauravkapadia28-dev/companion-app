@@ -142,9 +142,12 @@ class BehaviourSync(
     /** Checks for a newer release, checks it loads, and switches to it. Returns what happened, in a line. */
     suspend fun check(): String {
         val src = source() ?: return note(noSourceLine())
-        val tags = try { src.tags() } catch (e: Exception) { return note("Couldn't check: ${e.message}") }
+        val tags = try { src.tags() } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            return note("Couldn't check: ${e.message}")
+        }
         // Withdrawn releases are never taken, and one in use is dropped at once.
-        val withdrawn = runCatching { src.revoked() }.getOrDefault(emptySet())
+        val withdrawn = runCatching { src.revoked() }.onFailure { it.rethrowIfCancellation() }.getOrDefault(emptySet())
         var rolled: String? = null
         if (withdrawn.isNotEmpty()) {
             val before = state()
@@ -157,9 +160,12 @@ class BehaviourSync(
         val newest = tags.filter { TAG.matches(it) && it !in s.bad }.maxByOrNull { versionOf(it) }
             ?: return note(rolled ?: "No releases yet.")
         if (versionOf(newest) <= current) return note(rolled ?: "Up to date ($current).")
-        val needs = runCatching { src.minAppBuild(newest) }.getOrNull()
+        val needs = runCatching { src.minAppBuild(newest) }.onFailure { it.rethrowIfCancellation() }.getOrNull()
         if (needs != null && needs > appBuild) return note("$newest needs app build $needs or later; this is $appBuild.")
-        val f = try { src.files(newest) } catch (e: Exception) { return note("Couldn't download $newest: ${e.message}") }
+        val f = try { src.files(newest) } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            return note("Couldn't download $newest: ${e.message}")
+        }
         val minApp = f["MIN_APP_BUILD"]?.trim()?.toIntOrNull()
         if (minApp != null && minApp > appBuild) return note("$newest needs app build $minApp or later; this is $appBuild.")
         val problem = validate(f, newest)

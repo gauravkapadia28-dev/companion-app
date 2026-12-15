@@ -50,11 +50,15 @@ class MemoryKeeper(
     /** When the next capture should run, or null if there is nothing new to capture. */
     fun captureDueAt(now: Long = clock.now()): Long? {
         val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
-        val fresh = capturable(store.messagesAfter(since), now)
-        if (fresh.isEmpty()) return null
+        val candidates = captureCandidates(store, since)
+        val prefix = candidates.deliveredCapturePrefix(now)
+        val quiet = cfg().captureQuietMinutes * 60_000L
+        if (prefix.isEmpty()) {
+            val pending = candidates.firstOrNull() ?: return null
+            return pending.deliverAt + if (store.get(KEY_CAPTURE_NOW) == "1") 0L else quiet
+        }
         if (store.get(KEY_CAPTURE_NOW) == "1") return now
-        val last = fresh.maxOf { time(it) }
-        return last + cfg().captureQuietMinutes * 60_000L
+        return prefix.maxOf { time(it) } + quiet
     }
 
     /** The next time the nightly pass is due: tonight's slot, or now if last night's was missed. */
@@ -78,29 +82,32 @@ class MemoryKeeper(
     private fun time(m: Message) = if (m.role == Role.COMPANION) m.deliverAt else m.createdAt
 
     /** Messages it may learn from: delivered, not notices, and nothing from a crisis exchange. */
-    private fun capturable(msgs: List<Message>, now: Long) = msgs.filter {
-        it.role != Role.SYSTEM && it.kind != Message.KIND_NOTICE && it.kind != Message.KIND_CRISIS && it.visibleAt(now)
-    }
+    private fun capturable(msgs: List<Message>, now: Long) = msgs.filter { it.isCaptureCandidate() && it.visibleAt(now) }
 
     // ---- capture ----
 
-    suspend fun capture(force: Boolean = false): CaptureReport = mutex.withLock { captureLocked(force) }
+    suspend fun capture(force: Boolean = false): CaptureReport = mutex.withLock {
+        try {
+            captureLocked(force)
+        } catch (e: CapReachedException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            // A malformed answer is a failed turn: leave the cursor where it is so the next run retries it.
+            e.rethrowIfCancellation()
+            CaptureReport()
+        }
+    }
 
-    private suspend fun captureLocked(force: Boolean): CaptureReport {
+    private suspend fun captureLocked(force: Boolean, embed: Boolean = true): CaptureReport {
         val now = clock.now()
         val due = captureDueAt(now) ?: return CaptureReport()
         if (!force && now < due) return CaptureReport()
         val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
-        val all = store.messagesAfter(since).filter { it.visibleAt(now) }
-        val fresh = capturable(all, now)
-        val window = fresh.take(cfg().captureWindowMessages)
-        // A long conversation is captured in turns, so nothing past the window is skipped.
-        val more = fresh.size > window.size
-        if (window.isEmpty()) {
-            store.put(KEY_CAPTURED, (all.maxOfOrNull { it.id } ?: since).toString())
-            store.put(KEY_CAPTURE_NOW, null)
-            return CaptureReport()
-        }
+        val fresh = captureCandidates(store, since).deliveredCapturePrefix(now)
+        val prefix = fresh.take(cfg().captureWindowMessages)
+        if (prefix.isEmpty()) return CaptureReport()
+        val window = prefix.sortedWith(compareBy({ time(it) }, { it.id }))
+        val more = fresh.size > prefix.size
         val (name, user) = names()
         val context = capturable(store.recentMessages(400).filter { it.id <= since }, now).takeLast(6)
         val existing = relatedMemories(window.joinToString(" ") { it.text })
@@ -128,16 +135,24 @@ class MemoryKeeper(
         val system = fill(behaviour().prompt("capture_system"), mapOf("name" to name, "user" to user))
         val r = router.call("capture", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
         val report = applyCapture(r.text, window, now)
-        store.put(KEY_CAPTURED, (if (more) window.last().id else window.last().id.coerceAtLeast(all.maxOf { it.id })).toString())
+        store.put(KEY_CAPTURED, prefix.last().id.toString())
         store.put(KEY_CAPTURE_NOW, if (more) "1" else null)
-        runCatching { embedMissing() }
+        if (embed) runCatching { embedMissing() }.onFailure { it.rethrowIfCancellation() }
         return report
     }
 
     /** Applies the capture model's ops after checking each against the conversation it came from. */
     fun applyCapture(text: String, window: List<Message>, now: Long): CaptureReport {
-        val o = extractJsonObject(text) ?: return CaptureReport()
-        val items = (o["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: return CaptureReport()
+        val o = checkNotNull(extractJsonObject(text)) { "Couldn't read capture output" }
+        val items = o.modelObjects("items") { item ->
+            when (item.str("op").lowercase()) {
+                "add" -> item.str("text").isNotBlank()
+                "mention" -> item.long("id") != null
+                "update", "correct" -> item.long("id") != null && item.str("text").isNotBlank()
+                // Unsupported ops are dropped below without discarding the valid ops beside them.
+                else -> true
+            }
+        }
         val c = cfg()
         val byId = window.associateBy { it.id }
         val tombs = store.tombstones()
@@ -225,7 +240,9 @@ class MemoryKeeper(
                 vec = r.vectors.first(); model = r.model
             } catch (e: CapReachedException) {
                 throw e
-            } catch (_: Exception) { }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+            }
         }
         return recall.recall(query, vec, model, windowStartId, clock.now())
     }
@@ -244,27 +261,38 @@ class MemoryKeeper(
 
     // ---- nightly ----
 
-    suspend fun nightly(): NightlyReport = mutex.withLock {
+    suspend fun nightly(): NightlyReport = nightly(stopOnCap = false)
+
+    internal suspend fun nightly(stopOnCap: Boolean): NightlyReport = mutex.withLock {
+        val date = clock.zoned(clock.now()).toLocalDate().toString()
         val errors = mutableListOf<String>()
         var capReached = false
         suspend fun <T> step(label: String, default: T, block: suspend () -> T): T {
             if (capReached) return default
             return try { block() } catch (e: CapReachedException) {
+                if (stopOnCap) throw e
                 capReached = true; errors += "$label: ${e.message}"; default
-            } catch (e: Exception) { errors += "$label: ${e.message}"; default }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                errors += "$label: ${e.message}"
+                default
+            }
         }
-        val cap = step("capture", CaptureReport()) { captureLocked(force = true) }
+        val cap = step("capture", CaptureReport()) { captureLocked(force = true, embed = false) }
         val sums = step("summaries", 0) { summarise() }
         val rew = step("rewrites", 0) { rewriteFlagged() }
         val cur = step("curation", 0) { curate() }
-        pastPlans()
+        step("past plans", Unit) { pastPlans() }
         val emb = step("embeddings", 0) { embedMissing() }
         // A night stopped by the spending cap is tried again after the cap resets.
-        if (!capReached) {
-            store.put(KEY_NIGHTLY_DONE, clock.zoned(clock.now()).toLocalDate().toString())
+        if (capReached) {
+            store.put(KEY_NIGHTLY_WAIT, (clock.nextCapResetAt() + 5 * 60_000L).toString())
+        } else if (errors.isEmpty()) {
+            store.put(KEY_NIGHTLY_DONE, date)
             store.put(KEY_NIGHTLY_WAIT, null)
         } else {
-            store.put(KEY_NIGHTLY_WAIT, (clock.startOfToday() + 86_400_000L + 5 * 60_000L).toString())
+            // Leave the night unfinished, but give the scheduler a future retry time.
+            store.put(KEY_NIGHTLY_WAIT, (clock.now() + 30 * 60_000L).toString())
         }
         NightlyReport(cap, sums, rew, cur, emb, errors)
     }
@@ -331,7 +359,10 @@ class MemoryKeeper(
             appendLine(material)
         }
         val r = router.call("summary", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
-        return r.text.trim().removeSurrounding("\"").take(1200)
+        val text = r.text.trim().removeSurrounding("\"").trim().take(1200)
+        // Rewrites explicitly allow an empty result when nothing remains after deletion.
+        check(extra.isNotBlank() || text.isNotBlank()) { "Blank $period summary" }
+        return text
     }
 
     /**
@@ -389,8 +420,16 @@ class MemoryKeeper(
     }
 
     fun applyCuration(text: String, msgs: List<Message>, now: Long): Int {
-        val o = extractJsonObject(text) ?: return 0
-        val ops = (o["ops"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: return 0
+        val o = checkNotNull(extractJsonObject(text)) { "Couldn't read curation output" }
+        val ops = o.modelObjects("ops") { op ->
+            when (op.str("op").lowercase()) {
+                "merge" -> op.long("keep") != null && op.longs("drop").isNotEmpty()
+                "update" -> op.long("id") != null && op.str("text").isNotBlank()
+                "add" -> op.str("text").isNotBlank()
+                "importance" -> op.long("id") != null && op.int("importance") != null
+                else -> false
+            }
+        }
         val byId = msgs.associateBy { it.id }
         val tombs = store.tombstones()
         val c = cfg()
@@ -595,3 +634,13 @@ class MemoryKeeper(
         private val DATETIME = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)
     }
 }
+
+private fun Message.isCaptureCandidate() =
+    role != Role.SYSTEM && kind != Message.KIND_NOTICE && kind != Message.KIND_CRISIS
+
+internal fun captureCandidates(store: Store, since: Long): List<Message> =
+    store.messagesAfter(since).filter { it.isCaptureCandidate() }.sortedBy { it.id }
+
+/** The candidates are in ID order; a pending bubble blocks the cursor from passing its ID. */
+internal fun List<Message>.deliveredCapturePrefix(now: Long): List<Message> =
+    takeWhile { it.visibleAt(now) }
