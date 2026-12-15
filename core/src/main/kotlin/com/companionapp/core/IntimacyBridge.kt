@@ -114,8 +114,9 @@ class IntimacyBridge(
     // Derived from the accept set itself, so the vector shapes can never drift apart.
     private val legalSizes = canonical.keys.map { it.toByteArray(Charsets.UTF_8).size }.toSet()
 
-    /** The whole snapshot as one JSON document, built in one read and never kept alive afterwards. */
+    /** The whole snapshot as one JSON document (empty while the module setting is off), built in one read and never kept alive afterwards. */
     fun snapshotJson(now: Long = clock.now()): String {
+        if (!enabled()) return ""
         val card = store.get(CompanionEngine.KEY_CHARACTER)
             ?.let { runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), it) }.getOrNull() }
             ?: return ""

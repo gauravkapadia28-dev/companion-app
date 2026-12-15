@@ -10,9 +10,10 @@ import kotlin.test.assertTrue
 
 class IntimacyBridgeTest {
 
+    private val ON = UserSettings(intimacyModule = true)
     private val store = InMemoryStore()
     private val clock = FixedClock(1000)
-    private val bridge = IntimacyBridge(store, clock, { UserSettings() })
+    private val bridge = IntimacyBridge(store, clock, { ON })
 
     private fun card() = CharacterCard(
         name = "Sam", userName = "G", relationship = "partner", stage = "close",
@@ -22,7 +23,17 @@ class IntimacyBridgeTest {
     private fun save(c: CharacterCard) =
         store.put(CompanionEngine.KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
 
-    private fun enabled() = IntimacyBridge(store, clock, { UserSettings() }, writeDigests = true)
+    private fun enabled() = IntimacyBridge(store, clock, { ON }, writeDigests = true)
+
+    @Test
+    fun snapshotIsWithheldWhenTheSettingIsOff() {
+        save(card())
+        store.addMemory(Memory(text = "G's sister visits in May", kind = Memory.KIND_EVENT, importance = 5, createdAt = 100))
+        store.addMessage(Message(role = Role.USER, text = "hey", createdAt = 200, deliverAt = 200))
+        val off = IntimacyBridge(store, clock, { UserSettings() })
+        assertEquals("", off.snapshotJson())
+        assertTrue(bridge.snapshotJson().isNotEmpty(), "same data is served once the setting is on")
+    }
 
     @Test
     fun emptyWhenThereIsNoCharacterYet() {
@@ -79,7 +90,7 @@ class IntimacyBridgeTest {
         for ((v, pair) in vectors) {
             val (band, emulation) = pair
             val fresh = InMemoryStore()
-            val b = IntimacyBridge(fresh, clock, { UserSettings() }, writeDigests = true)
+            val b = IntimacyBridge(fresh, clock, { ON }, writeDigests = true)
             assertTrue(b.applyDigestJson(v), "should accept " + v)
             assertEquals(band, b.currentClosenessBand(), "band hint for " + v)
             assertEquals(emulation, b.currentAdultEmulation(), "emulation hint for " + v)
@@ -188,7 +199,7 @@ class IntimacyBridgeTest {
                 store.put(key, value)
             }
         }
-        val b = IntimacyBridge(throwing, clock, { UserSettings() }, writeDigests = true)
+        val b = IntimacyBridge(throwing, clock, { ON }, writeDigests = true)
         assertFalse(b.applyDigestJson(COLDER_NONE))
         assertNull(b.currentClosenessBand())
         assertTrue(store.memories().isEmpty())
@@ -260,8 +271,8 @@ class IntimacyBridgeTest {
             s.addMemory(Memory(text = "G's sister visits in May", kind = Memory.KIND_EVENT, importance = 5, createdAt = 100))
             s.addMessage(Message(role = Role.USER, text = "hey", createdAt = 200, deliverAt = 200))
         }
-        val applied = IntimacyBridge(storeApplied, clock, { UserSettings() }, writeDigests = true)
-        val plain = IntimacyBridge(storePlain, clock, { UserSettings() })
+        val applied = IntimacyBridge(storeApplied, clock, { ON }, writeDigests = true)
+        val plain = IntimacyBridge(storePlain, clock, { ON })
 
         assertTrue(applied.applyDigestJson(WARMER_NONE))
         assertEquals(plain.snapshotJson(), applied.snapshotJson(), "apply must not change snapshot bytes")
@@ -277,7 +288,7 @@ class IntimacyBridgeTest {
 
     @Test
     fun bridgeIsOffInDefaultSettings() {
-        assertFalse(bridge.enabled())
+        assertFalse(IntimacyBridge(store, clock, { UserSettings() }).enabled())
         assertFalse(UserSettings().intimacyModule)
     }
 
@@ -337,7 +348,7 @@ class IntimacyBridgeTest {
     fun turnsAndMemoriesWrittenWhileHintLiveStayClean() {
         val store = InMemoryStore()
         val clock = FixedClock(1000)
-        val bridge = IntimacyBridge(store, clock, { UserSettings() }, writeDigests = true)
+        val bridge = IntimacyBridge(store, clock, { ON }, writeDigests = true)
         assertTrue(bridge.applyDigestJson(COLDER_NONE))
 
         // A turn and a memory persisted through the normal write paths while
