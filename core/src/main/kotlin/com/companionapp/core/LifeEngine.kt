@@ -178,11 +178,14 @@ class LifeEngine(
     /** Today's plan: the stored one, or one worked out now from the routine and the day's events. */
     /** After you change its routine or its places: plans from [d] on are worked out again (its events stay). */
     fun replanFrom(d: LocalDate) = synchronized(this) {
+        pruneIllnessDrawsBefore(d)
         store.records(LifeRecords.K_PLAN).forEach { (k, _) -> if (k >= d.toString()) store.putRecord(LifeRecords.K_PLAN, k, null) }
     }
 
     fun ensureDay(d: LocalDate): DayPlan = synchronized(this) {
         records.plan(d.toString())?.let { return it }
+        // Feelings can backfill the previous two days. Planning ahead must not move this cutoff.
+        pruneIllnessDrawsBefore(minOf(d, dateOf(clock.now()).minusDays(2)))
         maybeStartIllness(d)
         val base = codePlan(d)
         val events = records.events(d.toString()) ?: drawEvents(d, base).also { records.saveEvents(d.toString(), it) }
@@ -191,10 +194,36 @@ class LifeEngine(
         plan
     }
 
+    private fun pruneIllnessDrawsBefore(d: LocalDate) {
+        val cutoff = d.toString()
+        if (store.get(KEY_ILLNESS_DRAWS_MIGRATED) == null) {
+            // Old installs stored these as individual settings. Recover the dates from their plans.
+            store.records(LifeRecords.K_PLAN).forEach { (day, _) ->
+                val key = "life.illness_drawn.$day"
+                if (store.get(key) != null) {
+                    if (day >= cutoff) store.putRecord(K_ILLNESS_DRAW, day, "1")
+                    store.put(key, null)
+                }
+            }
+            store.put(KEY_ILLNESS_DRAWS_MIGRATED, "1")
+        }
+        store.records(K_ILLNESS_DRAW).forEach { (day, _) ->
+            if (day < cutoff) store.putRecord(K_ILLNESS_DRAW, day, null)
+        }
+    }
+
     private fun maybeStartIllness(d: LocalDate) {
         if (illnessOn(d) != null || illnessOn(d.minusDays(1)) != null) return
-        if (store.get("life.illness_drawn.$d") != null) return
-        store.put("life.illness_drawn.$d", "1")
+        val day = d.toString()
+        if (store.record(K_ILLNESS_DRAW, day) != null) return
+        val legacyKey = "life.illness_drawn.$day"
+        val alreadyDrawn = store.get(legacyKey) != null
+        store.putRecord(K_ILLNESS_DRAW, day, "1")
+        // A legacy marker can outlive its plan if an earlier replan removed that plan.
+        if (alreadyDrawn) {
+            store.put(legacyKey, null)
+            return
+        }
         val c = cfg().illness
         val months = records.climate(placeOn(d))?.illnessMonths.orEmpty()
         val n = months.size.coerceIn(0, 12)
@@ -348,11 +377,13 @@ class LifeEngine(
         }
         // Last night's sleep and how long it has been awake.
         val blocks = ensureDay(d.minusDays(1)).blocks + ensureDay(d).blocks
-        val lastSleep = blocks.filter { it.kind == "sleep" && it.end <= now }.maxByOrNull { it.end }
+        // Before this morning's wake, the last completed sleep may belong to the day before yesterday.
+        val sleeps = (ensureDay(d.minusDays(2)).blocks + blocks).filter { it.kind == "sleep" }
+        val lastSleep = sleeps.filter { it.end <= now }.maxByOrNull { it.end }
         if (lastSleep != null) {
             val slept = (lastSleep.end - lastSleep.start) / 3_600_000.0
             f += Feelings(energy = (slept - c.sleepNeedHours) * c.energyPerSleepHour)
-            val awake = (now - lastSleep.end) / 3_600_000.0
+            val awake = awakeHours(now, lastSleep.end, sleeps)
             if (awake > c.awakeHoursBeforeTiring) f += Feelings(energy = -(awake - c.awakeHoursBeforeTiring) * c.energyDropPerHourAfter)
             // Time among people drains its social battery; time alone fills it back up.
             var social = 0.0
@@ -451,6 +482,7 @@ class LifeEngine(
     fun frictionNow(now: Long): Friction? {
         if (!cfg().friction.enabled || !settings().friction) return null
         val f = records.friction() ?: return null
+        if (now < f.since) return null
         val c = frictionCfg()
         val h = (now - f.since) / 3_600_000.0
         // One place decides when it ends: its level's own life, shortened by partial repairs, never past the cap.
@@ -476,7 +508,7 @@ class LifeEngine(
                         return existing
                     }
                     records.saveFriction(Friction(1, existing.cause, now, null, existing.sourceIds))
-                    return existing
+                    return null
                 }
                 "partial" -> {
                     val c = frictionCfg()
@@ -513,28 +545,16 @@ class LifeEngine(
         val place = placeOn(d)
         val climate = records.climate(place) ?: return null
         val m = climate.months.getOrNull(d.monthValue - 1) ?: return null
-        val prev = records.weather(d.minusDays(1).toString())?.takeIf { it.place.equals(place, true) }
-        val rnd = seeded("weather", d, place)
-        val z = gaussian(rnd)
-        val offset = (0.6 * (prev?.offset ?: 0.0) + 0.8 * z).coerceIn(-2.5, 2.5)
-        val swing = max(1.0, (m.highC - m.lowC) * 0.18)
-        val pRain = (m.rainDays / d.lengthOfMonth()).coerceIn(0.0, 0.95).let { p ->
-            if (prev?.rain == true) min(0.95, p * 1.5 + 0.1) else p * 0.85
-        }
-        val rain = rnd.nextDouble() < pRain
-        val cond = if (rain) listOf("light rain", "showers", "rain on and off", "heavy rain")[
-            (rnd.nextDouble() * if (m.rainDays > 15) 4 else 3).toInt().coerceAtMost(3)]
-        else m.conditions.ifEmpty { listOf("clear") }.let { it[rnd.nextInt(it.size)] }
-        val w = Weather(d.toString(), place, round1(m.lowC + offset * swing), round1(m.highC + offset * swing - if (rain) 1.5 else 0.0),
-            rain, cond, offset)
+        val previousDay = d.minusDays(1)
+        val previousPlace = placeOn(previousDay)
+        val prior = if (previousPlace.equals(place, true)) {
+            climate.months.getOrNull(previousDay.monthValue - 1)?.let {
+                it to seeded("weather", previousDay, previousPlace)
+            }
+        } else null
+        val w = drawWeather(d, place, m, seeded("weather", d, place), prior)
         records.saveWeather(w)
         return w
-    }
-
-    private fun round1(x: Double) = Math.round(x * 10) / 10.0
-    private fun gaussian(rnd: Random): Double {
-        val u = max(rnd.nextDouble(), 1e-9)
-        return sqrt(-2 * ln(u)) * kotlin.math.cos(2 * Math.PI * rnd.nextDouble())
     }
 
     fun festivalsNear(d: LocalDate): List<Pair<Festival, Long>> {
@@ -993,6 +1013,8 @@ class LifeEngine(
         const val KEY_DONE = "life.nightly_done"
         const val KEY_DRAFTED = "life.drafted"
         const val KEY_LAST = "life.last_nightly"
+        private const val K_ILLNESS_DRAW = "life.illness_drawn"
+        private const val KEY_ILLNESS_DRAWS_MIGRATED = "life.illness_draws_migrated"
 
         /** A routine worked out from the studio's simple timetable, used until it has its own. */
         fun defaultRoutine(s: SimpleSchedule): Routine {
@@ -1020,4 +1042,39 @@ class LifeEngine(
             return Routine(blocks)
         }
     }
+}
+
+internal fun awakeHours(now: Long, wake: Long, sleeps: List<PlanBlock>): Double {
+    val sleepStart = sleeps.filter { it.start >= wake && now >= it.start && now < it.end }
+        .minOfOrNull { it.start }
+    return ((sleepStart ?: now) - wake) / 3_600_000.0
+}
+
+internal fun drawWeather(d: LocalDate, place: String, m: MonthClimate, rnd: Random, prior: Pair<MonthClimate, Random>?): Weather {
+    fun rainChance(month: MonthClimate, date: LocalDate) = (month.rainDays / date.lengthOfMonth()).coerceIn(0.0, 0.95)
+    fun round1(x: Double) = Math.round(x * 10) / 10.0
+
+    // Use yesterday's base draw, without recursively applying its own carryover or reading the cache.
+    var previousOffset = 0.0
+    var previousRain = false
+    if (prior != null) {
+        val (month, previousRandom) = prior
+        previousOffset = (0.8 * gaussian(previousRandom)).coerceIn(-2.5, 2.5)
+        previousRain = previousRandom.nextDouble() < rainChance(month, d.minusDays(1)) * 0.85
+    }
+    val offset = (0.6 * previousOffset + 0.8 * gaussian(rnd)).coerceIn(-2.5, 2.5)
+    val swing = max(1.0, (m.highC - m.lowC) * 0.18)
+    val p = rainChance(m, d)
+    val rain = rnd.nextDouble() < if (previousRain) min(0.95, p * 1.5 + 0.1) else p * 0.85
+    val cond = if (rain) listOf("light rain", "showers", "rain on and off", "heavy rain")[
+        (rnd.nextDouble() * if (m.rainDays > 15) 4 else 3).toInt().coerceAtMost(3)]
+    else m.conditions.ifEmpty { listOf("clear") }.let { it[rnd.nextInt(it.size)] }
+    val low = round1(m.lowC + offset * swing)
+    val high = max(low, round1(m.highC + offset * swing - if (rain) 1.5 else 0.0))
+    return Weather(d.toString(), place, low, high, rain, cond, offset)
+}
+
+private fun gaussian(rnd: Random): Double {
+    val u = max(rnd.nextDouble(), 1e-9)
+    return sqrt(-2 * ln(u)) * kotlin.math.cos(2 * Math.PI * rnd.nextDouble())
 }
