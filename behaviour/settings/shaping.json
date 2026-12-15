@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "rarely": 0.15,
+  "sometimes": 0.4,
+  "often": 0.75,
+  "maxPerExchange": 1
+}

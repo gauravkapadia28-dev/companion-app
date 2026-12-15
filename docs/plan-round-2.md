@@ -209,6 +209,11 @@ ShapingEvent(
   draft of the whole event to edit.
 - Saving goes through `Evolution.draftFromEdits`, so knock-on effects are listed for confirmation (A11). For
   example, a new event that contradicts the biography is flagged.
+- *As built (PR 6):* saving is one undoable change (Growing → Changes), but it does not yet run the knock-on check.
+  `draftFromEdits` only compares card fields, and a new event takes no words away, so the check would find nothing.
+  A contradiction check against the biography is left for the "seed from the biography" suggestion below.
+- *As built:* a trigger with several words fires when the whole phrase appears, or when all its words appear in any
+  order. One word of a phrase is not enough. No backstory is added in a crisis or when they sincerely ask if it is an AI.
 
 **Job.** `shaping_event_assist` runs on `z-ai/glm-5.3-flash` with `deepseek/deepseek-v4.1-flash-1214` as fallback,
 with ZDR. Prompt: `shaping_event_assist_system.txt`.

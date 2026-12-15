@@ -63,6 +63,8 @@ data class ComposeResult(
     val replyTo: Int? = null,
     /** The #n of the message it reacts to, and the emoji. */
     val react: Pair<Int, String>? = null,
+    /** It told the story of a shaping event it had never told before. */
+    val toldStory: Boolean = false,
 )
 
 sealed class ExchangeOutcome {
@@ -95,8 +97,10 @@ class CompanionEngine(
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
     val reactions = Reactions(store)
     val loops = Loops(store, clock, { behaviour().loops }, rnd)
+    val shaping = ShapingEvents(store) { behaviour().shaping }
     val outreach by lazy { Outreach(this, rnd) }
     val evolution by lazy { Evolution(this) }
+    val shapingAssist by lazy { ShapingAssist(this) }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
     var web: () -> WebSearch? = { null }
@@ -278,6 +282,7 @@ class CompanionEngine(
         val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
         val canReact = reactAllowed(noticeAt, read, crisis, aiQuestion)
         val followUp = if (!crisis && !aiQuestion) loops.dueFollowUp(noticeAt, read.topics) else null
+        val picked = if (!crisis && !aiQuestion) shaping.pick(read.topics, incoming.joinToString(" ") { shownText(it) }, noticeAt) else emptyList()
         val extra = buildString {
             if (crisis) append("\n" + fill(behaviour().prompt("crisis"), mapOf(
                 "user" to userName(card), "resources" to behaviour().guardrails.crisisResources)))
@@ -292,6 +297,7 @@ class CompanionEngine(
             if (canReact) append("\nIf a tapback fits better than (or alongside) words, you may react to one message with an emoji: set \"react\": {\"to\": <#n>, \"emoji\": \"…\"}. At most one.")
             if (followUp != null) append("\n" + loops.line(followUp.first, followUp.first.followUps[followUp.second], noticeAt) +
                 " Bring it up only if it fits the moment; one light question at most.")
+            picked.forEach { append("\n" + shaping.block(it, userName(card))) }
         }
         val raisingFriction = !crisis && !aiQuestion && life.frictionToRaise(noticeAt) != null
 
@@ -359,6 +365,11 @@ class CompanionEngine(
         // A holding line ("at work, talk later") doesn't count as asking; the follow-up waits for the real reply.
         if (followUp != null && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
             loops.markDone(followUp.first.id, followUp.second, "in_reply", noticeAt)
+        }
+        if (composed.toldStory && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
+            picked.filter { !it.sharedWithUser }.forEach { e ->
+                shaping.save(e.copy(sharedWithUser = true, updatedAt = noticeAt))
+            }
         }
         if (isHolding) {
             val followUp = state.until!! + (60_000L + rnd.nextLong(240_000L))
@@ -639,7 +650,8 @@ class CompanionEngine(
             val emoji = (r["emoji"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
             if (to != null && emoji != null) to to emoji else null
         }
-        return ComposeResult(move, bubbles, reaction, replyTo, react)
+        val toldStory = (o["told_story"] as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.content == "true") } ?: false
+        return ComposeResult(move, bubbles, reaction, replyTo, react, toldStory)
     }
 
     /** How close it feels now: from the slow numbers when it is allowed to change, otherwise the studio's stage. */
@@ -694,7 +706,12 @@ class CompanionEngine(
         line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns); line("Lives in", c.city)
         line("Work", c.work); line("Personality", c.personality); line("Values", c.values)
         line("Interests", c.interests); line("Life so far", c.biography)
+        val effects = shaping.effectLines()
+        if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
     }.trim()
+
+    /** The card as the prompts see it, for the studio's helpers. */
+    fun cardTextFor(c: CharacterCard) = cardText(c)
 
     private fun voiceText(c: CharacterCard) = buildString {
         val v = c.voice

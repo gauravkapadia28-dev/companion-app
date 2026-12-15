@@ -1,0 +1,207 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.random.Random
+
+@Serializable
+data class ShapingEvent(
+    val id: String,
+    val title: String = "",
+    val whenText: String = "",
+    val whatHappened: String = "",
+    val people: List<String> = emptyList(),
+    /** raw | working through it | mostly at peace | resolved */
+    val processed: String = "working through it",
+    val processedNotes: String = "",
+    val effectNow: String = "",
+    val triggers: List<String> = emptyList(),
+    /** rarely | sometimes | often */
+    val showsUp: String = "sometimes",
+    val sharedWithUser: Boolean = false,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+)
+
+@Serializable
+data class ShapingConfig(
+    val enabled: Boolean = true,
+    val rarely: Double = 0.15,
+    val sometimes: Double = 0.4,
+    val often: Double = 0.75,
+    val maxPerExchange: Int = 1,
+)
+
+/** The experiences in the companion's past that shape how it behaves now. */
+class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConfig) {
+    private fun decode(json: String): ShapingEvent? =
+        runCatching { lenientJson.decodeFromString(ShapingEvent.serializer(), json) }.getOrNull()
+
+    fun all(): List<ShapingEvent> =
+        store.records(KIND).mapNotNull { decode(it.second) }.sortedBy { it.createdAt }
+
+    fun get(id: String): ShapingEvent? = store.record(KIND, id)?.let { decode(it) }
+
+    fun save(e: ShapingEvent) = store.putRecord(KIND, e.id, lenientJson.encodeToString(ShapingEvent.serializer(), e))
+
+    fun delete(id: String) = store.putRecord(KIND, id, null)
+
+    fun newId(): String {
+        val n = (store.get("shaping.next_id")?.toLongOrNull() ?: 1L)
+        store.put("shaping.next_id", (n + 1).toString())
+        return "se$n"
+    }
+
+    /** What shaped it, as it shows now: one line per event, no story and no title. */
+    fun effectLines(): List<String> =
+        all().mapNotNull { e -> e.effectNow.trim().takeIf { it.isNotBlank() }?.let { "- $it" } }
+
+    fun matches(e: ShapingEvent, topics: List<String>, text: String): Boolean {
+        val topicTokens = topics.flatMap { Words.tokens(it) }.toSet()
+        val textTokens = Words.tokens(text).toSet()
+        val lowerText = text.lowercase()
+        for (raw in e.triggers) {
+            val trigger = raw.trim().lowercase()
+            if (trigger.isBlank()) continue
+            if (trigger.contains(' ') && lowerText.contains(trigger)) return true
+            // Every real word of the trigger has to be there, so "old band" doesn't fire on "old" alone.
+            val triggerTokens = Words.tokens(trigger).filter { it.length >= 3 }
+            if (triggerTokens.isNotEmpty() && triggerTokens.all { it in topicTokens || it in textTokens }) return true
+        }
+        return false
+    }
+
+    private fun rate(e: ShapingEvent): Double {
+        val c = cfg()
+        return when (e.showsUp.trim().lowercase()) {
+            "rarely" -> c.rarely
+            "often" -> c.often
+            else -> c.sometimes
+        }
+    }
+
+    /** Deterministic gate: the same seed and event always give the same answer. */
+    fun surfaces(e: ShapingEvent, seed: Long): Boolean =
+        Random(seed xor e.id.hashCode().toLong()).nextDouble() < rate(e)
+
+    fun pick(topics: List<String>, text: String, seed: Long): List<ShapingEvent> {
+        val c = cfg()
+        if (!c.enabled) return emptyList()
+        return all()
+            .filter { matches(it, topics, text) && surfaces(it, seed) }
+            .sortedWith(compareByDescending<ShapingEvent> { rate(it) }.thenByDescending { it.updatedAt })
+            .take(c.maxPerExchange.coerceAtLeast(0))
+    }
+
+    fun block(e: ShapingEvent, userName: String): String = buildString {
+        append("SOMETHING FROM YOUR PAST THIS TOUCHES: ${e.title} (${e.whenText}). ${e.whatHappened}")
+        if (e.people.isNotEmpty()) append(" People: ${e.people.joinToString(", ")}.")
+        append("\n")
+        append(when (e.processed.trim().lowercase()) {
+            "raw" -> "It's still raw: you shy away from it, change the subject or go quiet; you don't explain."
+            "mostly at peace" -> "You're mostly at peace with it: you can mention it, briefly, without much weight."
+            "resolved" -> "It's settled: you can talk about it plainly if it comes up."
+            else -> "You're still working through it: it comes out in pieces, you may say a little then stop."
+        })
+        if (e.processedNotes.isNotBlank()) append(" ${e.processedNotes.trim()}")
+        if (!e.sharedWithUser) {
+            append("\nYou have never told $userName this story. You may hint at it; telling it is your call. " +
+                "If you do tell it in this reply, add \"told_story\": true to your JSON.")
+        } else {
+            append("\n$userName already knows this story.")
+        }
+        append("\nDon't force it in; only if it fits what's being said.")
+    }
+
+    companion object {
+        const val KIND = "shaping_event"
+    }
+}
+
+/** Helps write a shaping event: three options for one field, or a whole event from one sentence. */
+class ShapingAssist(private val engine: CompanionEngine) {
+    private fun systemPrompt(): String {
+        val card = engine.character()
+        return fill(engine.behaviour().prompt("shaping_event_assist_system"),
+            mapOf("name" to engine.name(card), "user" to engine.userName(card)))
+    }
+
+    private fun cardText(): String = engine.cardTextFor(engine.character())
+
+    private fun eventLines(e: ShapingEvent): String = buildString {
+        fun line(k: String, v: String) { if (v.isNotBlank()) appendLine("$k: ${v.trim()}") }
+        line("title", e.title)
+        line("whenText", e.whenText)
+        line("whatHappened", e.whatHappened)
+        if (e.people.isNotEmpty()) line("people", e.people.joinToString(", "))
+        line("processed", e.processed)
+        line("processedNotes", e.processedNotes)
+        line("effectNow", e.effectNow)
+        if (e.triggers.isNotEmpty()) line("triggers", e.triggers.joinToString(", "))
+        line("showsUp", e.showsUp)
+    }.trim()
+
+    suspend fun suggest(draft: ShapingEvent, field: String): List<String> {
+        val user = buildString {
+            appendLine("THE CARD")
+            appendLine(cardText())
+            appendLine()
+            appendLine("THIS EVENT SO FAR")
+            appendLine(eventLines(draft).ifBlank { "(nothing yet)" })
+            appendLine()
+            append("SUGGEST: $field")
+        }
+        return try {
+            val r = engine.router.call("shaping_event_assist", listOf(ChatMessage("system", systemPrompt()), ChatMessage("user", user)))
+            val o = extractJsonObject(r.text) ?: return emptyList()
+            (o["options"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+                ?.filter { it.isNotBlank() }?.take(3) ?: emptyList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun draft(sentence: String): ShapingEvent? {
+        val user = buildString {
+            appendLine("THE CARD")
+            appendLine(cardText())
+            appendLine()
+            append("DRAFT A WHOLE EVENT FROM: ${sentence.trim()}")
+        }
+        return try {
+            val r = engine.router.call("shaping_event_assist", listOf(ChatMessage("system", systemPrompt()), ChatMessage("user", user)))
+            val o = extractJsonObject(r.text) ?: return null
+            val ev = o["event"] as? JsonObject ?: return null
+            fun s(k: String) = (ev[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            fun list(k: String) = (ev[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+                ?.filter { it.isNotBlank() } ?: emptyList()
+            val processed = s("processed").lowercase().takeIf { it in PROCESSED } ?: "working through it"
+            val showsUp = s("shows_up").lowercase().takeIf { it in SHOWS_UP } ?: "sometimes"
+            ShapingEvent(
+                id = "",
+                title = s("title"),
+                whenText = s("when"),
+                whatHappened = s("what_happened"),
+                people = list("people"),
+                processed = processed,
+                effectNow = s("effect_now"),
+                triggers = list("triggers"),
+                showsUp = showsUp,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    companion object {
+        val PROCESSED = setOf("raw", "working through it", "mostly at peace", "resolved")
+        val SHOWS_UP = setOf("rarely", "sometimes", "often")
+    }
+}

@@ -38,29 +38,29 @@ class FinishTest {
         val store = InMemoryStore()
         val clock = FixedClock(at(day, 9))
         val bundled = repoFiles()
-        val src = FakeSource(mutableMapOf("behaviour-v12" to release(12), "v-other" to release(99)))
+        val src = FakeSource(mutableMapOf("behaviour-v13" to release(13), "v-other" to release(99)))
         val sync = BehaviourSync(store, { bundled[it] }, clock) { src }
-        // The app already carries 12, so nothing to do.
+        // The app already carries 13, so nothing to do.
         assertTrue(sync.check().startsWith("Up to date"))
         assertEquals(repoBehaviour().version, sync.current().version)
 
-        src.releases["behaviour-v13"] = release(13)
-        assertEquals("Switched to behaviour-v13.", sync.check())
-        assertEquals("13", sync.current().version)
-        assertTrue(sync.current().prompt("compose_system").endsWith("(v13)"))
-        assertEquals("release behaviour-v13", sync.describe())
+        src.releases["behaviour-v14"] = release(14)
+        assertEquals("Switched to behaviour-v14.", sync.check())
+        assertEquals("14", sync.current().version)
+        assertTrue(sync.current().prompt("compose_system").endsWith("(v14)"))
+        assertEquals("release behaviour-v14", sync.describe())
 
         // A release missing a prompt is skipped and remembered as bad.
-        src.releases["behaviour-v14"] = release(14) { it.remove("prompts/compose_system.txt") }
-        assertTrue(sync.check().startsWith("Skipped behaviour-v14"))
-        assertTrue("behaviour-v14" in sync.state().bad)
-        assertEquals("13", sync.current().version)
+        src.releases["behaviour-v15"] = release(15) { it.remove("prompts/compose_system.txt") }
+        assertTrue(sync.check().startsWith("Skipped behaviour-v15"))
+        assertTrue("behaviour-v15" in sync.state().bad)
+        assertEquals("14", sync.current().version)
         val before = src.downloads
         sync.check()
         assertEquals(before, src.downloads, "a bad release isn't downloaded again")
 
         // A release whose VERSION doesn't match its tag is skipped too.
-        src.releases["behaviour-v15"] = release(15) { it["VERSION"] = "4" }
+        src.releases["behaviour-v16"] = release(16) { it["VERSION"] = "4" }
         assertTrue(sync.check().contains("VERSION"))
     }
 
@@ -68,19 +68,19 @@ class FinishTest {
         val store = InMemoryStore()
         val clock = FixedClock(at(day, 9))
         val bundled = repoFiles()
-        val src = FakeSource(mutableMapOf("behaviour-v12" to release(12)))
+        val src = FakeSource(mutableMapOf("behaviour-v13" to release(13)))
         val sync = BehaviourSync(store, { bundled[it] }, clock) { src }
         sync.check()
-        src.releases["behaviour-v13"] = release(13)
+        src.releases["behaviour-v14"] = release(14)
         sync.check()
-        assertEquals("13", sync.current().version)
+        assertEquals("14", sync.current().version)
         assertNull(sync.noteOutcome(false))
         assertNull(sync.noteOutcome(true), "a success resets the count")
         assertNull(sync.noteOutcome(false)); assertNull(sync.noteOutcome(false))
         val r = sync.noteOutcome(false)
-        assertNotNull(r); assertTrue(r.startsWith("Rolled back from behaviour-v13"))
-        assertEquals("12", sync.current().version)
-        assertTrue(sync.check().startsWith("Up to date"), "v13 isn't taken again")
+        assertNotNull(r); assertTrue(r.startsWith("Rolled back from behaviour-v14"))
+        assertEquals("13", sync.current().version)
+        assertTrue(sync.check().startsWith("Up to date"), "v14 isn't taken again")
         // A manual roll back goes to the app's own copy.
         sync.rollBack()
         assertEquals(repoBehaviour().version, sync.current().version)
@@ -92,11 +92,11 @@ class FinishTest {
     @Test fun syncIgnoresFailuresLongAfterSwitch() = runTest {
         val clock = FixedClock(at(day, 9))
         val bundled = repoFiles()
-        val sync = BehaviourSync(InMemoryStore(), { bundled[it] }, clock) { FakeSource(mutableMapOf("behaviour-v12" to release(12))) }
+        val sync = BehaviourSync(InMemoryStore(), { bundled[it] }, clock) { FakeSource(mutableMapOf("behaviour-v13" to release(13))) }
         sync.check()
         clock.advance(49 * 3_600_000L)
         repeat(5) { assertNull(sync.noteOutcome(false)) }
-        assertEquals("12", sync.current().version)
+        assertEquals("13", sync.current().version)
     }
 
     // ---- router ----

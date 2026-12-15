@@ -229,6 +229,15 @@
       "reasoning": {
         "enabled": false
       }
+    },
+    "shaping_event_assist": {
+      "model": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "maxTokens": 700,
+      "temperature": 0.8,
+      "reasoning": {
+        "enabled": false
+      }
     }
   },
   "replyTrialModels": [
