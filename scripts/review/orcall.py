@@ -12,7 +12,7 @@ import fcntl, hashlib, json, os, re, sys, time, urllib.request, urllib.error
 API = "https://openrouter.ai/api/v1/chat/completions"
 BUDGET_USD = float(os.environ.get("REVIEW_BUDGET_USD", "20"))
 LEDGER = os.environ.get("REVIEW_LEDGER", os.path.expanduser("~/.review_ledger.json"))
-MAX_OUT_TOKENS = 8000           # hard ceiling per call
+MAX_OUT_TOKENS = 16000           # hard ceiling per call
 MAX_IN_CHARS = 400_000          # ~100k tokens; larger inputs are refused, not truncated silently
 MAX_RETRIES = 2
 
@@ -26,6 +26,11 @@ MODELS = {  # roles in the cost ladder
     "PRO": "deepseek/deepseek-v4-pro-0813",        # plans, reviews and judges
     "GLM": "z-ai/glm-5.3-flash",                   # reviewer A
     "HAIKU": "anthropic/claude-haiku-5.5",         # reviewer B
+    # Consultants (15 Dec 2026, +$3 budget): stronger models that take over orchestration work
+    "SOL": "openai/gpt-6.2-sol",                   # lead engineer: specs, fix loops, final triage
+    "HYDRO": "google/gemini-4-hydrogen",           # senior reviewer
+    "QWEN": "qwen/qwen4-max",                      # senior reviewer, thinking
+    "KIMI": "moonshotai/kimi-k3.1-pro",            # fixer for failing tests
 }
 
 # Cheap levels are held to about V4.1 Flash's quality at about its off-peak price on DeepSeek's own API
@@ -37,6 +42,10 @@ QUANTIZATIONS = ["fp8", "fp16", "bf16", "fp32", "unknown"]
 MODEL_MAX_PRICE = {
     "deepseek/deepseek-v4-pro-0813": {"prompt": 1.40, "completion": 4.00},
     "anthropic/claude-haiku-5.5": {"prompt": 0.10, "completion": 0.50},
+    "openai/gpt-6.2-sol": {"prompt": 2.0, "completion": 10.0},
+    "google/gemini-4-hydrogen": {"prompt": 1.5, "completion": 7.5},
+    "qwen/qwen4-max": {"prompt": 1.5, "completion": 4.5},
+    "moonshotai/kimi-k3.1-pro": {"prompt": 1.5, "completion": 9.0},
 }
 
 REASONING_ONLY = {"z-ai/glm-5.3-flash"}  # endpoint refuses reasoning off

@@ -193,7 +193,7 @@ data class EvolutionConfig(
     val impactMaxRecords: Int = 40,
     /** Card fields the shaping chat and the review may change. */
     val editableFields: List<String> = listOf("name", "age", "pronouns", "relationship", "stage", "userName", "city", "work",
-        "home", "family", "friends", "personality", "values", "interests", "biography", "neverList"),
+        "home", "family", "friends", "personality", "tags", "values", "interests", "biography", "neverList"),
     /** Categories that are off unless you turn them on in settings. */
     val breakupCategories: List<String> = listOf("breakup"),
     val moveCategories: List<String> = listOf("move"),
@@ -916,7 +916,7 @@ class Evolution(private val engine: CompanionEngine) {
     private fun fieldOf(c: CharacterCard, k: String): String = when (k) {
         "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
         "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
-        "friends" -> c.friends; "personality" -> c.personality; "values" -> c.values; "interests" -> c.interests
+        "friends" -> c.friends; "personality" -> c.personality; "tags" -> c.tags; "values" -> c.values; "interests" -> c.interests
         "biography" -> c.biography; "samples" -> c.samples; "neverList" -> c.neverList
         else -> ""
     }

@@ -127,6 +127,7 @@ class Behaviour(
     val testing: TestingConfig = TestingConfig(),
     val loops: LoopsConfig = LoopsConfig(),
     val shaping: ShapingConfig = ShapingConfig(),
+    val tags: TagsConfig = TagsConfig(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -137,7 +138,8 @@ class Behaviour(
             "outreach_plan_system", "outreach_write",
             "scout_queries_system", "scout_digest_system", "festival_check_system", "vision_system",
             "shared_history_system", "evolution_system", "consistency_system", "shaping_system", "impact_system",
-            "replay_review_system", "sim_user_system", "sim_review_system", "shaping_event_assist_system")
+            "replay_review_system", "sim_user_system", "sim_review_system", "shaping_event_assist_system",
+            "tag_suggest_system")
 
         /** [read] returns a file's text by its path inside the behaviour folder, or null. */
         fun load(read: (String) -> String?): Behaviour {
@@ -160,6 +162,7 @@ class Behaviour(
                 testing = parse("settings/replay.json", TestingConfig.serializer(), TestingConfig()),
                 loops = parse("settings/loops.json", LoopsConfig.serializer(), LoopsConfig()),
                 shaping = parse("settings/shaping.json", ShapingConfig.serializer(), ShapingConfig()),
+                tags = parse("settings/tags.json", TagsConfig.serializer(), TagsConfig()),
             )
         }
     }
