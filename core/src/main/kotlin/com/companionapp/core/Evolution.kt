@@ -4,6 +4,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -82,6 +83,79 @@ data class MemorySnap(
     val createdAt: Long, val source: String, val pinned: Boolean = false,
 )
 
+/** Only the changed properties, with their exact serialized values on either side of the edit. */
+@Serializable
+data class CardPatch(val before: JsonObject, val after: JsonObject) {
+    val fields: Set<String> get() = before.keys + after.keys
+
+    internal fun restore(current: JsonObject): Pair<JsonObject, Set<String>> {
+        val restored = current.toMutableMap()
+        val skipped = mutableSetOf<String>()
+        for (field in fields) {
+            if (current[field] != after[field]) {
+                skipped += field
+            } else {
+                val old = before[field]
+                if (old == null) restored.remove(field) else restored[field] = old
+            }
+        }
+        return JsonObject(restored) to skipped
+    }
+
+    companion object {
+        internal fun between(before: JsonObject, after: JsonObject, fields: Set<String> = before.keys + after.keys): CardPatch {
+            val changed = fields.filterTo(mutableSetOf()) { before[it] != after[it] }
+            return CardPatch(JsonObject(before.filterKeys { it in changed }), JsonObject(after.filterKeys { it in changed }))
+        }
+    }
+}
+
+data class UndoResult(val undone: Boolean, val skippedFields: Set<String> = emptySet())
+
+internal fun legacyCardPatch(before: JsonObject, current: JsonObject, lines: List<String>, edits: Map<String, String>?): CardPatch {
+    // Linked proposals and drafts still have the values they wrote.
+    if (edits != null) {
+        val after = JsonObject(before + edits.filterKeys { it in before }.mapValues { JsonPrimitive(it.value) })
+        return CardPatch.between(before, after)
+    }
+    // Studio logs only name fields. Old transaction logs also give the new value
+    // unless the line hit the 200-character cap.
+    val named = mutableSetOf<String>()
+    val recordedAfter = mutableMapOf<String, JsonPrimitive>()
+    for (line in lines) {
+        val studioField = line.removeSuffix(" changed")
+        if (studioField != line && studioField in before) {
+            named += studioField
+            continue
+        }
+        val separator = line.indexOf(": ")
+        if (separator < 0) continue
+        val field = line.substring(0, separator)
+        if ((before[field] as? JsonPrimitive)?.isString != true || !named.add(field)) continue
+        if (line.length < 200) recordedAfter[field] = JsonPrimitive(line.substring(separator + 2))
+    }
+    // For fields without a known after-value, fall back to the current value.
+    // Only use the whole-card diff when there are no field hints at all.
+    val after = JsonObject(current + recordedAfter)
+    return CardPatch.between(before, after, named.ifEmpty { before.keys + current.keys })
+}
+
+internal fun Proposal.eligibleOn(day: LocalDate): Boolean {
+    if (changeId != null || (size != "small" && size != "big")) return false
+    return when (status) {
+        "pending" -> size == "small"
+        "approved" -> startsOn == null || runCatching { LocalDate.parse(startsOn) <= day }.getOrDefault(false)
+        else -> false
+    }
+}
+
+internal fun <T> tryProposal(apply: () -> T): T? = try {
+    apply()
+} catch (e: Exception) {
+    e.rethrowIfCancellation()
+    null
+}
+
 /** One applied change, with everything needed to undo it. */
 @Serializable
 data class ChangeSet(
@@ -90,6 +164,7 @@ data class ChangeSet(
     val title: String,
     /** shaping, evolution or studio */
     val source: String,
+    /** Legacy snapshot. New records use [cardPatch]. */
     val cardBefore: String? = null,
     val records: List<RecordSnap> = emptyList(),
     /** Memories as they were before (changed or deleted). */
@@ -98,6 +173,7 @@ data class ChangeSet(
     val memoriesAdded: List<Long> = emptyList(),
     val lines: List<String> = emptyList(),
     val undone: Boolean = false,
+    val cardPatch: CardPatch? = null,
 )
 
 data class FieldValue(val value: String, val at: Long, val source: String)
@@ -459,20 +535,25 @@ class Evolution(private val engine: CompanionEngine) {
         val bigProposals = o.modelObjects("big", ::hasTitle)
         var small = 0; var big = 0; var applied = 0
         smallProposals.take(c.maxSmallPerReview).forEach { el ->
-            val p = parseProposal(el, "small", now, d) ?: return@forEach
-            if (!allowed(p.category)) return@forEach
-            saveProposal(p); small++
-            if (s.autoApplySmall) { applyProposal(p.id); applied++ }
+            tryProposal {
+                val p = parseProposal(el, "small", now, d) ?: return@tryProposal
+                if (!allowed(p.category)) return@tryProposal
+                saveProposal(p); small++
+                if (s.autoApplySmall && commitProposal(p.id) != null) applied++
+            }
         }
         val room = if (bigAllowedThisWeek(d)) c.maxBigPending - pendingBig().size else 0
         bigProposals.take(max(0, room)).forEach { el ->
-            val p = parseProposal(el, "big", now, d) ?: return@forEach
-            if (!allowed(p.category)) return@forEach
-            val earliest = d.plusDays(c.bigLeadDays.toLong())
-            val starts = runCatching { LocalDate.parse(p.startsOn) }.getOrNull()?.let { if (it < earliest) earliest else it } ?: earliest
-            saveProposal(p.copy(startsOn = starts.toString())); big++
+            tryProposal {
+                val p = parseProposal(el, "big", now, d) ?: return@tryProposal
+                if (!allowed(p.category)) return@tryProposal
+                val earliest = d.plusDays(c.bigLeadDays.toLong())
+                val starts = runCatching { LocalDate.parse(p.startsOn) }.getOrNull()?.let { if (it < earliest) earliest else it } ?: earliest
+                saveProposal(p.copy(startsOn = starts.toString())); big++
+            }
         }
         store.put(KEY_LAST_REVIEW, now.toString())
+        if (applied > 0) life.replanFrom(today())
         "review: $small small ($applied applied), $big big waiting for your yes"
     }
 
@@ -499,43 +580,56 @@ class Evolution(private val engine: CompanionEngine) {
 
     /** Your yes to a big change: its lead-up starts now, and the change itself on its date. */
     fun approve(id: String) {
-        val p = proposals().firstOrNull { it.id == id && it.status == "pending" } ?: return
-        val now = clock.now()
-        saveProposal(p.copy(status = "approved", decidedAt = now))
-        p.story?.let { title ->
-            life.records.saveStory(Storyline(life.records.newId("s"), title, "self", p.category, 0,
-                nextStepOn = today().plusDays(3).toString()))
+        val approved = store.transaction {
+            val p = get(K_PROPOSAL, id, Proposal.serializer())
+                ?.takeIf { it.status == "pending" && it.changeId == null && allowed(it.category) }
+                ?: return@transaction false
+            saveProposal(p.copy(status = "approved", decidedAt = clock.now()))
+            if (p.size == "big" && p.story != null) {
+                life.records.saveStory(Storyline(life.records.newId("s"), p.story, "self", p.category, 0,
+                    nextStepOn = today().plusDays(3).toString()))
+            }
+            true
         }
-        applyDue()
+        if (approved) applyDue()
     }
 
     fun decline(id: String) {
-        val p = proposals().firstOrNull { it.id == id && it.status == "pending" } ?: return
-        saveProposal(p.copy(status = "declined", decidedAt = clock.now()))
+        store.transaction {
+            val p = get(K_PROPOSAL, id, Proposal.serializer())
+                ?.takeIf { it.status == "pending" && it.changeId == null } ?: return@transaction
+            saveProposal(p.copy(status = "declined", decidedAt = clock.now()))
+        }
     }
 
-    /** Applies approved big changes whose day has come. */
+    /** Applies approved changes whose day has come, counting only committed changes. */
     fun applyDue(): Int {
-        val d = today().toString()
-        var n = 0
-        proposals().filter { it.status == "approved" && (it.startsOn ?: d) <= d }.forEach { applyProposal(it.id); n++ }
+        val day = today()
+        val n = proposals().count { p ->
+            p.status == "approved" && p.eligibleOn(day) && tryProposal { commitProposal(p.id) } != null
+        }
+        if (n > 0) life.replanFrom(today())
         return n
     }
 
     fun applyProposal(id: String): ChangeSet? {
-        val cs = store.transaction {
-            val p = proposals().firstOrNull { it.id == id } ?: return@transaction null
-            val tx = Tx("Change: ${p.title}", "evolution")
-            if (p.edits.isNotEmpty()) tx.editCard(p.edits)
-            p.place?.let { pl -> tx.putPlace(LocationPeriod(life.records.newId("p"), pl.place, pl.start, pl.end, pl.reason)) }
-            if (p.size == "small" && p.story != null) {
-                tx.putStory(Storyline(life.records.newId("s"), p.story, "self", p.category, 0, nextStepOn = today().plusDays(2).toString()))
-            }
-            tx.line(p.why)
-            tx.commit().also { saveProposal(p.copy(status = "applied", changeId = it.id)) }
-        }
+        val cs = commitProposal(id)
         if (cs != null) life.replanFrom(today())
         return cs
+    }
+
+    private fun commitProposal(id: String): ChangeSet? = store.transaction {
+        val day = today()
+        val p = get(K_PROPOSAL, id, Proposal.serializer())
+            ?.takeIf { it.eligibleOn(day) && allowed(it.category) } ?: return@transaction null
+        val tx = Tx("Change: ${p.title}", "evolution")
+        if (p.edits.isNotEmpty()) tx.editCard(p.edits)
+        p.place?.let { pl -> tx.putPlace(LocationPeriod(life.records.newId("p"), pl.place, pl.start, pl.end, pl.reason)) }
+        if (p.size == "small" && p.story != null) {
+            tx.putStory(Storyline(life.records.newId("s"), p.story, "self", p.category, 0, nextStepOn = day.plusDays(2).toString()))
+        }
+        tx.line(p.why)
+        tx.commit().also { saveProposal(p.copy(status = "applied", changeId = it.id)) }
     }
 
     // ---- consistency ----
@@ -864,12 +958,13 @@ class Evolution(private val engine: CompanionEngine) {
         var remaining = currentValues.size
         for (change in history()) {
             if (change.undone) continue
-            val json = change.cardBefore ?: continue
-            val before = runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), json) }.getOrNull() ?: continue
+            val patch = change.cardPatch
+            val before = if (patch == null) legacyCardBefore(change) ?: continue else null
             for ((field, currentValue) in currentValues) {
                 val values = found[field]
                 if (values != null && values.size >= limit) continue
-                val value = fieldOf(before, field)
+                val value = if (patch != null) (patch.before[field] ?: continue).asText()
+                else fieldOf(checkNotNull(before), field)
                 val trimmed = value.trim()
                 if (trimmed.isEmpty() || trimmed == currentValue || values?.any { it.value.trim() == trimmed } == true) continue
                 val versions = values ?: mutableListOf<FieldValue>().also { found[field] = it }
@@ -881,15 +976,34 @@ class Evolution(private val engine: CompanionEngine) {
         return found
     }
 
-    fun undo(changeId: String): Boolean {
-        val undone = store.transaction { undoInTransaction(changeId) }
-        if (undone) life.replanFrom(today())
-        return undone
+    fun undo(changeId: String): Boolean = undoWithResult(changeId).undone
+
+    /** Reports card fields left alone because their values changed after this edit. */
+    fun undoWithResult(changeId: String): UndoResult {
+        val result = store.transaction { undoInTransaction(changeId) }
+        if (result.undone) life.replanFrom(today())
+        return result
     }
 
-    private fun undoInTransaction(changeId: String): Boolean {
-        val cs = all(K_CHANGE, ChangeSet.serializer()).firstOrNull { it.id == changeId && !it.undone } ?: return false
-        cs.cardBefore?.let { store.put(CompanionEngine.KEY_CHARACTER, it) }
+    private fun legacyCardBefore(cs: ChangeSet): CharacterCard? = cs.cardBefore?.let {
+        runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), it) }.getOrNull()
+    }
+
+    private fun undoInTransaction(changeId: String): UndoResult {
+        val cs = get(K_CHANGE, changeId, ChangeSet.serializer())?.takeUnless { it.undone } ?: return UndoResult(false)
+        val linkedProposals = proposals().filter { it.changeId == cs.id }
+        val before = if (cs.cardPatch == null) legacyCardBefore(cs) else null
+        var skipped = emptySet<String>()
+        if (cs.cardPatch != null || before != null) {
+            val current = undoCardJson(engine.character())
+            val patch = cs.cardPatch ?: legacyCardPatch(
+                undoCardJson(checkNotNull(before)), current, cs.lines,
+                linkedProposals.firstOrNull()?.edits ?: drafts().firstOrNull { it.changeId == cs.id }?.keptEdits(),
+            )
+            val (restored, conflicts) = patch.restore(current)
+            skipped = conflicts
+            if (restored != current) store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
+        }
         cs.records.reversed().forEach { store.putRecord(it.kind, it.key, it.json) }
         store.deleteMemories(cs.memoriesAdded)
         cs.memoriesBefore.forEach { m ->
@@ -899,8 +1013,8 @@ class Evolution(private val engine: CompanionEngine) {
                 createdAt = m.createdAt, source = m.source, pinned = m.pinned))
         }
         put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
-        proposals().filter { it.changeId == cs.id }.forEach { saveProposal(it.copy(status = "undone")) }
-        return true
+        linkedProposals.forEach { saveProposal(it.copy(status = "undone")) }
+        return UndoResult(true, skipped)
     }
 
     /** A change to the studio made by hand, recorded so it can be undone like any other. */
@@ -943,23 +1057,20 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     fun recordStudioEdit(before: CharacterCard, after: CharacterCard) {
-        if (before == after) return
+        val patch = CardPatch.between(undoCardJson(before), undoCardJson(after))
+        if (patch.fields.isEmpty()) return
         val id = life.records.newId("cs")
         put(K_CHANGE, id, ChangeSet.serializer(), ChangeSet(id, clock.now(), "Studio edit", "studio",
-            cardBefore = lenientJson.encodeToString(CharacterCard.serializer(), before),
-            lines = diffLines(before, after)))
+            lines = patch.fields.map { "$it changed" }, cardPatch = patch))
     }
 
-    private fun diffLines(a: CharacterCard, b: CharacterCard): List<String> {
-        val ja = lenientJson.parseToJsonElement(cardJson(a)).jsonObject
-        val jb = lenientJson.parseToJsonElement(cardJson(b)).jsonObject
-        return jb.keys.filter { ja[it].toString() != jb[it].toString() }.map { "$it changed" }
-    }
+    private fun undoCardJson(card: CharacterCard): JsonObject =
+        undoJson.encodeToJsonElement(CharacterCard.serializer(), card).jsonObject
 
     /** Applies edits and collects their undo data within the caller's store transaction. */
     private inner class Tx(private val title: String, private val source: String) {
         private val id = life.records.newId("cs")
-        private var cardBefore: String? = null
+        private var cardBefore: JsonObject? = null
         private val snaps = mutableListOf<RecordSnap>()
         private val memBefore = mutableListOf<MemorySnap>()
         private val memAdded = mutableListOf<Long>()
@@ -969,9 +1080,13 @@ class Evolution(private val engine: CompanionEngine) {
 
         fun editCard(edits: Map<String, String>) {
             val card = engine.character()
-            if (cardBefore == null) cardBefore = lenientJson.encodeToString(CharacterCard.serializer(), card)
-            edits.forEach { (k, v) -> if (k in cfg().editableFields) lines += "$k: $v".take(200) }
-            engine.saveCharacter(cardWith(edits, card))
+            val updated = cardWith(edits, card)
+            if (updated == card) return
+            val before = undoCardJson(card)
+            if (cardBefore == null) cardBefore = before
+            engine.saveCharacter(updated)
+            val after = undoCardJson(engine.character())
+            CardPatch.between(before, after).fields.forEach { k -> lines += "$k: ${after[k].asText()}".take(200) }
         }
 
         fun putRecord(kind: String, key: String, json: String?) {
@@ -1002,7 +1117,9 @@ class Evolution(private val engine: CompanionEngine) {
         fun addMemory(m: Memory) { memAdded += store.addMemory(m) }
 
         fun commit(): ChangeSet {
-            val cs = ChangeSet(id, clock.now(), title, source, cardBefore, snaps, memBefore, memAdded, lines)
+            val patch = cardBefore?.let { CardPatch.between(it, undoCardJson(engine.character())) }
+            val cs = ChangeSet(id, clock.now(), title, source, records = snaps, memoriesBefore = memBefore,
+                memoriesAdded = memAdded, lines = lines, cardPatch = patch?.takeIf { it.fields.isNotEmpty() })
             put(K_CHANGE, cs.id, ChangeSet.serializer(), cs)
             return cs
         }
@@ -1024,6 +1141,7 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     companion object {
+        private val undoJson = Json(lenientJson) { encodeDefaults = true }
         const val K_STATE = LifeRecords.K_STATE
         const val K_SHARED = "shared"
         const val K_PROPOSAL = "proposal"
