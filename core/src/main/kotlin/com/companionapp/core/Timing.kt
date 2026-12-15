@@ -60,6 +60,9 @@ class TimingModel(private val cfg: () -> TimingConfig, private val rnd: Random) 
 
     /** A skewed draw between lo and hi with the given median (log-normal-ish, clamped). */
     fun skewed(lo: Double, median: Double, hi: Double): Double {
+        require(lo.isFinite() && median.isFinite() && hi.isFinite() && lo > 0.0 && lo <= median && median <= hi) {
+            "Expected finite bounds with 0 < lo <= median <= hi"
+        }
         val u = rnd.nextDouble()
         val v = rnd.nextDouble()
         val z = kotlin.math.sqrt(-2.0 * ln(max(u, 1e-9))) * kotlin.math.cos(2 * Math.PI * v)

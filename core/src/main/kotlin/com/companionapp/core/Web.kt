@@ -132,10 +132,13 @@ data class LinkPreview(
 class LinkPreviewer(
     private val store: Store,
     private val clock: Clock,
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true).build(),
 ) {
+    // Starting from HTTPS, disallow scheme changes on every hop, even with an injected client.
+    private val http = http.newBuilder().followSslRedirects(false).build()
+
     fun cached(url: String): LinkPreview? = store.record(K_PREVIEW, url.take(500))
         ?.let { runCatching { lenientJson.decodeFromString(LinkPreview.serializer(), it) }.getOrNull() }
 

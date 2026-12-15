@@ -294,7 +294,7 @@ class Evolution(private val engine: CompanionEngine) {
             } else raw
         } else {
             val lastUser = store.recentMessages(400).lastOrNull { it.role == Role.USER && it.createdAt < end }?.createdAt
-            val daysApart = lastUser?.let { ((end - it) / 86_400_000L).toInt() } ?: 0
+            val daysApart = lastUser?.let { d.toEpochDay() - clock.zoned(it).toLocalDate().toEpochDay() } ?: 0L
             if (daysApart > c.awayGraceDays) {
                 fun down(x: Double) = max(floor, x - c.decayPerDayAway)
                 // Familiarity and trust hold; warmth and playfulness cool a little while you're apart.

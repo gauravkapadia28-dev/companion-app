@@ -541,7 +541,8 @@ class CompanionEngine(
             !(life.frictionNow(now) != null && emoji in coldEmoji)
         }
         when {
-            composed.move == "reaction" && !composed.reaction.isNullOrBlank() && bubbles.isEmpty() && storedReact == null ->
+            canReact && !crisis && composed.move == "reaction" &&
+                !composed.reaction.isNullOrBlank() && bubbles.isEmpty() && storedReact == null ->
                 add(composed.reaction, Message.KIND_REACTION)
             composed.move == "none" && !crisis -> Unit
             else -> {
@@ -769,7 +770,8 @@ class CompanionEngine(
             val lines = text.trim().removeSurrounding("\"").split("\n").map { it.trim() }.filter { it.isNotEmpty() }
             return ComposeResult("reply", lines, null)
         }
-        val move = (o["move"] as? JsonPrimitive)?.content?.lowercase()?.trim() ?: "reply"
+        val move = (o["move"] as? JsonPrimitive)?.content?.lowercase()?.trim()
+            ?.takeIf { it in setOf("reply", "holding", "reaction", "none") } ?: "reply"
         val bubbles = when (val bs = o["bubbles"]) {
             is JsonArray -> bs.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }.filter { it.isNotEmpty() }
             is JsonPrimitive -> listOf(bs.content)
