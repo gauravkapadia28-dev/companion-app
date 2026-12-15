@@ -257,6 +257,15 @@
         "enabled": false
       }
     },
+    "shaping_seed": {
+      "model": "z-ai/glm-5.3",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "maxTokens": 1600,
+      "temperature": 0.4,
+      "reasoning": {
+        "enabled": false
+      }
+    },
     "tag_suggest": {
       "model": "z-ai/glm-5.3-flash",
       "fallback": "deepseek/deepseek-v4.1-flash-1214",

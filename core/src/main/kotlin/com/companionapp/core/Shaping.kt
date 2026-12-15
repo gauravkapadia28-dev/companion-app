@@ -177,22 +177,7 @@ class ShapingAssist(private val engine: CompanionEngine) {
             val r = engine.router.call("shaping_event_assist", listOf(ChatMessage("system", systemPrompt()), ChatMessage("user", user)))
             val o = extractJsonObject(r.text) ?: return null
             val ev = o["event"] as? JsonObject ?: return null
-            fun s(k: String) = (ev[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
-            fun list(k: String) = (ev[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
-                ?.filter { it.isNotBlank() } ?: emptyList()
-            val processed = s("processed").lowercase().takeIf { it in PROCESSED } ?: "working through it"
-            val showsUp = s("shows_up").lowercase().takeIf { it in SHOWS_UP } ?: "sometimes"
-            ShapingEvent(
-                id = "",
-                title = s("title"),
-                whenText = s("when"),
-                whatHappened = s("what_happened"),
-                people = list("people"),
-                processed = processed,
-                effectNow = s("effect_now"),
-                triggers = list("triggers"),
-                showsUp = showsUp,
-            )
+            parseEvent(ev)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -200,7 +185,62 @@ class ShapingAssist(private val engine: CompanionEngine) {
         }
     }
 
+    fun seeded(): Boolean = engine.store.get(KEY_SEEDED) == "1"
+
+    suspend fun seedFromBiography(): List<ShapingEvent> {
+        return try {
+            val card = engine.character()
+            if (card.biography.isBlank()) return emptyList()
+            val titles = engine.shaping.all().map { it.title.trim() }.filter { it.isNotBlank() }
+            val existingTitles = titles.map { it.lowercase() }.toSet()
+            val system = fill(engine.behaviour().prompt("shaping_seed_system"),
+                mapOf("name" to engine.name(card), "user" to engine.userName(card)))
+            val context = listOf("Home" to card.home, "Family" to card.family, "Friends" to card.friends)
+                .filter { it.second.isNotBlank() }.joinToString("") { "\n${it.first}: ${it.second.trim()}" }
+            val user = "THE CARD\n" + engine.cardTextFor(card) + context + "\n\nEVENTS ALREADY RECORDED\n" +
+                titles.joinToString("\n").ifBlank { "(none)" } + "\n\nFIND THE FORMATIVE EVENTS IN THE BIOGRAPHY ABOVE."
+            val reply = try {
+                engine.router.call("shaping_seed", listOf(ChatMessage("system", system), ChatMessage("user", user)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            engine.store.put(KEY_SEEDED, "1")
+            val events = reply?.let { extractJsonObject(it.text)?.get("events") as? JsonArray } ?: return emptyList()
+            events.asSequence()
+                .mapNotNull { (it as? JsonObject)?.let(::parseEvent) }
+                .filter { it.title.isNotBlank() && it.whatHappened.isNotBlank() && it.title.lowercase() !in existingTitles }
+                .take(5)
+                .toList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun parseEvent(ev: JsonObject): ShapingEvent {
+        fun s(k: String) = (ev[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+        fun list(k: String) = (ev[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+            ?.filter { it.isNotBlank() } ?: emptyList()
+        val processed = s("processed").lowercase().takeIf { it in PROCESSED } ?: "working through it"
+        val showsUp = s("shows_up").lowercase().takeIf { it in SHOWS_UP } ?: "sometimes"
+        return ShapingEvent(
+            id = "",
+            title = s("title"),
+            whenText = s("when"),
+            whatHappened = s("what_happened"),
+            people = list("people"),
+            processed = processed,
+            effectNow = s("effect_now"),
+            triggers = list("triggers"),
+            showsUp = showsUp,
+        )
+    }
+
     companion object {
+        private const val KEY_SEEDED = "shaping.seeded"
         val PROCESSED = setOf("raw", "working through it", "mostly at peace", "resolved")
         val SHOWS_UP = setOf("rarely", "sometimes", "often")
     }
