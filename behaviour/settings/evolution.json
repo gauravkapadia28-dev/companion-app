@@ -24,6 +24,7 @@
   "sharedInPrompt": 3,
   "sharedTranscriptMessages": 160,
   "impactMaxRecords": 40,
+  "maxFieldsPerProposal": 3,
   "breakupCategories": [
     "breakup"
   ],

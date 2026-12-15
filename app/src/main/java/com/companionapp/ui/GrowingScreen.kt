@@ -22,10 +22,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.Effect
 import com.companionapp.core.ShapingDraft
+import com.companionapp.core.TextDiff
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -74,54 +80,135 @@ private fun ShapeTab(app: CompanionApp, version: Long, runBusy: (String, suspend
     val ev = app.engine.evolution
     var request by remember { mutableStateOf("") }
     val open = remember(version) { ev.drafts().firstOrNull { it.status == "open" } }
+    if (open != null) {
+        DraftView(app, open, runBusy)
+        return
+    }
     val name = app.engine.name(app.engine.character())
 
     Section("Describe a change")
     Note("Say in your own words what you'd like different about $name: their job, a sibling's name, a habit, how they talk. " +
         "Nothing changes until you've seen every knock-on effect and pressed Apply.")
     Field("Your change", request, { request = it }, minLines = 3, hint = "She's a baker now, not a designer")
-    Button(enabled = request.isNotBlank() && open == null, onClick = {
+    var proposing by remember { mutableStateOf(false) }
+    Button(enabled = request.isNotBlank() && !proposing, onClick = {
         val r = request
-        runBusy("Working out the edit and what it touches…") { ev.shape(r); request = ""; "Here's what would change." }
+        proposing = true
+        runBusy("Working out the edit and what it touches…") {
+            try {
+                ev.shape(r)
+                request = ""
+                "Here's what would change."
+            } finally {
+                proposing = false
+            }
+        }
     }) { Text("Propose") }
-    if (open != null) Note("Finish or drop the change below before proposing another.")
-
-    if (open != null) DraftView(app, open, runBusy)
 }
 
 @Composable
 private fun DraftView(app: CompanionApp, d: ShapingDraft, runBusy: (String, suspend () -> String) -> Unit) {
     val ev = app.engine.evolution
     val card = app.engine.character()
-    Section("Proposed change")
+    var editing by remember(d.id) { mutableStateOf<String?>(null) }
+    var input by remember(d.id) { mutableStateOf("") }
+    var saving by remember(d.id) { mutableStateOf(false) }
+
+    Section(d.summary.ifBlank { "Your edits" })
+    d.notes.forEach { Note(it) }
     Note("You asked: ${d.request}")
-    if (d.summary.isNotBlank()) Text(d.summary)
     if (d.edits.isEmpty()) Note("No field would change. Try saying it another way, or edit the studio directly.")
     d.edits.forEach { (field, value) ->
         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Column(Modifier.padding(12.dp)) {
-                Text(field, style = MaterialTheme.typography.labelLarge)
-                val before = fieldValue(card, field)
-                if (before.isNotBlank()) Note("Now: $before")
-                Text("Becomes: $value")
+                val label = when (field) {
+                    "biography" -> "Life so far"
+                    "userName" -> "Your name, as they call you"
+                    "neverList" -> "Never list"
+                    "tags" -> "Personality tags"
+                    else -> field.replaceFirstChar { it.uppercaseChar() }
+                }
+                Text(label, style = MaterialTheme.typography.labelLarge)
+                FieldDiff(d.before[field] ?: fieldValue(card, field), value)
+                val skipped = field in d.skipped
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    FilterChip(selected = !skipped, enabled = !saving, onClick = { ev.setFieldDecision(d.id, field, true) },
+                        label = { Text("Accept") }, modifier = Modifier.padding(end = 8.dp))
+                    FilterChip(selected = skipped, enabled = !saving, onClick = { ev.setFieldDecision(d.id, field, false) },
+                        label = { Text("Skip") })
+                    TextButton(enabled = editing == null, onClick = { input = value; editing = field }) { Text("Edit") }
+                }
+                if (editing == field) {
+                    Field("Proposed $label", input, { input = it }, minLines = 2)
+                    Row {
+                        TextButton(enabled = !saving, onClick = {
+                            val revised = input
+                            saving = true
+                            runBusy("Checking what this edit touches…") {
+                                try {
+                                    if (ev.editDraftField(d.id, field, revised) == null) "The draft changed. Try saving again."
+                                    else { editing = null; "Edit updated." }
+                                } finally {
+                                    saving = false
+                                }
+                            }
+                        }) { Text("Save") }
+                        TextButton(enabled = !saving, onClick = { editing = null }) { Text("Cancel") }
+                    }
+                }
             }
         }
     }
-    Section(if (d.effects.isEmpty()) "Knock-on effects: none found" else "Knock-on effects (${d.effects.size})")
-    if (d.effects.isNotEmpty()) Note("Pick what happens to each. Messages it already sent are never rewritten; you choose whether it treats them as always true or owns them as a mix-up. To explain something, write it and press Ask again.")
-    d.effects.forEach { e -> EffectCard(app, d, e, runBusy) }
+
+    val hasKeptEdits = d.keptEdits().isNotEmpty()
+    val effects = if (hasKeptEdits) d.effects else emptyList()
+    Section(if (effects.isEmpty()) "Knock-on effects: none to confirm" else "Knock-on effects (${effects.size})")
+    if (effects.isNotEmpty()) Note("Pick what happens to each. Messages it already sent are never rewritten; you choose whether it treats them as always true or owns them as a mix-up. To explain something, write it and press Ask again.")
+    effects.forEach { e -> EffectCard(app, d, e, runBusy, enabled = !saving) }
+    val waiting = ev.unconfirmed(d).size
+    if (waiting > 0) Note("Confirm each effect above ($waiting left) before applying.")
+    if (d.edits.isNotEmpty() && !hasKeptEdits) Note("Accept a field to apply a change, or drop this draft.")
     Row(Modifier.padding(top = 12.dp)) {
-        val waiting = ev.unconfirmed(d).size
-        if (waiting > 0) Note("Confirm each effect above ($waiting left) before applying.")
-        Button(enabled = d.edits.isNotEmpty() && waiting == 0, onClick = {
-            runBusy("Applying…") { ev.applyDraft(d.id)?.let { "Applied. You can undo it under Changes." } ?: "Nothing to apply." }
-        }) { Text("Apply all") }
-        TextButton(onClick = { ev.dropDraft(d.id) }) { Text("Drop") }
+        Button(enabled = hasKeptEdits && waiting == 0 && editing == null, onClick = {
+            runBusy("Applying…") {
+                ev.applyDraft(d.id)?.let { "Applied. You can undo it under Changes." } ?: "Nothing to apply."
+            }
+        }) { Text("Apply") }
+        TextButton(enabled = !saving, onClick = { ev.dropDraft(d.id) }) { Text("Drop") }
     }
 }
 
 @Composable
-private fun EffectCard(app: CompanionApp, d: ShapingDraft, e: Effect, runBusy: (String, suspend () -> String) -> Unit) {
+private fun FieldDiff(before: String, after: String) {
+    val words = remember(before, after) { TextDiff.words(before, after) }
+    val removed = SpanStyle(textDecoration = TextDecoration.LineThrough, color = MaterialTheme.colorScheme.error)
+    val added = SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+
+    Text(buildAnnotatedString {
+        append("Before:")
+        if (before.isBlank()) append(" (empty)")
+        words.forEach { (op, word) ->
+            if (op != '+') {
+                append(' ')
+                if (op == '-') withStyle(removed) { append(word) } else append(word)
+            }
+        }
+    })
+    Text(buildAnnotatedString {
+        append("After:")
+        if (after.isBlank()) append(" (empty)")
+        words.forEach { (op, word) ->
+            if (op != '-') {
+                append(' ')
+                if (op == '+') withStyle(added) { append(word) } else append(word)
+            }
+        }
+    })
+}
+
+@Composable
+private fun EffectCard(app: CompanionApp, d: ShapingDraft, e: Effect, runBusy: (String, suspend () -> String) -> Unit,
+                       enabled: Boolean) {
     val ev = app.engine.evolution
     var clar by remember(e.id) { mutableStateOf(e.clarification) }
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -131,7 +218,7 @@ private fun EffectCard(app: CompanionApp, d: ShapingDraft, e: Effect, runBusy: (
             Text(e.what)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp)) {
                 e.options.forEachIndexed { i, o ->
-                    FilterChip(selected = e.chosen == i, onClick = { ev.choose(d.id, e.id, i) }, label = { Text(o.label) },
+                    FilterChip(selected = e.chosen == i, enabled = enabled, onClick = { ev.choose(d.id, e.id, i) }, label = { Text(o.label) },
                         modifier = Modifier.padding(end = 8.dp))
                 }
             }
@@ -141,7 +228,10 @@ private fun EffectCard(app: CompanionApp, d: ShapingDraft, e: Effect, runBusy: (
             Field("Explain or correct this one", clar, { clar = it }, minLines = 1)
             OutlinedButton(enabled = clar.isNotBlank() && clar != e.clarification, onClick = {
                 val c = clar
-                runBusy("Rethinking that one…") { ev.clarify(d.id, e.id, c); "Updated." }
+                runBusy("Rethinking that one…") {
+                    if (ev.clarify(d.id, e.id, c) == null) "The draft or effect changed. Your clarification wasn't saved."
+                    else "Updated."
+                }
             }) { Text("Ask again") }
         }
     }
