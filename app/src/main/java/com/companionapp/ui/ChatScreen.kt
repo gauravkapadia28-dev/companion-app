@@ -122,6 +122,9 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     var marking by remember { mutableStateOf<Message?>(null) }
     var replyingTo by remember { mutableStateOf<Message?>(null) }
     var acting by remember { mutableStateOf<Message?>(null) }
+    var editing by remember { mutableStateOf<Message?>(null) }
+    var deleting by remember { mutableStateOf<Message?>(null) }
+    var showingOriginal by remember { mutableStateOf<Message?>(null) }
     val quoteOf: (Long) -> String? = { id -> visible.firstOrNull { it.id == id }?.text }
 
     Column(Modifier.fillMaxSize()) {
@@ -166,7 +169,8 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             if (typing) item(key = "typing") { TypingBubble() }
             items(visible.reversed(), key = { it.id }) { m ->
                 Column {
-                    Bubble(app, m, now = now, quoteOf = quoteOf, onLongPress = { acting = m })
+                    Bubble(app, m, now = now, quoteOf = quoteOf, onLongPress = { acting = m },
+                        onShowOriginal = { showingOriginal = m })
                     if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                         Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -227,6 +231,10 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                         }
                     }
                     TextButton(onClick = { replyingTo = m; acting = null }) { Text("Reply") }
+                    if (app.engine.canChangeMessage(m)) {
+                        TextButton(onClick = { editing = m; acting = null }) { Text("Edit") }
+                        TextButton(onClick = { deleting = m; acting = null }) { Text("Delete") }
+                    }
                     if (m.role == Role.COMPANION) {
                         TextButton(onClick = { marking = m; acting = null }) { Text("How did this land?") }
                     }
@@ -234,6 +242,78 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { acting = null }) { Text("Close") } },
+        )
+    }
+
+    editing?.let { m ->
+        var replacement by remember(m.id) { mutableStateOf(m.text) }
+        var unavailable by remember(m.id) { mutableStateOf(false) }
+        var saving by remember(m.id) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Edit message") },
+            text = {
+                Column {
+                    OutlinedTextField(value = replacement, onValueChange = { replacement = it; unavailable = false },
+                        enabled = !saving, isError = unavailable, modifier = Modifier.fillMaxWidth(), maxLines = 8)
+                    if (unavailable) Text("This edit couldn't be saved. Close the editor and reopen the message to try again.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && !unavailable && replacement.isNotBlank() && replacement != m.text, onClick = {
+                    val text = replacement
+                    saving = true
+                    scope.launch {
+                        try {
+                            if (app.engine.editMessage(m.id, text)) {
+                                if (editing?.id == m.id) editing = null
+                                app.memoryScheduler.schedule()
+                            } else {
+                                unavailable = true
+                            }
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
+    }
+
+    deleting?.let { m ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this message?") },
+            text = { Text("It will disappear from the chat and from what the companion remembers and says about it.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        if (app.engine.deleteMessage(m.id)) app.memoryScheduler.schedule()
+                    }
+                    deleting = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+
+    showingOriginal?.let { m ->
+        AlertDialog(
+            onDismissRequest = { showingOriginal = null },
+            title = { Text("Original message") },
+            text = { Text(m.originalText.orEmpty()) },
+            confirmButton = {
+                TextButton(onClick = {
+                    m.originalText?.let { original ->
+                        scope.launch {
+                            if (app.engine.editMessage(m.id, original)) app.memoryScheduler.schedule()
+                        }
+                    }
+                    showingOriginal = null
+                }) { Text("Restore original") }
+            },
+            dismissButton = { TextButton(onClick = { showingOriginal = null }) { Text("Close") } },
         )
     }
 
@@ -279,7 +359,8 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(app: CompanionApp, m: Message, now: Long, quoteOf: (Long) -> String?, onLongPress: () -> Unit) {
+private fun Bubble(app: CompanionApp, m: Message, now: Long, quoteOf: (Long) -> String?, onLongPress: () -> Unit,
+                   onShowOriginal: () -> Unit) {
     if (m.role == Role.SYSTEM) {
         Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
@@ -330,6 +411,10 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, quoteOf: (Long) -> 
                     style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.BottomEnd))
             }
+        }
+        if (m.editedAt != null && m.originalText != null) {
+            Text("edited", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp).clickable(onClick = onShowOriginal))
         }
         if (reactions.isNotEmpty()) {
             Text(reactions.joinToString("") { it.emoji }, style = MaterialTheme.typography.labelSmall,

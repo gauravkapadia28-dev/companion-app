@@ -41,6 +41,7 @@ data class OpenLoop(
     val closedAt: Long? = null,
     val storyId: String = "", // blank for loops from chat
     val storyNote: String = "", // latest storyline step
+    val needsReread: Boolean = false,
 )
 
 internal fun OpenLoop.withLegacyFollowUpIds(): OpenLoop {
@@ -240,7 +241,7 @@ class Loops(
         store.records(KIND).mapNotNull { decode(it.second) }.sortedBy { it.createdAt }
 
     fun open(owner: String? = null): List<OpenLoop> =
-        all().filter { it.state == "open" && (owner == null || it.owner == owner) }
+        all().filter { it.state == "open" && !it.needsReread && (owner == null || it.owner == owner) }
             .sortedWith(compareBy<OpenLoop> { it.dueAt == null }.thenBy { it.dueAt ?: Long.MAX_VALUE }.thenBy { it.createdAt })
 
     fun get(id: String): OpenLoop? = store.record(KIND, id)?.let { decode(it) }
@@ -436,7 +437,7 @@ class Loops(
         val topicWords = topics.flatMap { words(it) }.toSet()
         val candidates = mutableListOf<Triple<OpenLoop, Int, Boolean>>()
         for (l in all()) {
-            if (l.state != "open") continue
+            if (l.state != "open" || l.needsReread) continue
             for ((i, f) in l.followUps.withIndex()) {
                 if (f.done) continue
                 if (now >= f.at && now < f.at + window) {
@@ -503,7 +504,7 @@ class Loops(
         val lapseMs = (c.lapseAfterDays * DAY_MS).toLong()
         val window = (c.windowHours * HOUR_MS).toLong()
         for (l in all()) {
-            if (l.state != "open" || l.storyId.isNotBlank()) continue
+            if (l.state != "open" || l.storyId.isNotBlank() || l.needsReread) continue
             val due = l.dueAt
             val shouldLapse = if (due != null) {
                 val pastDue = now > due + lapseMs
@@ -514,6 +515,35 @@ class Loops(
             }
             if (shouldLapse) save(l.copy(state = "lapsed", closedAt = now, updatedAt = now))
         }
+    }
+
+    @Synchronized
+    internal fun messageChanged(id: Long, deleted: Boolean, now: Long) {
+        for (l in all().filter { id in it.sourceIds }) {
+            val active = l.state == "open" || l.state == "muted"
+            if (!active && !deleted) continue
+            save(l.copy(what = "", dueAt = null, dueText = "", certainty = "vague", outcome = "",
+                followUps = emptyList(), updatedAt = now, needsReread = active && !deleted,
+                state = if (active && deleted) "cancelled" else l.state,
+                closedAt = if (active && deleted) now else l.closedAt))
+        }
+    }
+
+    internal fun needingReread(): List<OpenLoop> = all().filter { it.needsReread }
+
+    @Synchronized
+    internal fun finishReread(expected: OpenLoop, revised: NewLoop?, now: Long) {
+        val l = get(expected.id)?.takeIf { it == expected && it.needsReread } ?: return
+        if (revised == null) {
+            save(l.copy(state = "cancelled", closedAt = now, updatedAt = now, needsReread = false))
+            return
+        }
+        val sourceAt = l.sourceIds.mapNotNull { store.message(it)?.createdAt }.maxOrNull() ?: now
+        val (dueAt, certainty) = DueParser.parse(revised.`when`, sourceAt, clock)
+        val updated = l.copy(what = revised.what, kind = revised.kind, importance = revised.importance,
+            dueText = revised.`when`, dueAt = dueAt, certainty = certainty, needsReread = false, updatedAt = now)
+        save(updated.copy(followUps = schedule(updated, now)))
+        enforceCap(updated.owner, now, keep = updated.id)
     }
 
     fun deleteForMessages(ids: Collection<Long>) {

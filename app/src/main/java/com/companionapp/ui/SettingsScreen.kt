@@ -1,5 +1,6 @@
 package com.companionapp.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
+import com.companionapp.core.EditStyle
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -180,6 +182,13 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             }
 
             Section("Feel")
+            Text("Edits teach its style", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                EditStyle.values().forEach { strength ->
+                    FilterChip(selected = s.editsTeachStyle == strength, onClick = { s = s.copy(editsTeachStyle = strength) },
+                        label = { Text(strength.label) })
+                }
+            }
             SwitchRow("Show \"Seen\" under your messages", s.readReceipts) { s = s.copy(readReceipts = it) }
             SwitchRow("Pace replies like a person (off answers at once, for testing)", s.pacing) { s = s.copy(pacing = it) }
             Field("Typing slips: one in this many messages (0 is off)", slip, { slip = it })

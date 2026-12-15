@@ -46,20 +46,45 @@ class MemoryKeeper(
     val recall = Recall(store, cfg, forgetting, clock)
     private val mutex = Mutex()
 
+    private val revisions = CaptureRevisions(store)
+
+    internal suspend fun <T> withMessageRevision(change: () -> T): T = mutex.withLock { change() }
+
+    internal fun messageChanged(before: Message, deleted: Boolean) {
+        revisions.invalidate(before, deleted)
+        val at = time(before)
+        // A month can also contain a weekly summary whose first or last days fall outside that month.
+        val thursday = clock.zoned(at).toLocalDate()
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(3)
+            .atStartOfDay(clock.zone()).toInstant().toEpochMilli()
+        val outdated = store.summaries().filter {
+            at in it.start until it.end || (it.period == "month" && thursday in it.start until it.end)
+        }
+        outdated.forEach { store.put(summaryRebuildKey(it.period, it.start), it.end.toString()) }
+        store.deleteSummaries(outdated.map { it.id })
+    }
+
+    private fun summaryRebuildPrefix(period: String) = "memory.rebuild_summary.$period."
+
+    private fun summaryRebuildKey(period: String, start: Long) = summaryRebuildPrefix(period) + start
+
     // ---- when to run ----
 
     /** When the next capture should run, or null if there is nothing new to capture. */
     fun captureDueAt(now: Long = clock.now()): Long? {
+        val replayDue = revisions.dueAt(now)
+        if (replayDue == now) return now
         val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
         val candidates = captureCandidates(store, since)
         val prefix = candidates.deliveredCapturePrefix(now)
         val quiet = cfg().captureQuietMinutes * 60_000L
-        if (prefix.isEmpty()) {
-            val pending = candidates.firstOrNull() ?: return null
-            return pending.deliverAt + if (store.get(KEY_CAPTURE_NOW) == "1") 0L else quiet
+        val immediate = store.get(KEY_CAPTURE_NOW) == "1"
+        val freshDue = when {
+            prefix.isEmpty() -> candidates.firstOrNull()?.let { it.deliverAt + if (immediate) 0L else quiet }
+            immediate -> now
+            else -> prefix.maxOf { time(it) } + quiet
         }
-        if (store.get(KEY_CAPTURE_NOW) == "1") return now
-        return prefix.maxOf { time(it) } + quiet
+        return listOfNotNull(replayDue, freshDue).minOrNull()
     }
 
     /** The next time the nightly pass is due: tonight's slot, or now if last night's was missed. */
@@ -107,15 +132,18 @@ class MemoryKeeper(
         val now = clock.now()
         val due = captureDueAt(now) ?: return CaptureReport()
         if (!force && now < due) return CaptureReport()
+        revisions.discardInvalid()
         val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
         val fresh = captureCandidates(store, since).deliveredCapturePrefix(now)
         val windowSize = cfg().captureWindowMessages.takeIf { it > 0 } ?: MemoryConfig().captureWindowMessages
-        val prefix = fresh.take(windowSize)
-        if (prefix.isEmpty()) return CaptureReport()
-        val window = prefix.sortedWith(compareBy({ time(it) }, { it.id }))
+        val replay = revisions.pending(now).take(windowSize)
+        val prefix = fresh.take(windowSize - replay.size)
+        val window = (replay + prefix).sortedWith(compareBy({ time(it) }, { it.id }))
+        if (window.isEmpty()) return CaptureReport()
         val more = fresh.size > prefix.size
         val (name, user) = names()
-        val context = capturable(store.recentMessages(400).filter { it.id <= since }, now).takeLast(6)
+        val replayIds = replay.map { it.id }.toSet()
+        val context = capturable(store.recentMessages(400).filter { it.id <= since && it.id !in replayIds }, now).takeLast(6)
         val existing = relatedMemories(window.joinToString(" ") { it.text })
         val tombs = relevantTombstones(window.joinToString(" ") { it.text } + " " + context.joinToString(" ") { it.text })
 
@@ -140,15 +168,19 @@ class MemoryKeeper(
         }
         val system = fill(behaviour().prompt("capture_system"), mapOf("name" to name, "user" to user))
         val r = router.call("capture", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
-        val report = applyCapture(r.text, window, now)
-        store.put(KEY_CAPTURED, prefix.last().id.toString())
-        store.put(KEY_CAPTURE_NOW, if (more) "1" else null)
+        val report = applyCapture(r.text, window, now, protectUserMemories = replay.isNotEmpty())
+        if (prefix.isNotEmpty()) {
+            revisions.rememberWindow(prefix.first().id, prefix.last().id)
+            store.put(KEY_CAPTURED, prefix.last().id.toString())
+            store.put(KEY_CAPTURE_NOW, if (more) "1" else null)
+        }
+        revisions.complete(replay)
         if (embed) runCatching { embedMissing() }.onFailure { it.rethrowIfCancellation() }
         return report
     }
 
     /** Applies the capture model's ops after checking each against the conversation it came from. */
-    fun applyCapture(text: String, window: List<Message>, now: Long): CaptureReport {
+    fun applyCapture(text: String, window: List<Message>, now: Long, protectUserMemories: Boolean = false): CaptureReport {
         val o = checkNotNull(extractJsonObject(text)) { "Couldn't read capture output" }
         val items = o.modelObjects("items") { item ->
             when (item.str("op").lowercase()) {
@@ -160,7 +192,7 @@ class MemoryKeeper(
             }
         }
         val c = cfg()
-        val byId = window.associateBy { it.id }
+        val byId = window.filter { it.deletedAt == null }.associateBy { it.id }
         val tombs = store.tombstones()
         var added = 0; var updated = 0; var strengthened = 0; var dropped = 0
         for (item in items) {
@@ -177,22 +209,28 @@ class MemoryKeeper(
                     val about = item.str("about").trim().take(60)
                     val dupe = store.memories().firstOrNull { it.isDuplicate(kind, txt, c.duplicateOverlap) }
                     if (dupe != null) {
+                        if (protectUserMemories && dupe.source == Memory.SOURCE_YOU) continue
                         store.updateMemory(forgetting.grow(dupe, c.mentionGrowth, now).copy(
                             mentions = dupe.mentions + 1, sourceIds = (dupe.sourceIds + sources).distinct()))
                         strengthened++; continue
                     }
                     val importance = (item.int("importance") ?: 3).coerceIn(1, 10)
-                    store.addMemory(Memory(
+                    val extracted = Memory(
                         kind = kind, about = about, text = txt, importance = importance,
                         strength = forgetting.initialStrength(importance), createdAt = now,
                         eventAt = item.date("event_date"), sourceIds = sources, source = Memory.SOURCE_CHAT,
                         protected = item.bool("protect") || isProtected(txt + " " + about),
-                    ))
-                    added++
+                    )
+                    if (protectUserMemories && revisions.replacePending(extracted, c.duplicateOverlap)) {
+                        updated++
+                    } else {
+                        store.addMemory(extracted)
+                        added++
+                    }
                 }
                 "mention" -> {
                     val m = item.long("id")?.let { store.memory(it) } ?: run { dropped++; null } ?: continue
-                    if (sources.isEmpty()) { dropped++; continue }
+                    if (sources.isEmpty() || (protectUserMemories && m.source == Memory.SOURCE_YOU)) { dropped++; continue }
                     store.updateMemory(forgetting.grow(m, c.mentionGrowth, now).copy(
                         mentions = m.mentions + 1, sourceIds = (m.sourceIds + sources).distinct()))
                     strengthened++
@@ -200,7 +238,9 @@ class MemoryKeeper(
                 "update", "correct" -> {
                     val m = item.long("id")?.let { store.memory(it) } ?: run { dropped++; null } ?: continue
                     val txt = item.str("text").trim().take(280)
-                    if (txt.isBlank() || !fromUser || (m.source == Memory.SOURCE_YOU && op == "update")) { dropped++; continue }
+                    if (txt.isBlank() || !fromUser || (m.source == Memory.SOURCE_YOU && (protectUserMemories || op == "update"))) {
+                        dropped++; continue
+                    }
                     if (Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) { dropped++; continue }
                     val growth = if (op == "correct") c.correctionGrowth else c.mentionGrowth
                     val importance = item.int("importance")?.coerceIn(1, 10)
@@ -285,7 +325,7 @@ class MemoryKeeper(
             }
         }
         val cap = step("capture", CaptureReport()) { captureLocked(force = true, embed = false) }
-        val sums = step("summaries", 0) { summarise() }
+        val sums = step("summaries", 0) { summariseLocked() }
         val rew = step("rewrites", 0) { rewriteFlagged() }
         val cur = step("curation", 0) { curate() }
         step("past plans", Unit) { pastPlans() }
@@ -305,51 +345,71 @@ class MemoryKeeper(
     }
 
     /** Daily summaries for finished days, then weekly and monthly ones as weeks and months finish. */
-    suspend fun summarise(): Int {
+    suspend fun summarise(): Int = mutex.withLock { summariseLocked() }
+
+    private suspend fun summariseLocked(): Int {
         val now = clock.now()
         val zone = clock.zone()
         val today = clock.zoned(now).toLocalDate()
         val existing = store.summaries()
         fun has(period: String, start: Long) = existing.any { it.period == period && it.start == start }
         fun ms(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
-        var made = 0
 
-        for (back in 7 downTo 1) {
-            val day = today.minusDays(back.toLong())
-            val start = ms(day); val end = ms(day.plusDays(1))
-            if (has("day", start)) continue
-            val msgs = capturable(store.messagesBetween(start, end), now)
-            if (msgs.size < 2) continue
-            val (name, user) = names()
-            val text = summaryCall("day", day.format(DAY), lines(msgs, name, user, ids = false))
-            if (text.isNotBlank()) { store.addSummary(Summary(period = "day", start = start, end = end, text = text, createdAt = now)); made++ }
+        fun ranges(period: String, dates: List<LocalDate>, endDate: (LocalDate) -> LocalDate): List<Pair<Long, Long>> {
+            val prefix = summaryRebuildPrefix(period)
+            val rebuilds = store.kvKeys(prefix).mapNotNull { key ->
+                val start = key.removePrefix(prefix).toLongOrNull() ?: return@mapNotNull null
+                val end = store.get(key)?.toLongOrNull() ?: return@mapNotNull null
+                (start to end).takeIf { start < end && end <= now }
+            }
+            return (rebuilds + dates.map { ms(it) to ms(endDate(it)) }).distinctBy { it.first }.sortedBy { it.first }
+        }
+
+        var made = 0
+        suspend fun build(period: String, start: Long, end: Long, label: String, material: () -> String?) {
+            if (!has(period, start)) {
+                val input = material()
+                if (input != null) {
+                    val text = summaryCall(period, label, input)
+                    store.addSummary(Summary(period = period, start = start, end = end, text = text, createdAt = now))
+                    made++
+                }
+            }
+            val key = summaryRebuildKey(period, start)
+            if (store.get(key) != null) store.put(key, null)
+        }
+
+        val days = ranges("day", (7 downTo 1).map { today.minusDays(it.toLong()) }) { it.plusDays(1) }
+        for ((start, end) in days) {
+            build("day", start, end, dayLabel(start)) {
+                val msgs = capturable(store.messagesBetween(start, end), now)
+                if (msgs.size < 2) null else {
+                    val (name, user) = names()
+                    lines(msgs, name, user, ids = false)
+                }
+            }
         }
 
         val thisWeek = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        for (back in 4 downTo 1) {
-            val wk = thisWeek.minusWeeks(back.toLong())
-            val start = ms(wk); val end = ms(wk.plusWeeks(1))
-            if (has("week", start)) continue
-            val days = store.summaries().filter { it.period == "day" && it.start >= start && it.start < end && !it.needsRewrite }.sortedBy { it.start }
-            if (days.isEmpty()) continue
-            val text = summaryCall("week", "the week of ${wk.format(DAY)}", days.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" })
-            if (text.isNotBlank()) { store.addSummary(Summary(period = "week", start = start, end = end, text = text, createdAt = now)); made++ }
+        val weeks = ranges("week", (4 downTo 1).map { thisWeek.minusWeeks(it.toLong()) }) { it.plusWeeks(1) }
+        for ((start, end) in weeks) {
+            build("week", start, end, "the week of ${dayLabel(start)}") {
+                store.summaries().filter { it.period == "day" && it.start in start until end && !it.needsRewrite }
+                    .sortedBy { it.start }.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" }.ifBlank { null }
+            }
         }
 
         val thisMonth = today.withDayOfMonth(1)
-        for (back in 3 downTo 1) {
-            val mo = thisMonth.minusMonths(back.toLong())
-            val start = ms(mo); val end = ms(mo.plusMonths(1))
-            if (has("month", start)) continue
-            // A week belongs to the month its Thursday falls in.
-            val parts = store.summaries().filter {
-                it.period == "week" && !it.needsRewrite &&
-                    ms(clock.zoned(it.start).toLocalDate().plusDays(3)) in start until end
-            }.sortedBy { it.start }
-                .ifEmpty { store.summaries().filter { it.period == "day" && it.start >= start && it.start < end && !it.needsRewrite }.sortedBy { it.start } }
-            if (parts.isEmpty()) continue
-            val text = summaryCall("month", mo.format(MONTH), parts.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" })
-            if (text.isNotBlank()) { store.addSummary(Summary(period = "month", start = start, end = end, text = text, createdAt = now)); made++ }
+        val months = ranges("month", (3 downTo 1).map { thisMonth.minusMonths(it.toLong()) }) { it.plusMonths(1) }
+        for ((start, end) in months) {
+            build("month", start, end, clock.zoned(start).format(MONTH)) {
+                val summaries = store.summaries().filter { !it.needsRewrite }
+                // A week belongs to the month its Thursday falls in.
+                val parts = summaries.filter {
+                    it.period == "week" && ms(clock.zoned(it.start).toLocalDate().plusDays(3)) in start until end
+                }.ifEmpty { summaries.filter { it.period == "day" && it.start in start until end } }
+                parts.sortedBy { it.start }.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" }.ifBlank { null }
+            }
         }
         return made
     }
@@ -651,8 +711,8 @@ internal fun Memory.isDuplicate(kind: String, text: String, threshold: Double): 
     this.kind == kind && Words.tokens(this.text).toSet().intersect(Words.tokens(text).toSet()).size > 1 &&
         Words.overlap(this.text, text) >= threshold
 
-private fun Message.isCaptureCandidate() =
-    role != Role.SYSTEM && kind != Message.KIND_NOTICE && kind != Message.KIND_CRISIS
+internal fun Message.isCaptureCandidate() =
+    deletedAt == null && role != Role.SYSTEM && kind != Message.KIND_NOTICE && kind != Message.KIND_CRISIS
 
 internal fun captureCandidates(store: Store, since: Long): List<Message> =
     store.messagesAfter(since).filter { it.isCaptureCandidate() }.sortedBy { it.id }

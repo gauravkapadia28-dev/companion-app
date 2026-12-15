@@ -118,6 +118,7 @@ class CompanionEngine(
     /** Looks at a link you sent, straight from the phone (no model, no search). Set by the app. */
     var linkPreview: suspend (String) -> LinkPreview? = { null }
     private val mutex = Mutex()
+    private val editFeedback = EditStyleFeedback(store)
 
     init {
         memory.shown = { shownText(it) }
@@ -186,6 +187,41 @@ class CompanionEngine(
         receive(Message(role = Role.USER, text = text.trim(), createdAt = clock.now())) { id ->
             if (replyTo != null) reactions.setReplyTo(id, replyTo)
         }
+
+    fun canChangeMessage(m: Message): Boolean =
+        m.canEditOrDelete && m.visibleAt(clock.now()) && (m.role != Role.USER || !guardrails.crisisByRule(m.text))
+
+    suspend fun editMessage(id: Long, text: String): Boolean = changeMessage(id, text)
+
+    suspend fun deleteMessage(id: Long): Boolean = changeMessage(id, null)
+
+    private suspend fun changeMessage(id: Long, replacement: String?): Boolean = mutex.withLock {
+        memory.withMessageRevision {
+            val current = store.message(id)?.takeIf(::canChangeMessage) ?: return@withMessageRevision false
+            val now = clock.now()
+            val before = if (replacement == null) store.deleteMessage(id, now)
+                else store.editMessage(id, replacement, now)
+            if (before == null) return@withMessageRevision false
+            store.put(KEY_LINK_DESC + id, null)
+            if (replacement == null) reactions.deleteFor(listOf(id))
+            editFeedback.record(before, replacement, storedSettings().editsTeachStyle)
+            loops.messageChanged(id, replacement == null, now)
+            memory.messageChanged(before, replacement == null)
+            // These are snapshots of past inferences. Without rerunning those exchanges, they
+            // can't be corrected. Later exchanges could also have used derived memories and loops.
+            val cutoff = minOf(current.createdAt, current.exchangeId ?: current.createdAt)
+            for (key in store.kvKeys("exchange.decision.")) {
+                val exchange = key.substringAfterLast('.').toLongOrNull() ?: continue
+                if (exchange >= cutoff && decisionFor(exchange)?.crisis != true) store.put(key, null)
+            }
+            for (key in store.kvKeys("recall.")) {
+                val exchange = key.substringAfterLast('.').toLongOrNull() ?: continue
+                if (exchange >= cutoff) store.put(key, null)
+            }
+            store.put(KEY_STANCES, null)
+            true
+        }
+    }
 
     /** Reacts to one of its messages as you, or takes the reaction back when [emoji] is null or blank. */
     fun reactAsUser(messageId: Long, emoji: String?) {
@@ -282,8 +318,10 @@ class CompanionEngine(
         val loopLines = openLoops.mapIndexed { i, l ->
             "L${i + 1}: ${l.owner} | ${l.what} | ${l.dueText.ifBlank { "no date" }}"
         }.joinToString("\n")
-        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines)
-        val crisis = read.crisis || incoming.any { guardrails.crisisByRule(it.text) }
+        val ruleCrisis = incoming.any { it.kind == Message.KIND_CRISIS || guardrails.crisisByRule(it.text) }
+        val rereads = if (ruleCrisis) emptyList() else loops.needingReread().take(4)
+        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads)
+        val crisis = read.crisis || ruleCrisis
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
 
         if (crisis) {
@@ -635,7 +673,14 @@ class CompanionEngine(
 
     // ---- model calls ----
 
-    private suspend fun readMessage(card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>, at: Long, loopLines: String = ""): ReadResult {
+    private suspend fun readMessage(
+        card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>, at: Long,
+        loopLines: String, rereads: List<OpenLoop>,
+    ): ReadResult {
+        val revisedSources = rereads.mapIndexedNotNull { index, loop ->
+            val sources = loop.sourceIds.mapNotNull { store.message(it) }.filter { it.isCaptureCandidate() && it.visibleAt(at) }
+            if (sources.isEmpty()) null else "R${index + 1}" to (loop to sources)
+        }.toMap()
         val system = fill(behaviour().prompt("read_system"), mapOf("name" to name(card), "user" to userName(card)))
         val user = buildString {
             appendLine("Time: ${formatTime(at)}. ${name(card)} is ${state.availability.line}.")
@@ -650,10 +695,32 @@ class CompanionEngine(
                 appendLine("THINGS STILL OPEN")
                 appendLine(loopLines)
             }
+            if (revisedSources.isNotEmpty()) {
+                appendLine()
+                appendLine("Separately, re-read these earlier messages as revised. This is not new chat.")
+                appendLine("Return revised_loops as an array with one object per R ref: " +
+                    "{\"loop\":\"R1\",\"what\":\"…\",\"kind\":\"event\",\"when\":\"…\",\"importance\":3}. " +
+                    "Use an empty what if the revised messages no longer support an open loop.")
+                revisedSources.forEach { (ref, entry) ->
+                    appendLine("$ref:")
+                    appendLine(transcript(card, entry.second))
+                }
+            }
         }
         return try {
             val r = router.call("read", listOf(ChatMessage("system", system), ChatMessage("user", user)))
-            parseRead(r.text)
+            val read = parseRead(r.text)
+            if (!read.crisis && revisedSources.isNotEmpty()) {
+                val items = extractJsonObject(r.text)?.get("revised_loops") as? JsonArray
+                for (item in items.orEmpty().filterIsInstance<JsonObject>()) {
+                    val ref = (item["loop"] as? JsonPrimitive)?.content ?: continue
+                    val loop = revisedSources[ref]?.first ?: continue
+                    val what = (item["what"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+                    val revised = if (what.isBlank()) null else parseNewLoops(JsonArray(listOf(item))).singleOrNull() ?: continue
+                    loops.finishReread(loop, revised, at)
+                }
+            }
+            read
         } catch (e: CapReachedException) {
             throw e
         } catch (e: Exception) {
@@ -911,27 +978,31 @@ class CompanionEngine(
 
     private fun pickSamples(c: CharacterCard, situation: String): String {
         val lines = c.samples.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (lines.isEmpty()) return "(none yet)"
         val tagged = lines.map { l ->
             val m = Regex("""^\[([^\]]+)]\s*(.*)$""").find(l)
             if (m != null) m.groupValues[1].lowercase() to m.groupValues[2] else "" to l
         }
         val matching = tagged.filter { it.first.isNotEmpty() && situation.lowercase() in it.first }.shuffled(rnd)
         val rest = tagged.filter { it !in matching }.shuffled(rnd)
-        return (matching + rest).take(5).joinToString("\n") { it.second }
+        val samples = (matching + rest).take(5).joinToString("\n") { it.second }
+        val feedback = editFeedback.examples(storedSettings().editsTeachStyle, clock.now())
+        return listOf(samples, feedback).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "(none yet)" }
     }
 
     fun transcript(card: CharacterCard, msgs: List<Message>, numbered: Boolean = false): String {
         var lastAt = 0L
-        val visibleAt = msgs.maxOfOrNull { maxOf(it.deliverAt, it.createdAt) } ?: clock.now()
-        return msgs.filter { it.role != Role.SYSTEM }.mapIndexed { i, m ->
+        val persisted = msgs.mapNotNull { it.id.takeIf { id -> id != 0L } }.distinct()
+            .mapNotNull(store::message).associateBy { it.id }
+        val current = msgs.map { persisted[it.id] ?: it }.filter { it.deletedAt == null }
+        val visibleAt = current.maxOfOrNull { maxOf(it.deliverAt, it.createdAt) } ?: clock.now()
+        return current.filter { it.role != Role.SYSTEM }.mapIndexed { i, m ->
             val prefix = if (numbered) "#${i + 1} " else ""
             val who = if (m.role == Role.USER) userName(card) else name(card)
             val at = if (m.role == Role.USER) m.createdAt else m.deliverAt
             val stamp = if (at - lastAt > 30 * 60_000L) "[${formatTime(at)}] " else ""
             lastAt = at
             val replyNote = reactions.replyTo(m.id)?.let { targetId ->
-                msgs.firstOrNull { it.id == targetId }?.let { target ->
+                current.firstOrNull { it.id == targetId }?.let { target ->
                     "(replying to \"${shownText(target).take(60)}\") "
                 }
             } ?: ""
