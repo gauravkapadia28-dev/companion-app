@@ -21,6 +21,11 @@ MODELS = {  # roles in the cost ladder
     "L1": "deepseek/deepseek-v4.1-flash-1017",
     "L0b": "z-ai/glm-5.3-flash",                  # panel members from other families, same price ceiling
     "P3": "mistralai/mistral-small-2603",
+    # Round 2 roles (15 Dec 2026)
+    "FLASH": "deepseek/deepseek-v4.1-flash-1214",  # builder, small issues; writes code for medium ones
+    "PRO": "deepseek/deepseek-v4-pro-0813",        # plans, reviews and judges
+    "GLM": "z-ai/glm-5.3-flash",                   # reviewer A
+    "HAIKU": "anthropic/claude-haiku-5.5",         # reviewer B
 }
 
 # Cheap levels are held to about V4.1 Flash's quality at about its off-peak price on DeepSeek's own API
@@ -28,6 +33,11 @@ MODELS = {  # roles in the cost ladder
 # serving a 4-bit quantisation, are not used.
 MAX_PRICE = {"prompt": 0.15, "completion": 0.60}
 QUANTIZATIONS = ["fp8", "fp16", "bf16", "fp32", "unknown"]
+# Models whose own list price is above the cheap ceiling get their own (zero-retention, not 4-bit) ceiling.
+MODEL_MAX_PRICE = {
+    "deepseek/deepseek-v4-pro-0813": {"prompt": 1.40, "completion": 4.00},
+    "anthropic/claude-haiku-5.5": {"prompt": 0.10, "completion": 0.50},
+}
 
 REASONING_ONLY = {"z-ai/glm-5.3-flash"}  # endpoint refuses reasoning off
 
@@ -100,14 +110,14 @@ def call(model: str, system: str, user: str, max_tokens: int = 3000, reasoning=N
         "max_tokens": min(max_tokens, MAX_OUT_TOKENS),
         "temperature": temperature,
         "provider": {"zdr": True, "data_collection": "deny", "allow_fallbacks": True,
-                     "max_price": MAX_PRICE, "quantizations": QUANTIZATIONS},
+                     "max_price": MODEL_MAX_PRICE.get(model, MAX_PRICE), "quantizations": QUANTIZATIONS},
         "usage": {"include": True},
     }
     if model in REASONING_ONLY:
         body["reasoning"] = {"effort": "low"}
         body["max_tokens"] = min(body["max_tokens"] + 4000, MAX_OUT_TOKENS)
     else:
-        body["reasoning"] = {"enabled": bool(reasoning)}
+        body["reasoning"] = {"effort": reasoning} if isinstance(reasoning, str) else {"enabled": bool(reasoning)}
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     data = json.dumps(body).encode()

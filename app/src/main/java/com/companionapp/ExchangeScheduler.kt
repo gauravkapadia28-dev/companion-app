@@ -31,10 +31,12 @@ class ExchangeScheduler(private val app: CompanionApp) {
             .build()
         WorkManager.getInstance(app).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
 
+        // Only the waiting job is replaced. Once the wait ends, the exchange runs in its own job that a later
+        // schedule() never cancels; the Mutex in the engine keeps two exchanges from overlapping.
         inApp?.cancel()
         inApp = app.scope.launch {
             delay(delayMs)
-            runAndDeliver(app)
+            app.scope.launch { runAndDeliver(app) }
         }
     }
 
