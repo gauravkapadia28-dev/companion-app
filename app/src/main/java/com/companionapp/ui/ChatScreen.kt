@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
 import com.companionapp.Notifier
 import com.companionapp.core.Availability
+import com.companionapp.core.DecisionText
 import com.companionapp.core.Message
 import com.companionapp.core.Role
 import kotlinx.coroutines.delay
@@ -238,6 +239,9 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 
     marking?.let { m ->
         val remembered = remember(m.id) { m.exchangeId?.let { app.engine.recalledFor(it) } ?: emptyList() }
+        val decided = remember(m.id) {
+            m.exchangeId?.let { app.engine.decisionFor(it) }?.let { DecisionText.lines(it) }.orEmpty()
+        }
         val why = remember(m.id) { if (m.kind == Message.KIND_OPENING) app.engine.outreach.whyFor(m.exchangeId) else null }
         AlertDialog(
             onDismissRequest = { marking = null },
@@ -254,6 +258,10 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                         modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                     if (remembered.isEmpty()) Text("Nothing from memory this time.", style = MaterialTheme.typography.bodySmall)
                     remembered.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
+                    Text("What it decided", style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                    if (decided.isEmpty()) Text("Nothing recorded for this one.", style = MaterialTheme.typography.bodySmall)
+                    decided.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
                 }
             },
             confirmButton = {
