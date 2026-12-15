@@ -32,13 +32,17 @@ import com.companionapp.core.Festival
 import com.companionapp.core.LifeEngine
 import com.companionapp.core.LocationPeriod
 import com.companionapp.core.MonthClimate
+import com.companionapp.core.OpenLoop
 import com.companionapp.core.Routine
 import com.companionapp.core.RoutineBlock
 import com.companionapp.core.Storyline
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -90,7 +94,7 @@ fun LifeScreen(app: CompanionApp, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Life", onBack = onBack)
         Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState())) {
-            listOf("Today", "Routine", "People", "Going on", "Places", "Diary", "Calendar").forEachIndexed { i, label ->
+            listOf("Today", "Routine", "People", "Going on", "Loops", "Places", "Diary", "Calendar").forEachIndexed { i, label ->
                 FilterChip(selected = tab == i, onClick = { tab = i; busy = null }, label = { Text(label) },
                     modifier = Modifier.padding(end = 8.dp))
             }
@@ -102,8 +106,9 @@ fun LifeScreen(app: CompanionApp, onBack: () -> Unit) {
                 1 -> RoutineTab(app, version) { runBusy("Drafting from the card…") { if (life.draftLife()) "Drafted. Check it over and fix anything that's off." else "Couldn't draft a routine this time." } }
                 2 -> PeopleTab(app, version)
                 3 -> StoriesTab(app, version)
-                4 -> PlacesTab(app, version)
-                5 -> DiaryTab(app, version)
+                4 -> LoopsTab(app, version)
+                5 -> PlacesTab(app, version)
+                6 -> DiaryTab(app, version)
                 else -> CalendarTab(app, version) { l, b -> runBusy(l, b) }
             }
         }
@@ -290,6 +295,99 @@ private fun StoriesTab(app: CompanionApp, version: Long) {
                 val steps = if (v[3].isNotBlank()) s.steps + com.companionapp.core.StoryStep(today, s.stage, v[3]) else s.steps
                 life.records.saveStory(s.copy(id = s.id.ifBlank { life.records.newId("s") }, title = v[0], who = v[1].ifBlank { "self" },
                     kind = v[2].ifBlank { "other" }, steps = steps))
+                editing = null
+            }
+        }
+    }
+}
+
+private val loopKinds = listOf("event", "decision", "waiting_on", "worry", "plan_together", "promise")
+private val loopTimeFmt = DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.getDefault())
+private fun fmtLoopTime(at: Long): String = loopTimeFmt.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
+
+@Composable
+private fun LoopsTab(app: CompanionApp, version: Long) {
+    val loops = app.engine.loops
+    val all = remember(version) { loops.all() }
+    var editing by remember { mutableStateOf<OpenLoop?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var showClosedYours by remember { mutableStateOf(false) }
+    var showClosedTheirs by remember { mutableStateOf(false) }
+
+    Note("Unfinished things in your life and in theirs. It checks in when one falls due, once or twice, and lets go if nothing comes of it. Muted ones are never asked about.")
+    OutlinedButton(onClick = { adding = true }) { Text("Add one") }
+
+    @Composable
+    fun section(title: String, owner: String, expanded: Boolean, onToggle: () -> Unit) {
+        val mine = all.filter { it.owner == owner }
+        val active = mine.filter { it.state == "open" || it.state == "muted" }
+            .sortedWith(compareBy<OpenLoop> { it.dueAt == null }.thenBy { it.dueAt ?: Long.MAX_VALUE })
+        val closed = mine.filter { it.state == "done" || it.state == "cancelled" || it.state == "lapsed" }
+            .sortedByDescending { it.closedAt ?: it.updatedAt }
+        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        if (active.isEmpty()) Note("Nothing open.")
+        active.forEach { l ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = l }) {
+                Column(Modifier.padding(10.dp)) {
+                    Text(l.what)
+                    Note(listOfNotNull(
+                        l.dueText.ifBlank { "no date" },
+                        l.kind,
+                        if (l.state == "muted") "(muted)" else null,
+                    ).joinToString(" · "))
+                    l.followUps.firstOrNull { !it.done }?.let { Note("Next check-in ${fmtLoopTime(it.at)}") }
+                    Row {
+                        TextButton(onClick = { loops.update(l.id, "done", null, null, app.clock.now()) }) { Text("Done") }
+                        TextButton(onClick = { loops.update(l.id, "cancelled", null, null, app.clock.now()) }) { Text("Called off") }
+                        TextButton(onClick = { loops.update(l.id, if (l.state == "muted") "open" else "muted", null, null, app.clock.now()) }) {
+                            Text(if (l.state == "muted") "Unmute" else "Mute")
+                        }
+                    }
+                }
+            }
+        }
+        if (closed.isNotEmpty()) {
+            TextButton(onClick = onToggle) { Text(if (expanded) "Hide closed (${closed.size})" else "Show closed (${closed.size})") }
+            if (expanded) closed.forEach { l ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(l.what)
+                        Note(listOfNotNull(l.state, l.outcome.ifBlank { null }, l.dueText.ifBlank { null }).joinToString(" · "))
+                        TextButton(onClick = { loops.delete(l.id) }) { Text("Delete") }
+                    }
+                }
+            }
+        }
+    }
+
+    section("Yours", "user", showClosedYours) { showClosedYours = !showClosedYours }
+    section("Theirs", "companion", showClosedTheirs) { showClosedTheirs = !showClosedTheirs }
+
+    if (adding) {
+        FormDialog("New loop", listOf(
+            F("What", ""), F("When (as you'd say it)", ""), F("Whose (you or them)", "you"),
+            F("Kind", "event", hint = loopKinds.joinToString(", ")), F("Importance 1-5", "3"),
+        ), onDismiss = { adding = false }) { v ->
+            if (v[0].isNotBlank()) {
+                val owner = if (v[2].trim().lowercase().startsWith("t")) "companion" else "user"
+                val kind = v[3].trim().lowercase().takeIf { it in loopKinds } ?: "event"
+                val importance = v[4].trim().toIntOrNull()?.coerceIn(1, 5) ?: 3
+                loops.add(owner, v[0], kind, v[1], importance, emptyList(), app.clock.now())
+                adding = false
+            }
+        }
+    }
+
+    editing?.let { l ->
+        FormDialog("Edit loop", listOf(
+            F("What", l.what), F("When", l.dueText), F("Outcome", l.outcome, 2),
+        ), onDismiss = { editing = null }, onDelete = { loops.delete(l.id); editing = null }) { v ->
+            val now = app.clock.now()
+            if (v[0].isNotBlank()) {
+                // Each step re-reads the record, so a moved date isn't overwritten by the older copy.
+                if (v[1].trim() != l.dueText.trim()) loops.update(l.id, "moved", v[1], null, now)
+                if (v[0].trim() != l.what) loops.get(l.id)?.let { loops.save(it.copy(what = v[0].trim(), updatedAt = now)) }
+                if (v[2].trim() != l.outcome) loops.update(l.id, null, null, v[2].trim(), now)
                 editing = null
             }
         }

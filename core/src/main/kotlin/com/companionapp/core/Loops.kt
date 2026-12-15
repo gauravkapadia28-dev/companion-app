@@ -1,0 +1,443 @@
+package com.companionapp.core
+
+import kotlinx.serialization.Serializable
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.Month
+import java.time.temporal.TemporalAdjusters
+import kotlin.random.Random
+
+@Serializable
+data class FollowUp(
+    val at: Long,
+    val kind: String, // before | after | check
+    val done: Boolean = false,
+    val how: String = "", // in_reply | opening | ""
+)
+
+@Serializable
+data class OpenLoop(
+    val id: String,
+    val owner: String, // "user" | "companion"
+    val what: String,
+    val kind: String = "event", // event | decision | promise | worry | plan_together | waiting_on
+    val dueAt: Long? = null,
+    val dueText: String = "",
+    val certainty: String = "vague", // fixed | likely | vague
+    val followUps: List<FollowUp> = emptyList(),
+    val state: String = "open", // open | done | cancelled | lapsed | muted
+    val outcome: String = "",
+    val importance: Int = 3, // 1..5
+    val sourceIds: List<Long> = emptyList(),
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+    val closedAt: Long? = null,
+)
+
+@Serializable
+data class LoopsConfig(
+    val enabled: Boolean = true,
+    val maxOpenPerOwner: Int = 12,
+    val checkEveryDays: Double = 4.0,
+    val maxChecks: Int = 2,
+    val lapseAfterDays: Double = 7.0,
+    val vagueCheckDays: List<Double> = listOf(5.0, 10.0),
+    val afterHours: List<Double> = listOf(1.0, 6.0),
+    val beforeHour: Int = 9, // a "before" check-in on the morning of the day
+    val windowHours: Double = 36.0, // how long a follow-up stays offerable after its time
+)
+
+/** Turns a short phrase like "tomorrow 3pm" into a due time and how sure we are of it. */
+object DueParser {
+    private val WEEKDAYS = mapOf(
+        "monday" to DayOfWeek.MONDAY, "mon" to DayOfWeek.MONDAY,
+        "tuesday" to DayOfWeek.TUESDAY, "tue" to DayOfWeek.TUESDAY, "tues" to DayOfWeek.TUESDAY,
+        "wednesday" to DayOfWeek.WEDNESDAY, "wed" to DayOfWeek.WEDNESDAY,
+        "thursday" to DayOfWeek.THURSDAY, "thu" to DayOfWeek.THURSDAY, "thur" to DayOfWeek.THURSDAY, "thurs" to DayOfWeek.THURSDAY,
+        "friday" to DayOfWeek.FRIDAY, "fri" to DayOfWeek.FRIDAY,
+        "saturday" to DayOfWeek.SATURDAY, "sat" to DayOfWeek.SATURDAY,
+        "sunday" to DayOfWeek.SUNDAY, "sun" to DayOfWeek.SUNDAY,
+    )
+
+    private val MONTHS = mapOf(
+        "jan" to Month.JANUARY, "january" to Month.JANUARY,
+        "feb" to Month.FEBRUARY, "february" to Month.FEBRUARY,
+        "mar" to Month.MARCH, "march" to Month.MARCH,
+        "apr" to Month.APRIL, "april" to Month.APRIL,
+        "may" to Month.MAY,
+        "jun" to Month.JUNE, "june" to Month.JUNE,
+        "jul" to Month.JULY, "july" to Month.JULY,
+        "aug" to Month.AUGUST, "august" to Month.AUGUST,
+        "sep" to Month.SEPTEMBER, "sept" to Month.SEPTEMBER, "september" to Month.SEPTEMBER,
+        "oct" to Month.OCTOBER, "october" to Month.OCTOBER,
+        "nov" to Month.NOVEMBER, "november" to Month.NOVEMBER,
+        "dec" to Month.DECEMBER, "december" to Month.DECEMBER,
+    )
+
+    private val ISO = Regex("""\b(\d{4})-(\d{1,2})-(\d{1,2})\b""")
+    private val DAY_MONTH = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\b""")
+    private val MONTH_DAY = Regex("""\b([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b""")
+    private val IN_N = Regex("""\bin\s+(\d+)\s+days?\b""")
+    private val CLOCK = Regex("""\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b""")
+    private val H24 = Regex("""\b(\d{1,2}):(\d{2})\b""")
+    private val AT_HOUR = Regex("""\bat\s+(\d{1,2})\b""")
+
+    fun parse(text: String, now: Long, clock: Clock): Pair<Long?, String> {
+        val t = text.trim().lowercase()
+        if (t.isEmpty()) return null to "vague"
+        val today = LocalDate.from(clock.zoned(now))
+        val time = parseTime(t)
+
+        // ISO date
+        ISO.find(t)?.let { m ->
+            val d = runCatching { LocalDate.of(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt()) }.getOrNull()
+            if (d != null) return clock.at(d, time) to "fixed"
+        }
+
+        // "20 dec" / "20th december"
+        DAY_MONTH.find(t)?.let { m ->
+            val month = MONTHS[m.groupValues[2]]
+            val day = m.groupValues[1].toIntOrNull()
+            if (month != null && day != null) {
+                val d = dateThisOrNextYear(today, month, day)
+                if (d != null) return clock.at(d, time) to "fixed"
+            }
+        }
+
+        // "dec 20"
+        MONTH_DAY.find(t)?.let { m ->
+            val month = MONTHS[m.groupValues[1]]
+            val day = m.groupValues[2].toIntOrNull()
+            if (month != null && day != null) {
+                val d = dateThisOrNextYear(today, month, day)
+                if (d != null) return clock.at(d, time) to "fixed"
+            }
+        }
+
+        // relative days
+        if (t.contains("day after tomorrow")) return clock.at(today.plusDays(2), time) to "fixed"
+        if (t.contains("tomorrow")) return clock.at(today.plusDays(1), time) to "fixed"
+        if (t.contains("tonight")) return clock.at(today, if (time == DEFAULT_TIME) LocalTime.of(20, 0) else time) to "fixed"
+        if (t.contains("today")) return clock.at(today, time) to "fixed"
+
+        // weekdays
+        val weekday = findWeekday(t)
+        if (weekday != null) {
+            val next = t.contains("next ")
+            val base = today.with(TemporalAdjusters.next(weekday))
+            val d = if (next) base.plusDays(7) else base
+            return clock.at(d, time) to "fixed"
+        }
+
+        // fuzzy
+        if (t.contains("this weekend")) {
+            val sat = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            return clock.at(sat, if (time == DEFAULT_TIME) LocalTime.of(12, 0) else time) to "fixed"
+        }
+        if (t.contains("next week")) {
+            return clock.at(today.plusDays(7), if (time == DEFAULT_TIME) LocalTime.of(12, 0) else time) to "likely"
+        }
+        if (t.contains("end of the month") || t.contains("end of month")) {
+            val last = today.with(TemporalAdjusters.lastDayOfMonth())
+            return clock.at(last, if (time == DEFAULT_TIME) LocalTime.of(18, 0) else time) to "likely"
+        }
+        IN_N.find(t)?.let { m ->
+            val n = m.groupValues[1].toIntOrNull() ?: return@let
+            return clock.at(today.plusDays(n.toLong()), if (time == DEFAULT_TIME) LocalTime.of(12, 0) else time) to "likely"
+        }
+        if (Regex("""\bin\s+a\s+week\b""").containsMatchIn(t)) {
+            return clock.at(today.plusDays(7), if (time == DEFAULT_TIME) LocalTime.of(12, 0) else time) to "likely"
+        }
+
+        // only a time given: today
+        if (time != DEFAULT_TIME) return clock.at(today, time) to "likely"
+
+        return null to "vague"
+    }
+
+    private val DEFAULT_TIME = LocalTime.of(12, 0)
+
+    private fun dateThisOrNextYear(today: LocalDate, month: Month, day: Int): LocalDate? {
+        val thisYear = runCatching { LocalDate.of(today.year, month, day) }.getOrNull() ?: return null
+        return if (thisYear.isBefore(today)) {
+            runCatching { LocalDate.of(today.year + 1, month, day) }.getOrNull()
+        } else thisYear
+    }
+
+    private fun findWeekday(t: String): DayOfWeek? {
+        for ((name, dow) in WEEKDAYS) {
+            if (Regex("""\b$name\b""").containsMatchIn(t)) return dow
+        }
+        return null
+    }
+
+    private fun parseTime(t: String): LocalTime {
+        CLOCK.find(t)?.let { m ->
+            val h = m.groupValues[1].toIntOrNull() ?: return@let
+            val min = m.groupValues[2].toIntOrNull() ?: 0
+            val pm = m.groupValues[3] == "pm"
+            val hour = when {
+                pm && h < 12 -> h + 12
+                !pm && h == 12 -> 0
+                else -> h
+            }
+            if (hour in 0..23 && min in 0..59) return LocalTime.of(hour, min)
+        }
+        H24.find(t)?.let { m ->
+            val h = m.groupValues[1].toIntOrNull() ?: return@let
+            val min = m.groupValues[2].toIntOrNull() ?: return@let
+            if (h in 0..23 && min in 0..59) return LocalTime.of(h, min)
+        }
+        AT_HOUR.find(t)?.let { m ->
+            val h = m.groupValues[1].toIntOrNull() ?: return@let
+            val hour = if (h in 3..7) h + 12 else h
+            if (hour in 0..23) return LocalTime.of(hour, 0)
+        }
+        if (t.contains("morning")) return LocalTime.of(9, 0)
+        if (t.contains("afternoon")) return LocalTime.of(15, 0)
+        if (t.contains("evening")) return LocalTime.of(19, 0)
+        if (t.contains("tonight")) return LocalTime.of(20, 0)
+        if (t.contains("night")) return LocalTime.of(21, 0)
+        return DEFAULT_TIME
+    }
+}
+
+class Loops(
+    private val store: Store,
+    private val clock: Clock,
+    private val cfg: () -> LoopsConfig,
+    private val rnd: Random,
+) {
+    private fun decode(json: String): OpenLoop? =
+        runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull()
+
+    fun all(): List<OpenLoop> =
+        store.records(KIND).mapNotNull { decode(it.second) }.sortedBy { it.createdAt }
+
+    fun open(owner: String? = null): List<OpenLoop> =
+        all().filter { it.state == "open" && (owner == null || it.owner == owner) }
+            .sortedWith(compareBy<OpenLoop> { it.dueAt == null }.thenBy { it.dueAt ?: Long.MAX_VALUE }.thenBy { it.createdAt })
+
+    fun get(id: String): OpenLoop? = store.record(KIND, id)?.let { decode(it) }
+
+    fun save(l: OpenLoop) = store.putRecord(KIND, l.id, lenientJson.encodeToString(OpenLoop.serializer(), l))
+
+    fun delete(id: String) = store.putRecord(KIND, id, null)
+
+    fun add(
+        owner: String,
+        what: String,
+        kind: String = "event",
+        dueText: String = "",
+        importance: Int = 3,
+        sourceIds: List<Long> = emptyList(),
+        now: Long = clock.now(),
+    ): OpenLoop {
+        val trimmed = what.trim()
+        val existing = open(owner).firstOrNull { it.what.trim().equals(trimmed, ignoreCase = true) }
+        if (existing != null) return existing
+
+        val (dueAt, certainty) = DueParser.parse(dueText, now, clock)
+        val id = newId()
+        var loop = OpenLoop(
+            id = id,
+            owner = owner,
+            what = trimmed,
+            kind = kind,
+            dueAt = dueAt,
+            dueText = dueText.trim(),
+            certainty = certainty,
+            importance = importance.coerceIn(1, 5),
+            sourceIds = sourceIds,
+            createdAt = now,
+            updatedAt = now,
+        )
+        loop = loop.copy(followUps = schedule(loop, now))
+        save(loop)
+
+        enforceCap(owner, now, keep = id)
+        return loop
+    }
+
+    private fun enforceCap(owner: String, now: Long, keep: String) {
+        val max = cfg().maxOpenPerOwner
+        val open = open(owner)
+        if (open.size <= max) return
+        val excess = open.size - max
+        // The loop just added is never the one let go: the user (or the read) only now raised it.
+        val victims = open.filter { it.id != keep }.sortedWith(compareBy<OpenLoop> { it.importance }.thenBy { it.createdAt }).take(excess)
+        for (v in victims) save(v.copy(state = "lapsed", closedAt = now, updatedAt = now))
+    }
+
+    private fun range(r: List<Double>, default: Double) =
+        if (r.size >= 2) r[0] + rnd.nextDouble() * (r[1] - r[0]) else r.firstOrNull() ?: default
+
+    fun schedule(l: OpenLoop, now: Long): List<FollowUp> {
+        val c = cfg()
+        val due = l.dueAt
+        val out = mutableListOf<FollowUp>()
+
+        if (l.kind == "promise") {
+            out += FollowUp(at = due ?: (now + 2 * DAY_MS), kind = "after")
+            return out
+        }
+
+        if (l.kind == "decision" || l.kind == "waiting_on") {
+            val n = c.maxChecks.coerceAtLeast(0)
+            for (i in 1..n) {
+                out += FollowUp(at = now + (c.checkEveryDays * i * DAY_MS).toLong(), kind = "check")
+            }
+            return out
+        }
+
+        if (l.kind == "worry") {
+            out += FollowUp(at = now + (c.checkEveryDays * DAY_MS).toLong(), kind = "check")
+            return out
+        }
+
+        if (due == null) {
+            val d = range(c.vagueCheckDays, 5.0)
+            out += FollowUp(at = now + (d * DAY_MS).toLong(), kind = "check")
+            return out
+        }
+
+        when (l.kind) {
+            "event", "plan_together" -> {
+                if (l.certainty == "fixed" || l.certainty == "likely") {
+                    if (l.importance >= 3 && due - now > 12 * HOUR_MS) {
+                        val dueDate = LocalDate.from(clock.zoned(due))
+                        val beforeAt = clock.at(dueDate, LocalTime.of(c.beforeHour, 0))
+                        if (beforeAt < due && beforeAt > now) out += FollowUp(at = beforeAt, kind = "before")
+                    }
+                    val h = range(c.afterHours, 1.0)
+                    out += FollowUp(at = due + (h * HOUR_MS).toLong(), kind = "after")
+                } else {
+                    val d = range(c.vagueCheckDays, 5.0)
+                    out += FollowUp(at = now + (d * DAY_MS).toLong(), kind = "check")
+                }
+            }
+            else -> {
+                val h = range(c.afterHours, 1.0)
+                out += FollowUp(at = due + (h * HOUR_MS).toLong(), kind = "after")
+            }
+        }
+        return out
+    }
+
+    fun dueFollowUp(now: Long, topics: List<String>): Pair<OpenLoop, Int>? {
+        val window = (cfg().windowHours * HOUR_MS).toLong()
+        val topicWords = topics.flatMap { words(it) }.toSet()
+        val candidates = mutableListOf<Triple<OpenLoop, Int, Boolean>>()
+        for (l in all()) {
+            if (l.state != "open") continue
+            for ((i, f) in l.followUps.withIndex()) {
+                if (f.done) continue
+                if (now >= f.at && now < f.at + window) {
+                    val match = words(l.what).any { it in topicWords }
+                    candidates += Triple(l, i, match)
+                }
+            }
+        }
+        if (candidates.isEmpty()) return null
+        // Shuffled first so ties break at random; the sort itself is stable and deterministic.
+        val best = candidates.shuffled(rnd).sortedWith(
+            compareByDescending<Triple<OpenLoop, Int, Boolean>> { it.third }
+                .thenByDescending { it.first.importance }
+        ).first()
+        return best.first to best.second
+    }
+
+    private fun words(s: String): List<String> =
+        s.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }
+
+    fun markDone(id: String, index: Int, how: String, now: Long) {
+        val l = get(id) ?: return
+        if (index !in l.followUps.indices) return
+        val updated = l.followUps.toMutableList()
+        updated[index] = updated[index].copy(done = true, how = how)
+        save(l.copy(followUps = updated, updatedAt = now))
+    }
+
+    fun update(id: String, state: String?, newDueText: String?, outcome: String?, now: Long): OpenLoop? {
+        val l = get(id) ?: return null
+        var out = l
+        if (state != null) {
+            when (state) {
+                "done", "cancelled" -> out = out.copy(state = state, closedAt = now, outcome = outcome ?: out.outcome)
+                "muted" -> out = out.copy(state = "muted")
+                "open" -> out = out.copy(state = "open", closedAt = null)
+                "moved" -> {
+                    val text = newDueText ?: out.dueText
+                    val (dueAt, certainty) = DueParser.parse(text, now, clock)
+                    out = out.copy(dueAt = dueAt, dueText = text.trim(), certainty = certainty)
+                    out = out.copy(followUps = schedule(out, now))
+                }
+            }
+        }
+        if (outcome != null && state != "done" && state != "cancelled") out = out.copy(outcome = outcome)
+        out = out.copy(updatedAt = now)
+        save(out)
+        return out
+    }
+
+    fun lapse(now: Long) {
+        val c = cfg()
+        val lapseMs = (c.lapseAfterDays * DAY_MS).toLong()
+        val window = (c.windowHours * HOUR_MS).toLong()
+        for (l in all()) {
+            if (l.state != "open") continue
+            val due = l.dueAt
+            val shouldLapse = if (due != null) {
+                val pastDue = now > due + lapseMs
+                val followUpsSettled = l.followUps.all { it.done || now >= it.at + window }
+                pastDue && followUpsSettled
+            } else {
+                now > l.createdAt + 30 * DAY_MS
+            }
+            if (shouldLapse) save(l.copy(state = "lapsed", closedAt = now, updatedAt = now))
+        }
+    }
+
+    fun deleteForMessages(ids: Collection<Long>) {
+        val idSet = ids.toSet()
+        for (l in all()) {
+            if (l.sourceIds.isNotEmpty() && l.sourceIds.all { it in idSet }) delete(l.id)
+        }
+    }
+
+    fun line(l: OpenLoop, f: FollowUp, now: Long): String {
+        val companion = l.owner == "companion"
+        val what = l.what
+        val due = l.dueText.ifBlank { "soon" }
+        return when (f.kind) {
+            "before" -> if (companion) {
+                "Your $what is today. A short good-luck fits if the moment allows."
+            } else {
+                "Today is their $what ($due). A short good-luck fits if the moment allows."
+            }
+            "after" -> if (companion) {
+                "You haven't told them how your $what went."
+            } else {
+                "Their $what was $due; you haven't heard how it went."
+            }
+            else -> if (companion) {
+                "A while ago you mentioned your $what; you haven't said where it stands."
+            } else {
+                "A while ago they mentioned $what; you don't know where it stands."
+            }
+        }
+    }
+
+    private fun newId(): String {
+        val n = (store.get("loops.next_id")?.toLongOrNull() ?: 1L)
+        store.put("loops.next_id", (n + 1).toString())
+        return "loop$n"
+    }
+
+    companion object {
+        const val KIND = "loop"
+        private const val HOUR_MS = 3_600_000L
+        private const val DAY_MS = 86_400_000L
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "maxOpenPerOwner": 12,
+  "checkEveryDays": 4.0,
+  "maxChecks": 2,
+  "lapseAfterDays": 7.0,
+  "vagueCheckDays": [5.0, 10.0],
+  "afterHours": [1.0, 6.0],
+  "beforeHour": 9,
+  "windowHours": 36.0
+}

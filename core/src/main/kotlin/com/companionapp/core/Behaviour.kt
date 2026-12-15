@@ -125,6 +125,7 @@ class Behaviour(
     val scout: ScoutConfig = ScoutConfig(),
     val evolution: EvolutionConfig = EvolutionConfig(),
     val testing: TestingConfig = TestingConfig(),
+    val loops: LoopsConfig = LoopsConfig(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -156,6 +157,7 @@ class Behaviour(
                 scout = parse("settings/scout.json", ScoutConfig.serializer(), ScoutConfig()),
                 evolution = parse("settings/evolution.json", EvolutionConfig.serializer(), EvolutionConfig()),
                 testing = parse("settings/replay.json", TestingConfig.serializer(), TestingConfig()),
+                loops = parse("settings/loops.json", LoopsConfig.serializer(), LoopsConfig()),
             )
         }
     }

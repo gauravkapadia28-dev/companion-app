@@ -66,7 +66,7 @@ class OutreachTest {
         assertEquals(2, pending.size)
         pending.zipWithNext().forEach { (a, b) -> assertTrue(b.sendAt - a.sendAt >= 90 * 60_000L, "kept apart") }
         pending.forEach { assertFalse(e.outreach.inQuietHours(it.sendAt)) }
-        assertTrue(e.outreach.threads().any { it.topic.contains("interview") }, "the thread tracker kept the interview")
+        assertTrue(e.loops.open().any { it.what.contains("interview") }, "the loop tracker kept the interview")
         // The low-value idea was not planned.
         assertTrue(pending.none { it.topic == "nothing much" })
         // Its voice, not the reply format, for writing.
@@ -164,6 +164,20 @@ class OutreachTest {
         val idea = OutreachIdea("followup", "how the bank interview went", "again", 8, 0.9, "18:00", "22:00")
         assertTrue(e.outreach.choose(listOf(idea), at(13, 0), monday, 2).isEmpty(), "not again without being a lighter second try")
         assertEquals(1, e.outreach.choose(listOf(idea.copy(again = true)), at(13, 0), monday, 2).size)
+    }
+
+    @Test fun migrationTurnsThreadsIntoLoops() {
+        val (e, _) = engine(FakeClient(replies()), at(7, 0))
+        e.outreach.saveThread(ChatThread(id = "t1", topic = "G's interview at the bank", about = "you",
+            openedOn = "2026-12-14", followUpOn = "2026-12-14", open = true))
+        e.outreach.saveThread(ChatThread(id = "t2", topic = "old closed thing", about = "you",
+            openedOn = "2026-11-01", open = false))
+        e.outreach.migrateThreads(at(7, 0))
+        assertTrue(e.loops.open().any { it.what.contains("interview") }, "the open thread became a loop")
+        assertTrue(e.outreach.threads().isEmpty(), "no thread records are left")
+        val before = e.loops.all().size
+        e.outreach.migrateThreads(at(7, 0))
+        assertEquals(before, e.loops.all().size, "running it twice does not duplicate")
     }
 
     @Test fun ideasParseWithDefaults() {

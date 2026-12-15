@@ -76,32 +76,32 @@ class UpdateServerTest {
 
     @Test fun takesASignedReleaseAndRefusesTampering() = runTest {
         val pub = keyPair("k1")
-        publish(13)
+        publish(14)
         serve()
         val sync = sync(source(pub))
-        assertEquals("Switched to behaviour-v13.", sync.check())
-        assertTrue(sync.current().prompt("compose_system").endsWith("(v13)"))
+        assertEquals("Switched to behaviour-v14.", sync.check())
+        assertTrue(sync.current().prompt("compose_system").endsWith("(v14)"))
 
         // A changed manifest no longer matches its signature.
-        publish(14)
+        publish(15)
         val m = File(work, "site/stable/manifest.json")
         m.writeText(m.readText().replace("\"minAppBuild\": 0", "\"minAppBuild\": 1"))
         assertTrue(sync.check().contains("signature didn't check out"))
 
         // A changed bundle no longer matches the manifest's hash.
-        publish(14)
-        val b = File(work, "site/stable/bundles/behaviour-v14.json")
-        b.writeText(b.readText().replace("(v14)", "(v6)"))
+        publish(15)
+        val b = File(work, "site/stable/bundles/behaviour-v15.json")
+        b.writeText(b.readText().replace("(v15)", "(v6)"))
         assertTrue(sync.check().contains("doesn't match its manifest"))
-        assertEquals("13", sync.current().version, "nothing changed after refusals")
+        assertEquals("14", sync.current().version, "nothing changed after refusals")
 
         // Signed with a key the app doesn't carry: refused.
         keyPair("other")
-        publish(14, "other")
+        publish(15, "other")
         assertTrue(sync.check().contains("signature"))
         // Once the app carries both keys (a key change), it's taken.
         val both = sync(source(pub, File(work, "other.pem")))
-        assertEquals("Switched to behaviour-v14.", both.check())
+        assertEquals("Switched to behaviour-v15.", both.check())
     }
 
     @Test fun waitsForANewerAppAndFollowsWithdrawals() = runTest {
