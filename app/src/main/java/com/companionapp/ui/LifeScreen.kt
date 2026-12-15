@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import com.companionapp.core.Routine
 import com.companionapp.core.RoutineBlock
 import com.companionapp.core.ShapingEvent
 import com.companionapp.core.Storyline
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.Instant
@@ -278,6 +280,67 @@ private fun ShapedTab(app: CompanionApp, version: Long) {
     var sentence by remember { mutableStateOf("") }
     var draftBusy by remember { mutableStateOf(false) }
     var draftError by remember { mutableStateOf<String?>(null) }
+    var seedBusy by remember { mutableStateOf(false) }
+    var seedEmpty by remember { mutableStateOf(false) }
+    var seedDrafts by remember { mutableStateOf<List<ShapingEvent>>(emptyList()) }
+
+    fun readStory() {
+        if (seedBusy) return
+        seedBusy = true
+        seedEmpty = false
+        seedDrafts = emptyList()
+        app.scope.launch {
+            try {
+                seedDrafts = app.engine.shapingAssist.seedFromBiography()
+                seedEmpty = seedDrafts.isEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                seedDrafts = emptyList()
+                seedEmpty = true
+            } finally {
+                seedBusy = false
+            }
+        }
+    }
+
+    fun removeSeedDraft(draft: ShapingEvent) {
+        seedDrafts = seedDrafts.filterNot { it === draft }
+    }
+
+    if (app.engine.character().biography.isNotBlank()) {
+        when {
+            seedBusy -> Note("Reading their story…")
+            !app.engine.shapingAssist.seeded() && events.isEmpty() -> {
+                Note("Their story may already hold the events that shaped them.")
+                Button(onClick = ::readStory) { Text("Find events in their story") }
+            }
+            else -> TextButton(onClick = ::readStory) { Text("Look again in their story") }
+        }
+        if (seedEmpty) Note("Nothing found this time.")
+    }
+    if (seedDrafts.isNotEmpty()) Section("Drafts from their story")
+    seedDrafts.forEach { draft ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            Column(Modifier.padding(10.dp)) {
+                Text(draft.title, style = MaterialTheme.typography.bodyLarge)
+                if (draft.whenText.isNotBlank()) Note(draft.whenText)
+                Text(draft.whatHappened)
+                if (draft.effectNow.isNotBlank()) Note(draft.effectNow)
+                Row {
+                    TextButton(onClick = {
+                        val now = app.clock.now()
+                        app.engine.evolution.saveShapingEvent(draft.copy(
+                            id = app.engine.shaping.newId(), createdAt = now, updatedAt = now,
+                        ))
+                        removeSeedDraft(draft)
+                    }) { Text("Keep") }
+                    TextButton(onClick = { editing = draft }) { Text("Edit") }
+                    TextButton(onClick = { removeSeedDraft(draft) }) { Text("Skip") }
+                }
+            }
+        }
+    }
 
     Note("Things that happened to them before you met, and how each still shows in the way they act. The 'how it shows now' line is always part of who they are; the full story only comes up when a conversation touches it, and they decide whether to tell it.")
     Row {
@@ -388,6 +451,7 @@ private fun ShapedTab(app: CompanionApp, version: Long) {
                             people = splitList(people), processed = p, processedNotes = processedNotes.trim(),
                             effectNow = effectNow.trim(), triggers = splitList(triggers), showsUp = s,
                         ))
+                        removeSeedDraft(ev)
                         editing = null
                     }
                 }) { Text("Save") }

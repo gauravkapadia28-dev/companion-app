@@ -134,7 +134,7 @@ object DataWiper {
     val LIFE_KINDS = listOf(LifeRecords.K_ROUTINE, LifeRecords.K_PLAN, LifeRecords.K_EVENTS, LifeRecords.K_ILLNESS, LifeRecords.K_CAST,
         LifeRecords.K_STORY, LifeRecords.K_PLACE, LifeRecords.K_DIARY, LifeRecords.K_CLIMATE, LifeRecords.K_WEATHER,
         LifeRecords.K_FESTIVALS, LifeRecords.K_STATE, Evolution.K_SHARED, Evolution.K_PROPOSAL, Evolution.K_CHANGE, Evolution.K_DRAFT,
-        Scout.K_FIND, Outreach.K_THREAD, Outreach.K_OPENING)
+        Scout.K_FIND, Outreach.K_THREAD, Outreach.K_OPENING, ShapingEvents.KIND)
 
     fun wipe(store: Store, part: String) {
         when (part) {
@@ -144,7 +144,7 @@ object DataWiper {
             }
             MEMORY -> { store.wipe("memory"); store.deleteKvPrefix("memory.") }
             LIFE -> {
-                listOf("life.", "evolution.", "scout.", "outreach.").forEach { store.deleteKvPrefix(it) }
+                listOf("life.", "evolution.", "scout.", "outreach.", "shaping.").forEach { store.deleteKvPrefix(it) }
                 store.put(Loops.KEY_STORIES, null)
                 // Story loops carry life text too; keep loops from chat.
                 store.records(Loops.KIND).forEach { (key, json) ->
