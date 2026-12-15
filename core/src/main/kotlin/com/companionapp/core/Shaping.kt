@@ -49,11 +49,7 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
 
     fun delete(id: String) = store.putRecord(KIND, id, null)
 
-    fun newId(): String {
-        val n = (store.get("shaping.next_id")?.toLongOrNull() ?: 1L)
-        store.put("shaping.next_id", (n + 1).toString())
-        return "se$n"
-    }
+    fun newId(): String = "se${store.nextId("shaping.next_id")}"
 
     /** What shaped it, as it shows now: one line per event, no story and no title. */
     fun effectLines(): List<String> =

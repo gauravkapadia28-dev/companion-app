@@ -560,10 +560,14 @@ class Loops(
         enforceCap(updated.owner, now, keep = updated.id)
     }
 
+    @Synchronized
     fun deleteForMessages(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
         val idSet = ids.toSet()
-        for (l in all()) {
-            if (l.sourceIds.isNotEmpty() && l.sourceIds.all { it in idSet }) delete(l.id)
+        store.transaction {
+            for (l in all()) {
+                if (l.sourceIds.isNotEmpty() && l.sourceIds.all { it in idSet }) delete(l.id)
+            }
         }
     }
 
@@ -594,11 +598,7 @@ class Loops(
         }
     }
 
-    private fun newId(): String {
-        val n = (store.get("loops.next_id")?.toLongOrNull() ?: 1L)
-        store.put("loops.next_id", (n + 1).toString())
-        return "loop$n"
-    }
+    private fun newId(): String = "loop${store.nextId("loops.next_id")}"
 
     companion object {
         const val KIND = "loop"

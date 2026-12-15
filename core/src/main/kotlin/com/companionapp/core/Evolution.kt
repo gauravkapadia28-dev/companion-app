@@ -523,17 +523,18 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     fun applyProposal(id: String): ChangeSet? {
-        val p = proposals().firstOrNull { it.id == id } ?: return null
-        val tx = Tx("Change: ${p.title}", "evolution")
-        if (p.edits.isNotEmpty()) tx.editCard(p.edits)
-        p.place?.let { pl -> tx.putPlace(LocationPeriod(life.records.newId("p"), pl.place, pl.start, pl.end, pl.reason)) }
-        if (p.size == "small" && p.story != null) {
-            tx.putStory(Storyline(life.records.newId("s"), p.story, "self", p.category, 0, nextStepOn = today().plusDays(2).toString()))
+        val cs = store.transaction {
+            val p = proposals().firstOrNull { it.id == id } ?: return@transaction null
+            val tx = Tx("Change: ${p.title}", "evolution")
+            if (p.edits.isNotEmpty()) tx.editCard(p.edits)
+            p.place?.let { pl -> tx.putPlace(LocationPeriod(life.records.newId("p"), pl.place, pl.start, pl.end, pl.reason)) }
+            if (p.size == "small" && p.story != null) {
+                tx.putStory(Storyline(life.records.newId("s"), p.story, "self", p.category, 0, nextStepOn = today().plusDays(2).toString()))
+            }
+            tx.line(p.why)
+            tx.commit().also { saveProposal(p.copy(status = "applied", changeId = it.id)) }
         }
-        tx.line(p.why)
-        val cs = tx.commit()
-        saveProposal(p.copy(status = "applied", changeId = cs.id))
-        life.replanFrom(today())
+        if (cs != null) life.replanFrom(today())
         return cs
     }
 
@@ -782,6 +783,12 @@ class Evolution(private val engine: CompanionEngine) {
 
     /** Applies the edit and every chosen resolution together, as one change you can undo. */
     fun applyDraft(draftId: String): ChangeSet? {
+        val cs = store.transaction { applyDraftInTransaction(draftId) }
+        if (cs != null) life.replanFrom(today())
+        return cs
+    }
+
+    private fun applyDraftInTransaction(draftId: String): ChangeSet? {
         val d = draft(draftId)?.takeIf { it.status == "open" } ?: return null
         val edits = d.keptEdits()
         if (edits.isEmpty()) {
@@ -830,7 +837,6 @@ class Evolution(private val engine: CompanionEngine) {
         }
         val cs = tx.commit()
         saveDraft(d.copy(status = "applied", changeId = cs.id))
-        life.replanFrom(today())
         return cs
     }
 
@@ -876,6 +882,12 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     fun undo(changeId: String): Boolean {
+        val undone = store.transaction { undoInTransaction(changeId) }
+        if (undone) life.replanFrom(today())
+        return undone
+    }
+
+    private fun undoInTransaction(changeId: String): Boolean {
         val cs = all(K_CHANGE, ChangeSet.serializer()).firstOrNull { it.id == changeId && !it.undone } ?: return false
         cs.cardBefore?.let { store.put(CompanionEngine.KEY_CHARACTER, it) }
         cs.records.reversed().forEach { store.putRecord(it.kind, it.key, it.json) }
@@ -888,7 +900,6 @@ class Evolution(private val engine: CompanionEngine) {
         }
         put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
         proposals().filter { it.changeId == cs.id }.forEach { saveProposal(it.copy(status = "undone")) }
-        life.replanFrom(today())
         return true
     }
 
@@ -908,23 +919,27 @@ class Evolution(private val engine: CompanionEngine) {
 
     /** Saves a shaping event as one change you can undo. A blank id gets a new one. */
     fun saveShapingEvent(e: ShapingEvent) {
-        val now = clock.now()
-        val id = e.id.ifBlank { engine.shaping.newId() }
-        val saved = e.copy(
-            id = id,
-            createdAt = if (e.createdAt == 0L) now else e.createdAt,
-            updatedAt = now,
-        )
-        val tx = Tx("Studio: what shaped them: ${saved.title}", "studio")
-        tx.putRecord(ShapingEvents.KIND, id, lenientJson.encodeToString(ShapingEvent.serializer(), saved))
-        tx.commit()
+        store.transaction {
+            val now = clock.now()
+            val id = e.id.ifBlank { engine.shaping.newId() }
+            val saved = e.copy(
+                id = id,
+                createdAt = if (e.createdAt == 0L) now else e.createdAt,
+                updatedAt = now,
+            )
+            val tx = Tx("Studio: what shaped them: ${saved.title}", "studio")
+            tx.putRecord(ShapingEvents.KIND, id, lenientJson.encodeToString(ShapingEvent.serializer(), saved))
+            tx.commit()
+        }
     }
 
     fun deleteShapingEvent(id: String) {
-        val title = engine.shaping.get(id)?.title.orEmpty()
-        val tx = Tx("Studio: what shaped them: ${title.ifBlank { "(deleted)" }}", "studio")
-        tx.putRecord(ShapingEvents.KIND, id, null)
-        tx.commit()
+        store.transaction {
+            val title = engine.shaping.get(id)?.title.orEmpty()
+            val tx = Tx("Studio: what shaped them: ${title.ifBlank { "(deleted)" }}", "studio")
+            tx.putRecord(ShapingEvents.KIND, id, null)
+            tx.commit()
+        }
     }
 
     fun recordStudioEdit(before: CharacterCard, after: CharacterCard) {
@@ -941,8 +956,8 @@ class Evolution(private val engine: CompanionEngine) {
         return jb.keys.filter { ja[it].toString() != jb[it].toString() }.map { "$it changed" }
     }
 
-    /** Collects every change, so it is applied together and undone together. */
-    inner class Tx(private val title: String, private val source: String) {
+    /** Applies edits and collects their undo data within the caller's store transaction. */
+    private inner class Tx(private val title: String, private val source: String) {
         private val id = life.records.newId("cs")
         private var cardBefore: String? = null
         private val snaps = mutableListOf<RecordSnap>()

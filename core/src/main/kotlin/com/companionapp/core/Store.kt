@@ -27,6 +27,16 @@ interface Store {
     fun get(key: String): String?
     fun put(key: String, value: String?)
 
+    /** Allocates the current counter value (starting at 1) and advances it atomically. */
+    fun nextId(counterKey: String): Long
+
+    /**
+     * Runs synchronous store work atomically on the calling thread. Nested calls join the outer
+     * transaction; an exception escaping a nested block prevents the outer commit even if caught.
+     * Store wrappers must forward this call to the backing store that performs their writes.
+     */
+    fun <T> transaction(block: () -> T): T
+
     /** Visible messages whose time (sent, or delivered for the companion) falls in [start, end). */
     fun messagesBetween(start: Long, end: Long): List<Message>
 
@@ -62,10 +72,58 @@ class InMemoryStore : Store {
     private val messages = mutableListOf<Message>()
     private val costs = mutableListOf<CostEntry>()
     private val kv = mutableMapOf<String, String>()
-    private var nextId = 1L
+    private var nextMessageId = 1L
+    private var inTransaction = false
+    private var transactionFailed = false
+
+    @Synchronized override fun <T> transaction(block: () -> T): T {
+        if (inTransaction) {
+            return try {
+                block()
+            } catch (failure: Throwable) {
+                transactionFailed = true
+                throw failure
+            }
+        }
+
+        val savedMessages = messages.toList()
+        val savedCosts = costs.toList()
+        val savedKv = kv.toMap()
+        val savedMemories = mems.toList()
+        val savedSummaries = sums.toList()
+        val savedTombstones = tombs.toList()
+        val savedLife = life.mapValues { java.util.TreeMap(it.value) }
+        val savedMessageId = nextMessageId
+        val savedMemId = nextMemId
+        val savedSumId = nextSumId
+        val savedTombId = nextTombId
+
+        inTransaction = true
+        try {
+            val result = block()
+            check(!transactionFailed) { "A nested store transaction failed" }
+            return result
+        } catch (failure: Throwable) {
+            messages.clear(); messages.addAll(savedMessages)
+            costs.clear(); costs.addAll(savedCosts)
+            kv.clear(); kv.putAll(savedKv)
+            mems.clear(); mems.addAll(savedMemories)
+            sums.clear(); sums.addAll(savedSummaries)
+            tombs.clear(); tombs.addAll(savedTombstones)
+            life.clear(); life.putAll(savedLife)
+            nextMessageId = savedMessageId
+            nextMemId = savedMemId
+            nextSumId = savedSumId
+            nextTombId = savedTombId
+            throw failure
+        } finally {
+            inTransaction = false
+            transactionFailed = false
+        }
+    }
 
     @Synchronized override fun addMessage(m: Message): Long {
-        val id = nextId++
+        val id = nextMessageId++
         messages += m.copy(id = id)
         return id
     }
@@ -124,6 +182,13 @@ class InMemoryStore : Store {
     @Synchronized override fun get(key: String) = kv[key]
     @Synchronized override fun put(key: String, value: String?) {
         if (value == null) kv.remove(key) else kv[key] = value
+    }
+
+    @Synchronized override fun nextId(counterKey: String): Long {
+        val id = kv[counterKey]?.toLongOrNull() ?: 1L
+        check(id < Long.MAX_VALUE) { "ID counter exhausted: $counterKey" }
+        kv[counterKey] = (id + 1).toString()
+        return id
     }
 
     @Synchronized override fun messagesBetween(start: Long, end: Long): List<Message> =

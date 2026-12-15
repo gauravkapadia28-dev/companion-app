@@ -250,11 +250,7 @@ class LifeRecords(private val store: Store) {
     private fun <T> put(kind: String, key: String, s: KSerializer<T>, v: T?) =
         store.putRecord(kind, key, v?.let { lenientJson.encodeToString(s, it) })
 
-    fun newId(prefix: String): String {
-        val n = (store.get("life.next_id")?.toLongOrNull() ?: 1L)
-        store.put("life.next_id", (n + 1).toString())
-        return "$prefix$n"
-    }
+    fun newId(prefix: String): String = "$prefix${store.nextId("life.next_id")}"
 
     fun routine(): Routine? = get(K_ROUTINE, "routine", Routine.serializer())
     fun saveRoutine(r: Routine?) = put(K_ROUTINE, "routine", Routine.serializer(), r)

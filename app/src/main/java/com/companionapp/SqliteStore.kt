@@ -32,10 +32,53 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
 
     private val cacheDir = context.cacheDir
     private val _changes = MutableStateFlow(0L)
-    /** Bumps on every write, so screens can re-read. */
+    /** Bumps after a write or a committed batch of writes, so screens can re-read. */
     val changes: StateFlow<Long> = _changes
 
-    private fun changed() { _changes.value = _changes.value + 1 }
+    private class TransactionState(var dirty: Boolean = false, var failed: Boolean = false)
+    private val activeTransaction = ThreadLocal<TransactionState>()
+
+    private fun changed() {
+        val active = activeTransaction.get()
+        if (active != null) {
+            active.dirty = true
+        } else {
+            do {
+                val version = _changes.value
+            } while (!_changes.compareAndSet(version, version + 1))
+        }
+    }
+
+    override fun <T> transaction(block: () -> T): T {
+        val active = activeTransaction.get()
+        if (active != null) {
+            return try {
+                block()
+            } catch (failure: Throwable) {
+                active.failed = true
+                throw failure
+            }
+        }
+
+        val db = writableDatabase
+        val state = TransactionState()
+        db.beginTransaction()
+        val result = try {
+            activeTransaction.set(state)
+            val value = block()
+            check(!state.failed) { "A nested store transaction failed" }
+            db.setTransactionSuccessful()
+            value
+        } finally {
+            try {
+                db.endTransaction()
+            } finally {
+                activeTransaction.remove()
+            }
+        }
+        if (state.dirty) changed()
+        return result
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -261,21 +304,14 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     override fun deleteMessage(id: Long, at: Long): Message? =
         changeMessage(id) { ContentValues().apply { put("deleted_at", at) } }
 
-    private fun changeMessage(id: Long, values: (Message) -> ContentValues?): Message? {
-        val db = writableDatabase
-        db.beginTransaction()
-        val before = try {
-            val current = message(id)?.takeIf { it.canEditOrDelete } ?: return null
-            val update = values(current) ?: return null
-            db.update("messages", update, "id = ?", arrayOf(id.toString()))
-            db.setTransactionSuccessful()
+    private fun changeMessage(id: Long, values: (Message) -> ContentValues?): Message? =
+        transaction {
+            val current = message(id)?.takeIf { it.canEditOrDelete } ?: return@transaction null
+            val update = values(current) ?: return@transaction null
+            writableDatabase.update("messages", update, "id = ?", arrayOf(id.toString()))
+            changed()
             current
-        } finally {
-            db.endTransaction()
         }
-        changed()
-        return before
-    }
 
     override fun recentMessages(limit: Int): List<Message> =
         queryMessages("SELECT * FROM messages WHERE deleted_at IS NULL ORDER BY deliver_at DESC, id DESC LIMIT ?",
@@ -290,15 +326,11 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
 
     override fun markSeen(ids: List<Long>, at: Long) {
         if (ids.isEmpty()) return
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
+        transaction {
+            val db = writableDatabase
             for (id in ids) db.execSQL("UPDATE messages SET seen_at = ? WHERE id = ? AND seen_at IS NULL", arrayOf<Any>(at, id))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+            changed()
         }
-        changed()
     }
 
     override fun setMark(id: Long, mark: String?) {
@@ -409,9 +441,16 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
 
     override fun put(key: String, value: String?) {
         if (value == null) writableDatabase.delete("kv", "key = ?", arrayOf(key))
-        else writableDatabase.insertWithOnConflict("kv", null, ContentValues().apply { put("key", key); put("value", value) },
-            SQLiteDatabase.CONFLICT_REPLACE)
+        else check(writableDatabase.insertWithOnConflict("kv", null,
+            ContentValues().apply { put("key", key); put("value", value) }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
         changed()
+    }
+
+    override fun nextId(counterKey: String): Long = transaction {
+        val id = get(counterKey)?.toLongOrNull() ?: 1L
+        check(id < Long.MAX_VALUE) { "ID counter exhausted: $counterKey" }
+        put(counterKey, (id + 1).toString())
+        id
     }
 
     override fun messagesBetween(start: Long, end: Long): List<Message> =
@@ -442,13 +481,11 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
 
     override fun deleteMemories(ids: Collection<Long>) {
         if (ids.isEmpty()) return
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
+        transaction {
+            val db = writableDatabase
             ids.forEach { db.delete("memories", "id = ?", arrayOf(it.toString())) }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
-        changed()
+            changed()
+        }
     }
 
     override fun addSummary(s: Summary): Long = writableDatabase.insertOrThrow("summaries", null, s.values()).also { changed() }
@@ -464,15 +501,11 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
 
     override fun deleteSummaries(ids: Collection<Long>) {
         if (ids.isEmpty()) return
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
+        transaction {
+            val db = writableDatabase
             ids.forEach { db.delete("summaries", "id = ?", arrayOf(it.toString())) }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+            changed()
         }
-        changed()
     }
 
     override fun addTombstone(t: Tombstone): Long = writableDatabase.insertOrThrow("tombstones", null, ContentValues().apply {
@@ -496,9 +529,9 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     override fun putRecord(kind: String, key: String, json: String?) {
         val db = writableDatabase
         if (json == null) db.delete("life", "kind = ? AND key = ?", arrayOf(kind, key))
-        else db.insertWithOnConflict("life", null, ContentValues().apply {
+        else check(db.insertWithOnConflict("life", null, ContentValues().apply {
             put("kind", kind); put("key", key); put("json", json); put("updated", System.currentTimeMillis())
-        }, SQLiteDatabase.CONFLICT_REPLACE)
+        }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
         changed()
     }
 
