@@ -209,6 +209,7 @@ class IntimacyBridgeTest {
     // but its vocabulary — enum names, digest field names, the slot key — must
     // never reach model-visible text, persisted turns, memories, or snapshots.
     // Snapshot-bytes tests alone do not catch a future paraphrase path; these
+    // do: they run the real engine exchange and re-read the real store.
 
     private fun assertClean(text: String, where: String) {
         val vocabulary = listOf(
