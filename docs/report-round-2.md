@@ -25,19 +25,28 @@ the list of exclusions.
 with simple explanations of each method. Its log is
 [research/decision-algorithms-log.md](research/decision-algorithms-log.md).
 
+## Second batch (approved by Gaurav after the first report)
+
+Gaurav approved all five orchestrator suggestions, option B from the item 1 report, and the full Studio redesign.
+
+| PR | What | Behaviour |
+|----|------|-----------|
+| #16 | V4 Pro for the weekly and monthly reviews. Six-month simulation gates for loops, friction, closeness and reactions. The closeness gate found a real bug: the daily cap limited only the average of the four bond dimensions, so trust could rise past it. Fixed. | v18 |
+| #17 | One decision record per exchange (`ExchangeDecision`). It is shown as "What it decided" in the long-press sheet, and the reply prompt is unchanged. | – |
+| #18 | Studio: earlier versions of each field, with "Use this". | – |
+| #19 | "Find events in their story": drafts shaping events from the biography, each kept by hand. | v19 |
+| #20 | Item 1 decision method (option B): a rule table (`stance.json`, 10 stances, 32 rules) picks how to answer, with a seeded pick and a repeat penalty. The writer gets one "How to answer this time" line. | v20 |
+| #21 | Item 6 Studio redesign: one review screen for every kind of change (before and after, Accept, Edit or Skip per field); a guard that restores sentences the AI wasn't asked to touch; at most 3 fields per AI proposal. | v21 |
+
+Caught by the orchestrator:
+- In #19, the build had added home, family and friends to the card text that feeds every reply prompt. That was reverted, and they go only to the seeding request.
+- In #21, the new Suggest note was reworded so it is true where the button is used: the backstory-event editor saves without review.
+
 ## Waiting on you
 
-1. **Item 1: which decision method to adopt.** The report compares them and lists the open questions in §7.
-   Nothing is built until you pick one.
-2. **Item 6: a fuller Studio redesign.** What's built is the shared Suggest button, used by shaping events, tags
-   and profile text. Whether to go further is your call (plan, "Item 6").
-3. **The orchestrator's five suggestions** (plan, "Orchestrator's own suggestions"). None of them is built
-   without a yes:
-   - one combined decision record per exchange;
-   - extending the six-month simulation to the new features;
-   - seeding backstory events from the existing biography;
-   - showing each Studio field's recent past values;
-   - using V4 Pro only for the weekly and monthly reviews.
+Nothing is blocked. Things to try and judge in the app:
+- **The stance rules.** If replies feel stiff, the next step from the report is option A's scoring with dice on top of the table. The rules can also be tuned in `behaviour/settings/stance.json` without an app update.
+- **The Studio review screen.** Save now always shows it. If that feels like too many taps for small edits, a "skip review when nothing else is affected" switch is a small change.
 
 ## Changes to the brief, and why
 
@@ -57,15 +66,15 @@ with simple explanations of each method. Its log is
   `companion_images/` folder. That way backup, restore, the path guard and delete-everything already cover them.
 - **The companion's loops come from storylines only, not from plan blocks.** Storylines already cover the "outcome
   pending" cases, and building loops in code keeps the nightly cost flat.
-- **Branch.** The second session could only push to `claude/optimistic-edison-fzk9sd`, so PRs #13 to #15 came
+- **Branch.** The second session could only push to `claude/optimistic-edison-fzk9sd`, so PRs #13 to #21 came
   from that branch instead of `claude/gallant-hopper-4ggsyg`.
 
 ## Spend
 
-**$4.05 of the $13 hard stop.** That's $2.49 in the first session and $1.56 in the second, all through
-`orcall.py` with zero retention on every call.
+**$6.71 of the $13 hard stop.** That's $2.49 in the first session and $4.22 in the second ($1.56 for items 3 to 9, $2.66
+for the second batch), all through `orcall.py` with zero retention on every call.
 
-Second session, by model:
+Second session, by model (first batch):
 
 | Model | Spend |
 |---|---|
