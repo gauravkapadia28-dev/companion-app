@@ -67,6 +67,16 @@ class TagsTest {
         assertTrue(v.filter("   ", emptyList()).isEmpty(), "blank query gives nothing")
     }
 
+    @Test fun filterMatchesWholeQueryEndingInPunctuation() {
+        val v = TagVocab {
+            TagsConfig(listOf(
+                Tag(id = "1", label = "fluent in C++"),
+                Tag(id = "2", label = "fluent in C++17"),
+            ))
+        }
+        assertEquals(listOf("1"), v.filter(" c++ ", emptyList()).map { it.id })
+    }
+
     @Test fun parseFormatRoundTripAndDedupe() {
         val v = smallVocab()
         val parsed = v.parse("  Night Owl , night owl, , custom tag ")
@@ -105,17 +115,18 @@ class TagsTest {
             base.memory, base.life, base.outreach, base.scout, base.evolution, base.testing, base.loops, base.shaping,
             TagsConfig(listOf(
                 Tag(id = "night_owl", label = "night owl", aka = listOf("nocturnal")),
-                Tag(id = "picked_one", label = "picked one"),
+                Tag(id = "picked_one", label = "picked one", aka = listOf("already chosen")),
+                Tag(id = "calm", label = "calm", aka = listOf("laid-back")),
             )))
         val client = FakeClient { _, _ ->
-            """{"tags":["night owl","picked one","bad phrase with too many words"]}"""
+            """{"tags":[" NOCTURNAL ","picked one","already chosen"," laid-back ","bad phrase with too many words"]}"""
         }
         val store = InMemoryStore()
         val clock = FixedClock(0)
         val e = CompanionEngine(store, Router(client, store, { b }, { UserSettings() }, clock),
             { b }, { UserSettings() }, clock, Random(1))
         e.saveCharacter(CharacterCard(name = "Riya"))
-        val out = e.tagAssist.suggest("", listOf("picked one"))
+        val out = e.tagAssist.suggest("", listOf("picked one", "laid-back"))
         assertEquals(listOf("night owl"), out)
     }
 }

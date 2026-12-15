@@ -26,6 +26,8 @@ import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.VoiceProfile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
@@ -75,7 +77,7 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
             Field("City", c.city, { c = c.copy(city = it) }, hint = "Your city; it lives where you do")
             Field("Work", c.work, { c = c.copy(work = it) }, minLines = 2)
             Field("Personality", c.personality, { c = c.copy(personality = it) }, minLines = 3)
-            PersonalityTags(app, c) { c = it }
+            PersonalityTags(app, c.tags) { update -> c = c.copy(tags = update(c.tags)) }
             Field("Values", c.values, { c = c.copy(values = it) }, minLines = 2)
             Field("Interests", c.interests, { c = c.copy(interests = it) }, minLines = 2)
             Field("Life so far", c.biography, { c = c.copy(biography = it) }, minLines = 4)
@@ -138,23 +140,45 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PersonalityTags(app: CompanionApp, c: CharacterCard, onChange: (CharacterCard) -> Unit) {
+private fun PersonalityTags(app: CompanionApp, tags: String, onTagsChange: ((String) -> String) -> Unit) {
     val vocab = app.engine.tagVocab
-    val picked = vocab.parse(c.tags)
+    val picked = vocab.parse(tags)
     var query by remember { mutableStateOf("") }
     var showAll by remember { mutableStateOf(false) }
-    var suggested by remember { mutableStateOf<List<String>>(emptyList()) }
+    // An in-flight request keeps its own result state if the query or picked tags change.
+    var suggested by remember(query, tags) { mutableStateOf<List<String>>(emptyList()) }
     var suggesting by remember { mutableStateOf(false) }
 
     fun add(label: String) {
         val l = label.trim()
         if (l.isEmpty()) return
-        if (picked.any { it.equals(l, ignoreCase = true) }) return
-        onChange(c.copy(tags = vocab.format(picked + l)))
+        onTagsChange { current ->
+            val labels = vocab.parse(current)
+            if (labels.any { it.equals(l, ignoreCase = true) }) current else vocab.format(labels + l)
+        }
     }
 
     fun remove(label: String) {
-        onChange(c.copy(tags = vocab.format(picked.filterNot { it.equals(label, ignoreCase = true) })))
+        onTagsChange { current ->
+            vocab.format(vocab.parse(current).filterNot { it.equals(label, ignoreCase = true) })
+        }
+    }
+
+    fun suggest(ask: String) {
+        if (suggesting) return
+        suggesting = true
+        suggested = emptyList()
+        app.scope.launch(Dispatchers.Main) {
+            try {
+                suggested = app.engine.tagAssist.suggest(ask, picked)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                suggested = emptyList()
+            } finally {
+                suggesting = false
+            }
+        }
     }
 
     Column(Modifier.padding(top = 8.dp)) {
@@ -185,14 +209,8 @@ private fun PersonalityTags(app: CompanionApp, c: CharacterCard, onChange: (Char
         }
         if (q.isNotEmpty() && chips.isEmpty()) {
             FlowRow {
-                AssistChip(onClick = {
-                    suggesting = true
-                    app.scope.launch {
-                        val r = runCatching { app.engine.tagAssist.suggest(q, picked) }.getOrDefault(emptyList())
-                        suggested = r
-                        suggesting = false
-                    }
-                }, label = { Text(if (suggesting) "Thinking…" else "Suggest tags for '$q'") },
+                AssistChip(onClick = { suggest(q) }, enabled = !suggesting,
+                    label = { Text(if (suggesting) "Thinking…" else "Suggest tags for '$q'") },
                     modifier = Modifier.padding(end = 8.dp))
                 AssistChip(onClick = { add(q) }, label = { Text("Add '$q' as my own") },
                     modifier = Modifier.padding(end = 8.dp))
@@ -210,14 +228,9 @@ private fun PersonalityTags(app: CompanionApp, c: CharacterCard, onChange: (Char
             TextButton(onClick = { showAll = !showAll }) {
                 Text(if (showAll) "Hide clashing tags" else "Show clashing tags too")
             }
-            TextButton(onClick = {
-                suggesting = true
-                app.scope.launch {
-                    val r = runCatching { app.engine.tagAssist.suggest("", picked) }.getOrDefault(emptyList())
-                    suggested = r
-                    suggesting = false
-                }
-            }) { Text(if (suggesting) "Thinking…" else "Suggest more") }
+            TextButton(onClick = { suggest("") }, enabled = !suggesting) {
+                Text(if (suggesting) "Thinking…" else "Suggest more")
+            }
         }
     }
 }

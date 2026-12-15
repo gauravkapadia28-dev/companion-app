@@ -111,3 +111,16 @@ python3 -c "import json,os;json.dump({'total_usd': SPENT, 'calls': 0, 'by_model'
 - `git fetch -q` sometimes exits 1 silently. Rerun it without `-q`.
 - `build.py` and `autopilot.py` run `git add -N .`, which breaks `git stash`. Run `git reset` first.
 - `./gradlew :core:test` needs network for the first build.
+
+## Status at handoff (15 Dec, about 02:50 UTC)
+
+- **Item 7 tags.** The autopilot review ran: Gemini Hydrogen, GLM and Haiku reviewed, and Sol judged and applied
+  29 fixes. Core tests pass. The fixes: behaviour-version shifts corrected, cancellation no longer swallowed in the
+  UI, stale and overlapping suggest requests handled, a picked custom label can't come back from a suggestion,
+  whole-word matching for punctuation. The work is committed and pushed, and the PR is opened with this note.
+  **Next:** wait for CI on that PR. If `app/` fails, save the log from the `ci-logs` branch and run
+  `autopilot.py cifix`. Merge when green.
+- **Lesson from that run.** The judge "tidied away" the tooling under `scripts/` because it was in the diff.
+  `autopilot.py` now leaves `scripts/` out of the diff and drops any edit block aimed at `scripts/`. Keep tooling
+  changes in their own commits.
+- **Spend at handoff: $2.49 of $13.** Seed the ledger with 2.49.

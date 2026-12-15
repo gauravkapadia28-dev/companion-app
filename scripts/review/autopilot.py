@@ -40,13 +40,14 @@ def sh(cmd, timeout=900):
 
 def changed_files():
     sh("git add -N .")
-    _, out = sh("git diff --name-only")
+    _, out = sh("git diff --name-only -- . ':(exclude)scripts'")
     return [f for f in out.split() if os.path.exists(os.path.join(ROOT, f)) and not f.endswith("tags.json")]
 
 
 def diff():
     sh("git add -N .")
-    return sh("git diff -- . ':(exclude)behaviour/settings/tags.json'")[1]
+    # The review tooling itself is never part of a PR's diff, so the models can't "tidy" it away.
+    return sh("git diff -- . ':(exclude)behaviour/settings/tags.json' ':(exclude)scripts'")[1]
 
 
 def ask(role, system, user, max_tokens=12000, effort="medium"):
@@ -64,13 +65,18 @@ def edit(role, task, files, extra="", effort="medium", attempts=2):
     for i in range(attempts):
         text = ask(role, sys_p, user, effort=effort)
         open(f"{OUT}/{role.lower()}_edit_{len(SUMMARY)}_{i}.txt", "w").write(text)
-        applied, errors = apply_edits(text)
+        applied, errors = apply_edits(guard(text))
         print(f"  applied={applied} errors={len(errors)}")
         if not errors:
             return applied
         user = (f"TASK:\n{task}\n\nSome blocks did not apply (the others did and are in the files below):\n" + "\n".join(errors) +
                 f"\n\nResend ONLY the failed blocks against the files as they are now.\n\nCURRENT FILES:\n{read_files(files)}")
     return -1
+
+
+def guard(text):
+    """Drops edit blocks aimed at the tooling under scripts/: models may not change their own harness."""
+    return re.sub(r"FILE:\s*scripts/\S+\s*\n<<<<<<< SEARCH\n.*?>>>>>>> REPLACE", "", text, flags=re.S)
 
 
 def files_in(text):
@@ -132,7 +138,7 @@ def review_loop(task):
                max_tokens=14000, effort="high")
     open(f"{OUT}/judge.txt", "w").write(text)
     verdicts = text.split("FILE:")[0].strip()
-    applied, errors = apply_edits(text)
+    applied, errors = apply_edits(guard(text))
     log("## Review verdicts\n" + verdicts[:4000])
     log(f"- judge fixes applied: {applied}, failed to apply: {len(errors)}")
     if errors:

@@ -110,7 +110,7 @@ class TagVocab(private val cfg: () -> TagsConfig) {
         val q = query.trim().lowercase()
         if (q.isEmpty() || limit <= 0) return emptyList()
         val pickedLower = picked.map { it.trim().lowercase() }.toSet()
-        val wordRe = Regex("""\b${Regex.escape(q)}\b""", RegexOption.IGNORE_CASE)
+        val wordRe = Regex("""(?<![\p{L}\p{M}\p{N}_])${Regex.escape(q)}(?![\p{L}\p{M}\p{N}_])""", RegexOption.IGNORE_CASE)
         val scored = tags().mapIndexedNotNull { index, t ->
             if (t.label.trim().lowercase() in pickedLower) return@mapIndexedNotNull null
             val label = t.label.trim()
@@ -159,11 +159,11 @@ class TagAssist(private val engine: CompanionEngine) {
             val seen = mutableSetOf<String>()
             (o["tags"] as? JsonArray)?.forEach { el ->
                 val raw = (el as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.lowercase() ?: return@forEach
-                if (raw.isEmpty()) return@forEach
+                if (raw.isEmpty() || raw in pickedLower) return@forEach
                 val words = raw.split(Regex("""\s+""")).filter { it.isNotEmpty() }
                 if (words.size !in 1..4) return@forEach
                 val label = vocab.byAnyName(raw)?.label ?: raw
-                val key = label.lowercase()
+                val key = label.trim().lowercase()
                 if (key in pickedLower || !seen.add(key)) return@forEach
                 if (out.size < 5) out += label
             }
