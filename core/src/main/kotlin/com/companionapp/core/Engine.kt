@@ -116,7 +116,12 @@ class CompanionEngine(
     var linkPreview: suspend (String) -> LinkPreview? = { null }
     private val mutex = Mutex()
 
-    init { memory.shown = { shownText(it) } }
+    init {
+        memory.shown = { shownText(it) }
+        life.onNightlyDone = { now ->
+            synchronized(loops) { loops.syncStories(life.records.storylines(), now) }
+        }
+    }
 
     // ---- character ----
 
@@ -274,6 +279,8 @@ class CompanionEngine(
                     "stop_asking" -> loops.update(id, "muted", null, null, noticeAt)
                 }
             }
+            // Read the story snapshot under the same lock that applies it.
+            synchronized(loops) { loops.syncStories(life.records.storylines(), noticeAt) }
             loops.lapse(noticeAt)
         }
 
@@ -300,8 +307,11 @@ class CompanionEngine(
                 append("\nSomething still bothers you: ${it.cause}. If the moment allows, bring it up lightly and honestly, without a lecture; if it doesn't, leave it.")
             }
             if (canReact) append("\nIf a tapback fits better than (or alongside) words, you may react to one message with an emoji: set \"react\": {\"to\": <#n>, \"emoji\": \"…\"}. At most one.")
-            if (followUp != null) append("\n" + loops.line(followUp.first, followUp.first.followUps[followUp.second], noticeAt) +
-                " Bring it up only if it fits the moment; one light question at most.")
+            if (followUp != null) {
+                val (loop, index) = followUp
+                append("\n" + loops.line(loop, loop.followUps[index], noticeAt))
+                if (loop.storyId.isBlank()) append(" Bring it up only if it fits the moment; one light question at most.")
+            }
             picked.forEach { append("\n" + shaping.block(it, userName(card))) }
         }
         val raisingFriction = !crisis && !aiQuestion && life.frictionToRaise(noticeAt) != null
@@ -369,7 +379,8 @@ class CompanionEngine(
         val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding, forced, exchangeMap, canReact)
         // A holding line ("at work, talk later") doesn't count as asking; the follow-up waits for the real reply.
         if (followUp != null && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
-            loops.markDone(followUp.first.id, followUp.second, "in_reply", noticeAt)
+            val (loop, index) = followUp
+            loops.markDone(loop.id, index, "in_reply", noticeAt, expected = loop.followUps[index])
         }
         if (composed.toldStory && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
             picked.filter { !it.sharedWithUser }.forEach { e ->

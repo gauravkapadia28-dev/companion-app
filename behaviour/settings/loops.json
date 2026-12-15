@@ -7,5 +7,6 @@
   "vagueCheckDays": [5.0, 10.0],
   "afterHours": [1.0, 6.0],
   "beforeHour": 9,
-  "windowHours": 36.0
+  "windowHours": 36.0,
+  "fromStories": true
 }
