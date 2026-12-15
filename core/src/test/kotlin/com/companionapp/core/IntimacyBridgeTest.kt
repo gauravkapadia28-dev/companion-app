@@ -57,7 +57,6 @@ class IntimacyBridgeTest {
     @Test
     fun digestOffByDefault() {
         assertNull(bridge.currentClosenessBand())
-        assertNull(bridge.currentStopRequested())
         assertFalse(bridge.applyDigestJson(COLDER_NO))
         assertNull(bridge.currentClosenessBand())
         assertNull(store.get("intimacy.digestSlot"))
@@ -65,12 +64,12 @@ class IntimacyBridgeTest {
 
     @Test
     fun eachCanonicalVectorIsAccepted() {
-        val vectors = listOf(COLDER_NO, UNCHANGED_NO, WARMER_NO, UNCHANGED_YES)
+        val vectors = listOf(COLDER_NO, UNCHANGED_NO, WARMER_NO)
         for (v in vectors) {
             val fresh = InMemoryStore()
             val b = IntimacyBridge(fresh, clock, { UserSettings() }, writeDigests = true)
             assertTrue(b.applyDigestJson(v), "should accept " + v)
-            assertTrue(b.currentClosenessBand() != null || b.currentStopRequested() != null, "hint for " + v)
+            assertTrue(b.currentClosenessBand() != null, "hint for " + v)
         }
     }
 
@@ -79,21 +78,20 @@ class IntimacyBridgeTest {
         save(card())
         val before = bridge.snapshotJson()
         val rejects = listOf(
-            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"YES"}""",
-            """{"schema_version":2,"closeness_band":"WARMER","stop_requested":"YES"}""",
-            """{"schema_version":2,"closeness_band":"colder","stop_requested":"NO"}""",
-            """{"schema_version":"2","closeness_band":"COLDER","stop_requested":"NO"}""",
-            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO","extra":1}""",
-            """{"schema_version":2,"closeness_band":"COLDER"}""",
-            """{"closeness_band":"COLDER","stop_requested":"NO"}""",
-            """{"closeness_band":"COLDER","stop_requested":"NO","schema_version":2}""",
-            """{ "schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}""",
-            """{"schema_version":2, "closeness_band":"COLDER","stop_requested":"NO"}""",
-            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"} """,
-            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}""" + "\uFEFF",
-            """{"schema_version":1,"closeness_band":"COLDER","stop_requested":"NO"}""",
+            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"YES"}""", // retired stop vector
+            """{"schema_version":2,"closeness_band":"WARMER","stop_requested":"YES"}""", // retired stop vector
+            """{"schema_version":2,"closeness_band":"colder"}""",
+            """{"schema_version":"2","closeness_band":"COLDER"}""",
+            """{"schema_version":2,"closeness_band":"COLDER","extra":1}""",
+            """{"closeness_band":"COLDER"}""",
+            """{"closeness_band":"COLDER","schema_version":2}""",
+            """{ "schema_version":2,"closeness_band":"COLDER"}""",
+            """{"schema_version":2, "closeness_band":"COLDER"}""",
+            """{"schema_version":2,"closeness_band":"COLDER"} """,
+            """{"schema_version":2,"closeness_band":"COLDER"}""" + "\uFEFF",
+            """{"schema_version":1,"closeness_band":"COLDER"}""",
             """{"startedAt":1,"endedAt":2,"turns":3,"summary":"a quiet night in"}""",
-            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO","summary":"x"}""",
+            """{"schema_version":2,"closeness_band":"COLDER","summary":"x"}""",
             "not json at all",
             "",
         )
@@ -101,7 +99,6 @@ class IntimacyBridgeTest {
         for (r in rejects) {
             assertFalse(b.applyDigestJson(r), "should reject: " + r)
             assertNull(b.currentClosenessBand(), "no hint after reject: " + r)
-            assertNull(b.currentStopRequested(), "no hint after reject: " + r)
             assertTrue(store.memories().isEmpty(), "no memory after reject: " + r)
             assertNull(store.get("intimacy.digestSlot"), "no slot after reject: " + r)
             assertEquals(before, bridge.snapshotJson(), "snapshot unchanged after reject: " + r)
@@ -116,7 +113,6 @@ class IntimacyBridgeTest {
         assertFalse(b.applyDigestJson(UNCHANGED_NO))
         assertFalse(b.applyDigestJson(WARMER_NO))
         assertEquals(IntimacyBridge.ClosenessBand.COLDER, b.currentClosenessBand())
-        assertEquals(IntimacyBridge.StopRequested.NO, b.currentStopRequested())
         assertEquals(1, store.kvKeys("intimacy.digestSlot").size)
     }
 
@@ -137,11 +133,9 @@ class IntimacyBridgeTest {
         assertTrue(b.applyDigestJson(COLDER_NO))
         clock.advance(360 * 60_000L + 1)
         assertNull(b.currentClosenessBand(), "expired slot exposes no hint")
-        assertNull(b.currentStopRequested())
         assertNull(store.get("intimacy.digestSlot"), "expired slot is deleted")
         clock.time = 1000
         assertNull(b.currentClosenessBand(), "backward jump does not resurrect")
-        assertNull(b.currentStopRequested())
     }
 
     @Test
@@ -155,36 +149,27 @@ class IntimacyBridgeTest {
         val b = IntimacyBridge(throwing, clock, { UserSettings() }, writeDigests = true)
         assertFalse(b.applyDigestJson(COLDER_NO))
         assertNull(b.currentClosenessBand())
-        assertNull(b.currentStopRequested())
         assertTrue(store.memories().isEmpty())
     }
 
     @Test
-    fun hintExposesOnlyTheTwoEnumPropertiesWhileUnexpired() {
+    fun hintExposesOnlyTheBandWhileUnexpired() {
         val b = enabled()
         assertNull(b.currentClosenessBand())
-        assertNull(b.currentStopRequested())
-        assertTrue(b.applyDigestJson(UNCHANGED_YES))
-        assertEquals(IntimacyBridge.ClosenessBand.UNCHANGED, b.currentClosenessBand())
-        assertEquals(IntimacyBridge.StopRequested.YES, b.currentStopRequested())
+        assertTrue(b.applyDigestJson(WARMER_NO))
+        assertEquals(IntimacyBridge.ClosenessBand.WARMER, b.currentClosenessBand())
         clock.advance(360 * 60_000L)
         assertNull(b.currentClosenessBand())
-        assertNull(b.currentStopRequested())
     }
 
     @Test
-    fun stoppedSlotCarriesNoWarmthSignal() {
+    fun retiredStopVectorsAreRejected() {
+        // P18: stop signalling never crosses. The retired four-field vectors are
+        // not canonical, so they are dropped and leave no slot behind.
         val b = enabled()
-        assertTrue(b.applyDigestJson(UNCHANGED_YES))
-        assertEquals(IntimacyBridge.StopRequested.YES, b.currentStopRequested())
-        assertEquals(IntimacyBridge.ClosenessBand.UNCHANGED, b.currentClosenessBand())
-        for (v in listOf(COLDER_NO, UNCHANGED_NO, WARMER_NO, UNCHANGED_YES)) {
-            val parsed = lenientJson.decodeFromString(IntimacyBridge.DigestV2.serializer(), v)
-            assertTrue(
-                parsed.stopRequested == IntimacyBridge.StopRequested.NO || parsed.closenessBand == IntimacyBridge.ClosenessBand.UNCHANGED,
-                "no vector combines a stop with a warmth direction: " + v,
-            )
-        }
+        assertFalse(b.applyDigestJson(UNCHANGED_YES))
+        assertNull(b.currentClosenessBand())
+        assertNull(store.get("intimacy.digestSlot"))
     }
 
     @Test
@@ -224,7 +209,6 @@ class IntimacyBridgeTest {
     // but its vocabulary — enum names, digest field names, the slot key — must
     // never reach model-visible text, persisted turns, memories, or snapshots.
     // Snapshot-bytes tests alone do not catch a future paraphrase path; these
-    // do: they run the real engine exchange and re-read the real store.
 
     private fun assertClean(text: String, where: String) {
         val vocabulary = listOf(
@@ -303,7 +287,7 @@ class IntimacyBridgeTest {
     @Test
     fun stringReturningSurfaceNeverCarriesTheSlot() {
         val b = enabled()
-        assertTrue(b.applyDigestJson(UNCHANGED_YES))
+        assertTrue(b.applyDigestJson(WARMER_NO))
         // The bridge's public surface returns typed enums for the hint; every
         // zero-arg String-returning method (today: snapshotJson) must itself
         // be free of digest vocabulary, so a future String-shaped accessor
@@ -317,9 +301,10 @@ class IntimacyBridgeTest {
     }
 
     companion object {
-        private const val COLDER_NO = """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}"""
-        private const val UNCHANGED_NO = """{"schema_version":2,"closeness_band":"UNCHANGED","stop_requested":"NO"}"""
-        private const val WARMER_NO = """{"schema_version":2,"closeness_band":"WARMER","stop_requested":"NO"}"""
+        private const val COLDER_NO = """{"schema_version":2,"closeness_band":"COLDER"}"""
+        private const val UNCHANGED_NO = """{"schema_version":2,"closeness_band":"UNCHANGED"}"""
+        private const val WARMER_NO = """{"schema_version":2,"closeness_band":"WARMER"}"""
+        // P18: retired stop-bearing vector; the bridge must reject it.
         private const val UNCHANGED_YES = """{"schema_version":2,"closeness_band":"UNCHANGED","stop_requested":"YES"}"""
         private const val READ_JSON = """{"wants":"chat","mood":"fine","tone":"light","situation":"banter","matters":1,"topics":[],"query":"","needs_reply":true,"sincere_ai_question":false,"crisis":false,"note":""}"""
 
