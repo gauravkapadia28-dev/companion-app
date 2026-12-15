@@ -164,6 +164,12 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 placeholder = { Text("Message") },
                 modifier = Modifier.weight(1f), maxLines = 5,
             )
+            val due = app.engine.dueAt()
+            if (due != null && due > now && !typing) {
+                TextButton(onClick = { app.engine.replyNow()?.let { app.scheduler.schedule(it) } }) {
+                    Text(if (state.availability == Availability.ASLEEP) "Wake them" else "Get reply")
+                }
+            }
             Button(
                 enabled = draft.isNotBlank(),
                 onClick = {

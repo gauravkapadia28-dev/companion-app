@@ -15,6 +15,7 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class FakeClient(val replies: (String, List<ChatMessage>) -> String) : OpenRouterClient({ "k" }) {
     val calls = mutableListOf<Pair<String, List<ChatMessage>>>()
@@ -224,6 +225,70 @@ class EngineTest {
         assertFailsWith<CancellationException> { e.runDueExchange() }
         assertTrue(store.recentMessages(50).none { it.kind == Message.KIND_NOTICE })
         assertNotNull(e.dueAt())
+    }
+
+    @Test fun forcedExchangeRunsBeforeDue() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["hey, here now"]}"""
+        }
+        val (e, clock) = engine(client)
+        val due = e.receiveUserMessage("you there?")
+        assertTrue(due > clock.now(), "pacing delays the notice")
+        assertEquals(ExchangeOutcome.NotYet(due), e.runDueExchange())
+        val now = e.replyNow()
+        assertEquals(clock.now(), now)
+        val out = e.runDueExchange()
+        assertTrue(out is ExchangeOutcome.Replied, "forced exchange runs at once")
+        assertNull(e.store.get(CompanionEngine.KEY_FORCE), "the force flag is cleared after one exchange")
+    }
+
+    @Test fun replyNowWithNothingDueReturnsNull() {
+        val (e, _) = engine(FakeClient { _, _ -> readJson })
+        assertNull(e.replyNow())
+    }
+
+    @Test fun forcedExchangeAddsWakeLineWhenAsleep() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["mm hey"]}"""
+        }
+        val (e, clock) = engine(client)
+        clock.time = at(2)
+        e.receiveUserMessage("you up?")
+        e.replyNow()
+        e.runDueExchange()
+        val compose = client.calls.last().second
+        assertTrue(compose.last().content.contains("woke you up"), "the groggy line is in the prompt")
+    }
+
+    @Test fun forcedExchangeAddsGlanceLineWhenBusy() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["haha ok, quick one"]}"""
+        }
+        val (e, clock) = engine(client)
+        val monday = zoneClock.at(LocalDate.of(2026, 12, 14), LocalTime.of(11, 0))
+        clock.time = monday
+        e.receiveUserMessage("hey")
+        e.replyNow()
+        e.runDueExchange()
+        val compose = client.calls.last().second
+        assertTrue(compose.last().content.contains("glanced at your phone"))
+        assertFalse(compose.last().content.contains("You're busy right now"))
+    }
+
+    @Test fun forcedScheduleStartsAtNoticePlusTyping() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["hey"]}"""
+        }
+        val (e, clock) = engine(client)
+        e.receiveUserMessage("hi")
+        val now = e.replyNow()!!
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        val first = out.messages.first()
+        assertEquals(now + first.typingMs, first.deliverAt, "no read-and-think delay before typing")
     }
 
     @Test fun holdingLineThenFollowUp() = runTest {

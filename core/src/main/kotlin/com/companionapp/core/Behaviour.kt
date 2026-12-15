@@ -37,6 +37,8 @@ data class ModelsConfig(
     val replyTrialModels: List<String> = emptyList(),
     val provider: ProviderPolicy = ProviderPolicy(),
     val dailyCapUsd: Double = 0.5,
+    /** Models to take turns on by job when the phone's settings have none for that job. */
+    val defaultCycle: Map<String, List<String>> = emptyMap(),
 )
 
 /** Delays in seconds unless named otherwise. */

@@ -85,8 +85,8 @@ def diff():
 
 
 def pro(system, user, max_tokens=8000):
-    for _ in range(2):  # reasoning can eat the allowance and leave no text; try once more
-        r = orcall.call("PRO", system, user, max_tokens=max_tokens, temperature=0.2, reasoning="low")
+    for effort in ("low", False):  # reasoning can eat the allowance and leave no text; then try without it
+        r = orcall.call("PRO", system, user, max_tokens=max_tokens, temperature=0.2, reasoning=effort)
         print(f"[pro] cost=${r['cost']:.4f} total=${r['total']:.3f}")
         if r["text"].strip():
             return r["text"]

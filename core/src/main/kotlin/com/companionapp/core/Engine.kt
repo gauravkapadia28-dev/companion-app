@@ -104,6 +104,15 @@ class CompanionEngine(
 
     fun dueAt(): Long? = store.get(KEY_DUE)?.toLongOrNull()
 
+    /** Asks for the reply now instead of at its due time. Returns the new due time, or null if nothing is due. */
+    fun replyNow(): Long? {
+        dueAt() ?: return null
+        val now = clock.now()
+        store.put(KEY_DUE, now.toString())
+        store.put(KEY_FORCE, "1")
+        return now
+    }
+
     // ---- incoming ----
 
     /** Stores your message and returns when it will notice it. Interrupts any bubbles not yet sent. */
@@ -163,6 +172,8 @@ class CompanionEngine(
     }
 
     private suspend fun exchange(noticeAt: Long): ExchangeOutcome {
+        val forced = store.get(KEY_FORCE) == "1"
+        store.put(KEY_FORCE, null)
         val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
         val incoming = store.messagesAfter(lastAnswered).filter { it.role == Role.USER }
         if (incoming.isEmpty()) return ExchangeOutcome.Nothing
@@ -205,8 +216,10 @@ class CompanionEngine(
             if (crisis) append("\n" + fill(behaviour().prompt("crisis"), mapOf(
                 "user" to userName(card), "resources" to behaviour().guardrails.crisisResources)))
             if (aiQuestion && !crisis) append("\n" + behaviour().prompt("honesty_retry"))
+            if (forced && state.availability == Availability.ASLEEP) append("\nYour phone buzzing woke you up. You're groggy: keep it short.")
+            if (forced && busy) append("\nYou glanced at your phone between things.")
             if (held) append("\nEarlier you sent a quick holding line because you were busy. You're free now: answer properly, picking up what you left hanging.")
-            if (busy && !held && !crisis) append("\nYou're busy right now. If a proper answer needs time and it matters, a short holding line is fine (move \"holding\"); otherwise keep it brief.")
+            if (busy && !held && !crisis && !forced) append("\nYou're busy right now. If a proper answer needs time and it matters, a short holding line is fine (move \"holding\"); otherwise keep it brief.")
             if (!crisis && !aiQuestion) life.frictionToRaise(noticeAt)?.let {
                 append("\nSomething still bothers you: ${it.cause}. If the moment allows, bring it up lightly and honestly, without a lecture; if it doesn't, leave it.")
             }
@@ -269,8 +282,8 @@ class CompanionEngine(
         life.noteMentions(bubbles, noticeAt)
         if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
 
-        val isHolding = composed.move == "holding" && busy && !held && !crisis && state.until != null
-        val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding)
+        val isHolding = composed.move == "holding" && busy && !held && !crisis && !forced && state.until != null
+        val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding, forced)
         if (isHolding) {
             val followUp = state.until!! + (60_000L + rnd.nextLong(240_000L))
             store.put(KEY_HELD, "1")
@@ -286,13 +299,15 @@ class CompanionEngine(
 
     private fun schedule(
         noticeAt: Long, incoming: List<Message>, bubbles: List<String>, correction: String?,
-        composed: ComposeResult, crisis: Boolean, holding: Boolean,
+        composed: ComposeResult, crisis: Boolean, holding: Boolean, forced: Boolean = false,
     ): List<Message> {
         val now = clock.now()
         val paced = settings().pacing && !crisis
         val wpm = settings().wordsPerMinute
         val chars = incoming.sumOf { it.text.length }
-        var t = if (paced) maxOf(now, noticeAt + timing.readAndThinkMs(chars, heavy = false)) else now
+        var t = if (forced) noticeAt
+                else if (paced) maxOf(now, noticeAt + timing.readAndThinkMs(chars, heavy = false))
+                else now
         val exchangeId = noticeAt
         val out = mutableListOf<Message>()
         fun add(text: String, kind: String) {
@@ -619,6 +634,7 @@ class CompanionEngine(
         const val KEY_DUE = "exchange.due"
         const val KEY_LAST_ANSWERED = "exchange.last_answered"
         const val KEY_HELD = "exchange.held"
+        const val KEY_FORCE = "exchange.force"
         const val KEY_SETTINGS = "settings"
         const val KEY_LAST_CONTINUITY = "life.last_continuity"
         const val KEY_IMAGE_PATH = "image.path."

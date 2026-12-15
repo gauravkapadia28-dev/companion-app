@@ -163,6 +163,8 @@ data class EvolutionConfig(
     val closeFrom: Double = 0.75,
     /** Rise for a day you talked. */
     val dailyGain: Double = 0.004,
+    /** Most the closeness level may rise in one day. */
+    val maxDailyGain: Double = 0.012,
     /** Extra rise for a day something personal was shared. */
     val personalGain: Double = 0.008,
     /** Extra rise (playfulness, warmth) for a day a joke or ritual came back. */
@@ -263,12 +265,24 @@ class Evolution(private val engine: CompanionEngine) {
             val personal = store.memories().any { it.createdAt in start until end && it.source == Memory.SOURCE_CHAT && it.importance >= 4 }
             val shared = sharedThings().any { it.lastSeenOn == d.toString() && it.type != "first" }
             val g = c.dailyGain
-            b.copy(
+            val raw = b.copy(
                 familiarity = up(b.familiarity, g * 1.5),
                 trust = up(b.trust, g + if (personal) c.personalGain else 0.0),
                 warmth = up(b.warmth, g + (if (personal) c.personalGain / 2 else 0.0) + (if (shared) c.sharedGain / 2 else 0.0)),
                 playfulness = up(b.playfulness, g + if (shared) c.sharedGain else 0.0),
             )
+            val cap = (engine.settings().maxDailyCloseness ?: c.maxDailyGain)
+                .let { if (it.isFinite()) it.coerceIn(0.0, 0.05) else c.maxDailyGain.coerceIn(0.0, 0.05) }
+            val rise = raw.level() - b.level()
+            if (rise > cap) {
+                val f = if (rise > 0.0) cap / rise else 0.0
+                raw.copy(
+                    familiarity = b.familiarity + (raw.familiarity - b.familiarity) * f,
+                    trust = b.trust + (raw.trust - b.trust) * f,
+                    warmth = b.warmth + (raw.warmth - b.warmth) * f,
+                    playfulness = b.playfulness + (raw.playfulness - b.playfulness) * f,
+                )
+            } else raw
         } else {
             val lastUser = store.recentMessages(400).lastOrNull { it.role == Role.USER && it.createdAt < end }?.createdAt
             val daysApart = lastUser?.let { ((end - it) / 86_400_000L).toInt() } ?: 0
