@@ -6,19 +6,23 @@ import kotlinx.serialization.Serializable
 /*
  * The read-only door the private companion-2 module connects through. It hands over a frozen
  * snapshot of the character, the relationship and a capped tail of memories and chat, and takes
- * back at most one digest: a band-only aggregate accepted only by byte-equality against three
- * canonical vectors. Nothing else crosses: the module never writes chat, and it never learns
- * more than [snapshotJson] gives it.
+ * back at most one digest: two coarse facts accepted only by byte-equality against six
+ * canonical vectors (schema v3). Nothing else crosses: the module never writes chat, and it
+ * never learns more than [snapshotJson] gives it.
  *
  * An accepted digest is held in ONE slot in the bridge's own persistence (a single key-value
  * row, never the memory store): a new accept replaces it, a second accept inside the cooldown
  * window is rejected, and it expires silently at a hidden expiry time. The only projection is
- * a live hint ([currentClosenessBand]); the digest never reaches [snapshotJson], memories, the
- * transcript, or relationship state - snapshot bytes are unchanged by any apply.
+ * a live hint ([currentClosenessBand] and [currentAdultEmulation]); the digest never reaches
+ * [snapshotJson], memories, the transcript, or relationship state - snapshot bytes are
+ * unchanged by any apply.
  *
  * Owner verdict 2025-12-15 (R15, final): stop signalling never crosses. The bridge knows
  * nothing about stops - the retired four-field vectors (with "stop_requested") are
  * non-canonical and rejected like any other payload.
+ *
+ * Schema v3 cutover (B4): the retired band-only v2 vectors (schema_version 2) are likewise
+ * non-canonical and rejected like any other payload - no dual acceptance of v2 and v3.
  */
 class IntimacyBridge(
     private val store: Store,
@@ -66,18 +70,23 @@ class IntimacyBridge(
     data class TranscriptLine(val role: String, val text: String, val at: Long)
 
     @Serializable
-    data class DigestV2(
+    data class DigestV3(
         @SerialName("schema_version") val schemaVersion: Int,
         @SerialName("closeness_band") val closenessBand: ClosenessBand,
+        @SerialName("adult_emulation") val adultEmulation: AdultEmulation,
     )
 
     @Serializable
     enum class ClosenessBand { COLDER, UNCHANGED, WARMER }
 
-    /** The accepted slot: the band plus the hidden expiry. Nothing else is persisted. */
+    @Serializable
+    enum class AdultEmulation { NONE, EMULATED }
+
+    /** The accepted slot: the two coarse facts plus the hidden expiry. Nothing else is persisted. */
     @Serializable
     private data class Slot(
         val closenessBand: ClosenessBand,
+        val adultEmulation: AdultEmulation,
         val expiresAt: Long,
     )
 
@@ -86,14 +95,20 @@ class IntimacyBridge(
     /** The bridge's own persistence, outside the memory store and every snapshot input. */
     private val slotKey = "intimacy.digestSlot"
 
-    // Byte-equality accept set: exactly these three canonical vectors, nothing else is valid.
-    private val canonical: Map<String, DigestV2> = mapOf(
-        """{"schema_version":2,"closeness_band":"COLDER"}""" to
-            DigestV2(2, ClosenessBand.COLDER),
-        """{"schema_version":2,"closeness_band":"UNCHANGED"}""" to
-            DigestV2(2, ClosenessBand.UNCHANGED),
-        """{"schema_version":2,"closeness_band":"WARMER"}""" to
-            DigestV2(2, ClosenessBand.WARMER),
+    // Byte-equality accept set: exactly these six canonical vectors, nothing else is valid.
+    private val canonical: Map<String, DigestV3> = mapOf(
+        """{"schema_version":3,"closeness_band":"COLDER","adult_emulation":"NONE"}""" to
+            DigestV3(3, ClosenessBand.COLDER, AdultEmulation.NONE),
+        """{"schema_version":3,"closeness_band":"COLDER","adult_emulation":"EMULATED"}""" to
+            DigestV3(3, ClosenessBand.COLDER, AdultEmulation.EMULATED),
+        """{"schema_version":3,"closeness_band":"UNCHANGED","adult_emulation":"NONE"}""" to
+            DigestV3(3, ClosenessBand.UNCHANGED, AdultEmulation.NONE),
+        """{"schema_version":3,"closeness_band":"UNCHANGED","adult_emulation":"EMULATED"}""" to
+            DigestV3(3, ClosenessBand.UNCHANGED, AdultEmulation.EMULATED),
+        """{"schema_version":3,"closeness_band":"WARMER","adult_emulation":"NONE"}""" to
+            DigestV3(3, ClosenessBand.WARMER, AdultEmulation.NONE),
+        """{"schema_version":3,"closeness_band":"WARMER","adult_emulation":"EMULATED"}""" to
+            DigestV3(3, ClosenessBand.WARMER, AdultEmulation.EMULATED),
     )
 
     // Derived from the accept set itself, so the vector shapes can never drift apart.
@@ -129,7 +144,7 @@ class IntimacyBridge(
 
     /**
      * Applies a digest the module handed back: true when it was accepted into the slot, false
-     * when it was dropped (digests off, not one of the four canonical vectors, cooldown reject,
+     * when it was dropped (digests off, not one of the six canonical vectors, cooldown reject,
      * or a receiver failure). Rejects write nothing anywhere; the rejected payload is never
      * logged or persisted. Accepts never touch memories, transcript, or relationship state.
      */
@@ -140,7 +155,7 @@ class IntimacyBridge(
         val digest = canonical[json] ?: return false
         return runCatching {
             if (loadSlot(now) != null) return@runCatching false
-            val slot = Slot(digest.closenessBand, now + cooldownMillis)
+            val slot = Slot(digest.closenessBand, digest.adultEmulation, now + cooldownMillis)
             store.put(slotKey, lenientJson.encodeToString(Slot.serializer(), slot))
             true
         }.getOrDefault(false)
@@ -149,6 +164,10 @@ class IntimacyBridge(
     /** Live hint, band half: present only while the slot is unexpired. */
     fun currentClosenessBand(): ClosenessBand? =
         runCatching { loadSlot(clock.now())?.closenessBand }.getOrDefault(null)
+
+    /** Live hint, emulation half: present only while the slot is unexpired. */
+    fun currentAdultEmulation(): AdultEmulation? =
+        runCatching { loadSlot(clock.now())?.adultEmulation }.getOrDefault(null)
 
     /** Whether the bridge is allowed to talk to the module at all; the app turns it on in settings. */
     fun enabled(): Boolean = settings().intimacyModule
