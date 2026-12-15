@@ -100,6 +100,8 @@ data class ChangeSet(
     val undone: Boolean = false,
 )
 
+data class FieldValue(val value: String, val at: Long, val source: String)
+
 @Serializable
 data class EffectOption(
     val label: String,
@@ -788,6 +790,36 @@ class Evolution(private val engine: CompanionEngine) {
     // ---- history and undo ----
 
     fun history(): List<ChangeSet> = all(K_CHANGE, ChangeSet.serializer()).sortedByDescending { it.at }
+
+    fun fieldHistory(field: String, current: CharacterCard = engine.character(), limit: Int = 3): List<FieldValue> =
+        collectFieldHistory(listOf(field), current, limit)[field].orEmpty()
+
+    fun fieldHistoryAll(current: CharacterCard = engine.character(), limit: Int = 3): Map<String, List<FieldValue>> =
+        collectFieldHistory(cfg().editableFields, current, limit)
+
+    private fun collectFieldHistory(fields: List<String>, current: CharacterCard, limit: Int): Map<String, List<FieldValue>> {
+        if (limit <= 0 || fields.isEmpty()) return emptyMap()
+        val currentValues = fields.associateWith { fieldOf(current, it).trim() }
+        val found = mutableMapOf<String, MutableList<FieldValue>>()
+        var remaining = currentValues.size
+        for (change in history()) {
+            if (change.undone) continue
+            val json = change.cardBefore ?: continue
+            val before = runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), json) }.getOrNull() ?: continue
+            for ((field, currentValue) in currentValues) {
+                val values = found[field]
+                if (values != null && values.size >= limit) continue
+                val value = fieldOf(before, field)
+                val trimmed = value.trim()
+                if (trimmed.isEmpty() || trimmed == currentValue || values?.any { it.value.trim() == trimmed } == true) continue
+                val versions = values ?: mutableListOf<FieldValue>().also { found[field] = it }
+                versions += FieldValue(value, change.at, change.source)
+                if (versions.size == limit) remaining--
+            }
+            if (remaining == 0) break
+        }
+        return found
+    }
 
     fun undo(changeId: String): Boolean {
         val cs = all(K_CHANGE, ChangeSet.serializer()).firstOrNull { it.id == changeId && !it.undone } ?: return false
