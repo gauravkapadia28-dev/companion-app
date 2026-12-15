@@ -20,3 +20,10 @@ Branch `claude/wizardly-archimedes-m5ol6x`, PR #23 (not merged). All core tests 
   Give it only the files it needs: each extra big file costs on every fix round. Batch 2 cost $2.43 because it had nine large files.
 - Orchestrator: keep Claude use minimal (the weekly limit is almost gone). Read only the tail of `summary.md`, check that any changed
   existing tests match the intent, commit, and push.
+
+## Update (15 Dec 2026, later)
+- Briefs D, E, F and G are built, tested and pushed to PR #23, and CI is green. Cost: D $0.81, E $0.40, F $0.92 (one run crashed
+  partway, then a review-only run), G $0.31. Total $2.44 of $3.35.
+- F's fix loop chased a stale incremental build (AbstractMethodError on Store.nextId). `./gradlew :core:clean :core:test` cleared it.
+- autopilot.py now retries an empty answer with more max_tokens, and no longer crashes on endpoints that refuse reasoning off.
+- Still open: the CI security plan (`ci-plan.md`) needs the owner's GitHub settings clicks.
