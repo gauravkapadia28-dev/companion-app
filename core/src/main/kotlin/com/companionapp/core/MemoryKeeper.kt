@@ -10,6 +10,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -63,14 +64,18 @@ class MemoryKeeper(
 
     /** The next time the nightly pass is due: tonight's slot, or now if last night's was missed. */
     fun nightlyDueAt(now: Long = clock.now()): Long {
-        val zone = clock.zone()
-        val (h, m) = cfg().nightlyAt.split(":").map { it.trim().toInt() }
+        fun parseSlot(value: String): LocalTime? = runCatching {
+            val parts = value.split(":")
+            require(parts.size == 2)
+            LocalTime.of(parts[0].trim().toInt(), parts[1].trim().toInt())
+        }.getOrNull()
+        val time = parseSlot(cfg().nightlyAt) ?: checkNotNull(parseSlot(MemoryConfig().nightlyAt))
         val today = clock.zoned(now).toLocalDate()
-        val todaySlot = today.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+        val todaySlot = clock.at(today, time)
         val done = store.get(KEY_NIGHTLY_DONE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val due = when {
             done == null || done.isBefore(today) -> if (now >= todaySlot) now else todaySlot
-            else -> today.plusDays(1).atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+            else -> clock.at(today.plusDays(1), time)
         }
         val wait = store.get(KEY_NIGHTLY_WAIT)?.toLongOrNull() ?: 0L
         return maxOf(due, wait)
@@ -104,7 +109,8 @@ class MemoryKeeper(
         if (!force && now < due) return CaptureReport()
         val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
         val fresh = captureCandidates(store, since).deliveredCapturePrefix(now)
-        val prefix = fresh.take(cfg().captureWindowMessages)
+        val windowSize = cfg().captureWindowMessages.takeIf { it > 0 } ?: MemoryConfig().captureWindowMessages
+        val prefix = fresh.take(windowSize)
         if (prefix.isEmpty()) return CaptureReport()
         val window = prefix.sortedWith(compareBy({ time(it) }, { it.id }))
         val more = fresh.size > prefix.size
@@ -169,7 +175,7 @@ class MemoryKeeper(
                     val evidenced = sources.isNotEmpty() && (fromUser || kind == Memory.KIND_PROMISE)
                     if (txt.isBlank() || !evidenced || Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) { dropped++; continue }
                     val about = item.str("about").trim().take(60)
-                    val dupe = store.memories().firstOrNull { Words.overlap(it.text, txt) >= c.duplicateOverlap }
+                    val dupe = store.memories().firstOrNull { it.isDuplicate(kind, txt, c.duplicateOverlap) }
                     if (dupe != null) {
                         store.updateMemory(forgetting.grow(dupe, c.mentionGrowth, now).copy(
                             mentions = dupe.mentions + 1, sourceIds = (dupe.sourceIds + sources).distinct()))
@@ -286,7 +292,8 @@ class MemoryKeeper(
         val emb = step("embeddings", 0) { embedMissing() }
         // A night stopped by the spending cap is tried again after the cap resets.
         if (capReached) {
-            store.put(KEY_NIGHTLY_WAIT, (clock.nextCapResetAt() + 5 * 60_000L).toString())
+            val tomorrow = clock.zoned(clock.now()).toLocalDate().plusDays(1)
+            store.put(KEY_NIGHTLY_WAIT, clock.at(tomorrow, LocalTime.of(0, 5)).toString())
         } else if (errors.isEmpty()) {
             store.put(KEY_NIGHTLY_DONE, date)
             store.put(KEY_NIGHTLY_WAIT, null)
@@ -335,7 +342,10 @@ class MemoryKeeper(
             val start = ms(mo); val end = ms(mo.plusMonths(1))
             if (has("month", start)) continue
             // A week belongs to the month its Thursday falls in.
-            val parts = store.summaries().filter { it.period == "week" && it.start + 3 * 86_400_000L in start until end && !it.needsRewrite }.sortedBy { it.start }
+            val parts = store.summaries().filter {
+                it.period == "week" && !it.needsRewrite &&
+                    ms(clock.zoned(it.start).toLocalDate().plusDays(3)) in start until end
+            }.sortedBy { it.start }
                 .ifEmpty { store.summaries().filter { it.period == "day" && it.start >= start && it.start < end && !it.needsRewrite }.sortedBy { it.start } }
             if (parts.isEmpty()) continue
             val text = summaryCall("month", mo.format(MONTH), parts.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" })
@@ -474,10 +484,11 @@ class MemoryKeeper(
                     val from = op.longs("from").filter { store.memory(it) != null }
                     if (txt.isBlank() || (sources.isEmpty() && from.isEmpty())) continue
                     if (Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) continue
-                    if (store.memories().any { Words.overlap(it.text, txt) >= c.duplicateOverlap }) continue
+                    val kind = op.str("kind").lowercase().takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT
+                    if (store.memories().any { it.isDuplicate(kind, txt, c.duplicateOverlap) }) continue
                     val importance = (op.int("importance") ?: 3).coerceIn(1, 10)
                     store.addMemory(Memory(
-                        kind = op.str("kind").lowercase().takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT,
+                        kind = kind,
                         about = op.str("about").take(60), text = txt, importance = importance,
                         strength = forgetting.initialStrength(importance), createdAt = now, sourceIds = sources,
                         source = Memory.SOURCE_CURATOR, derivedFrom = from, protected = isProtected(txt),
@@ -512,6 +523,7 @@ class MemoryKeeper(
             .take((limit - mems.size).coerceAtLeast(0))
         if (mems.isEmpty() && sums.isEmpty()) return 0
         val r = router.embed(mems.map { "${it.about}: ${it.text}" } + sums.map { it.text })
+        check(r.vectors.size == mems.size + sums.size) { "Unexpected embedding count" }
         mems.forEachIndexed { i, m -> store.memory(m.id)?.let { store.updateMemory(it.copy(embedding = r.vectors[i], embedModel = r.model)) } }
         sums.forEachIndexed { i, s -> store.updateSummary(s.copy(embedding = r.vectors[mems.size + i], embedModel = r.model)) }
         return mems.size + sums.size
@@ -634,6 +646,10 @@ class MemoryKeeper(
         private val DATETIME = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)
     }
 }
+
+internal fun Memory.isDuplicate(kind: String, text: String, threshold: Double): Boolean =
+    this.kind == kind && Words.tokens(this.text).toSet().intersect(Words.tokens(text).toSet()).size > 1 &&
+        Words.overlap(this.text, text) >= threshold
 
 private fun Message.isCaptureCandidate() =
     role != Role.SYSTEM && kind != Message.KIND_NOTICE && kind != Message.KIND_CRISIS
