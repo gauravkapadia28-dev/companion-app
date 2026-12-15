@@ -129,6 +129,7 @@ class Behaviour(
     val shaping: ShapingConfig = ShapingConfig(),
     val tags: TagsConfig = TagsConfig(),
     val stance: StanceConfig = StanceConfig(),
+    val feelings: FeelingsConfig = FeelingsConfig(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -166,6 +167,7 @@ class Behaviour(
                 shaping = parse("settings/shaping.json", ShapingConfig.serializer(), ShapingConfig()),
                 tags = parse("settings/tags.json", TagsConfig.serializer(), TagsConfig()),
                 stance = parse("settings/stance.json", StanceConfig.serializer(), StanceConfig()),
+                feelings = parse("settings/feelings.json", FeelingsConfig.serializer(), FeelingsConfig()),
             )
         }
     }

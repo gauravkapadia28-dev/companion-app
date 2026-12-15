@@ -1,0 +1,48 @@
+{
+  "emotionsOn": true,
+  "moodOn": true,
+  "needsOn": true,
+  "emotionStrength": "MODERATE",
+  "moodStrength": "MODERATE",
+  "needStrength": "MODERATE",
+  "emotionHalfLifeHours": 3.0,
+  "moodHalfLifeHours": 96.0,
+  "needBuildScale": 1.0,
+  "allowedEmotions": ["PROUD", "WORRIED", "HURT", "EXCITED", "RELIEVED", "IRRITATED", "GRATEFUL", "CONTENT"],
+  "enabledNeeds": ["CONNECTION", "REST", "NOVELTY"],
+  "stanceRules": [
+    {
+      "id": "feelings-connection",
+      "stance": "curious",
+      "weight": 0.9,
+      "situation": ["other", "banter"],
+      "availability": ["FREE", "IN_CONVERSATION"],
+      "mattersMax": 2,
+      "needsFollowUp": false,
+      "friction": false,
+      "needs": ["CONNECTION"]
+    },
+    {
+      "id": "feelings-novelty",
+      "stance": "share_own",
+      "weight": 0.9,
+      "situation": ["other", "banter"],
+      "availability": ["FREE"],
+      "mattersMax": 2,
+      "needsFollowUp": false,
+      "friction": false,
+      "needs": ["NOVELTY"]
+    },
+    {
+      "id": "feelings-upbeat",
+      "stance": "share_own",
+      "weight": 0.8,
+      "situation": ["other"],
+      "availability": ["FREE"],
+      "mattersMax": 2,
+      "needsFollowUp": false,
+      "friction": false,
+      "mood": ["upbeat"]
+    }
+  ]
+}

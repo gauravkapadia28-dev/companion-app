@@ -26,6 +26,7 @@ data class ExchangeDecision(
     val replyTo: Int? = null,
     val reacted: Boolean = false,
     val stance: String = "",
+    val feelings: FeelingWords = FeelingWords(),
 )
 
 object DecisionText {
@@ -53,6 +54,11 @@ object DecisionText {
         if (d.crisis) add("Safety mode: it answered with care and support resources.")
         if (d.aiQuestion) add("You asked if it's an AI, so it answered honestly.")
         if (d.stance.isNotBlank()) add("Its approach: ${approaches[d.stance] ?: d.stance.replace('_', ' ')}")
+        if (d.feelings.emotions.isNotEmpty()) add("It felt ${d.feelings.emotions.joinToString(", ")}.")
+        if (d.feelings.mood.isNotBlank()) add("Its underlying mood was ${d.feelings.mood}.")
+        if (CompanionNeed.CONNECTION in d.feelings.needs) add("It was feeling sociable.")
+        if (CompanionNeed.REST in d.feelings.needs) add("It was low on rest.")
+        if (CompanionNeed.NOVELTY in d.feelings.needs) add("It felt ready for a change of pace.")
         if (d.followUpLine.isNotBlank()) add("It followed up on an open loop: ${d.followUpLine}")
         if (d.frictionCause.isNotBlank()) add("Something still bothered it: ${d.frictionCause}")
         if (d.reacted) add("It reacted with an emoji.")

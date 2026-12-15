@@ -19,6 +19,8 @@ data class StanceRule(
     val hourTo: Int? = null,
     val needsFollowUp: Boolean? = null,
     val friction: Boolean? = null,
+    val mood: List<String> = emptyList(),
+    val needs: Set<CompanionNeed> = emptySet(),
 )
 
 @Serializable
@@ -42,6 +44,8 @@ data class StanceFacts(
     val hour: Int,
     val followUp: Boolean,
     val friction: Boolean,
+    val mood: String = "",
+    val needs: Set<CompanionNeed> = emptySet(),
 )
 
 object StancePicker {
@@ -78,6 +82,8 @@ object StancePicker {
             (availability.isEmpty() || f.availability in availability) &&
             inWindow &&
             (needsFollowUp == null || needsFollowUp == f.followUp) &&
-            (friction == null || friction == f.friction)
+            (friction == null || friction == f.friction) &&
+            (mood.isEmpty() || f.mood in mood) &&
+            f.needs.containsAll(needs)
     }
 }
