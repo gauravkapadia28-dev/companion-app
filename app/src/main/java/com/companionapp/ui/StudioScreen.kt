@@ -45,12 +45,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.Images
 import com.companionapp.core.AvatarCycle
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.CompanionImages
+import com.companionapp.core.FieldValue
 import com.companionapp.core.ProfileLength
 import com.companionapp.core.ProfileVoice
 import com.companionapp.core.SimpleSchedule
@@ -59,10 +61,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = {}) {
     val existing = remember { app.engine.hasCharacter() }
+    val history = remember { app.engine.evolution.fieldHistoryAll() }
     var c by remember { mutableStateOf(app.engine.character()) }
     var cardGeneration by remember { mutableStateOf(0) }
     var v by remember { mutableStateOf(c.voice) }
@@ -105,21 +112,34 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
 
             Section("Who they are")
             Field("Name", c.name, { c = c.copy(name = it) })
+            FieldHistory(history["name"].orEmpty()) { c = c.copy(name = it) }
             Field("Age", c.age, { c = c.copy(age = it) })
+            FieldHistory(history["age"].orEmpty()) { c = c.copy(age = it) }
             Field("Pronouns", c.pronouns, { c = c.copy(pronouns = it) })
+            FieldHistory(history["pronouns"].orEmpty()) { c = c.copy(pronouns = it) }
             Field("What they are to you", c.relationship, { c = c.copy(relationship = it) }, hint = "close friend, partner, best friend…")
+            FieldHistory(history["relationship"].orEmpty()) { c = c.copy(relationship = it) }
             Field("Your name, as they call you", c.userName, { c = c.copy(userName = it) })
             Field("City", c.city, { c = c.copy(city = it) }, hint = "Your city; it lives where you do")
+            FieldHistory(history["city"].orEmpty()) { c = c.copy(city = it) }
             Field("Work", c.work, { c = c.copy(work = it) }, minLines = 2)
+            FieldHistory(history["work"].orEmpty()) { c = c.copy(work = it) }
             Field("Personality", c.personality, { c = c.copy(personality = it) }, minLines = 3)
+            FieldHistory(history["personality"].orEmpty()) { c = c.copy(personality = it) }
             PersonalityTags(app, c.tags) { update -> c = c.copy(tags = update(c.tags)) }
             Field("Values", c.values, { c = c.copy(values = it) }, minLines = 2)
+            FieldHistory(history["values"].orEmpty()) { c = c.copy(values = it) }
             Field("Interests", c.interests, { c = c.copy(interests = it) }, minLines = 2)
+            FieldHistory(history["interests"].orEmpty()) { c = c.copy(interests = it) }
             Field("Life so far", c.biography, { c = c.copy(biography = it) }, minLines = 4)
+            FieldHistory(history["biography"].orEmpty()) { c = c.copy(biography = it) }
             Field("Home", c.home, { c = c.copy(home = it) }, minLines = 2, hint = "Where and how they live: flat, flatmates, plants, the noisy street")
+            FieldHistory(history["home"].orEmpty()) { c = c.copy(home = it) }
             Field("Family", c.family, { c = c.copy(family = it) }, minLines = 2)
+            FieldHistory(history["family"].orEmpty()) { c = c.copy(family = it) }
             Field("Friends", c.friends, { c = c.copy(friends = it) }, minLines = 2,
                 hint = "Names and a line each. Their people grow on the Life screen too.")
+            FieldHistory(history["friends"].orEmpty()) { c = c.copy(friends = it) }
             val profileCardGeneration = cardGeneration
             key(profileCardGeneration) {
                 ProfileSection(app, c) {
@@ -183,6 +203,30 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
                     FilterChip(selected = s.workPhone == p, onClick = { s = s.copy(workPhone = p) },
                         label = { Text("phone $p at work") }, modifier = Modifier.padding(end = 8.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FieldHistory(values: List<FieldValue>, onUse: (String) -> Unit) {
+    if (values.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "Hide earlier versions" else "Earlier versions (${values.size})")
+    }
+    if (expanded) {
+        val locale = Locale.getDefault()
+        val zone = ZoneId.systemDefault()
+        val formatter = remember(locale, zone) { DateTimeFormatter.ofPattern("d MMM", locale).withZone(zone) }
+        values.forEach { earlier ->
+            Row(Modifier.padding(start = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(earlier.value, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val date = formatter.format(Instant.ofEpochMilli(earlier.at))
+                    Note("was until $date · ${earlier.source}")
+                }
+                TextButton(onClick = { onUse(earlier.value) }) { Text("Use this") }
             }
         }
     }
