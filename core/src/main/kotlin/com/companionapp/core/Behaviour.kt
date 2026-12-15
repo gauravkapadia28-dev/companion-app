@@ -94,6 +94,8 @@ data class VarietyConfig(
 data class VoiceConfig(
     val slips: SlipConfig = SlipConfig(),
     val variety: VarietyConfig = VarietyConfig(),
+    /** Chance per exchange that it may react to a message with an emoji. */
+    val reactRate: Double = 0.25,
     /** Regexes (case-insensitive) for assistant-speak; a sentence matching one is removed. */
     val neverPatterns: List<String> = emptyList(),
     /** Regexes for pressure tactics; a sentence matching one is removed. */

@@ -1,4 +1,5 @@
 {
+  "reactRate": 0.25,
   "slips": {
     "oneInMessages": 15,
     "tiredFactor": 2,
