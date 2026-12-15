@@ -104,12 +104,14 @@ class CompanionEngine(
     val tagVocab = TagVocab { behaviour().tags }
     val tagAssist by lazy { TagAssist(this) }
     val profileDraft by lazy { ProfileDraft(this) }
+    val companionImages by lazy { CompanionImages(this) }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
     var web: () -> WebSearch? = { null }
     val scout by lazy { Scout(this) { web() } }
     /** Reads a photo you sent from the phone's storage, by the path stored with the message. Set by the app. */
     var imageBytes: (String) -> ByteArray? = { null }
+    var deleteImageFile: (String) -> Unit = {}
     /** Looks at a link you sent, straight from the phone (no model, no search). Set by the app. */
     var linkPreview: suspend (String) -> LinkPreview? = { null }
     private val mutex = Mutex()
