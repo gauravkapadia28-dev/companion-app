@@ -16,4 +16,6 @@ Return only a JSON object with these keys:
  "friction_cause": "if friction is 1 or 2, the cause in a few words written as a clause, like \"they laughed off the gig I was excited about\"; otherwise empty",
  "repair": true only if they apologise for, acknowledge or make up for something that had hurt {{name}} earlier,
  "repair_quality": "full" if they sincerely apologise or acknowledge it; "partial" for a quick brush-off ("sorry lol", a change of subject with some warmth); "none" otherwise,
+ "new_loops": things in THEIR life this message newly mentions that are unfinished and worth asking about later: an upcoming event, a decision they're weighing, something they're waiting on, a worry, a plan you two made, or a promise either of you made. [{"what": "few words", "kind": "event|decision|waiting_on|worry|plan_together|promise", "when": "as they said it, or empty", "importance": 1-5}]. Empty list if none. Never for small talk,
+ "loop_updates": changes to the THINGS STILL OPEN listed below the message, by their L-number: [{"loop": "L2", "state": "done|cancelled|moved|stop_asking", "new_when": "only for moved", "outcome": "what happened, for done"}]. "stop_asking" only if they clearly ask not to be asked about it again,
  "note": "one short line on anything {{name}} should keep in mind when replying, or empty"}

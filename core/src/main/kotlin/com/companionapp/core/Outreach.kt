@@ -65,6 +65,8 @@ data class Opening(
     val note: String = "",
     val sentAt: Long? = null,
     val messageIds: List<Long> = emptyList(),
+    /** The loop id this opening came from, when it came from one. */
+    val thread: String? = null,
 )
 
 @Serializable
@@ -124,6 +126,16 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
 
     fun threads(): List<ChatThread> = all(K_THREAD, ChatThread.serializer())
     fun saveThread(t: ChatThread) = store.putRecord(K_THREAD, t.id, lenientJson.encodeToString(ChatThread.serializer(), t))
+
+    /** One-time move of the old thread tracker into open loops; then the thread records are gone. */
+    fun migrateThreads(now: Long) {
+        if (store.get(KEY_MIGRATED) == "1") return
+        threads().filter { it.open }.forEach { t ->
+            engine.loops.add(if (t.about == "it") "companion" else "user", t.topic, "event", t.followUpOn ?: "", 3, emptyList(), now)
+        }
+        threads().forEach { store.putRecord(K_THREAD, it.id, null) }
+        store.put(KEY_MIGRATED, "1")
+    }
     fun openings(): List<Opening> = all(K_OPENING, Opening.serializer()).sortedBy { it.sendAt }
     fun saveOpening(o: Opening) = store.putRecord(K_OPENING, o.id, lenientJson.encodeToString(Opening.serializer(), o))
     fun pending() = openings().filter { it.status == "pending" }
@@ -214,7 +226,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             val bubbles = drafts.getOrNull(i).orEmpty()
             if (bubbles.isEmpty()) return@forEachIndexed
             saveOpening(Opening(life.records.newId("o"), d.toString(), at, stale, idea.kind, idea.topic, idea.why,
-                bubbles, score, now))
+                bubbles, score, now, thread = idea.thread))
             n++
         }
         OutreachReport(n, "planned $n")
@@ -252,9 +264,10 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     }
 
     suspend fun ideaPass(now: Long, d: LocalDate): List<OutreachIdea> {
+        migrateThreads(now)
         val card = engine.character()
         val name = engine.name(card); val user = engine.userName(card)
-        val open = threads().filter { it.open }.sortedBy { it.followUpOn ?: "9999" }.take(12)
+        val open = engine.loops.open().take(12)
         val sys = fill(engine.behaviour().prompt("outreach_plan_system"), mapOf("name" to name, "user" to user))
         val msg = buildString {
             appendLine("NOW: ${engine.formatTime(now)}. Planning ${d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH))}.")
@@ -274,9 +287,13 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
                     missed.joinToString("; ") { it.text })
                 appendLine()
             }
-            appendLine("OPEN THREADS (things said that may need coming back to)")
-            appendLine(open.joinToString("\n") { "- ${it.id}: ${it.topic}" + (it.followUpOn?.let { f -> " (follow up on $f)" } ?: "") }
-                .ifBlank { "(none)" })
+            appendLine("OPEN LOOPS (unfinished things in their life and yours)")
+            appendLine(open.joinToString("\n") { l ->
+                val due = l.dueText.ifBlank { "no date" }
+                val check = l.followUps.withIndex().firstOrNull { (_, f) -> !f.done && f.at in now..(now + 24 * 3_600_000L) }
+                "- ${l.id}: ${l.owner} | ${l.what} | due $due" +
+                    (check?.let { (_, f) -> " (check-in due ${clock.zoned(f.at).format(DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH))})" } ?: "")
+            }.ifBlank { "(none)" })
             appendLine()
             appendLine("WHAT $name REMEMBERS THAT IS DATED OR RECENT")
             appendLine(memoryLines(now, d))
@@ -296,22 +313,25 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     private fun str(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
 
     private fun applyThreads(arr: JsonArray?, d: LocalDate, now: Long) {
-        val existing = threads().associateBy { it.id }
         arr?.forEach { el ->
             val t = el as? JsonObject ?: return@forEach
             val id = str(t, "id")
             val follow = str(t, "follow_up_on").takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
             val close = (t["close"] as? JsonPrimitive)?.booleanOrNull == true
-            val old = existing[id]
-            if (old != null) saveThread(old.copy(open = !close, followUpOn = follow ?: old.followUpOn, updatedAt = now))
-            else if (!close && str(t, "topic").isNotBlank() && threads().count { it.open } < 30) {
-                saveThread(ChatThread(life.records.newId("t"), str(t, "topic").take(140), str(t, "about").ifBlank { "you" },
-                    d.toString(), follow, true, now))
+            if (id.isBlank()) {
+                val topic = str(t, "topic")
+                if (!close && topic.isNotBlank()) {
+                    engine.loops.add(if (str(t, "about") == "it") "companion" else "user", topic.take(140), "event",
+                        follow ?: "", 3, emptyList(), now)
+                }
+            } else {
+                val loop = engine.loops.get(id) ?: return@forEach
+                when {
+                    close -> engine.loops.update(loop.id, "done", null, "", now)
+                    follow != null -> engine.loops.update(loop.id, "moved", follow, null, now)
+                }
             }
         }
-        // Threads that have sat for a month are let go.
-        threads().filter { it.open && now - it.updatedAt > 30 * 86_400_000L && it.updatedAt > 0 }
-            .forEach { saveThread(it.copy(open = false, updatedAt = now)) }
     }
 
     fun parseIdea(o: JsonObject?): OutreachIdea? {
@@ -507,6 +527,11 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         }
         saveOpening(o.copy(status = "sent", sentAt = now, messageIds = out.map { it.id }))
         o.bubbles.lastOrNull()?.let { life.noteMentions(o.bubbles, now) }
+        o.thread?.let { id ->
+            val loop = engine.loops.get(id)
+            val idx = loop?.followUps?.indexOfFirst { !it.done } ?: -1
+            if (loop != null && idx >= 0) engine.loops.markDone(loop.id, idx, "opening", now)
+        }
         return out
     }
 
@@ -517,5 +542,6 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         const val KEY_PLANNED_AT = "outreach.planned_at"
         const val KEY_WHY = "opening.why."
         const val KEY_LAST = "outreach.last"
+        const val KEY_MIGRATED = "loops.migrated"
     }
 }

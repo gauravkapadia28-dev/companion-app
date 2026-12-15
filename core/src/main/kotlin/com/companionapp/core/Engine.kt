@@ -35,6 +35,24 @@ data class ReadResult(
     /** "full" | "partial" | "none": how well they repaired something that had hurt. */
     val repairQuality: String = "none",
     val note: String = "",
+    val newLoops: List<NewLoop> = emptyList(),
+    val loopUpdates: List<LoopUpdate> = emptyList(),
+)
+
+@Serializable
+data class NewLoop(
+    val what: String,
+    val kind: String = "event",
+    val `when`: String = "",
+    val importance: Int = 3,
+)
+
+@Serializable
+data class LoopUpdate(
+    val ref: String,
+    val state: String,
+    val newWhen: String = "",
+    val outcome: String = "",
 )
 
 data class ComposeResult(
@@ -76,6 +94,7 @@ class CompanionEngine(
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
     val reactions = Reactions(store)
+    val loops = Loops(store, clock, { behaviour().loops }, rnd)
     val outreach by lazy { Outreach(this, rnd) }
     val evolution by lazy { Evolution(this) }
 
@@ -153,7 +172,10 @@ class CompanionEngine(
         val undelivered = store.recentMessages(40)
             .filter { it.role == Role.COMPANION && it.deliverAt > now }.map { it.id }
         store.deleteUndelivered(now)
-        if (undelivered.isNotEmpty()) reactions.deleteFor(undelivered)
+        if (undelivered.isNotEmpty()) {
+            reactions.deleteFor(undelivered)
+            loops.deleteForMessages(undelivered)
+        }
         after(store.addMessage(m))
         val crisis = guardrails.crisisByRule(text)
         val computed = when {
@@ -209,7 +231,12 @@ class CompanionEngine(
             .filter { it.visibleAt(noticeAt) && it.kind != Message.KIND_NOTICE && it.id !in incoming.map { m -> m.id } }
 
         understand(card, incoming)
-        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt)
+        val openLoops = loops.open().take(8)
+        val loopMap = openLoops.mapIndexed { i, l -> "L${i + 1}" to l.id }.toMap()
+        val loopLines = openLoops.mapIndexed { i, l ->
+            "L${i + 1}: ${l.owner} | ${l.what} | ${l.dueText.ifBlank { "no date" }}"
+        }.joinToString("\n")
+        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines)
         val crisis = read.crisis || incoming.any { guardrails.crisisByRule(it.text) }
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
 
@@ -225,6 +252,20 @@ class CompanionEngine(
                     text = "We had a bit of friction because ${repaired.cause}, and talked it through", importance = 4,
                     strength = behaviour().memory.baseStrengthDays * 4, createdAt = noticeAt, sourceIds = repaired.sourceIds + incoming.map { it.id }))
             }
+            val incomingIds = incoming.map { it.id }
+            read.newLoops.forEach { nl ->
+                loops.add("user", nl.what, nl.kind, nl.`when`, nl.importance, incomingIds, noticeAt)
+            }
+            read.loopUpdates.forEach { u ->
+                val id = loopMap[u.ref] ?: return@forEach
+                when (u.state) {
+                    "done" -> loops.update(id, "done", null, u.outcome, noticeAt)
+                    "cancelled" -> loops.update(id, "cancelled", null, null, noticeAt)
+                    "moved" -> if (u.newWhen.isNotBlank()) loops.update(id, "moved", u.newWhen, null, noticeAt)
+                    "stop_asking" -> loops.update(id, "muted", null, null, noticeAt)
+                }
+            }
+            loops.lapse(noticeAt)
         }
 
         if (!read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5) {
@@ -236,6 +277,7 @@ class CompanionEngine(
 
         val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
         val canReact = reactAllowed(noticeAt, read, crisis, aiQuestion)
+        val followUp = if (!crisis && !aiQuestion) loops.dueFollowUp(noticeAt, read.topics) else null
         val extra = buildString {
             if (crisis) append("\n" + fill(behaviour().prompt("crisis"), mapOf(
                 "user" to userName(card), "resources" to behaviour().guardrails.crisisResources)))
@@ -248,6 +290,8 @@ class CompanionEngine(
                 append("\nSomething still bothers you: ${it.cause}. If the moment allows, bring it up lightly and honestly, without a lecture; if it doesn't, leave it.")
             }
             if (canReact) append("\nIf a tapback fits better than (or alongside) words, you may react to one message with an emoji: set \"react\": {\"to\": <#n>, \"emoji\": \"…\"}. At most one.")
+            if (followUp != null) append("\n" + loops.line(followUp.first, followUp.first.followUps[followUp.second], noticeAt) +
+                " Bring it up only if it fits the moment; one light question at most.")
         }
         val raisingFriction = !crisis && !aiQuestion && life.frictionToRaise(noticeAt) != null
 
@@ -312,6 +356,10 @@ class CompanionEngine(
 
         val isHolding = composed.move == "holding" && busy && !held && !crisis && !forced && state.until != null
         val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding, forced, exchangeMap, canReact)
+        // A holding line ("at work, talk later") doesn't count as asking; the follow-up waits for the real reply.
+        if (followUp != null && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
+            loops.markDone(followUp.first.id, followUp.second, "in_reply", noticeAt)
+        }
         if (isHolding) {
             val followUp = state.until!! + (60_000L + rnd.nextLong(240_000L))
             store.put(KEY_HELD, "1")
@@ -447,7 +495,7 @@ class CompanionEngine(
 
     // ---- model calls ----
 
-    private suspend fun readMessage(card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>, at: Long): ReadResult {
+    private suspend fun readMessage(card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>, at: Long, loopLines: String = ""): ReadResult {
         val system = fill(behaviour().prompt("read_system"), mapOf("name" to name(card), "user" to userName(card)))
         val user = buildString {
             appendLine("Time: ${formatTime(at)}. ${name(card)} is ${state.availability.line}.")
@@ -456,6 +504,11 @@ class CompanionEngine(
             appendLine()
             appendLine("New from ${userName(card)}:")
             incoming.forEach { appendLine(shownText(it)) }
+            if (loopLines.isNotBlank()) {
+                appendLine()
+                appendLine("THINGS STILL OPEN")
+                appendLine(loopLines)
+            }
         }
         return try {
             val r = router.call("read", listOf(ChatMessage("system", system), ChatMessage("user", user)))
@@ -489,7 +542,37 @@ class CompanionEngine(
                 }
             },
             note = s("note"),
+            newLoops = parseNewLoops(o["new_loops"] as? JsonArray),
+            loopUpdates = parseLoopUpdates(o["loop_updates"] as? JsonArray),
         )
+    }
+
+    private fun parseNewLoops(arr: JsonArray?): List<NewLoop> {
+        if (arr == null) return emptyList()
+        val kinds = setOf("event", "decision", "waiting_on", "worry", "plan_together", "promise")
+        return arr.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val what = (o["what"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            if (what.isBlank()) return@mapNotNull null
+            val kind = (o["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.lowercase()
+                ?.takeIf { it in kinds } ?: "event"
+            val whenText = (o["when"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            val importance = ((o["importance"] as? JsonPrimitive)?.intOrNull ?: 3).coerceIn(1, 5)
+            NewLoop(what, kind, whenText, importance)
+        }.take(3)
+    }
+
+    private fun parseLoopUpdates(arr: JsonArray?): List<LoopUpdate> {
+        if (arr == null) return emptyList()
+        return arr.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val ref = (o["loop"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            val state = (o["state"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.lowercase().orEmpty()
+            if (ref.isBlank() || state !in setOf("done", "cancelled", "moved", "stop_asking")) return@mapNotNull null
+            val newWhen = (o["new_when"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            val outcome = (o["outcome"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            LoopUpdate(ref, state, newWhen, outcome)
+        }
     }
 
     suspend fun compose(

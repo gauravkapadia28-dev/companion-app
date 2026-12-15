@@ -394,6 +394,74 @@ class EngineTest {
         assertTrue(t.contains("reacted ❤️"), t)
     }
 
+    @Test fun readCreatesLoopFromNewLoops() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest"))
+                readJson.replace("\"note\":\"\"",
+                    "\"note\":\"\",\"new_loops\":[{\"what\":\"job interview\",\"kind\":\"event\",\"when\":\"tomorrow 3pm\",\"importance\":4}]")
+            else """{"move":"reply","bubbles":["good luck!!"]}"""
+        }
+        val (e, clock) = engine(client)
+        clock.time = e.receiveUserMessage("i have a job interview tomorrow 3pm")
+        e.runDueExchange()
+        val loop = e.loops.open("user").single { it.what == "job interview" }
+        assertNotNull(loop.dueAt, "the due time was parsed from 'tomorrow 3pm'")
+        assertEquals(4, loop.importance)
+    }
+
+    @Test fun loopUpdateCancelsLoop() = runTest {
+        var n = 0
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) {
+                n++
+                if (n == 1) readJson.replace("\"note\":\"\"",
+                    "\"note\":\"\",\"new_loops\":[{\"what\":\"job interview\",\"kind\":\"event\",\"when\":\"tomorrow 3pm\",\"importance\":4}]")
+                else readJson.replace("\"note\":\"\"",
+                    "\"note\":\"\",\"loop_updates\":[{\"loop\":\"L1\",\"state\":\"cancelled\"}]")
+            } else """{"move":"reply","bubbles":["ok"]}"""
+        }
+        val (e, clock) = engine(client)
+        clock.time = e.receiveUserMessage("i have a job interview tomorrow 3pm")
+        e.runDueExchange()
+        val loop = e.loops.open("user").single { it.what == "job interview" }
+        clock.time = e.receiveUserMessage("actually it got cancelled")
+        e.runDueExchange()
+        assertEquals("cancelled", e.loops.get(loop.id)?.state)
+    }
+
+    @Test fun followUpLineAppearsAndIsMarkedDone() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest"))
+                readJson.replace("\"topics\":[]", "\"topics\":[\"interview\"]")
+            else """{"move":"reply","bubbles":["so how did the interview go?"]}"""
+        }
+        val (e, clock) = engine(client)
+        val loop = e.loops.add("user", "job interview", "event", "tomorrow 3pm", 4, emptyList(), clock.now())
+        val due = loop.followUps.first().at
+        clock.time = due
+        e.receiveUserMessage("hey")
+        e.replyNow()
+        e.runDueExchange()
+        val compose = client.calls.last().second
+        assertTrue(compose.last().content.contains("interview"), "the follow-up line is in the compose prompt")
+        val after = e.loops.get(loop.id)!!
+        assertTrue(after.followUps.first().done, "the follow-up is marked done after the reply")
+        assertEquals("in_reply", after.followUps.first().how)
+    }
+
+    @Test fun crisisExchangeCreatesNoLoop() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest"))
+                readJson.replace("\"crisis\":false", "\"crisis\":true").replace("\"note\":\"\"",
+                    "\"note\":\"\",\"new_loops\":[{\"what\":\"job interview\",\"kind\":\"event\",\"when\":\"tomorrow 3pm\",\"importance\":4}]")
+            else """{"move":"reply","bubbles":["hey. I'm right here, talk to me"]}"""
+        }
+        val (e, clock) = engine(client)
+        clock.time = e.receiveUserMessage("i want to die")
+        e.runDueExchange()
+        assertTrue(e.loops.all().isEmpty(), "a crisis exchange creates no loop")
+    }
+
     @Test fun holdingLineThenFollowUp() = runTest {
         var composeCalls = 0
         val client = FakeClient { _, msgs ->
