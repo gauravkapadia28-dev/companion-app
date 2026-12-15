@@ -301,6 +301,13 @@ class CompanionEngine(
         val picked = if (canBringUpContext) shaping.pick(read.topics, incoming.joinToString(" ") { shownText(it) }, noticeAt) else emptyList()
         val frictionToRaise = if (canBringUpContext) life.frictionToRaise(noticeAt) else null
         val raisingFriction = frictionToRaise != null
+        val stanceConfig = behaviour().stance
+        val stance = if (!quietAck && !crisis && !aiQuestion && stanceConfig.enabled) {
+            val facts = StanceFacts(read.situation, read.tone, read.matters, card.stage,
+                state.availability.name, clock.zoned(noticeAt).hour, followUp != null, raisingFriction)
+            val id = StancePicker.pick(stanceConfig, facts, recentStances(), noticeAt xor rnd.nextLong())
+            stanceConfig.stances.firstOrNull { it.id == id }
+        } else null
         var decision = ExchangeDecision(
             exchangeId = noticeAt, at = noticeAt, availability = state.availability.name,
             forced = forced, busy = busy, held = held, crisis = crisis, aiQuestion = aiQuestion,
@@ -308,7 +315,7 @@ class CompanionEngine(
             followUpLoopId = followUp?.first?.id, followUpIndex = followUp?.second,
             followUpLine = followUp?.let { (loop, index) -> loops.line(loop, loop.followUps[index], noticeAt) }.orEmpty(),
             frictionCause = frictionToRaise?.cause.orEmpty(),
-            shapingIds = picked.map { it.id }, topics = read.topics,
+            shapingIds = picked.map { it.id }, topics = read.topics, stance = stance?.id.orEmpty(),
         )
         if (decision.quietAck) {
             // A closing "ok" or thumbs up: it has seen it, and that is the whole answer.
@@ -319,6 +326,9 @@ class CompanionEngine(
         }
 
         val pickedById = picked.associateBy { it.id }
+        val stanceExtra = stance?.let {
+            "\nHow to answer this time: " + fill(it.card, mapOf("user" to userName(card), "name" to name(card)))
+        }.orEmpty()
         val extra = buildString {
             if (decision.crisis) append("\n" + fill(behaviour().prompt("crisis"), mapOf(
                 "user" to userName(card), "resources" to behaviour().guardrails.crisisResources)))
@@ -350,7 +360,7 @@ class CompanionEngine(
             recalled.map { it.line }))
 
         val exchangeMap = (history.takeLast(18).filter { it.role != Role.SYSTEM } + incoming).mapIndexed { i, m -> i + 1 to m.id }.toMap()
-        var composed = compose(card, state, history, incoming, read, extra, null, memories)
+        var composed = compose(card, state, history, incoming, read, extra, null, memories, stanceExtra)
         if (!decision.canReact) composed = composed.copy(react = null)
         if (decision.crisis) composed = composed.copy(react = null, replyTo = null)
         var bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !decision.crisis)
@@ -361,7 +371,8 @@ class CompanionEngine(
             if (problem != null) {
                 store.put(KEY_LAST_CONTINUITY, "${noticeAt}|$problem")
                 composed = compose(card, state, history, incoming, read, extra +
-                    "\nA first draft said something that doesn't fit your own life: $problem. Say only what fits what actually happened.", null, memories)
+                    "\nA first draft said something that doesn't fit your own life: $problem. Say only what fits what actually happened.",
+                    null, memories, stanceExtra)
                 bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt))
             }
         }
@@ -587,7 +598,7 @@ class CompanionEngine(
         return ReadResult(
             wants = s("wants"), mood = s("mood"), tone = s("tone").ifEmpty { "normal" },
             situation = s("situation").ifEmpty { "other" },
-            matters = (o["matters"] as? JsonPrimitive)?.intOrNull ?: 1,
+            matters = ((o["matters"] as? JsonPrimitive)?.intOrNull ?: 1).coerceIn(0, 5),
             topics = (o["topics"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList(),
             query = s("query"),
             needsReply = (o["needs_reply"] as? JsonPrimitive)?.booleanOrNull ?: true,
@@ -638,15 +649,16 @@ class CompanionEngine(
     suspend fun compose(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>,
         read: ReadResult, extra: String, modelOverride: String?, memories: String = "(nothing yet)",
+        stanceExtra: String = "",
     ): ComposeResult {
-        val msgs = composeMessages(card, state, history, incoming, read, extra, memories)
+        val msgs = composeMessages(card, state, history, incoming, read, extra, memories, stanceExtra)
         val r = router.call("compose", msgs, modelOverride = modelOverride)
         return parseCompose(r.text)
     }
 
     fun composeMessages(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>,
-        read: ReadResult, extra: String, memories: String = "(nothing yet)",
+        read: ReadResult, extra: String, memories: String = "(nothing yet)", stanceExtra: String = "",
     ): List<ChatMessage> {
         val b = behaviour()
         val system = fill(b.prompt("compose_system"), mapOf(
@@ -677,7 +689,7 @@ class CompanionEngine(
             "avoid" to if (avoid.isEmpty()) "" else "\nAvoid for now (you've used these a lot lately): ${avoid.joinToString(", ")}.",
             "extra" to extra,
         ))
-        return listOf(ChatMessage("system", system), ChatMessage("user", situation))
+        return listOf(ChatMessage("system", system + stanceExtra), ChatMessage("user", situation))
     }
 
     fun parseCompose(text: String): ComposeResult {
@@ -874,8 +886,14 @@ class CompanionEngine(
         runCatching { lenientJson.decodeFromString(ExchangeDecision.serializer(), it) }.getOrNull()
     }
 
+    private fun recentStances(): List<String> = store.get(KEY_STANCES)?.let {
+        runCatching { lenientJson.decodeFromString(STRINGS, it) }.getOrNull()
+    }.orEmpty()
+
     private fun saveDecision(decision: ExchangeDecision) {
         store.put(decisionKey(decision.exchangeId), lenientJson.encodeToString(ExchangeDecision.serializer(), decision))
+        val stances = (recentStances() + decision.stance).takeLast(6)
+        store.put(KEY_STANCES, lenientJson.encodeToString(STRINGS, stances))
     }
 
     private fun decisionKey(id: Long) = "exchange.decision.$id"
@@ -887,6 +905,7 @@ class CompanionEngine(
     companion object {
         const val KEY_CHARACTER = "character"
         const val KEY_DUE = "exchange.due"
+        private const val KEY_STANCES = "exchange.stances"
         const val KEY_LAST_ANSWERED = "exchange.last_answered"
         const val KEY_HELD = "exchange.held"
         const val KEY_FORCE = "exchange.force"
