@@ -23,7 +23,7 @@ class ShapingTest {
         val clock = FixedClock(at(20))
         val base = repoBehaviour()
         val b = if (shaping == null) base else Behaviour(base.version, base.prompts, base.models, base.timing, base.voice,
-            base.guardrails, base.memory, base.life, base.outreach, base.scout, base.evolution, base.testing, base.loops, shaping)
+            base.guardrails, base.memory, base.life, base.outreach, base.scout, base.evolution, base.testing, base.loops, shaping, base.tags)
         val router = Router(client, store, { b }, { settings }, clock)
         val e = CompanionEngine(store, router, { b }, { settings }, clock, Random(7))
         e.saveCharacter(CharacterCard(name = "Asha", userName = "G", city = "Pune", stage = "middle",

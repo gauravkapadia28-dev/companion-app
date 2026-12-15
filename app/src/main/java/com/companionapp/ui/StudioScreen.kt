@@ -1,13 +1,17 @@
 package com.companionapp.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +26,8 @@ import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.VoiceProfile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
@@ -71,6 +77,7 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
             Field("City", c.city, { c = c.copy(city = it) }, hint = "Your city; it lives where you do")
             Field("Work", c.work, { c = c.copy(work = it) }, minLines = 2)
             Field("Personality", c.personality, { c = c.copy(personality = it) }, minLines = 3)
+            PersonalityTags(app, c.tags) { update -> c = c.copy(tags = update(c.tags)) }
             Field("Values", c.values, { c = c.copy(values = it) }, minLines = 2)
             Field("Interests", c.interests, { c = c.copy(interests = it) }, minLines = 2)
             Field("Life so far", c.biography, { c = c.copy(biography = it) }, minLines = 4)
@@ -126,6 +133,103 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
                     FilterChip(selected = s.workPhone == p, onClick = { s = s.copy(workPhone = p) },
                         label = { Text("phone $p at work") }, modifier = Modifier.padding(end = 8.dp))
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PersonalityTags(app: CompanionApp, tags: String, onTagsChange: ((String) -> String) -> Unit) {
+    val vocab = app.engine.tagVocab
+    val picked = vocab.parse(tags)
+    var query by remember { mutableStateOf("") }
+    var showAll by remember { mutableStateOf(false) }
+    // An in-flight request keeps its own result state if the query or picked tags change.
+    var suggested by remember(query, tags) { mutableStateOf<List<String>>(emptyList()) }
+    var suggesting by remember { mutableStateOf(false) }
+
+    fun add(label: String) {
+        val l = label.trim()
+        if (l.isEmpty()) return
+        onTagsChange { current ->
+            val labels = vocab.parse(current)
+            if (labels.any { it.equals(l, ignoreCase = true) }) current else vocab.format(labels + l)
+        }
+    }
+
+    fun remove(label: String) {
+        onTagsChange { current ->
+            vocab.format(vocab.parse(current).filterNot { it.equals(label, ignoreCase = true) })
+        }
+    }
+
+    fun suggest(ask: String) {
+        if (suggesting) return
+        suggesting = true
+        suggested = emptyList()
+        app.scope.launch(Dispatchers.Main) {
+            try {
+                suggested = app.engine.tagAssist.suggest(ask, picked)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                suggested = emptyList()
+            } finally {
+                suggesting = false
+            }
+        }
+    }
+
+    Column(Modifier.padding(top = 8.dp)) {
+        Text("Personality tags")
+        Note("Tap to add. Tags that clash with ones you've picked are hidden.")
+        if (picked.isNotEmpty()) {
+            FlowRow {
+                picked.forEach { label ->
+                    InputChip(selected = true, onClick = { remove(label) }, label = { Text(label) },
+                        modifier = Modifier.padding(end = 8.dp))
+                }
+            }
+        }
+        Field("Find a tag", query, { query = it })
+        val q = query.trim()
+        val chips: List<String> = if (q.isEmpty()) {
+            vocab.rank(picked, showAll).map { it.label }
+        } else {
+            vocab.filter(q, picked).map { it.label }
+        }
+        if (chips.isNotEmpty()) {
+            FlowRow {
+                chips.forEach { label ->
+                    FilterChip(selected = false, onClick = { add(label) }, label = { Text(label) },
+                        modifier = Modifier.padding(end = 8.dp))
+                }
+            }
+        }
+        if (q.isNotEmpty() && chips.isEmpty()) {
+            FlowRow {
+                AssistChip(onClick = { suggest(q) }, enabled = !suggesting,
+                    label = { Text(if (suggesting) "Thinking…" else "Suggest tags for '$q'") },
+                    modifier = Modifier.padding(end = 8.dp))
+                AssistChip(onClick = { add(q) }, label = { Text("Add '$q' as my own") },
+                    modifier = Modifier.padding(end = 8.dp))
+            }
+        }
+        if (suggested.isNotEmpty()) {
+            FlowRow {
+                suggested.forEach { label ->
+                    FilterChip(selected = false, onClick = { add(label) }, label = { Text(label) },
+                        modifier = Modifier.padding(end = 8.dp))
+                }
+            }
+        }
+        Row {
+            TextButton(onClick = { showAll = !showAll }) {
+                Text(if (showAll) "Hide clashing tags" else "Show clashing tags too")
+            }
+            TextButton(onClick = { suggest("") }, enabled = !suggesting) {
+                Text(if (suggesting) "Thinking…" else "Suggest more")
             }
         }
     }

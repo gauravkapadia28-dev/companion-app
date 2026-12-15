@@ -101,6 +101,8 @@ class CompanionEngine(
     val outreach by lazy { Outreach(this, rnd) }
     val evolution by lazy { Evolution(this) }
     val shapingAssist by lazy { ShapingAssist(this) }
+    val tagVocab = TagVocab { behaviour().tags }
+    val tagAssist by lazy { TagAssist(this) }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
     var web: () -> WebSearch? = { null }
@@ -704,7 +706,10 @@ class CompanionEngine(
     private fun cardText(c: CharacterCard) = buildString {
         fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
         line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns); line("Lives in", c.city)
-        line("Work", c.work); line("Personality", c.personality); line("Values", c.values)
+        line("Work", c.work); line("Personality", c.personality)
+        val tagLabels = tagVocab.parse(c.tags)
+        if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
+        line("Values", c.values)
         line("Interests", c.interests); line("Life so far", c.biography)
         val effects = shaping.effectLines()
         if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))

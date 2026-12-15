@@ -71,6 +71,8 @@ data class CharacterCard(
     val family: String = "",
     val friends: String = "",
     val personality: String = "",
+    /** Comma-separated personality tag labels. */
+    val tags: String = "",
     val values: String = "",
     val interests: String = "",
     val biography: String = "",

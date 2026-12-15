@@ -76,59 +76,59 @@ class UpdateServerTest {
 
     @Test fun takesASignedReleaseAndRefusesTampering() = runTest {
         val pub = keyPair("k1")
-        publish(15)
+        publish(16)
         serve()
         val sync = sync(source(pub))
-        assertEquals("Switched to behaviour-v15.", sync.check())
-        assertTrue(sync.current().prompt("compose_system").endsWith("(v15)"))
+        assertEquals("Switched to behaviour-v16.", sync.check())
+        assertTrue(sync.current().prompt("compose_system").endsWith("(v16)"))
 
         // A changed manifest no longer matches its signature.
-        publish(16)
+        publish(17)
         val m = File(work, "site/stable/manifest.json")
         m.writeText(m.readText().replace("\"minAppBuild\": 0", "\"minAppBuild\": 1"))
         assertTrue(sync.check().contains("signature didn't check out"))
 
         // A changed bundle no longer matches the manifest's hash.
-        publish(16)
-        val b = File(work, "site/stable/bundles/behaviour-v16.json")
-        b.writeText(b.readText().replace("(v16)", "(v6)"))
+        publish(17)
+        val b = File(work, "site/stable/bundles/behaviour-v17.json")
+        b.writeText(b.readText().replace("(v17)", "(v7)"))
         assertTrue(sync.check().contains("doesn't match its manifest"))
-        assertEquals("15", sync.current().version, "nothing changed after refusals")
+        assertEquals("16", sync.current().version, "nothing changed after refusals")
 
         // Signed with a key the app doesn't carry: refused.
         keyPair("other")
-        publish(16, "other")
+        publish(17, "other")
         assertTrue(sync.check().contains("signature"))
         // Once the app carries both keys (a key change), it's taken.
         val both = sync(source(pub, File(work, "other.pem")))
-        assertEquals("Switched to behaviour-v16.", both.check())
+        assertEquals("Switched to behaviour-v17.", both.check())
     }
 
     @Test fun waitsForANewerAppAndFollowsWithdrawals() = runTest {
         val pub = keyPair("k1")
-        publish(14)
+        publish(15)
         serve()
         val old = sync(source(pub), appBuild = 12)
         val phone = sync(source(pub), appBuild = 20)
         old.check(); phone.check()
-        publish(15) { it["MIN_APP_BUILD"] = "14\n" }
+        publish(16) { it["MIN_APP_BUILD"] = "14\n" }
         assertTrue(old.check().contains("needs app build 14"))
-        assertTrue("behaviour-v15" !in old.state().bad, "a release for newer apps isn't marked bad")
-        assertEquals("14", old.current().version)
+        assertTrue("behaviour-v16" !in old.state().bad, "a release for newer apps isn't marked bad")
+        assertEquals("15", old.current().version)
 
-        assertEquals("Switched to behaviour-v15.", phone.check())
-        assertEquals("15", phone.current().version)
+        assertEquals("Switched to behaviour-v16.", phone.check())
+        assertEquals("16", phone.current().version)
 
-        // The publisher withdraws 15: the server offers 14 again, and phones on 15 go back.
-        publish(15, "k1", "--revoke", "15")
+        // The publisher withdraws 16: the server offers 15 again, and phones on 16 go back.
+        publish(16, "k1", "--revoke", "16")
         val line = phone.check()
         assertTrue(line.contains("withdrew"), line)
-        assertEquals("14", phone.current().version)
-        assertTrue("behaviour-v15" in phone.state().bad)
-        // The next release carries the withdrawal over, and 16 is taken.
-        publish(16)
-        assertTrue(File(work, "site/stable/manifest.json").readText().contains("\"revoked\": [\n    15\n  ]"))
-        assertEquals("Switched to behaviour-v16.", phone.check())
+        assertEquals("15", phone.current().version)
+        assertTrue("behaviour-v16" in phone.state().bad)
+        // The next release carries the withdrawal over, and 17 is taken.
+        publish(17)
+        assertTrue(File(work, "site/stable/manifest.json").readText().contains("\"revoked\": [\n    16\n  ]"))
+        assertEquals("Switched to behaviour-v17.", phone.check())
     }
 
     @Test fun refusesOddBundlesAndPlainHttp() = runTest {
@@ -138,14 +138,14 @@ class UpdateServerTest {
         assertTrue(none.check().contains("no release yet"))
         // The publisher won't put anything but prompts and settings in a bundle.
         val bad = File(work, "behaviour-bad").apply { mkdirs() }
-        File(bad, "VERSION").writeText("9")
+        File(bad, "VERSION").writeText("10")
         File(bad, "run.sh").writeText("echo hi")
         val p = ProcessBuilder("python3", "-I", File(scripts, "publish_behaviour.py").absolutePath, "--key", "k1.private.pem",
             "--out", "site", "--behaviour", bad.name).directory(work).redirectErrorStream(true).start()
         assertTrue(p.waitFor() != 0)
         // And the phone won't take one that does, even when it's signed.
-        publish(14)
-        val bundle = File(work, "site/stable/bundles/behaviour-v14.json")
+        publish(15)
+        val bundle = File(work, "site/stable/bundles/behaviour-v15.json")
         val text = bundle.readText().replace("\"VERSION\":", "\"../escape.txt\":\"x\",\"VERSION\":")
         bundle.writeText(text)
         val m = File(work, "site/stable/manifest.json")
