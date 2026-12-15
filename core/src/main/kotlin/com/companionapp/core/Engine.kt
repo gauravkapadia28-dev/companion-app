@@ -103,6 +103,7 @@ class CompanionEngine(
     val shapingAssist by lazy { ShapingAssist(this) }
     val tagVocab = TagVocab { behaviour().tags }
     val tagAssist by lazy { TagAssist(this) }
+    val profileDraft by lazy { ProfileDraft(this) }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
     var web: () -> WebSearch? = { null }
@@ -711,6 +712,7 @@ class CompanionEngine(
         if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
         line("Values", c.values)
         line("Interests", c.interests); line("Life so far", c.biography)
+        if (c.profileInReplies && c.profileText.isNotBlank()) line("Profile", c.profileText)
         val effects = shaping.effectLines()
         if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
     }.trim()
