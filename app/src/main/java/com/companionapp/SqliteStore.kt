@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import com.companionapp.core.CostEntry
 import com.companionapp.core.Memory
@@ -18,10 +19,17 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.io.OutputStream
 
 /** Everything lives in this one SQLite file, so a backup is a copy of it. */
-class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, 3), Store {
+class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, SCHEMA_VERSION), Store {
 
+    companion object {
+        internal const val SCHEMA_VERSION = 3
+    }
+
+    private val cacheDir = context.cacheDir
     private val _changes = MutableStateFlow(0L)
     /** Bumps on every write, so screens can re-read. */
     val changes: StateFlow<Long> = _changes
@@ -246,7 +254,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     }
 
     override fun addCost(c: CostEntry) {
-        writableDatabase.insert("cost_log", null, ContentValues().apply {
+        writableDatabase.insertOrThrow("cost_log", null, ContentValues().apply {
             put("at", c.at); put("job", c.job); put("model", c.model); put("provider", c.provider)
             put("prompt_tokens", c.promptTokens); put("completion_tokens", c.completionTokens)
             put("cached_tokens", c.cachedTokens); put("cost_usd", c.costUsd); put("latency_ms", c.latencyMs)
@@ -300,12 +308,50 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     private fun likePrefix(p: String) = p.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
     /** Writes a consistent copy of the whole database to [out], for a backup. */
-    fun backupTo(out: java.io.OutputStream) {
+    fun backupTo(out: OutputStream) {
         val db = writableDatabase
-        db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
-        // Hold the write lock while copying, so no commit or automatic checkpoint can change the file mid-copy.
-        db.beginTransactionNonExclusive()
-        try { java.io.File(db.path).inputStream().use { it.copyTo(out) } } finally { db.endTransaction() }
+        val snapshot = File.createTempFile("backup-", ".db", cacheDir)
+        try {
+            try {
+                db.execSQL("VACUUM INTO ?", arrayOf(snapshot.path))
+            } catch (vacuumFailure: SQLiteException) {
+                // Older Android SQLite versions don't support VACUUM INTO.
+                try {
+                    checkpointCopy(db, snapshot)
+                } catch (checkpointFailure: Exception) {
+                    checkpointFailure.addSuppressed(vacuumFailure)
+                    throw checkpointFailure
+                }
+            }
+            snapshot.inputStream().use { it.copyTo(out) }
+        } finally {
+            snapshot.delete()
+        }
+    }
+
+    private fun checkpointCopy(db: SQLiteDatabase, snapshot: File) {
+        val wal = File(db.path + "-wal")
+        repeat(3) {
+            val checkpointed = db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { result ->
+                result.moveToFirst() && result.getInt(0) == 0
+            }
+            if (checkpointed) {
+                db.beginTransactionNonExclusive()
+                try {
+                    // A writer may have committed between the checkpoint and acquiring this lock.
+                    // Copy only if there are still no frames outside the main database.
+                    if (wal.length() == 0L) {
+                        File(db.path).inputStream().use { input ->
+                            snapshot.outputStream().use { input.copyTo(it) }
+                        }
+                        return
+                    }
+                } finally {
+                    db.endTransaction()
+                }
+            }
+        }
+        error("The database was busy. Try backing up again.")
     }
 
     override fun put(key: String, value: String?) {
