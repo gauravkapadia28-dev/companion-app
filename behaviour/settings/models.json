@@ -11,7 +11,7 @@
     },
     "compose": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 500,
       "temperature": 0.9,
       "reasoning": {
@@ -29,7 +29,7 @@
     },
     "curate": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 1200,
       "temperature": 0.2,
       "reasoning": {
@@ -38,7 +38,7 @@
     },
     "summary": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 400,
       "temperature": 0.4,
       "reasoning": {
@@ -53,7 +53,7 @@
     },
     "life_setup": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 1500,
       "temperature": 0.7,
       "reasoning": {
@@ -62,7 +62,7 @@
     },
     "climate": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 900,
       "temperature": 0.2,
       "reasoning": {
@@ -71,7 +71,7 @@
     },
     "festivals": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 1400,
       "temperature": 0.2,
       "reasoning": {
@@ -80,7 +80,7 @@
     },
     "life_night": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 1500,
       "temperature": 0.8,
       "reasoning": {
@@ -89,7 +89,7 @@
     },
     "diary": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 350,
       "temperature": 0.7,
       "reasoning": {
@@ -107,7 +107,7 @@
     },
     "outreach_plan": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 1400,
       "temperature": 0.5,
       "reasoning": {
@@ -116,7 +116,7 @@
     },
     "outreach_write": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 700,
       "temperature": 0.9,
       "reasoning": {
@@ -125,7 +125,7 @@
     },
     "scout_queries": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 300,
       "temperature": 0.8,
       "reasoning": {
@@ -134,7 +134,7 @@
     },
     "scout_digest": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 900,
       "temperature": 0.4,
       "reasoning": {
@@ -143,7 +143,7 @@
     },
     "festival_check": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 900,
       "temperature": 0.1,
       "reasoning": {
@@ -151,7 +151,7 @@
       }
     },
     "vision": {
-      "model": "deepseek/deepseek-v4.1-flash",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 250,
       "temperature": 0.2,
       "reasoning": {
@@ -160,7 +160,7 @@
     },
     "shared_history": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 700,
       "temperature": 0.2,
       "reasoning": {
@@ -214,7 +214,7 @@
     },
     "sim_user": {
       "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1214",
       "maxTokens": 200,
       "temperature": 1.0,
       "reasoning": {
@@ -233,12 +233,19 @@
   },
   "replyTrialModels": [
     "z-ai/glm-5.3-flash",
-    "deepseek/deepseek-v4.1-flash"
+    "deepseek/deepseek-v4.1-flash-1214",
+    "deepseek/deepseek-v4-pro-0813"
   ],
   "provider": {
     "zdr": true,
     "dataCollection": "deny",
     "allowFallbacks": true
   },
-  "dailyCapUsd": 0.5
+  "dailyCapUsd": 0.5,
+  "defaultCycle": {
+    "compose": [
+      "z-ai/glm-5.3-flash",
+      "deepseek/deepseek-v4.1-flash-1214"
+    ]
+  }
 }

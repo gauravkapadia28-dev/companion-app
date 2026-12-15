@@ -284,6 +284,14 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             Note("Closeness grows from your conversations, it keeps inside jokes and rituals, and once a week its life is reviewed the way " +
                 "time changes a person. Big changes wait for your yes in the studio under Shape and grow; every change can be undone there.")
             SwitchRow("Let it change over time", s.evolution) { s = s.copy(evolution = it) }
+            Text("How fast you can get close", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            Row {
+                val closeness = s.maxDailyCloseness ?: app.behaviour.evolution.maxDailyGain
+                listOf("Slow" to 0.006, "Normal" to 0.012, "Fast" to 0.024).forEach { (label, v) ->
+                    FilterChip(selected = kotlin.math.abs(closeness - v) < 0.0005, onClick = { s = s.copy(maxDailyCloseness = v) },
+                        label = { Text(label) }, modifier = Modifier.padding(end = 8.dp))
+                }
+            }
             SwitchRow("Apply small drifts by themselves", s.autoApplySmall) { s = s.copy(autoApplySmall = it) }
             SwitchRow("Allow a breakup of its own relationship", s.allowBreakup) { s = s.copy(allowBreakup = it) }
             SwitchRow("Allow a permanent move to another city", s.allowMove) { s = s.copy(allowMove = it) }

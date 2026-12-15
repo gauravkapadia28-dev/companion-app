@@ -226,12 +226,21 @@ class Router(
     fun chain(job: String, modelOverride: String? = null): List<String> {
         if (modelOverride != null) return listOf(modelOverride)
         val cfg = jobConfig(job)
-        return (listOfNotNull(cyclePick(job), cfg.model, cfg.fallback) + cfg.fallbacks).filter { it.isNotBlank() }.distinct()
+        // A model pinned in settings wins over the default cycle; the cycle only applies when nothing is pinned.
+        val pinned = when (job) {
+            "compose" -> settings().replyModel
+            "read" -> settings().readModel
+            else -> settings().jobModels[job]
+        }
+        val pick = if (pinned.isNullOrBlank()) cyclePick(job) else null
+        return (listOfNotNull(pick, cfg.model, cfg.fallback) + cfg.fallbacks).filter { it.isNotBlank() }.distinct()
     }
 
     /** With turn-taking on for [job], the model whose turn it is. */
     fun cyclePick(job: String): String? {
-        val list = settings().cycleModels[job]?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct().orEmpty()
+        fun clean(l: List<String>?) = l?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct().orEmpty()
+        val user = clean(settings().cycleModels[job])
+        val list = if (user.isNotEmpty()) user else clean(behaviour().models.defaultCycle[job])
         if (list.size < 2) return list.firstOrNull()
         val n = if (settings().cycleEach == "call") {
             val k = KEY_CYCLE + job

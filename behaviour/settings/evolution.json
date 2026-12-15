@@ -1,5 +1,6 @@
 {
   "dailyGain": 0.004,
+  "maxDailyGain": 0.012,
   "personalGain": 0.008,
   "sharedGain": 0.006,
   "awayGraceDays": 4,

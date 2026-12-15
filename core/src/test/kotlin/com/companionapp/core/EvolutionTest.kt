@@ -266,6 +266,70 @@ class EvolutionTest {
         assertEquals("designer at Studio Kiln", e.character().work)
     }
 
+    @Test fun dailyGainIsCappedAndKeepsProportions() {
+        val (e, clock) = engine(FakeClient(replies()))
+        val ev = e.evolution
+        val before = ev.bond()
+        talk(e, day, personal = true)
+        ev.saveShared(SharedThing("sh1", "joke", "the goat incident", "goat", "", day.toString(), day.toString()))
+        clock.time = at(day.plusDays(1), 3)
+        ev.updateBond(day)
+        val after = ev.bond()
+        val cap = e.behaviour().evolution.maxDailyGain
+        assertTrue(after.level() - before.level() <= cap + 1e-9, "rise is capped at $cap")
+        assertTrue(after.level() > before.level(), "it still rises")
+        // The four gains keep their proportions.
+        val dF = after.familiarity - before.familiarity
+        val dT = after.trust - before.trust
+        val dW = after.warmth - before.warmth
+        val dP = after.playfulness - before.playfulness
+        assertTrue(dT > 0.0 && dP > 0.0)
+        // The cap scales all four gains by the same factor, so their proportions match the uncapped ones.
+        val rawF = (1.0 - before.familiarity) * 1.5
+        val rawT = (1.0 - before.trust) * (1.0 + e.behaviour().evolution.personalGain / e.behaviour().evolution.dailyGain)
+        assertEquals(dF / dT, rawF / rawT, 1e-6)
+        assertTrue(dW > 0.0)
+    }
+
+    @Test fun userMaxDailyClosenessOverridesBehaviour() {
+        val (e, clock) = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, outreach = false, web = false,
+            maxDailyCloseness = 0.002))
+        val ev = e.evolution
+        val before = ev.bond()
+        talk(e, day, personal = true)
+        clock.time = at(day.plusDays(1), 3)
+        ev.updateBond(day)
+        val rise = ev.bond().level() - before.level()
+        assertTrue(rise <= 0.002 + 1e-9, "the user's cap wins, got $rise")
+        assertTrue(rise > 0.0)
+    }
+
+    @Test fun nonFiniteUserCapFallsBackToBehaviour() {
+        val (e, clock) = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, outreach = false, web = false,
+            maxDailyCloseness = Double.NaN))
+        val ev = e.evolution
+        val before = ev.bond()
+        talk(e, day, personal = true)
+        clock.time = at(day.plusDays(1), 3)
+        ev.updateBond(day)
+        val rise = ev.bond().level() - before.level()
+        assertTrue(rise <= e.behaviour().evolution.maxDailyGain + 1e-9)
+        assertTrue(rise > 0.0)
+    }
+
+    @Test fun decayIsNotCapped() {
+        val (e, clock) = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, outreach = false, web = false,
+            maxDailyCloseness = 0.0))
+        val ev = e.evolution
+        val before = ev.bond()
+        talk(e, day, personal = false)
+        var d = day.plusDays(1)
+        repeat(10) { clock.time = at(d.plusDays(1), 3); ev.updateBond(d); d = d.plusDays(1) }
+        val after = ev.bond()
+        assertTrue(after.warmth < before.warmth, "decay still happens with a zero cap")
+        assertTrue(after.playfulness < before.playfulness)
+    }
+
     @Test fun aHandEditInTheStudioCanBeUndone() {
         val (e, _) = engine(FakeClient(replies()))
         val before = e.character()
