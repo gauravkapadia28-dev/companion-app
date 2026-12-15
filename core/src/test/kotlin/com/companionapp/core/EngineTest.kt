@@ -306,6 +306,94 @@ class EngineTest {
         assertEquals(now + first.typingMs, first.deliverAt, "no read-and-think delay before typing")
     }
 
+    private fun reactingEngine(client: OpenRouterClient, reactRate: Double = 1.0, settings: UserSettings = UserSettings(slipOneIn = 0.0, pacing = false)):
+        Pair<CompanionEngine, FixedClock> {
+        val store = InMemoryStore()
+        val clock = FixedClock(at(20))
+        val base = repoBehaviour()
+        val b = Behaviour(base.version, base.prompts, base.models, base.timing,
+            base.voice.copy(reactRate = reactRate), base.guardrails, base.memory, base.life, base.outreach, base.scout, base.evolution, base.testing)
+        val router = Router(client, store, { b }, { settings }, clock)
+        val e = CompanionEngine(store, router, { b }, { settings }, clock, Random(7))
+        e.saveCharacter(CharacterCard(name = "Asha", userName = "G", city = "Pune", stage = "middle",
+            samples = "[banter] lol no way\n[comfort] ugh that's rough, come here\nhaha ok fine"))
+        return e to clock
+    }
+
+    @Test fun composeReactStoresCompanionReaction() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["haha no"],"react":{"to":1,"emoji":"😂"}}"""
+        }
+        val (e, clock) = reactingEngine(client)
+        clock.time = e.receiveUserMessage("guess what happened")
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        val user = e.store.recentMessages(10).first { it.role == Role.USER }
+        val on = e.reactions.on(user.id, clock.now() + 60_000)
+        assertEquals(1, on.size)
+        assertEquals("companion", on.single().role)
+        assertEquals("😂", on.single().emoji)
+        assertTrue(out.messages.isNotEmpty())
+    }
+
+    @Test fun outOfRangeReactIsIgnored() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["haha no"],"react":{"to":99,"emoji":"😂"}}"""
+        }
+        val (e, clock) = reactingEngine(client)
+        clock.time = e.receiveUserMessage("guess what happened")
+        e.runDueExchange()
+        val user = e.store.recentMessages(10).first { it.role == Role.USER }
+        assertTrue(e.reactions.on(user.id, clock.now() + 60_000).isEmpty())
+    }
+
+    @Test fun crisisStoresNoReaction() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson.replace("\"crisis\":false", "\"crisis\":true")
+            else """{"move":"reply","bubbles":["hey. I'm right here, talk to me"],"react":{"to":1,"emoji":"😂"}}"""
+        }
+        val (e, clock) = reactingEngine(client)
+        clock.time = e.receiveUserMessage("i want to die")
+        e.runDueExchange()
+        val user = e.store.recentMessages(10).first { it.role == Role.USER }
+        assertTrue(e.reactions.on(user.id, clock.now() + 60_000).isEmpty())
+    }
+
+    @Test fun coldEmojiDroppedWhileFrictionActive() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["haha no"],"react":{"to":1,"emoji":"🙄"}}"""
+        }
+        val (e, clock) = reactingEngine(client)
+        e.life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), clock.now())
+        clock.time = e.receiveUserMessage("guess what happened")
+        e.runDueExchange()
+        val user = e.store.recentMessages(10).first { it.role == Role.USER }
+        assertTrue(e.reactions.on(user.id, clock.now() + 60_000).isEmpty(), "cold emoji dropped while friction is active")
+    }
+
+    @Test fun receiveUserMessageReplyToStoresLink() {
+        val (e, _) = engine(FakeClient { _, _ -> readJson })
+        val first = e.store.addMessage(Message(role = Role.USER, text = "first", createdAt = e.clock.now()))
+        e.receiveUserMessage("second", replyTo = first)
+        val second = e.store.recentMessages(10).last { it.role == Role.USER }
+        assertEquals(first, e.reactions.replyTo(second.id))
+    }
+
+    @Test fun transcriptShowsReplyAndReaction() {
+        val (e, clock) = engine(FakeClient { _, _ -> readJson })
+        val card = e.character()
+        val first = e.store.addMessage(Message(role = Role.USER, text = "the gig went badly", createdAt = clock.now()))
+        val second = e.store.addMessage(Message(role = Role.USER, text = "anyway how was your day", createdAt = clock.now() + 1000))
+        e.reactions.setReplyTo(second, first)
+        e.reactions.set(first, Role.COMPANION, "❤️", clock.now() + 500)
+        val msgs = e.store.recentMessages(10)
+        val t = e.transcript(card, msgs)
+        assertTrue(t.contains("(replying to \"the gig went badly\")"), t)
+        assertTrue(t.contains("reacted ❤️"), t)
+    }
+
     @Test fun holdingLineThenFollowUp() = runTest {
         var composeCalls = 0
         val client = FakeClient { _, msgs ->

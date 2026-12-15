@@ -37,7 +37,15 @@ data class ReadResult(
     val note: String = "",
 )
 
-data class ComposeResult(val move: String, val bubbles: List<String>, val reaction: String?)
+data class ComposeResult(
+    val move: String,
+    val bubbles: List<String>,
+    val reaction: String?,
+    /** The #n of the message it is answering, when that isn't the newest one. */
+    val replyTo: Int? = null,
+    /** The #n of the message it reacts to, and the emoji. */
+    val react: Pair<Int, String>? = null,
+)
 
 sealed class ExchangeOutcome {
     data object Nothing : ExchangeOutcome()
@@ -67,6 +75,7 @@ class CompanionEngine(
     val guardrails = Guardrails { behaviour().guardrails }
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
+    val reactions = Reactions(store)
     val outreach by lazy { Outreach(this, rnd) }
     val evolution by lazy { Evolution(this) }
 
@@ -118,7 +127,16 @@ class CompanionEngine(
     // ---- incoming ----
 
     /** Stores your message and returns when it will notice it. Interrupts any bubbles not yet sent. */
-    fun receiveUserMessage(text: String): Long = receive(Message(role = Role.USER, text = text.trim(), createdAt = clock.now()))
+    fun receiveUserMessage(text: String, replyTo: Long? = null): Long =
+        receive(Message(role = Role.USER, text = text.trim(), createdAt = clock.now())) { id ->
+            if (replyTo != null) reactions.setReplyTo(id, replyTo)
+        }
+
+    /** Reacts to one of its messages as you, or takes the reaction back when [emoji] is null or blank. */
+    fun reactAsUser(messageId: Long, emoji: String?) {
+        if (emoji.isNullOrBlank()) reactions.remove(messageId, Role.USER)
+        else reactions.set(messageId, Role.USER, emoji, clock.now())
+    }
 
     /** Stores a photo you sent (already saved on the phone at [path]) with an optional caption. */
     fun receiveUserImage(path: String, caption: String = ""): Long {
@@ -132,7 +150,10 @@ class CompanionEngine(
     private fun receive(m: Message, after: (Long) -> Unit = {}): Long {
         val now = m.createdAt
         val text = m.text
+        val undelivered = store.recentMessages(40)
+            .filter { it.role == Role.COMPANION && it.deliverAt > now }.map { it.id }
         store.deleteUndelivered(now)
+        if (undelivered.isNotEmpty()) reactions.deleteFor(undelivered)
         after(store.addMessage(m))
         val crisis = guardrails.crisisByRule(text)
         val computed = when {
@@ -214,6 +235,7 @@ class CompanionEngine(
         }
 
         val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
+        val canReact = reactAllowed(noticeAt, read, crisis, aiQuestion)
         val extra = buildString {
             if (crisis) append("\n" + fill(behaviour().prompt("crisis"), mapOf(
                 "user" to userName(card), "resources" to behaviour().guardrails.crisisResources)))
@@ -225,6 +247,7 @@ class CompanionEngine(
             if (!crisis && !aiQuestion) life.frictionToRaise(noticeAt)?.let {
                 append("\nSomething still bothers you: ${it.cause}. If the moment allows, bring it up lightly and honestly, without a lecture; if it doesn't, leave it.")
             }
+            if (canReact) append("\nIf a tapback fits better than (or alongside) words, you may react to one message with an emoji: set \"react\": {\"to\": <#n>, \"emoji\": \"…\"}. At most one.")
         }
         val raisingFriction = !crisis && !aiQuestion && life.frictionToRaise(noticeAt) != null
 
@@ -239,7 +262,10 @@ class CompanionEngine(
             STRINGS,
             recalled.map { it.line }))
 
+        val exchangeMap = (history.takeLast(18).filter { it.role != Role.SYSTEM } + incoming).mapIndexed { i, m -> i + 1 to m.id }.toMap()
         var composed = compose(card, state, history, incoming, read, extra, null, memories)
+        if (!canReact) composed = composed.copy(react = null)
+        if (crisis) composed = composed.copy(react = null, replyTo = null)
         var bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !crisis)
 
         // Continuity: what it says about its own day has to fit its day, its diary and its people.
@@ -285,7 +311,7 @@ class CompanionEngine(
         if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
 
         val isHolding = composed.move == "holding" && busy && !held && !crisis && !forced && state.until != null
-        val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding, forced)
+        val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding, forced, exchangeMap, canReact)
         if (isHolding) {
             val followUp = state.until!! + (60_000L + rnd.nextLong(240_000L))
             store.put(KEY_HELD, "1")
@@ -302,6 +328,7 @@ class CompanionEngine(
     private fun schedule(
         noticeAt: Long, incoming: List<Message>, bubbles: List<String>, correction: String?,
         composed: ComposeResult, crisis: Boolean, holding: Boolean, forced: Boolean = false,
+        exchangeMap: Map<Int, Long> = emptyMap(), canReact: Boolean = false,
     ): List<Message> {
         val now = clock.now()
         val paced = settings().pacing && !crisis
@@ -325,8 +352,16 @@ class CompanionEngine(
             out += m.copy(id = store.addMessage(m))
             t = deliver + if (paced) timing.betweenBubblesMs() else 200L
         }
+        // A reaction to one message, when code allowed it and the #n points at a message in this exchange.
+        val reactTarget = composed.react?.takeIf { canReact && !crisis }?.let { (n, emoji) ->
+            exchangeMap[n]?.let { id -> id to emoji }
+        }
+        val coldEmoji = setOf("🙄", "😒", "👎", "😑", "🙃", "😤")
+        val storedReact = reactTarget?.takeIf { (_, emoji) ->
+            !(life.frictionNow(now) != null && emoji in coldEmoji)
+        }
         when {
-            composed.move == "reaction" && !composed.reaction.isNullOrBlank() && bubbles.isEmpty() ->
+            composed.move == "reaction" && !composed.reaction.isNullOrBlank() && bubbles.isEmpty() && storedReact == null ->
                 add(composed.reaction, Message.KIND_REACTION)
             composed.move == "none" && !crisis -> Unit
             else -> {
@@ -335,7 +370,33 @@ class CompanionEngine(
                 if (correction != null) add(correction, Message.KIND_CORRECTION)
             }
         }
+        if (storedReact != null) {
+            val at = (out.firstOrNull()?.deliverAt ?: (t + 600L)) + 600L
+            reactions.set(storedReact.first, Role.COMPANION, storedReact.second, at)
+        }
+        if (!crisis && composed.replyTo != null) {
+            val targetId = exchangeMap[composed.replyTo]
+            val newest = incoming.lastOrNull()?.id
+            val firstId = out.firstOrNull()?.id
+            if (targetId != null && targetId != newest && firstId != null) reactions.setReplyTo(firstId, targetId)
+        }
         return out
+    }
+
+    /**
+     * Whether it may react to a message this exchange: never in a crisis or to a sincere AI question, and
+     * otherwise a rate that varies by day, situation and tone.
+     */
+    fun reactAllowed(now: Long, read: ReadResult, crisis: Boolean, aiQuestion: Boolean): Boolean {
+        if (crisis || aiQuestion) return false
+        val p = behaviour().voice.reactRate
+        if (p >= 1.0) return true // 1 means always (used by tests and for trying it out)
+        val epochDay = clock.zoned(now).toLocalDate().toEpochDay()
+        val dayJitter = 0.5 + Random(epochDay).nextDouble()
+        var rate = p * dayJitter
+        if (read.situation in setOf("banter", "affection")) rate *= 1.5
+        if (read.tone in setOf("serious", "heavy")) rate *= 0.3
+        return rnd.nextDouble() < rate.coerceIn(0.0, 0.9)
     }
 
     // ---- photos and links you send ----
@@ -453,6 +514,8 @@ class CompanionEngine(
         val avoid = variety.avoidList(
             store.recentMessages(behaviour().voice.variety.window).filter { it.role == Role.COMPANION }.map { it.text }, card)
         val now = clock.now()
+        // History is numbered #1..#k and the new messages continue from #k+1, matching the exchange's map.
+        val shown = history.takeLast(18).filter { it.role != Role.SYSTEM }
         val situation = fill(b.prompt("compose_situation"), mapOf(
             "name" to name(card),
             "datetime" to formatTime(now),
@@ -462,9 +525,9 @@ class CompanionEngine(
             "life" to runCatching { life.context(now) }.getOrDefault("(no plan for today yet)"),
             "samples" to pickSamples(card, read.situation),
             "memories" to memories,
-            "transcript" to transcript(card, history.takeLast(18)).ifBlank { "(this is the start of your chat)" },
+            "transcript" to transcript(card, shown, numbered = true).ifBlank { "(this is the start of your chat)" },
             "plural" to if (incoming.size > 1) "S" else "",
-            "incoming" to incoming.joinToString("\n") { shownText(it) },
+            "incoming" to incoming.mapIndexed { i, m -> "#${shown.size + i + 1} ${shownText(m)}" }.joinToString("\n"),
             "finds" to runCatching { scout.promptLines(now) }.getOrDefault("").ifBlank { "(nothing in particular)" },
             "shared" to runCatching { if (settings().evolution) evolution.sharedLines(now) else "" }.getOrDefault("").ifBlank { "(nothing yet)" },
             "read_note" to readNote(read),
@@ -487,7 +550,13 @@ class CompanionEngine(
             else -> emptyList()
         }
         val reaction = (o["reaction"] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() }
-        return ComposeResult(move, bubbles, reaction)
+        val replyTo = (o["reply_to"] as? JsonPrimitive)?.intOrNull
+        val react = (o["react"] as? JsonObject)?.let { r ->
+            val to = (r["to"] as? JsonPrimitive)?.intOrNull
+            val emoji = (r["emoji"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+            if (to != null && emoji != null) to to emoji else null
+        }
+        return ComposeResult(move, bubbles, reaction, replyTo, react)
     }
 
     /** How close it feels now: from the slow numbers when it is allowed to change, otherwise the studio's stage. */
@@ -610,16 +679,28 @@ class CompanionEngine(
         return (matching + rest).take(5).joinToString("\n") { it.second }
     }
 
-    fun transcript(card: CharacterCard, msgs: List<Message>): String {
+    fun transcript(card: CharacterCard, msgs: List<Message>, numbered: Boolean = false): String {
         var lastAt = 0L
-        return msgs.filter { it.role != Role.SYSTEM }.joinToString("\n") { m ->
+        val visibleAt = msgs.maxOfOrNull { maxOf(it.deliverAt, it.createdAt) } ?: clock.now()
+        return msgs.filter { it.role != Role.SYSTEM }.mapIndexed { i, m ->
+            val prefix = if (numbered) "#${i + 1} " else ""
             val who = if (m.role == Role.USER) userName(card) else name(card)
             val at = if (m.role == Role.USER) m.createdAt else m.deliverAt
             val stamp = if (at - lastAt > 30 * 60_000L) "[${formatTime(at)}] " else ""
             lastAt = at
+            val replyNote = reactions.replyTo(m.id)?.let { targetId ->
+                msgs.firstOrNull { it.id == targetId }?.let { target ->
+                    "(replying to \"${shownText(target).take(60)}\") "
+                }
+            } ?: ""
             val text = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else shownText(m)
-            "$stamp$who: $text"
-        }
+            val line = "$prefix$stamp$who: $replyNote$text"
+            val reactionLines = reactions.on(m.id, visibleAt).map {
+                val rwho = if (it.role == "user") userName(card) else name(card)
+                "  ($rwho reacted ${it.emoji})"
+            }
+            (listOf(line) + reactionLines).joinToString("\n")
+        }.joinToString("\n")
     }
 
     private val timeFmt = DateTimeFormatter.ofPattern("EEEE d MMMM, HH:mm", Locale.ENGLISH)
