@@ -47,7 +47,7 @@ data class UserSettings(
     val allowCityInSearch: Boolean = false,
     /** Let it change over time: closeness, shared history, the weekly review and the monthly check. */
     val evolution: Boolean = true,
-    /** Most the closeness level may rise in one day; null uses the behaviour layer's number. */
+    /** Most any closeness dimension may rise in one day; null uses the behaviour layer's number. */
     val maxDailyCloseness: Double? = null,
     /** Apply the review's small drifts at once (each can be undone); off makes them wait for your yes too. */
     val autoApplySmall: Boolean = true,

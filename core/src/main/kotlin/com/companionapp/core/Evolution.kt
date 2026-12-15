@@ -163,7 +163,7 @@ data class EvolutionConfig(
     val closeFrom: Double = 0.75,
     /** Rise for a day you talked. */
     val dailyGain: Double = 0.004,
-    /** Most the closeness level may rise in one day. */
+    /** Most any closeness dimension may rise in one day. */
     val maxDailyGain: Double = 0.012,
     /** Extra rise for a day something personal was shared. */
     val personalGain: Double = 0.008,
@@ -273,9 +273,10 @@ class Evolution(private val engine: CompanionEngine) {
             )
             val cap = (engine.settings().maxDailyCloseness ?: c.maxDailyGain)
                 .let { if (it.isFinite()) it.coerceIn(0.0, 0.05) else c.maxDailyGain.coerceIn(0.0, 0.05) }
-            val rise = raw.level() - b.level()
+            val rise = maxOf(raw.familiarity - b.familiarity, raw.trust - b.trust,
+                raw.warmth - b.warmth, raw.playfulness - b.playfulness)
             if (rise > cap) {
-                val f = if (rise > 0.0) cap / rise else 0.0
+                val f = cap / rise
                 raw.copy(
                     familiarity = b.familiarity + (raw.familiarity - b.familiarity) * f,
                     trust = b.trust + (raw.trust - b.trust) * f,
