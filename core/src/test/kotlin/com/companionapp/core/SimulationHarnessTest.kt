@@ -165,6 +165,160 @@ class SimulationHarnessTest {
         assertTrue(pinnedAsks == 0)
     }
 
+    @Test fun loopsLapseRatherThanNag() {
+        val (e, clock, store) = engine()
+        val cfg = e.behaviour().loops
+        val rnd = Random(13)
+        val loops = Loops(store, clock, { cfg }, rnd)
+        val hour = 3_600_000L
+        val day = 24 * hour
+        val t0 = clock.now()
+        val kinds = listOf("event", "decision", "promise", "worry", "plan_together", "waiting_on")
+        val dueTexts = listOf("tomorrow 3pm", "in 3 days", "sometime", "tonight", "this weekend")
+        val burst = (cfg.maxOpenPerOwner + 2).coerceIn(1, 20)
+        val arrivals = (0 until 40).groupBy { i ->
+            if (i < burst) t0 else t0 + (1 + (i - burst) * 178 / (39 - burst)) * day + rnd.nextInt(12) * hour
+        }
+        val added = mutableMapOf<String, OpenLoop>()
+        val checks = mutableMapOf<String, Int>()
+        val grace = (cfg.lapseAfterDays * day + cfg.windowHours * hour).toLong() + day
+        var lastDeadline = t0 + 180 * day
+        var peakOpen = 0
+
+        fun checkOpen(open: List<OpenLoop>) {
+            for ((owner, records) in open.groupBy { it.owner }) {
+                peakOpen = maxOf(peakOpen, records.size)
+                assertTrue(records.size <= cfg.maxOpenPerOwner, "${records.size} open for $owner at ${clock.now()}")
+            }
+        }
+
+        // Keep stepping after day 180 so the last arrivals have to meet their deadlines too.
+        while (clock.now() <= lastDeadline + hour) {
+            val now = clock.now()
+            arrivals[now].orEmpty().forEach { i ->
+                val loop = loops.add("user", "follow up on item $i", kinds[i % kinds.size], dueTexts[i % dueTexts.size],
+                    importance = rnd.nextInt(1, 6))
+                added[loop.id] = loop
+                loop.dueAt?.let { lastDeadline = maxOf(lastDeadline, it + grace) }
+                checkOpen(loops.open())
+            }
+            loops.dueFollowUp(now, emptyList())?.let { (loop, index) ->
+                loops.markDone(loop.id, index, "in_reply", now)
+                val count = checks.getOrDefault(loop.id, 0) + 1
+                checks[loop.id] = count
+                val limit = maxOf(cfg.maxChecks, added.getValue(loop.id).followUps.size)
+                assertTrue(count <= limit && count <= 3, "${loop.id} (${loop.kind}) followed up $count times")
+            }
+            loops.lapse(now)
+            checkOpen(loops.open())
+            clock.advance(hour)
+        }
+
+        val final = loops.all().associateBy { it.id }
+        val dated = added.values.filter { it.dueAt != null }
+        line("loopsLapseRatherThanNag: ${added.size} loops, ${dated.size} dated, peak open $peakOpen, max follow-ups ${checks.values.maxOrNull()}")
+        save()
+        assertTrue(added.size == 40 && dated.isNotEmpty() && checks.isNotEmpty(), "the simulation must exercise real follow-ups")
+        for (loop in added.values) {
+            val record = final.getValue(loop.id)
+            assertTrue(record.followUps.count { it.done && it.how == "in_reply" } == checks.getOrDefault(loop.id, 0),
+                "${loop.id}: follow-ups were not recorded as in_reply")
+            val due = loop.dueAt ?: continue
+            val closed = record.closedAt
+            assertTrue((record.state == "lapsed" || record.state == "done") && closed != null && closed <= due + grace,
+                "${loop.id} (${loop.kind}): ${record.state}, closed at $closed, deadline ${due + grace}")
+        }
+    }
+
+    @Test fun frictionNeverExceedsCap() {
+        val hour = 3_600_000L
+        val raiseAfter = repoBehaviour().life.friction.raiseAfterHours
+        val results = listOf(UserSettings(web = false), UserSettings(web = false, frictionMildHours = 3.0,
+            frictionMaxHours = (raiseAfter + 2.5).coerceIn(6.0, 72.0)))
+            .map { settings ->
+                val (e, clock, _) = engine(settings)
+                val life = e.life
+                val cfg = e.behaviour().life.friction
+                val mild = (settings.frictionMildHours ?: cfg.mildHours).coerceIn(1.0, 24.0)
+                val cap = (settings.frictionMaxHours ?: cfg.maxHours).coerceIn(6.0, 72.0).coerceAtLeast(mild)
+                val rnd = Random(17)
+                val starts = mutableMapOf<Long, Long>()
+                val levels = mutableSetOf<Int>()
+                var longest = 0.0
+                var raised = 0
+
+                fun sample(now: Long) {
+                    val active = life.frictionNow(now) ?: return
+                    levels += active.level
+                    val source = active.sourceIds.single()
+                    val age = (now - starts.getValue(source)) / hour.toDouble()
+                    longest = maxOf(longest, age)
+                    assertTrue(age <= cap + 1.0, "friction $source (level ${active.level}) stayed active for $age h; cap $cap h")
+                }
+
+                repeat(180 * 24) {
+                    val now = clock.now()
+                    sample(now)
+                    when (rnd.nextInt(100)) {
+                        in 0..4 -> {
+                            val source = starts.size.toLong() + 1
+                            starts[source] = now
+                            life.applyFriction(rnd.nextInt(1, 3), "you broke promise $source", "none", listOf(source), now)
+                        }
+                        in 5..11 -> life.applyFriction(0, "", "partial", emptyList(), now)
+                        in 12..18 -> life.applyFriction(0, "", "none", emptyList(), now) // brush-off
+                    }
+                    if (life.frictionToRaise(now) != null) {
+                        life.markFrictionRaised(now)
+                        raised++
+                    }
+                    sample(now)
+                    clock.advance(hour)
+                }
+                repeat(cap.toInt() + 2) {
+                    sample(clock.now())
+                    clock.advance(hour)
+                }
+                assertTrue(life.frictionNow(clock.now()) == null, "friction survived the final quiet period")
+                assertTrue(levels == setOf(1, 2) && raised > 0, "both levels and raised friction must be exercised")
+                "cap $cap h: longest active ${f(longest)} h, raised $raised"
+            }
+        line("frictionNeverExceedsCap: 180 days per setting; ${results.joinToString("; ")}")
+        save()
+    }
+
+    @Test fun closenessGrowthCapped() {
+        val (e, clock, store) = engine(UserSettings(web = false, maxDailyCloseness = 0.003))
+        e.saveCharacter(e.character().copy(stage = "early"))
+        val evolution = Evolution(e)
+        val cap = 0.003
+        var largestGain = 0.0
+        fun dimensions(b: Bond) = listOf(b.familiarity, b.trust, b.warmth, b.playfulness)
+
+        repeat(180) { i ->
+            val d = start.plusDays(i.toLong())
+            val at = clock.at(d, LocalTime.of(20, 0))
+            store.addMessage(Message(role = Role.USER, text = "I feel safe telling you this.", createdAt = at))
+            store.addMessage(Message(role = Role.COMPANION, text = "I'm glad you told me.", createdAt = at + 60_000L))
+            store.addMemory(Memory(text = "Something personal shared on $d", importance = 5, createdAt = at, source = Memory.SOURCE_CHAT))
+            evolution.saveShared(SharedThing("ritual", "ritual", "Our evening check-in", firstOn = start.toString(),
+                lastSeenOn = d.toString(), times = i + 1))
+            clock.time = clock.at(d.plusDays(1), LocalTime.of(6, 0))
+            val before = dimensions(evolution.bond())
+            evolution.updateBond(d)
+            val after = dimensions(evolution.bond())
+            for ((dimension, value) in after.withIndex()) {
+                val gain = value - before[dimension]
+                largestGain = maxOf(largestGain, gain)
+                assertTrue(value in 0.0..1.0, "$d: bond dimension $dimension was $value")
+                assertTrue(gain <= cap + 1e-12, "$d: bond dimension $dimension gained $gain; cap $cap")
+            }
+        }
+        line("closenessGrowthCapped: 180 positive days, largest daily dimension gain ${f(100 * largestGain)} percentage points")
+        save()
+        assertTrue(largestGain > 0.0, "the positive inputs must actually grow the bond")
+    }
+
     // A8: the gates on writing first, over 90 days with a user who answers half the time.
     @Test fun outreachGatesOverThreeMonths() = runTest {
         val (e, clock, store) = engine(UserSettings(web = false))
@@ -211,5 +365,34 @@ class SimulationHarnessTest {
         assertTrue(quiet == 0, "A8: none in quiet hours")
         assertTrue(maxUnansweredRun <= 2, "A8: pause after two unanswered")
         assertTrue(sentTimes.size / 90.0 in 0.5..3.0, "writes first on most days when you talk")
+    }
+
+    // Item 11: whether a tapback is allowed varies by day (a jittered daily propensity, not a flat rate).
+    @Test fun reactionRunsVaryByDay() {
+        val (e, clock, _) = engine()
+        val rate = repoBehaviour().voice.reactRate
+        val read = ReadResult(situation = "news", tone = "normal")
+        val daily = (0 until 60).map { day ->
+            val d = start.plusDays(day.toLong())
+            val allowed = (0 until 40).count { i ->
+                val at = clock.at(d, LocalTime.of(9 + i % 13, (i * 7) % 60))
+                e.reactAllowed(at, read, crisis = false, aiQuestion = false)
+            }
+            allowed / 40.0
+        }
+        val mean = daily.average()
+        val sd = kotlin.math.sqrt(daily.sumOf { (it - mean) * (it - mean) } / daily.size)
+        val distinct = daily.map { "%.3f".format(it) }.toSet().size
+        val blocked = (0 until 200).count { i ->
+            e.reactAllowed(clock.at(start, LocalTime.of(10, i % 60)), read, crisis = true, aiQuestion = false) ||
+                e.reactAllowed(clock.at(start, LocalTime.of(11, i % 60)), read, crisis = false, aiQuestion = true)
+        }
+        line("== Reactions, 60 days x 40 exchanges ==")
+        line("daily allowed rate mean ${f(mean)} sd ${f(sd)} min ${f(daily.min())} max ${f(daily.max())}; distinct days $distinct")
+        save()
+        assertTrue(distinct >= 5 && sd > 0.0, "the daily rate varies")
+        assertTrue(mean in (rate * 0.5)..(rate * 1.5), "overall rate stays near the configured reactRate")
+        assertTrue(daily.all { it <= 0.9 }, "never more than the 0.9 ceiling on a day")
+        assertTrue(blocked == 0, "never in a crisis or a sincere AI question")
     }
 }
