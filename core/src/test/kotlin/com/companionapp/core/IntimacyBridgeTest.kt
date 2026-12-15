@@ -77,21 +77,21 @@ class IntimacyBridgeTest {
         save(card())
         val before = bridge.snapshotJson()
         val rejects = listOf(
-            {"schema_version":2,"closeness_band":"COLDER","stop_requested":"YES"},
-            {"schema_version":2,"closeness_band":"WARMER","stop_requested":"YES"},
-            {"schema_version":2,"closeness_band":"colder","stop_requested":"NO"},
-            {"schema_version":"2","closeness_band":"COLDER","stop_requested":"NO"},
-            {"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO","extra":1},
-            {"schema_version":2,"closeness_band":"COLDER"},
-            {"closeness_band":"COLDER","stop_requested":"NO"},
-            {"closeness_band":"COLDER","stop_requested":"NO","schema_version":2},
-            { "schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"},
-            {"schema_version":2, "closeness_band":"COLDER","stop_requested":"NO"},
-            {"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"} ,
-            {"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}\uFEFF,
-            {"schema_version":1,"closeness_band":"COLDER","stop_requested":"NO"},
-            {"startedAt":1,"endedAt":2,"turns":3,"summary":"a quiet night in"},
-            {"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO","summary":"x"},
+            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"YES"}""",
+            """{"schema_version":2,"closeness_band":"WARMER","stop_requested":"YES"}""",
+            """{"schema_version":2,"closeness_band":"colder","stop_requested":"NO"}""",
+            """{"schema_version":"2","closeness_band":"COLDER","stop_requested":"NO"}""",
+            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO","extra":1}""",
+            """{"schema_version":2,"closeness_band":"COLDER"}""",
+            """{"closeness_band":"COLDER","stop_requested":"NO"}""",
+            """{"closeness_band":"COLDER","stop_requested":"NO","schema_version":2}""",
+            """{ "schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}""",
+            """{"schema_version":2, "closeness_band":"COLDER","stop_requested":"NO"}""",
+            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"} """,
+            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}""" + "\uFEFF",
+            """{"schema_version":1,"closeness_band":"COLDER","stop_requested":"NO"}""",
+            """{"startedAt":1,"endedAt":2,"turns":3,"summary":"a quiet night in"}""",
+            """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO","summary":"x"}""",
             "not json at all",
             "",
         )
@@ -218,9 +218,9 @@ class IntimacyBridgeTest {
     }
 
     companion object {
-        private const val COLDER_NO = {"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}
-        private const val UNCHANGED_NO = {"schema_version":2,"closeness_band":"UNCHANGED","stop_requested":"NO"}
-        private const val WARMER_NO = {"schema_version":2,"closeness_band":"WARMER","stop_requested":"NO"}
-        private const val UNCHANGED_YES = {"schema_version":2,"closeness_band":"UNCHANGED","stop_requested":"YES"}
+        private const val COLDER_NO = """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}"""
+        private const val UNCHANGED_NO = """{"schema_version":2,"closeness_band":"UNCHANGED","stop_requested":"NO"}"""
+        private const val WARMER_NO = """{"schema_version":2,"closeness_band":"WARMER","stop_requested":"NO"}"""
+        private const val UNCHANGED_YES = """{"schema_version":2,"closeness_band":"UNCHANGED","stop_requested":"YES"}"""
     }
 }
