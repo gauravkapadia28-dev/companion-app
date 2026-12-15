@@ -113,6 +113,9 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
         }
     }
     var marking by remember { mutableStateOf<Message?>(null) }
+    var replyingTo by remember { mutableStateOf<Message?>(null) }
+    var acting by remember { mutableStateOf<Message?>(null) }
+    val quoteOf: (Long) -> String? = { id -> visible.firstOrNull { it.id == id }?.text }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -145,7 +148,7 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             if (typing) item(key = "typing") { TypingBubble() }
             items(visible.reversed(), key = { it.id }) { m ->
                 Column {
-                    Bubble(app, m, onLongPress = { if (m.role == Role.COMPANION) marking = m })
+                    Bubble(app, m, now = now, quoteOf = quoteOf, onLongPress = { acting = m })
                     if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                         Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -155,6 +158,13 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             }
         }
         photoError?.let { Note(it) }
+        replyingTo?.let { r ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Replying to: " + r.text.take(60), style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, modifier = Modifier.weight(1f))
+                TextButton(onClick = { replyingTo = null }) { Text("✕") }
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                 Text("Photo")
@@ -173,13 +183,40 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             Button(
                 enabled = draft.isNotBlank(),
                 onClick = {
-                    val due = app.engine.receiveUserMessage(draft)
+                    val due = app.engine.receiveUserMessage(draft, replyingTo?.id)
                     draft = ""
+                    replyingTo = null
                     app.scheduler.schedule(due)
                 },
                 modifier = Modifier.padding(start = 6.dp),
             ) { Text("Send") }
         }
+    }
+
+    acting?.let { m ->
+        val existing = remember(m.id, version) { app.engine.reactions.on(m.id, now).firstOrNull { it.role == "user" }?.emoji }
+        AlertDialog(
+            onDismissRequest = { acting = null },
+            title = { Text("Message") },
+            text = {
+                Column {
+                    Row {
+                        listOf("❤️", "😂", "😮", "😢", "👍", "🙏").forEach { emoji ->
+                            TextButton(onClick = {
+                                app.engine.reactAsUser(m.id, if (existing == emoji) null else emoji)
+                                acting = null
+                            }) { Text(emoji) }
+                        }
+                    }
+                    TextButton(onClick = { replyingTo = m; acting = null }) { Text("Reply") }
+                    if (m.role == Role.COMPANION) {
+                        TextButton(onClick = { marking = m; acting = null }) { Text("How did this land?") }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { acting = null }) { Text("Close") } },
+        )
     }
 
     marking?.let { m ->
@@ -217,7 +254,7 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(app: CompanionApp, m: Message, onLongPress: () -> Unit) {
+private fun Bubble(app: CompanionApp, m: Message, now: Long, quoteOf: (Long) -> String?, onLongPress: () -> Unit) {
     if (m.role == Role.SYSTEM) {
         Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
@@ -226,38 +263,52 @@ private fun Bubble(app: CompanionApp, m: Message, onLongPress: () -> Unit) {
     }
     val mine = m.role == Role.USER
     val reaction = m.kind == Message.KIND_REACTION
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
-        val colors = MaterialTheme.colorScheme
-        val shape = RoundedCornerShape(18.dp)
-        Box(
-            Modifier
-                .widthIn(max = 300.dp)
-                .combinedClickable(onClick = {}, onLongClick = onLongPress)
-                .then(if (reaction) Modifier else Modifier.background(if (mine) colors.primary else colors.surfaceVariant, shape))
-                .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
-        ) {
-            Column {
-                if (m.kind == Message.KIND_IMAGE) {
-                    val path = remember(m.id) { app.engine.imagePath(m.id) }
-                    val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = path?.let { Images.local(it) } }
-                    bmp?.let {
-                        Image(it.asImageBitmap(), contentDescription = "Your photo", contentScale = ContentScale.Fit,
-                            modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
-                    } ?: Text("(photo)", color = if (mine) colors.onPrimary else colors.onSurfaceVariant)
+    val colors = MaterialTheme.colorScheme
+    val quote = remember(m.id, now / 1000) { app.engine.reactions.replyTo(m.id)?.let { quoteOf(it) } }
+    val reactions = remember(m.id, now / 1000) { app.engine.reactions.on(m.id, now) }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+            val shape = RoundedCornerShape(18.dp)
+            Box(
+                Modifier
+                    .widthIn(max = 300.dp)
+                    .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                    .then(if (reaction) Modifier else Modifier.background(if (mine) colors.primary else colors.surfaceVariant, shape))
+                    .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
+            ) {
+                Column {
+                    if (quote != null) {
+                        Text("↪ " + quote.take(60), style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            color = (if (mine) colors.onPrimary else colors.onSurfaceVariant).copy(alpha = 0.7f))
+                    }
+                    if (m.kind == Message.KIND_IMAGE) {
+                        val path = remember(m.id) { app.engine.imagePath(m.id) }
+                        val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = path?.let { Images.local(it) } }
+                        bmp?.let {
+                            Image(it.asImageBitmap(), contentDescription = "Your photo", contentScale = ContentScale.Fit,
+                                modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
+                        } ?: Text("(photo)", color = if (mine) colors.onPrimary else colors.onSurfaceVariant)
+                    }
+                    if (m.text.isNotBlank() || m.kind != Message.KIND_IMAGE) Text(
+                        m.text,
+                        color = if (mine) colors.onPrimary else colors.onSurfaceVariant,
+                        fontSize = if (reaction) 28.sp else 16.sp,
+                    )
+                    val url = remember(m.id) { if (reaction) null else LinkPreviewer.urlsIn(m.text).firstOrNull() }
+                    if (url != null) LinkCard(app, url, mine)
                 }
-                if (m.text.isNotBlank() || m.kind != Message.KIND_IMAGE) Text(
-                    m.text,
-                    color = if (mine) colors.onPrimary else colors.onSurfaceVariant,
-                    fontSize = if (reaction) 28.sp else 16.sp,
-                )
-                val url = remember(m.id) { if (reaction) null else LinkPreviewer.urlsIn(m.text).firstOrNull() }
-                if (url != null) LinkCard(app, url, mine)
+            }
+            if (m.mark != null) {
+                Text(if (m.mark == Message.MARK_JUST_RIGHT) "✓" else "✗",
+                    style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.BottomEnd))
             }
         }
-        if (m.mark != null) {
-            Text(if (m.mark == Message.MARK_JUST_RIGHT) "✓" else "✗",
-                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.BottomEnd))
+        if (reactions.isNotEmpty()) {
+            Text(reactions.joinToString("") { it.emoji }, style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 2.dp)
+                    .background(colors.surfaceVariant, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp))
         }
     }
 }
