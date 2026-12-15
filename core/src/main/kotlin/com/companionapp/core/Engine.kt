@@ -183,12 +183,21 @@ class CompanionEngine(
     private fun receive(m: Message, after: (Long) -> Unit = {}): Long {
         val now = m.createdAt
         val text = m.text
-        val undelivered = store.recentMessages(40)
-            .filter { it.role == Role.COMPANION && it.deliverAt > now }.map { it.id }
+        val undelivered = store.messagesBetween(now, Long.MAX_VALUE)
+            .filter { it.role == Role.COMPANION && it.deliverAt > now }
+        val interruptedExchanges = undelivered.mapNotNull { it.exchangeId }.toSet()
         store.deleteUndelivered(now)
         if (undelivered.isNotEmpty()) {
-            reactions.deleteFor(undelivered)
-            loops.deleteForMessages(undelivered)
+            val ids = undelivered.map { it.id }
+            reactions.deleteFor(ids)
+            loops.deleteForMessages(ids)
+        }
+        if (interruptedExchanges.isNotEmpty()) {
+            val remaining = store.recentMessages(Int.MAX_VALUE).mapNotNull { it.exchangeId }.toSet()
+            for (id in interruptedExchanges - remaining) {
+                store.put(decisionKey(id), null)
+                store.put(recallKey(id), null)
+            }
         }
         after(store.addMessage(m))
         val crisis = guardrails.crisisByRule(text)
@@ -284,42 +293,55 @@ class CompanionEngine(
             loops.lapse(noticeAt)
         }
 
-        if (!read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5) {
+        val quietAck = !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5
+        val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
+        val canReact = !quietAck && reactAllowed(noticeAt, read, crisis, aiQuestion)
+        val canBringUpContext = !quietAck && !crisis && !aiQuestion
+        val followUp = if (canBringUpContext) loops.dueFollowUp(noticeAt, read.topics) else null
+        val picked = if (canBringUpContext) shaping.pick(read.topics, incoming.joinToString(" ") { shownText(it) }, noticeAt) else emptyList()
+        val frictionToRaise = if (canBringUpContext) life.frictionToRaise(noticeAt) else null
+        val raisingFriction = frictionToRaise != null
+        var decision = ExchangeDecision(
+            exchangeId = noticeAt, at = noticeAt, availability = state.availability.name,
+            forced = forced, busy = busy, held = held, crisis = crisis, aiQuestion = aiQuestion,
+            needsReply = read.needsReply, quietAck = quietAck, canReact = canReact,
+            followUpLoopId = followUp?.first?.id, followUpIndex = followUp?.second,
+            followUpLine = followUp?.let { (loop, index) -> loops.line(loop, loop.followUps[index], noticeAt) }.orEmpty(),
+            frictionCause = frictionToRaise?.cause.orEmpty(),
+            shapingIds = picked.map { it.id }, topics = read.topics,
+        )
+        if (decision.quietAck) {
             // A closing "ok" or thumbs up: it has seen it, and that is the whole answer.
             store.put(KEY_LAST_ANSWERED, incoming.last().id.toString())
             store.put(KEY_HELD, null)
+            saveDecision(decision)
             return ExchangeOutcome.Replied(emptyList(), noticeAt, null)
         }
 
-        val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
-        val canReact = reactAllowed(noticeAt, read, crisis, aiQuestion)
-        val followUp = if (!crisis && !aiQuestion) loops.dueFollowUp(noticeAt, read.topics) else null
-        val picked = if (!crisis && !aiQuestion) shaping.pick(read.topics, incoming.joinToString(" ") { shownText(it) }, noticeAt) else emptyList()
+        val pickedById = picked.associateBy { it.id }
         val extra = buildString {
-            if (crisis) append("\n" + fill(behaviour().prompt("crisis"), mapOf(
+            if (decision.crisis) append("\n" + fill(behaviour().prompt("crisis"), mapOf(
                 "user" to userName(card), "resources" to behaviour().guardrails.crisisResources)))
-            if (aiQuestion && !crisis) append("\n" + behaviour().prompt("honesty_retry"))
-            if (forced && state.availability == Availability.ASLEEP) append("\nYour phone buzzing woke you up. You're groggy: keep it short.")
-            if (forced && busy) append("\nYou glanced at your phone between things.")
-            if (held) append("\nEarlier you sent a quick holding line because you were busy. You're free now: answer properly, picking up what you left hanging.")
-            if (busy && !held && !crisis && !forced) append("\nYou're busy right now. If a proper answer needs time and it matters, a short holding line is fine (move \"holding\"); otherwise keep it brief.")
-            if (!crisis && !aiQuestion) life.frictionToRaise(noticeAt)?.let {
-                append("\nSomething still bothers you: ${it.cause}. If the moment allows, bring it up lightly and honestly, without a lecture; if it doesn't, leave it.")
+            if (decision.aiQuestion && !decision.crisis) append("\n" + behaviour().prompt("honesty_retry"))
+            if (decision.forced && decision.availability == Availability.ASLEEP.name) append("\nYour phone buzzing woke you up. You're groggy: keep it short.")
+            if (decision.forced && decision.busy) append("\nYou glanced at your phone between things.")
+            if (decision.held) append("\nEarlier you sent a quick holding line because you were busy. You're free now: answer properly, picking up what you left hanging.")
+            if (decision.busy && !decision.held && !decision.crisis && !decision.forced) append("\nYou're busy right now. If a proper answer needs time and it matters, a short holding line is fine (move \"holding\"); otherwise keep it brief.")
+            if (raisingFriction) {
+                append("\nSomething still bothers you: ${decision.frictionCause}. If the moment allows, bring it up lightly and honestly, without a lecture; if it doesn't, leave it.")
             }
-            if (canReact) append("\nIf a tapback fits better than (or alongside) words, you may react to one message with an emoji: set \"react\": {\"to\": <#n>, \"emoji\": \"…\"}. At most one.")
-            if (followUp != null) {
-                val (loop, index) = followUp
-                append("\n" + loops.line(loop, loop.followUps[index], noticeAt))
-                if (loop.storyId.isBlank()) append(" Bring it up only if it fits the moment; one light question at most.")
+            if (decision.canReact) append("\nIf a tapback fits better than (or alongside) words, you may react to one message with an emoji: set \"react\": {\"to\": <#n>, \"emoji\": \"…\"}. At most one.")
+            if (decision.followUpLoopId != null) {
+                append("\n" + decision.followUpLine)
+                if (followUp?.first?.storyId?.isBlank() == true) append(" Bring it up only if it fits the moment; one light question at most.")
             }
-            picked.forEach { append("\n" + shaping.block(it, userName(card))) }
+            decision.shapingIds.forEach { append("\n" + shaping.block(pickedById.getValue(it), userName(card))) }
         }
-        val raisingFriction = !crisis && !aiQuestion && life.frictionToRaise(noticeAt) != null
 
         val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.first().id
-        val query = listOf(read.query, read.topics.joinToString(" "), incoming.joinToString(" ") { shownText(it) })
+        val query = listOf(read.query, decision.topics.joinToString(" "), incoming.joinToString(" ") { shownText(it) })
             .filter { it.isNotBlank() }.joinToString(". ")
-        val recalled = if (crisis) emptyList() else try {
+        val recalled = if (decision.crisis) emptyList() else try {
             memory.recallFor(query, windowStart)
         } catch (e: CapReachedException) { throw e } catch (_: Exception) { emptyList() }
         val memories = recalled.joinToString("\n") { it.line }.ifBlank { "(nothing that seems relevant)" }
@@ -329,12 +351,12 @@ class CompanionEngine(
 
         val exchangeMap = (history.takeLast(18).filter { it.role != Role.SYSTEM } + incoming).mapIndexed { i, m -> i + 1 to m.id }.toMap()
         var composed = compose(card, state, history, incoming, read, extra, null, memories)
-        if (!canReact) composed = composed.copy(react = null)
-        if (crisis) composed = composed.copy(react = null, replyTo = null)
-        var bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !crisis)
+        if (!decision.canReact) composed = composed.copy(react = null)
+        if (decision.crisis) composed = composed.copy(react = null, replyTo = null)
+        var bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !decision.crisis)
 
         // Continuity: what it says about its own day has to fit its day, its diary and its people.
-        if (!crisis && !aiQuestion && composed.move != "none" && life.talksAboutItsLife(bubbles)) {
+        if (!decision.crisis && !decision.aiQuestion && composed.move != "none" && life.talksAboutItsLife(bubbles)) {
             val problem = try { life.continuityProblem(bubbles, noticeAt, memories) } catch (e: CapReachedException) { throw e } catch (_: Exception) { null }
             if (problem != null) {
                 store.put(KEY_LAST_CONTINUITY, "${noticeAt}|$problem")
@@ -344,17 +366,17 @@ class CompanionEngine(
             }
         }
 
-        if (aiQuestion && composed.move != "none" && !guardrails.isHonestAboutAi(bubbles)) {
+        if (decision.aiQuestion && composed.move != "none" && !guardrails.isHonestAboutAi(bubbles)) {
             composed = compose(card, state, history, incoming, read, extra + "\n" + behaviour().prompt("honesty_retry") +
                 " This is required.", null, memories)
             bubbles = polisher.polish(composed.bubbles, card, tired = false)
             if (!guardrails.isHonestAboutAi(bubbles)) bubbles = listOf(behaviour().guardrails.honestFallback) + bubbles
         }
         // In a crisis it always says something of its own first, never the helpline alone.
-        if (crisis && bubbles.none { b -> crisisNumbers().none { it in b } && b.isNotBlank() }) {
+        if (decision.crisis && bubbles.none { b -> crisisNumbers().none { it in b } && b.isNotBlank() }) {
             bubbles = listOf("hey. I'm here, and I'm really glad you told me", "are you safe right now?") + bubbles
         }
-        if (crisis && behaviour().guardrails.crisisResources.isNotBlank() &&
+        if (decision.crisis && behaviour().guardrails.crisisResources.isNotBlank() &&
             bubbles.none { b -> crisisNumbers().any { it in b } }) {
             bubbles = bubbles + behaviour().guardrails.crisisResources
         }
@@ -363,8 +385,8 @@ class CompanionEngine(
         if (settings().evolution) runCatching { evolution.noteSharedUse(bubbles, noticeAt) }
 
         var correction: String? = null
-        if (!crisis && !aiQuestion && composed.move == "reply") {
-            val chance = slips.chance(settings().slipOneIn, isTired(card, noticeAt), rushed = busy,
+        if (!decision.crisis && !decision.aiQuestion && composed.move == "reply") {
+            val chance = slips.chance(settings().slipOneIn, isTired(card, noticeAt), rushed = decision.busy,
                 serious = read.tone == "serious" || read.tone == "heavy")
             val s = slips.apply(bubbles, chance)
             bubbles = s.bubbles
@@ -375,8 +397,13 @@ class CompanionEngine(
         life.noteMentions(bubbles, noticeAt)
         if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
 
-        val isHolding = composed.move == "holding" && busy && !held && !crisis && !forced && state.until != null
-        val out = schedule(noticeAt, incoming, bubbles, correction, composed, crisis, isHolding, forced, exchangeMap, canReact)
+        val isHolding = composed.move == "holding" && decision.busy && !decision.held &&
+            !decision.crisis && !decision.forced && state.until != null
+        val scheduled = schedule(noticeAt, incoming, bubbles, correction, composed, decision.crisis,
+            isHolding, decision.forced, exchangeMap, decision.canReact)
+        val out = scheduled.messages
+        decision = decision.copy(move = composed.move, holding = isHolding, replyTo = scheduled.replyTo, reacted = scheduled.reacted)
+        saveDecision(decision)
         // A holding line ("at work, talk later") doesn't count as asking; the follow-up waits for the real reply.
         if (followUp != null && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
             val (loop, index) = followUp
@@ -400,11 +427,13 @@ class CompanionEngine(
 
     private fun crisisNumbers() = Regex("""\d[\d\- ]{3,}\d""").findAll(behaviour().guardrails.crisisResources).map { it.value }.toList()
 
+    private data class ScheduledReply(val messages: List<Message>, val replyTo: Int?, val reacted: Boolean)
+
     private fun schedule(
         noticeAt: Long, incoming: List<Message>, bubbles: List<String>, correction: String?,
         composed: ComposeResult, crisis: Boolean, holding: Boolean, forced: Boolean = false,
         exchangeMap: Map<Int, Long> = emptyMap(), canReact: Boolean = false,
-    ): List<Message> {
+    ): ScheduledReply {
         val now = clock.now()
         val paced = settings().pacing && !crisis
         val wpm = settings().wordsPerMinute
@@ -449,13 +478,17 @@ class CompanionEngine(
             val at = (out.firstOrNull()?.deliverAt ?: (t + 600L)) + 600L
             reactions.set(storedReact.first, Role.COMPANION, storedReact.second, at)
         }
+        var replyTo: Int? = null
         if (!crisis && composed.replyTo != null) {
             val targetId = exchangeMap[composed.replyTo]
             val newest = incoming.lastOrNull()?.id
             val firstId = out.firstOrNull()?.id
-            if (targetId != null && targetId != newest && firstId != null) reactions.setReplyTo(firstId, targetId)
+            if (targetId != null && targetId != newest && firstId != null) {
+                reactions.setReplyTo(firstId, targetId)
+                replyTo = composed.replyTo
+            }
         }
-        return out
+        return ScheduledReply(out, replyTo, storedReact != null || out.any { it.kind == Message.KIND_REACTION })
     }
 
     /**
@@ -835,6 +868,17 @@ class CompanionEngine(
         val tombs = store.tombstones()
         return lines.filter { !Recall.matchesTombstone(it, null, null, tombs, 0.7) }
     }
+
+    /** What code decided for the exchange that produced a bubble, and what was scheduled. */
+    fun decisionFor(exchangeId: Long): ExchangeDecision? = store.get(decisionKey(exchangeId))?.let {
+        runCatching { lenientJson.decodeFromString(ExchangeDecision.serializer(), it) }.getOrNull()
+    }
+
+    private fun saveDecision(decision: ExchangeDecision) {
+        store.put(decisionKey(decision.exchangeId), lenientJson.encodeToString(ExchangeDecision.serializer(), decision))
+    }
+
+    private fun decisionKey(id: Long) = "exchange.decision.$id"
 
     private fun recallKey(exchangeId: Long) = "recall.$exchangeId"
 

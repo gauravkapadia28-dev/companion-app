@@ -1,0 +1,54 @@
+package com.companionapp.core
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ExchangeDecision(
+    val exchangeId: Long,
+    val at: Long,
+    val availability: String,
+    val forced: Boolean = false,
+    val busy: Boolean = false,
+    val held: Boolean = false,
+    val crisis: Boolean = false,
+    val aiQuestion: Boolean = false,
+    val needsReply: Boolean = true,
+    val quietAck: Boolean = false,
+    val canReact: Boolean = false,
+    val followUpLoopId: String? = null,
+    val followUpIndex: Int? = null,
+    val followUpLine: String = "",
+    val frictionCause: String = "",
+    val shapingIds: List<String> = emptyList(),
+    val topics: List<String> = emptyList(),
+    val move: String = "",
+    val holding: Boolean = false,
+    val replyTo: Int? = null,
+    val reacted: Boolean = false,
+)
+
+object DecisionText {
+    fun lines(d: ExchangeDecision): List<String> = buildList {
+        if (d.forced && !d.quietAck) {
+            add("You tapped Get Reply, so it answered at once.")
+            if (d.availability == Availability.ASLEEP.name) add("It was asleep and woke up to answer.")
+        }
+        if (d.busy) add("It was busy.")
+        if (d.holding) add("It sent a holding line first.")
+        else if (d.held) add("It had sent a holding line earlier.")
+        if (d.crisis) add("Safety mode: it answered with care and support resources.")
+        if (d.aiQuestion) add("You asked if it's an AI, so it answered honestly.")
+        if (d.followUpLine.isNotBlank()) add("It followed up on an open loop: ${d.followUpLine}")
+        if (d.frictionCause.isNotBlank()) add("Something still bothered it: ${d.frictionCause}")
+        if (d.reacted) add("It reacted with an emoji.")
+        else if (d.canReact) add("A reaction was allowed this time.")
+        when (d.shapingIds.size) {
+            0 -> Unit
+            1 -> add("Its past came into it: one shaped event.")
+            2 -> add("Its past came into it: two shaped events.")
+            else -> add("Its past came into it: a few shaped events.")
+        }
+        if (d.quietAck) add("It didn't need to reply; seeing it was enough.")
+        if (d.replyTo != null) add("It replied to a specific message.")
+    }
+}
