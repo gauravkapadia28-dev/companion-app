@@ -28,11 +28,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +92,9 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     val visible = all.filter { it.visibleAt(now) }
     val typing = all.any { it.role == Role.COMPANION && it.deliverAt > now && it.deliverAt - it.typingMs <= now }
     val stateBucket = now / 15_000
+    val avatarPath = remember(stateBucket, version) {
+        runCatching { app.engine.companionImages.current(now)?.path }.getOrNull()
+    }
     val state = remember(stateBucket, version) { app.engine.liveState(now) }
     val lifeStatus = remember(stateBucket, version) { runCatching { app.engine.life.statusLine(now) }.getOrDefault(state.activity) }
     val status = when {
@@ -119,6 +125,17 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (avatarPath != null) {
+                key(avatarPath) {
+                    val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
+                        value = Images.local(avatarPath, 128, app)
+                    }
+                    bitmap?.let {
+                        Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.padding(end = 8.dp).size(36.dp).clip(CircleShape))
+                    }
+                }
+            }
             Column(Modifier.weight(1f)) {
                 Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -283,7 +300,9 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, quoteOf: (Long) -> 
                     }
                     if (m.kind == Message.KIND_IMAGE) {
                         val path = remember(m.id) { app.engine.imagePath(m.id) }
-                        val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = path?.let { Images.local(it) } }
+                        val bmp by produceState<android.graphics.Bitmap?>(null, path) {
+                            value = path?.let { Images.local(it, context = app) }
+                        }
                         bmp?.let {
                             Image(it.asImageBitmap(), contentDescription = "Your photo", contentScale = ContentScale.Fit,
                                 modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))

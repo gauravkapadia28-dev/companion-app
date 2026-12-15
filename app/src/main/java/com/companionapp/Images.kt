@@ -21,7 +21,7 @@ object Images {
     fun dir(context: Context) = File(context.filesDir, "images").apply { mkdirs() }
 
     /** Copies a picked photo into the app, scaled to at most 1024 px and saved as JPEG. Returns its path. */
-    suspend fun save(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    suspend fun save(context: Context, uri: Uri, prefix: String = ""): String = withContext(Dispatchers.IO) {
         val src = ImageDecoder.createSource(context.contentResolver, uri)
         val bmp = ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
             val w = info.size.width; val h = info.size.height
@@ -29,16 +29,20 @@ object Images {
             decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
-        val f = File(dir(context), "${System.currentTimeMillis()}.jpg")
+        val f = File(dir(context), "${prefix}${System.currentTimeMillis()}.jpg")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         f.absolutePath
     }
 
-    fun read(context: Context, path: String): ByteArray? {
-        val f = File(path)
-        // Only files inside the app's own image folder.
-        if (!f.canonicalPath.startsWith(dir(context).canonicalPath) || !f.exists()) return null
-        return f.readBytes()
+    internal fun fileInDir(context: Context, path: String): File? {
+        val root = dir(context).canonicalPath + File.separator
+        return File(path).canonicalFile.takeIf { it.path.startsWith(root) && it.isFile }
+    }
+
+    fun read(context: Context, path: String): ByteArray? = fileInDir(context, path)?.readBytes()
+
+    fun delete(context: Context, path: String) {
+        runCatching { fileInDir(context, path)?.delete() }
     }
 
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
@@ -48,13 +52,18 @@ object Images {
     private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(20, TimeUnit.SECONDS).build()
 
-    suspend fun local(path: String, maxSide: Int = 600): Bitmap? = cache.get("f:$path") ?: withContext(Dispatchers.IO) {
+    suspend fun local(path: String, maxSide: Int = 600, context: Context): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, o)
-            val sample = generateSequence(1) { it * 2 }.first { maxOf(o.outWidth, o.outHeight) / it <= maxSide * 2 }
-            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-        }.getOrNull()?.also { cache.put("f:$path", it) }
+            val localPath = fileInDir(context, path)?.path ?: return@runCatching null
+            val key = "f:$maxSide:$localPath"
+            cache.get(key) ?: run {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(localPath, o)
+                val sample = generateSequence(1) { it * 2 }.first { maxOf(o.outWidth, o.outHeight) / it <= maxSide * 2 }
+                BitmapFactory.decodeFile(localPath, BitmapFactory.Options().apply { inSampleSize = sample })
+                    ?.also { cache.put(key, it) }
+            }
+        }.getOrNull()
     }
 
     suspend fun remote(url: String, maxSide: Int = 600): Bitmap? = cache.get("u:$url") ?: withContext(Dispatchers.IO) {

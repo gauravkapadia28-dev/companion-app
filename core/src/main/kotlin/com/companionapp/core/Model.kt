@@ -80,6 +80,8 @@ data class CharacterCard(
     val profileText: String = "",
     /** When on, profileText also goes into the reply prompt. Off by default: the card fields are the source of truth. */
     val profileInReplies: Boolean = false,
+    /** The combined prompt for an outside image generator, built from the companion's images; editable. */
+    val imagePrompt: String = "",
     val voice: VoiceProfile = VoiceProfile(),
     /** One sample message per line, optionally starting with a [tag], e.g. "[banter] lol no". */
     val samples: String = "",

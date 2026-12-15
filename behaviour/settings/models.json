@@ -158,6 +158,24 @@
         "enabled": false
       }
     },
+    "companion_image_read": {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 300,
+      "temperature": 0.2,
+      "reasoning": {
+        "enabled": false
+      }
+    },
+    "image_prompt": {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "z-ai/glm-5.3-flash",
+      "maxTokens": 400,
+      "temperature": 0.4,
+      "reasoning": {
+        "enabled": false
+      }
+    },
     "shared_history": {
       "model": "z-ai/glm-5.3-flash",
       "fallback": "deepseek/deepseek-v4.1-flash-1214",

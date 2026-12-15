@@ -1,6 +1,11 @@
 package com.companionapp.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,7 +13,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -20,18 +28,29 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
+import com.companionapp.Images
+import com.companionapp.core.AvatarCycle
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.CompanionImages
 import com.companionapp.core.ProfileLength
 import com.companionapp.core.ProfileVoice
 import com.companionapp.core.SimpleSchedule
@@ -39,6 +58,7 @@ import com.companionapp.core.VoiceProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = {}) {
@@ -104,6 +124,15 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
             key(profileCardGeneration) {
                 ProfileSection(app, c) {
                     if (profileCardGeneration == cardGeneration) c = it
+                }
+                CompanionImagesSection(app, c) { updated ->
+                    if (profileCardGeneration == cardGeneration) {
+                        c = c.copy(imagePrompt = updated.imagePrompt)
+                        if (existing) {
+                            val saved = app.engine.character()
+                            app.engine.saveCharacter(saved.copy(imagePrompt = updated.imagePrompt))
+                        }
+                    }
                 }
             }
 
@@ -252,6 +281,146 @@ private fun ProfileSection(app: CompanionApp, c: CharacterCard, onChange: (Chara
         }
         context.startActivity(Intent.createChooser(intent, null))
     }) { Text("Share") }
+}
+
+@Composable
+private fun CompanionImagesSection(app: CompanionApp, c: CharacterCard, onChange: (CharacterCard) -> Unit) {
+    val images = app.engine.companionImages
+    val version by app.store.changes.collectAsState()
+    val pictures = remember(images, version) { images.all() }
+    val cycle = remember(images, version) { images.cycle }
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val currentCard by rememberUpdatedState(c)
+    val updateCard by rememberUpdatedState(onChange)
+    var importing by remember { mutableStateOf(false) }
+    var describing by remember { mutableStateOf(emptySet<String>()) }
+    var pictureError by remember { mutableStateOf<String?>(null) }
+    var building by remember { mutableStateOf(false) }
+    var buildFailed by remember { mutableStateOf(false) }
+
+    suspend fun describe(id: String) {
+        describing = describing + id
+        try {
+            images.describe(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            pictureError = "Couldn't describe that picture."
+        } finally {
+            describing = describing - id
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && !importing) {
+            importing = true
+            pictureError = null
+            app.scope.launch(Dispatchers.Main) {
+                val added = try {
+                    val path = Images.save(app, uri, prefix = "companion_")
+                    var kept = false
+                    try {
+                        images.add(path).also { kept = it != null }
+                    } finally {
+                        if (!kept) Images.delete(app, path)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    pictureError = "Couldn't add that picture."
+                    null
+                } finally {
+                    importing = false
+                }
+                if (added != null) describe(added.id)
+            }
+        }
+    }
+
+    Section("Their pictures")
+    Note("Up to 10 pictures of them. The main one shows in the chat and notifications. Each is described by a model " +
+        "(only the picture is sent, never your chat) so a combined image prompt can be built.")
+    Button(enabled = !importing && pictures.size < CompanionImages.MAX, onClick = {
+        try {
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (_: Exception) {
+            pictureError = "Couldn't open the photo picker."
+        }
+    }) { Text("Add") }
+    pictureError?.let { Note(it) }
+
+    if (pictures.isNotEmpty()) {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            pictures.forEach { picture ->
+                key(picture.id, picture.path) {
+                    Column(Modifier.padding(end = 8.dp).width(144.dp)) {
+                        val bitmap by produceState<Bitmap?>(null, picture.path) {
+                            value = Images.local(picture.path, 240, app)
+                        }
+                        bitmap?.let {
+                            Image(it.asImageBitmap(), contentDescription = "Companion picture", contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)))
+                        }
+                        if (picture.isMain) Text("Main") else {
+                            TextButton(onClick = { images.setMain(picture.id) }) { Text("Make main") }
+                        }
+                        TextButton(onClick = {
+                            pictureError = null
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { images.remove(picture.id) }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    pictureError = "Couldn't remove that picture."
+                                }
+                            }
+                        }) { Text("Remove") }
+                        val busy = picture.id in describing
+                        Text(when {
+                            busy -> "Describing…"
+                            picture.description.isNotBlank() -> picture.description.take(120)
+                            else -> "No description"
+                        })
+                        TextButton(enabled = !busy, onClick = {
+                            app.scope.launch(Dispatchers.Main) { describe(picture.id) }
+                        }) { Text("Describe again") }
+                    }
+                }
+            }
+        }
+    }
+
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        listOf(AvatarCycle.OFF to "Off", AvatarCycle.DAILY to "Daily", AvatarCycle.WEEKLY to "Weekly")
+            .forEach { (option, label) ->
+                FilterChip(selected = cycle == option, onClick = { images.cycle = option }, label = { Text(label) },
+                    modifier = Modifier.padding(end = 8.dp))
+            }
+    }
+    Button(enabled = !building && pictures.any { it.description.isNotBlank() }, onClick = {
+        building = true
+        buildFailed = false
+        scope.launch {
+            try {
+                val prompt = images.buildPrompt()
+                if (prompt == null) buildFailed = true
+                else updateCard(currentCard.copy(imagePrompt = prompt))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                buildFailed = true
+            } finally {
+                building = false
+            }
+        }
+    }) { Text(if (building) "Building…" else "Build image prompt") }
+    if (buildFailed) Note("Couldn't build it this time.")
+    Field("Image prompt", c.imagePrompt, { onChange(c.copy(imagePrompt = it)) }, minLines = 4)
+    TextButton(enabled = c.imagePrompt.isNotBlank(), onClick = { clipboard.setText(AnnotatedString(c.imagePrompt)) }) {
+        Text("Copy")
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
