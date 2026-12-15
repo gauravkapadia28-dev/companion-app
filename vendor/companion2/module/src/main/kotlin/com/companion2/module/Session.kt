@@ -54,8 +54,8 @@ class SessionManager(
         gate.requireOpen(now)
         require(store.variant(variantId) != null) { "Variant $variantId does not exist" }
 
-        val monthlySpend = store.variants().sumOf { store.get(it.variantId, monthKey(now))?.toDoubleOrNull() ?: 0.0 }
-        if (monthlySpend > policy.monthlyBudgetCapUsd) {
+        val monthlySpend = monthlySpendUsd(now)
+        if (monthlySpend >= policy.monthlyBudgetCapUsd) {
             error("monthly model budget cap exceeded")
         }
         
@@ -110,8 +110,8 @@ class SessionManager(
 
         // Monthly budget cap is enforced here as well as in [enter]: a
         // long-lived session must not keep calling after the month is spent.
-        val monthlySpend = store.variants().sumOf { store.get(it.variantId, monthKey(now))?.toDoubleOrNull() ?: 0.0 }
-        if (monthlySpend > policy.monthlyBudgetCapUsd) {
+        val monthlySpend = monthlySpendUsd(now)
+        if (monthlySpend >= policy.monthlyBudgetCapUsd) {
             error("monthly model budget cap exceeded")
         }
 
@@ -260,14 +260,14 @@ class SessionManager(
      */
     fun spendStatus(sessionId: Long, now: Long = clock()): SpendStatus {
         val sessionSpend = sessionSpendUsd(sessionId)
-        val monthlySpend = store.variants().sumOf { store.get(it.variantId, monthKey(now))?.toDoubleOrNull() ?: 0.0 }
+        val monthlySpend = monthlySpendUsd(now)
         return SpendStatus(
             sessionSpendUsd = sessionSpend,
             monthSpendUsd = monthlySpend,
             // Boundary per channel mirrors the operative check in [turn]:
-            // the per-session cap refuses at >=, the monthly cap at >.
+            // the per-session cap refuses at >=, the monthly cap at >=.
             sessionLevel = level(sessionSpend, policy.perSessionSoftLimitUsd, policy.perSessionCostCapUsd, hardInclusive = true),
-            monthLevel = level(monthlySpend, policy.monthlySoftLimitUsd, policy.monthlyBudgetCapUsd, hardInclusive = false),
+            monthLevel = level(monthlySpend, policy.monthlySoftLimitUsd, policy.monthlyBudgetCapUsd, hardInclusive = true),
         )
     }
 
@@ -282,6 +282,12 @@ class SessionManager(
 
     private fun sessionSpendUsd(sessionId: Long): Double =
         store.get(variantId, sessionSpendKey(sessionId))?.toDoubleOrNull() ?: 0.0
+
+    private fun monthlySpendUsd(now: Long): Double =
+        store.variants().sumOf { v ->
+            val raw = store.get(v.variantId, monthKey(now))
+            if (raw == null) 0.0 else raw.toDoubleOrNull() ?: error("unparseable monthly spend for variant ${v.variantId}")
+        }
 
     private fun recordSpend(cost: Double, now: Long) {
         // Per-variant lifetime spend...
