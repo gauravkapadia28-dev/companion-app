@@ -1,11 +1,15 @@
 package com.companionapp.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.Month
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import kotlin.random.Random
 
 @Serializable
@@ -33,6 +37,8 @@ data class OpenLoop(
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val closedAt: Long? = null,
+    val storyId: String = "", // blank for loops from chat
+    val storyNote: String = "", // latest storyline step
 )
 
 @Serializable
@@ -46,6 +52,7 @@ data class LoopsConfig(
     val afterHours: List<Double> = listOf(1.0, 6.0),
     val beforeHour: Int = 9, // a "before" check-in on the morning of the day
     val windowHours: Double = 36.0, // how long a follow-up stays offerable after its time
+    val fromStories: Boolean = true,
 )
 
 /** Turns a short phrase like "tomorrow 3pm" into a due time and how sure we are of it. */
@@ -221,10 +228,13 @@ class Loops(
 
     fun get(id: String): OpenLoop? = store.record(KIND, id)?.let { decode(it) }
 
+    @Synchronized
     fun save(l: OpenLoop) = store.putRecord(KIND, l.id, lenientJson.encodeToString(OpenLoop.serializer(), l))
 
+    @Synchronized
     fun delete(id: String) = store.putRecord(KIND, id, null)
 
+    @Synchronized
     fun add(
         owner: String,
         what: String,
@@ -235,13 +245,12 @@ class Loops(
         now: Long = clock.now(),
     ): OpenLoop {
         val trimmed = what.trim()
-        val existing = open(owner).firstOrNull { it.what.trim().equals(trimmed, ignoreCase = true) }
+        val existing = open(owner).firstOrNull { it.storyId.isBlank() && it.what.trim().equals(trimmed, ignoreCase = true) }
         if (existing != null) return existing
 
         val (dueAt, certainty) = DueParser.parse(dueText, now, clock)
-        val id = newId()
-        var loop = OpenLoop(
-            id = id,
+        val loop = OpenLoop(
+            id = newId(),
             owner = owner,
             what = trimmed,
             kind = kind,
@@ -253,12 +262,86 @@ class Loops(
             createdAt = now,
             updatedAt = now,
         )
-        loop = loop.copy(followUps = schedule(loop, now))
-        save(loop)
-
-        enforceCap(owner, now, keep = id)
-        return loop
+        return saveNew(loop, now)
     }
+
+    private fun saveNew(loop: OpenLoop, now: Long): OpenLoop {
+        val scheduled = loop.copy(followUps = schedule(loop, now))
+        save(scheduled)
+        enforceCap(loop.owner, now, keep = loop.id)
+        return scheduled
+    }
+
+    @Synchronized
+    fun syncStories(stories: List<Storyline>, now: Long = clock.now()) {
+        val c = cfg()
+        if (!c.enabled || !c.fromStories) return
+
+        val byId = stories.associateBy { it.id }
+        val remembered = store.get(KEY_STORIES)?.let {
+            runCatching { lenientJson.decodeFromString(STORY_IDS, it) }.getOrNull()
+        }.orEmpty().toMutableSet()
+        val previousSize = remembered.size
+
+        // Free slots from finished or removed stories before applying the cap to new ones.
+        for (loop in all()) {
+            if (loop.storyId.isBlank()) continue
+            remembered += loop.storyId
+            val story = byId[loop.storyId]
+            if (story == null) {
+                delete(loop.id)
+                continue
+            }
+            val note = story.latestNote()
+            var updated = loop.copy(storyNote = note)
+            if (loop.state == "open" || loop.state == "muted") {
+                if (!story.active || story.stage >= 4) {
+                    updated = updated.copy(state = "done", closedAt = now, outcome = note)
+                } else {
+                    val date = story.nextDate()
+                    if (date != null && date != loop.dueAt?.let { clock.zoned(it).toLocalDate() }) {
+                        updated = updated.copy(dueAt = storyDueAt(date), dueText = storyDueText(date), certainty = "likely")
+                        updated = updated.copy(followUps = schedule(updated, now))
+                    }
+                }
+            }
+            if (updated != loop) save(updated.copy(updatedAt = now))
+        }
+
+        for (story in byId.values) {
+            if (!story.active || story.stage >= 4 || story.id.isBlank() || story.id in remembered) continue
+            val date = story.nextDate() ?: continue
+            val who = story.who.trim()
+            val self = who.isBlank() || who.equals("self", ignoreCase = true)
+            saveNew(OpenLoop(
+                id = newId(),
+                owner = "companion",
+                what = if (self) story.title else "$who's ${story.title}",
+                kind = "waiting_on",
+                dueAt = storyDueAt(date),
+                dueText = storyDueText(date),
+                certainty = "likely",
+                importance = if (self) 3 else 2,
+                createdAt = now,
+                updatedAt = now,
+                storyId = story.id,
+                storyNote = story.latestNote(),
+            ), now)
+            remembered += story.id
+        }
+        if (remembered.size != previousSize) {
+            store.put(KEY_STORIES, lenientJson.encodeToString(STORY_IDS, remembered.toList()))
+        }
+    }
+
+    private fun Storyline.nextDate(): LocalDate? =
+        runCatching { LocalDate.parse(nextStepOn) }.getOrNull()
+
+    private fun Storyline.latestNote(): String = steps.lastOrNull()?.text.orEmpty().take(200)
+
+    private fun storyDueAt(date: LocalDate): Long = clock.at(date, LocalTime.of(18, 0))
+
+    private fun storyDueText(date: LocalDate): String = "around ${date.format(STORY_DATE)}"
 
     private fun enforceCap(owner: String, now: Long, keep: String) {
         val max = cfg().maxOpenPerOwner
@@ -351,14 +434,17 @@ class Loops(
     private fun words(s: String): List<String> =
         s.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }
 
-    fun markDone(id: String, index: Int, how: String, now: Long) {
+    @Synchronized
+    fun markDone(id: String, index: Int, how: String, now: Long, expected: FollowUp? = null) {
         val l = get(id) ?: return
-        if (index !in l.followUps.indices) return
+        val current = l.followUps.getOrNull(index) ?: return
+        if (expected != null && current != expected) return
         val updated = l.followUps.toMutableList()
         updated[index] = updated[index].copy(done = true, how = how)
         save(l.copy(followUps = updated, updatedAt = now))
     }
 
+    @Synchronized
     fun update(id: String, state: String?, newDueText: String?, outcome: String?, now: Long): OpenLoop? {
         val l = get(id) ?: return null
         var out = l
@@ -381,12 +467,13 @@ class Loops(
         return out
     }
 
+    @Synchronized
     fun lapse(now: Long) {
         val c = cfg()
         val lapseMs = (c.lapseAfterDays * DAY_MS).toLong()
         val window = (c.windowHours * HOUR_MS).toLong()
         for (l in all()) {
-            if (l.state != "open") continue
+            if (l.state != "open" || l.storyId.isNotBlank()) continue
             val due = l.dueAt
             val shouldLapse = if (due != null) {
                 val pastDue = now > due + lapseMs
@@ -407,6 +494,10 @@ class Loops(
     }
 
     fun line(l: OpenLoop, f: FollowUp, now: Long): String {
+        if (l.storyId.isNotBlank()) {
+            val latest = if (l.storyNote.isNotBlank()) " (latest: ${l.storyNote})" else ""
+            return "Still going on in your life: ${l.what}$latest. Bring it up only if it fits the moment."
+        }
         val companion = l.owner == "companion"
         val what = l.what
         val due = l.dueText.ifBlank { "soon" }
@@ -437,6 +528,9 @@ class Loops(
 
     companion object {
         const val KIND = "loop"
+        internal const val KEY_STORIES = "loops.stories"
+        private val STORY_IDS = ListSerializer(String.serializer())
+        private val STORY_DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
         private const val HOUR_MS = 3_600_000L
         private const val DAY_MS = 86_400_000L
     }

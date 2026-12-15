@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CastMember
@@ -445,6 +446,13 @@ private val loopTimeFmt = DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.
 private fun fmtLoopTime(at: Long): String = loopTimeFmt.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
 
 @Composable
+private fun StoryLoopNote(loop: OpenLoop) {
+    if (loop.storyId.isBlank()) return
+    val latest = loop.storyNote.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+    Text("from their life$latest", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
 private fun LoopsTab(app: CompanionApp, version: Long) {
     val loops = app.engine.loops
     val all = remember(version) { loops.all() }
@@ -469,6 +477,7 @@ private fun LoopsTab(app: CompanionApp, version: Long) {
             Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = l }) {
                 Column(Modifier.padding(10.dp)) {
                     Text(l.what)
+                    StoryLoopNote(l)
                     Note(listOfNotNull(
                         l.dueText.ifBlank { "no date" },
                         l.kind,
@@ -491,6 +500,7 @@ private fun LoopsTab(app: CompanionApp, version: Long) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                     Column(Modifier.padding(10.dp)) {
                         Text(l.what)
+                        StoryLoopNote(l)
                         Note(listOfNotNull(l.state, l.outcome.ifBlank { null }, l.dueText.ifBlank { null }).joinToString(" · "))
                         TextButton(onClick = { loops.delete(l.id) }) { Text("Delete") }
                     }

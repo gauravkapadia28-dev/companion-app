@@ -145,6 +145,12 @@ object DataWiper {
             MEMORY -> { store.wipe("memory"); store.deleteKvPrefix("memory.") }
             LIFE -> {
                 listOf("life.", "evolution.", "scout.", "outreach.").forEach { store.deleteKvPrefix(it) }
+                store.put(Loops.KEY_STORIES, null)
+                // Story loops carry life text too; keep loops from chat.
+                store.records(Loops.KIND).forEach { (key, json) ->
+                    val loop = runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull()
+                    if (loop != null && loop.storyId.isNotBlank()) store.putRecord(Loops.KIND, key, null)
+                }
                 // Its life's records only; behaviour releases, test runs and link previews stay.
                 LIFE_KINDS.forEach { k -> store.records(k).forEach { (key, _) -> store.putRecord(k, key, null) } }
             }

@@ -40,6 +40,7 @@ class LifeEngine(
     private val character: () -> CharacterCard,
 ) {
     val records = LifeRecords(store)
+    var onNightlyDone: (Long) -> Unit = {}
     private val mutex = Mutex()
     private fun cfg() = behaviour().life
 
@@ -682,6 +683,7 @@ class LifeEngine(
         } catch (e: CapReachedException) {
             errors += "daily cap reached; today runs on its routine"
         }
+        runCatching { onNightlyDone(clock.now()) }
         LifeReport(steps, errors)
     }
 
