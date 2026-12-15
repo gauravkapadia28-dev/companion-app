@@ -143,6 +143,12 @@ class CompanionEngine(
         store.put(KEY_DUE, null)
         try {
             exchange(now)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Cancelled mid-exchange (e.g. the app's job was replaced): not a failure. Put the due time back so it
+            // runs again, keeping whichever is earlier if a newer one was set meanwhile.
+            val current = dueAt()
+            store.put(KEY_DUE, (if (current != null) minOf(due, current) else due).toString())
+            throw e
         } catch (e: CapReachedException) {
             notice("Daily spending cap reached ($" + "%.2f".format(e.cap) + "). It will answer once the cap resets at midnight or you raise it in Settings.")
             ExchangeOutcome.Failed(e.message ?: "cap", null)

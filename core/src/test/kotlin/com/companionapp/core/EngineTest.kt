@@ -1,5 +1,6 @@
 package com.companionapp.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.MockResponse
@@ -12,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 
 class FakeClient(val replies: (String, List<ChatMessage>) -> String) : OpenRouterClient({ "k" }) {
@@ -209,6 +211,19 @@ class EngineTest {
     @Test fun zdrMissingIsExplained() {
         val msg = OpenRouterClient.errorMessage(404, """{"error":{"message":"No endpoints found matching your data policy"}}""", "x/y")
         assertTrue("zero-retention" in msg)
+    }
+
+    @Test fun cancelledExchangeIsRetriedNotReported() = runTest {
+        val store = InMemoryStore()
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else throw CancellationException("StandaloneCoroutine was cancelled")
+        }
+        val (e, clock) = engine(client, store)
+        clock.time = e.receiveUserMessage("hey")
+        assertFailsWith<CancellationException> { e.runDueExchange() }
+        assertTrue(store.recentMessages(50).none { it.kind == Message.KIND_NOTICE })
+        assertNotNull(e.dueAt())
     }
 
     @Test fun holdingLineThenFollowUp() = runTest {
