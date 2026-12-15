@@ -16,7 +16,7 @@ class EvolutionTest {
     private val day = LocalDate.of(2026, 12, 14)
     private fun at(d: LocalDate, h: Int, m: Int = 0) = zc.at(d, LocalTime.of(h, m))
 
-    private val shapingReply = """{"summary":"Riya now bakes for a living.","edits":{"work":"baker at Crumb and Co"},"old_terms":["Kiln"]}"""
+    private val shapingReply = """{"summary":"Riya now bakes for a living.","edits":{"work":"baker at Crumb and Co"}}"""
 
     private fun replies(extra: (String, String) -> String? = { _, _ -> null }): (String, List<ChatMessage>) -> String = { _, msgs ->
         val sys = msgs.first().content
@@ -181,10 +181,62 @@ class EvolutionTest {
         draft.effects.forEach { e.evolution.choose(draft.id, it.id, 0) }
         assertNotNull(e.evolution.applyDraft(draft.id))
         assertEquals("baker at Crumb and Co", e.character().work)
-        // An edit that touches nothing is applied at once, as one change that can be undone.
-        assertNull(e.evolution.draftFromEdits(mapOf("interests" to "pottery, long walks, old films, bread")))
+        // Even an edit that touches nothing waits for review.
+        val interests = assertNotNull(e.evolution.draftFromEdits(mapOf("interests" to "pottery, long walks, old films, bread")))
+        assertEquals("open", e.evolution.draft(interests.id)?.status)
+        assertEquals(mapOf("interests" to "sourdough baking, trail running"), interests.before)
+        assertTrue(interests.effects.isEmpty())
+        assertEquals("sourdough baking, trail running", e.character().interests)
+        assertNotNull(e.evolution.applyDraft(interests.id))
         assertEquals("pottery, long walks, old films, bread", e.character().interests)
         assertTrue(e.evolution.history().first().title.contains("studio", ignoreCase = true))
+    }
+
+    @Test fun shapingCapsTheProposalAndSavesBeforeAndNotes() = runTest {
+        val client = FakeClient(replies { sys, _ ->
+            if (sys.contains("You help") && sys.contains("studio"))
+                """{"edits":{"name":"Mira","age":"30","pronouns":"they/them","city":"Mumbai","work":"vet"}}"""
+            else null
+        })
+        val (e, _) = engine(client)
+        val draft = e.evolution.shape("Make her a vet instead of a designer")
+        val saved = assertNotNull(e.evolution.draft(draft.id))
+        assertEquals(listOf("name", "age", "work"), saved.edits.keys.toList())
+        assertEquals(mapOf("name" to "Riya", "age" to e.character().age, "work" to "designer at Studio Kiln"), saved.before)
+        assertEquals(2, saved.notes.size)
+        assertEquals("designer at Studio Kiln", e.character().work)
+    }
+
+    @Test fun studioReviewAppliesOnlyKeptFieldsAndUndoesThemTogether() = runTest {
+        val (e, _) = engine(FakeClient(replies()))
+        val ev = e.evolution
+        val before = e.character()
+        val draft = assertNotNull(ev.draftFromEdits(mapOf("name" to "Mira", "city" to "Mumbai", "work" to "vet")))
+        ev.setFieldDecision(draft.id, "city", accept = false)
+        ev.setFieldDecision(draft.id, "work", accept = false)
+        val revised = assertNotNull(ev.editDraftField(draft.id, "work", "baker"))
+        assertEquals(setOf("city"), revised.skipped)
+        assertEquals(draft.before, revised.before)
+
+        val change = assertNotNull(ev.applyDraft(draft.id))
+        assertEquals(before.copy(name = "Mira", work = "baker"), e.character())
+        assertEquals(change.id, ev.history().single().id)
+        assertTrue(ev.undo(change.id))
+        assertEquals(before, e.character())
+    }
+
+    @Test fun skippingEveryFieldDropsTheDraftWithoutConfirmingEffects() = runTest {
+        val (e, clock) = engine(FakeClient(replies()))
+        val ev = e.evolution
+        e.store.addMemory(Memory(kind = Memory.KIND_FACT, about = "Riya", text = "Riya works at Studio Kiln", createdAt = clock.now()))
+        val before = e.character()
+        val draft = assertNotNull(ev.draftFromEdits(mapOf("work" to "vet")))
+        assertTrue(ev.unconfirmed(draft).isNotEmpty())
+        ev.setFieldDecision(draft.id, "work", accept = false)
+        assertNull(ev.applyDraft(draft.id))
+        assertEquals("dropped", ev.draft(draft.id)?.status)
+        assertEquals(before, e.character())
+        assertTrue(ev.history().isEmpty())
     }
 
     @Test fun shapingListsEveryKnockOnEffectAndAppliesThemAsOneChange() = runTest {
@@ -196,7 +248,7 @@ class EvolutionTest {
         e.life.records.saveDiary(DiaryEntry(day.minusDays(1).toString(), "Long glazing day at the Kiln."))
         e.store.addMessage(Message(role = Role.COMPANION, text = "kiln was a mess today lol", createdAt = now - 3_600_000))
 
-        val draft = e.evolution.shape("she works at a bakery now")
+        val draft = e.evolution.shape("she works at a bakery now instead of being a designer")
         assertEquals("baker at Crumb and Co", draft.edits["work"])
         assertEquals(setOf("memory", "diary", "message"), draft.effects.map { it.target }.toSet())
         assertTrue(draft.effects.none { it.targetId == unrelated.toString() })
@@ -223,6 +275,26 @@ class EvolutionTest {
         assertNull(e.evolution.applyDraft(draft.id), "a draft applies once")
     }
 
+    @Test fun shapingUsesOldTermsOnlyFromSentencesTheGuardLetsItChange() = runTest {
+        val client = FakeClient(replies { sys, _ ->
+            if (sys.contains("You help") && sys.contains("studio"))
+                """{"edits":{"work":"baker at Crumb and Co. She teaches pottery at Studio Kiln on weekends.","family":"Her sister is Nina."},"old_terms":["Kiln","Meera"]}"""
+            else null
+        })
+        val (e, clock) = engine(client)
+        e.saveCharacter(e.character().copy(
+            work = "designer at Studio Kiln. She teaches pottery at Studio Kiln on weekends.",
+            family = "Her sister is Meera.",
+        ))
+        val kiln = e.store.addMemory(Memory(text = "A long shift at the Kiln.", createdAt = clock.now()))
+        e.store.addMemory(Memory(text = "Meera made tea.", createdAt = clock.now()))
+
+        val draft = e.evolution.shape("make her a baker instead of a designer")
+
+        assertEquals(setOf("work"), draft.edits.keys)
+        assertEquals(listOf(kiln.toString()), draft.effects.map { it.targetId })
+    }
+
     @Test fun aClarificationRewritesOneEffect() = runTest {
         var clarified = false
         val client = FakeClient(replies { sys, user ->
@@ -233,7 +305,7 @@ class EvolutionTest {
         })
         val (e, clock) = engine(client)
         e.store.addMemory(Memory(kind = Memory.KIND_FACT, about = "Riya", text = "Riya works at Studio Kiln making mugs", createdAt = clock.now()))
-        val draft = e.evolution.shape("she works at a bakery now")
+        val draft = e.evolution.shape("she works at a bakery now instead of being a designer")
         val eff = draft.effects.single()
         val nd = e.evolution.clarify(draft.id, eff.id, "she still goes there on weekends")!!
         assertTrue(clarified)

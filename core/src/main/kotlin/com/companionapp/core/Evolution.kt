@@ -139,7 +139,12 @@ data class ShapingDraft(
     /** open, applied, dropped */
     val status: String = "open",
     val changeId: String? = null,
-)
+    val before: Map<String, String> = emptyMap(),
+    val skipped: Set<String> = emptySet(),
+    val notes: List<String> = emptyList(),
+) {
+    fun keptEdits(): Map<String, String> = edits.filterKeys { it !in skipped }
+}
 
 @Serializable
 data class ConsistencyReport(
@@ -199,6 +204,7 @@ data class EvolutionConfig(
     /** Categories that are off unless you turn them on in settings. */
     val breakupCategories: List<String> = listOf("breakup"),
     val moveCategories: List<String> = listOf("move"),
+    val maxFieldsPerProposal: Int = 3,
 )
 
 data class DailyReport(val lines: List<String>)
@@ -471,7 +477,11 @@ class Evolution(private val engine: CompanionEngine) {
         val title = o["title"].asText().trim().take(160)
         if (title.isBlank()) return null
         val editable = cfg().editableFields.toSet() - setOf("stage", "userName")
-        val edits = (o["edits"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in editable) k to v.asText().take(1500) else null }?.toMap().orEmpty()
+        val proposed = (o["edits"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in editable) k to v.asText().take(1500) else null }?.toMap().orEmpty()
+        // The title names the one change in a weekly proposal; don't use its whole rationale as scope.
+        val card = engine.character()
+        val (edits, _) = EditGuard.guard(proposed.keys.associateWith { fieldOf(card, it) }, proposed,
+            title, EditGuard.longFields, cfg().maxFieldsPerProposal)
         val place = (o["place"] as? JsonObject)?.let { p ->
             val pl = p["place"].asText().trim()
             val st = p["start"].asText(); val en = p["end"].asText()
@@ -604,30 +614,57 @@ class Evolution(private val engine: CompanionEngine) {
         val text = engine.router.call("shaping", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text
         val o = extractJsonObject(text) ?: throw IllegalStateException("couldn't read the proposed edit")
         val editable = cfg().editableFields.toSet()
-        val edits = (o["edits"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in editable) k to v.asText().take(3000) else null }?.toMap().orEmpty()
-        val extraTerms = (o["old_terms"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+        val proposed = (o["edits"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in editable) k to v.asText().take(3000) else null }?.toMap().orEmpty()
+        val before = proposed.keys.associateWith { fieldOf(card, it) }
+        val (edits, notes) = EditGuard.guard(before, proposed, request, EditGuard.longFields, cfg().maxFieldsPerProposal)
+        // A name can still appear elsewhere in a field after the fact it described changes.
+        // Only use model hints from old sentences that the guarded edits actually changed.
+        val changedSentences = edits.flatMap { (field, value) ->
+            val remaining = EditGuard.sentences(value).toSet()
+            EditGuard.sentences(before.getValue(field)).filterNot { it in remaining }.map { Words.tokens(it).toList() }
+        }
+        val extraTerms = (o["old_terms"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
+            ?.filter { term ->
+                val tokens = Words.tokens(term).toList()
+                tokens.isNotEmpty() && changedSentences.any { old -> old.asSequence().windowed(tokens.size).any { it == tokens } }
+            }.orEmpty()
         val effects = if (edits.isEmpty()) emptyList() else impact(card, edits, extraTerms, request)
-        val d = ShapingDraft(life.records.newId("sd"), request.trim(), o["summary"].asText().take(500), edits, effects, clock.now())
+        val d = ShapingDraft(life.records.newId("sd"), request.trim(), o["summary"].asText().take(500), edits, effects, clock.now(),
+            before = before.filterKeys { it in edits }, notes = notes)
         saveDraft(d)
         return d
     }
 
     /**
      * The studio form's edits to its bible go through the same path as a shaping request: the records they
-     * touch are found and listed as knock-on effects for you to confirm one by one. With nothing touched, the
-     * edit is applied at once (still as one change you can undo). Returns the open draft, or null if applied.
+     * touch are found and listed as knock-on effects for you to confirm one by one. Returns an open draft
+     * even when there are no effects, or null if no field changed.
      */
     suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio"): ShapingDraft? {
         val card = engine.character()
-        val before = lenientJson.parseToJsonElement(cardJson(card)).jsonObject
         val editable = cfg().editableFields.toSet()
-        val changed = edits.filter { (k, v) -> k in editable && before[k].asText() != v }
+        val changed = edits.filter { (k, v) -> k in editable && fieldOf(card, k) != v }
         if (changed.isEmpty()) return null
         val effects = impact(card, changed, emptyList(), request)
-        val d = ShapingDraft(life.records.newId("sd"), request, changed.keys.joinToString(", ") + " changed", changed, effects, clock.now())
+        val d = ShapingDraft(life.records.newId("sd"), request, "", changed, effects, clock.now(),
+            before = changed.keys.associateWith { fieldOf(card, it) })
         saveDraft(d)
-        if (effects.isEmpty()) { applyDraft(d.id); return null }
         return d
+    }
+
+    fun setFieldDecision(draftId: String, field: String, accept: Boolean) {
+        val d = draft(draftId)?.takeIf { it.status == "open" && field in it.edits } ?: return
+        val skipped = if (accept) d.skipped - field else d.skipped + field
+        if (skipped != d.skipped) saveDraft(d.copy(skipped = skipped))
+    }
+
+    suspend fun editDraftField(draftId: String, field: String, value: String): ShapingDraft? {
+        val d = draft(draftId)?.takeIf { it.status == "open" && field in it.edits } ?: return null
+        val updated = d.copy(edits = d.edits + (field to value), skipped = d.skipped - field)
+        val effects = if (value == d.edits[field]) d.effects
+        else impact(engine.character(), updated.edits, emptyList(), d.request)
+        if (draft(draftId) != d) return null
+        return updated.copy(effects = effects).also { saveDraft(it) }
     }
 
     /** Records whose words would no longer fit after [edits], found in code. */
@@ -692,8 +729,8 @@ class Evolution(private val engine: CompanionEngine) {
 
     /** Sends your clarification for one effect back to the model, which offers new choices for it. */
     suspend fun clarify(draftId: String, effectId: String, clarification: String): ShapingDraft? {
-        val d = draft(draftId) ?: return null
-        val e = d.effects.firstOrNull { it.id == effectId } ?: return d
+        val d = draft(draftId)?.takeIf { it.status == "open" } ?: return null
+        val e = d.effects.firstOrNull { it.id == effectId } ?: return null
         val card = engine.character()
         val sys = fill(engine.behaviour().prompt("impact_system"), mapOf("name" to engine.name(card), "user" to engine.userName(card)))
         val user = buildString {
@@ -712,7 +749,9 @@ class Evolution(private val engine: CompanionEngine) {
         val opts = parseOptions(o?.get("options") as? JsonArray, e.target)
         val ne = if (opts.isEmpty()) e.copy(clarification = clarification) else
             e.copy(what = o?.get("what").asText().ifBlank { e.what }, options = opts, chosen = 0, clarification = clarification, confirmed = false)
-        val nd = d.copy(effects = d.effects.map { if (it.id == effectId) ne else it })
+        val latest = draft(draftId)?.takeIf { it.status == "open" } ?: return null
+        if (latest.effects.firstOrNull { it.id == effectId } != e) return null
+        val nd = latest.copy(effects = latest.effects.map { if (it.id == effectId) ne else it })
         saveDraft(nd)
         return nd
     }
@@ -727,18 +766,24 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     /** Effects still waiting for you to confirm what happens to them. */
-    fun unconfirmed(d: ShapingDraft): List<Effect> = d.effects.filter { !it.confirmed }
+    fun unconfirmed(d: ShapingDraft): List<Effect> =
+        if (d.keptEdits().isEmpty()) emptyList() else d.effects.filter { !it.confirmed }
 
     fun dropDraft(draftId: String) { draft(draftId)?.let { saveDraft(it.copy(status = "dropped")) } }
 
     /** Applies the edit and every chosen resolution together, as one change you can undo. */
     fun applyDraft(draftId: String): ChangeSet? {
         val d = draft(draftId)?.takeIf { it.status == "open" } ?: return null
-        // Nothing is applied until every knock-on effect has been confirmed one by one.
+        val edits = d.keptEdits()
+        if (edits.isEmpty()) {
+            saveDraft(d.copy(status = "dropped"))
+            return null
+        }
+        // Effects don't record their originating fields, so keep the existing confirmations.
         if (unconfirmed(d).isNotEmpty()) return null
         val card = engine.character()
         val tx = Tx("Studio: ${d.summary.ifBlank { d.request }.take(120)}", "shaping")
-        if (d.edits.isNotEmpty()) tx.editCard(d.edits)
+        tx.editCard(edits)
         for (e in d.effects) {
             val opt = e.options.getOrNull(e.chosen) ?: continue
             when (opt.action) {
@@ -967,7 +1012,7 @@ class Evolution(private val engine: CompanionEngine) {
         const val KEY_LAST = "evolution.last"
         val TYPES = setOf("joke", "ritual", "first")
         val CAST_FIELDS = setOf("name", "relation", "traits", "notes")
-        private val GENERIC = setOf("year", "years", "old", "work", "works", "lives", "live", "like", "likes", "love", "loves",
+        internal val GENERIC = setOf("year", "years", "old", "work", "works", "lives", "live", "like", "likes", "love", "loves",
             "she", "he", "they", "them", "her", "his", "their", "family", "friend", "friends", "city", "home", "job")
     }
 }

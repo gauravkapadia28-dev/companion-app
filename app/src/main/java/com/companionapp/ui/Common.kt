@@ -71,6 +71,7 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                         }
                     }
                     TextButton(onClick = { options = null }) { Text("×") }
+                    Note("Picking one only fills the field; nothing is saved until you save.")
                 }
             }
         }
