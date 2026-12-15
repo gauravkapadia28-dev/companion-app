@@ -248,6 +248,21 @@ class EngineTest {
         assertNull(e.replyNow())
     }
 
+    @Test fun partialRepairQualityDoesNotClearFriction() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest"))
+                readJson.replace("\"note\":\"\"", "\"repair_quality\":\"partial\",\"note\":\"\"")
+            else """{"move":"reply","bubbles":["ok"]}"""
+        }
+        val (e, clock) = engine(client)
+        e.life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), clock.now())
+        clock.time = e.receiveUserMessage("sorry lol")
+        e.runDueExchange()
+        val f = e.life.records.friction()
+        assertNotNull(f)
+        assertEquals(1, f.repairs)
+    }
+
     @Test fun forcedExchangeAddsWakeLineWhenAsleep() = runTest {
         val client = FakeClient { _, msgs ->
             if (msgs.first().content.contains("You read the newest")) readJson

@@ -452,9 +452,12 @@
   "storyStepsPerNight": 2,
   "friction": {
     "enabled": true,
-    "mildHours": 3,
+    "mildHours": 12,
     "raiseAfterHours": 20,
-    "healAfterRaisedHours": 48
+    "healAfterRaisedHours": 48,
+    "maxHours": 36,
+    "partialRepairShare": 0.3,
+    "afterglowHours": 2
   },
   "continuityCheck": "life_claims",
   "diaryDaysInPrompt": 2,

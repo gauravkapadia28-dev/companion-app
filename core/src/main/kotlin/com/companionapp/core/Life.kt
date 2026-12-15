@@ -151,6 +151,10 @@ data class Friction(
     val since: Long,
     val raisedAt: Long? = null,
     val sourceIds: List<Long> = emptyList(),
+    /** How many partial repairs have shortened it. */
+    val repairs: Int = 0,
+    /** Hours removed from its life by partial repairs. */
+    val shortenedBy: Double = 0.0,
 )
 
 // ---- settings (behaviour/settings/life.json) ----
@@ -191,11 +195,17 @@ data class IllnessConfig(
 @Serializable
 data class FrictionConfig(
     val enabled: Boolean = true,
-    val mildHours: Double = 3.0,
+    val mildHours: Double = 12.0,
     /** A real friction it hasn't been able to raise is brought up lightly after this long. */
     val raiseAfterHours: Double = 20.0,
     /** After it has raised it, a friction left alone fades after this long. */
     val healAfterRaisedHours: Double = 48.0,
+    /** Hard cap: no friction of any level lasts longer than this from its start, raised or not. */
+    val maxHours: Double = 36.0,
+    /** Share of the remaining life a partial repair takes off (divided by 1 + repairs). */
+    val partialRepairShare: Double = 0.3,
+    /** After a full repair clears friction, the state words carry a softer afterglow for this long (0 turns it off). */
+    val afterglowHours: Double = 2.0,
 )
 
 @Serializable
@@ -288,6 +298,9 @@ class LifeRecords(private val store: Store) {
 
     fun friction(): Friction? = get(K_STATE, "friction", Friction.serializer())
     fun saveFriction(f: Friction?) = put(K_STATE, "friction", Friction.serializer(), f)
+
+    fun frictionClearedAt(): Long? = store.record(K_STATE, "friction_cleared_at")?.toLongOrNull()
+    fun saveFrictionClearedAt(at: Long?) = store.putRecord(K_STATE, "friction_cleared_at", at?.toString())
 
     companion object {
         const val K_ROUTINE = "routine"

@@ -273,17 +273,133 @@ class LifeTest {
         clock.time += 3_600_000L
         clock.time = e.receiveUserMessage("i'm really sorry about dinner, that was crap of me")
         e.runDueExchange()
-        assertNull(e.life.records.friction())
+        val softened = e.life.records.friction()
+        assertNotNull(softened)
+        assertEquals(1, softened.level)
         assertTrue(e.store.memories().any { it.kind == Memory.KIND_SHARED && it.text.contains("forgot our dinner plan") })
+        clock.time += 13 * 3_600_000L
+        assertNull(e.life.frictionNow(clock.now()))
     }
 
     @Test fun mildFrictionFadesOnItsOwn() {
         val (e, _) = engine(FakeClient(lifeReplies()))
-        e.life.applyFriction(1, "they laughed at my gig plans", false, emptyList(), at(monday, 20))
+        e.life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), at(monday, 20))
         assertNotNull(e.life.frictionNow(at(monday, 21)))
-        assertNull(e.life.frictionNow(at(monday, 23, 30)), "gone within hours")
-        e.life.applyFriction(0, "", false, emptyList(), at(monday, 23, 40))
+        assertNotNull(e.life.frictionNow(at(monday, 23, 30)), "still there the same evening")
+        assertNull(e.life.frictionNow(at(monday.plusDays(1), 9)), "gone by the next morning")
+        e.life.applyFriction(0, "", "none", emptyList(), at(monday, 23, 40))
         assertNull(e.life.records.friction(), "no cause, no friction")
+    }
+
+    @Test fun partialRepairShortensButNeverClears() {
+        val (e, _) = engine(FakeClient(lifeReplies()))
+        val life = e.life
+        val t0 = at(monday, 20)
+        life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), t0)
+        val before = life.records.friction()!!
+        assertNull(life.applyFriction(0, "", "partial", emptyList(), t0 + 3_600_000L))
+        val after = life.records.friction()!!
+        assertEquals(1, after.repairs)
+        assertTrue(after.shortenedBy > 0.0)
+        assertTrue(life.endsAt(after) < life.endsAt(before))
+        // A second partial shortens by less than the first.
+        val firstCut = after.shortenedBy
+        life.applyFriction(0, "", "partial", emptyList(), t0 + 2 * 3_600_000L)
+        val third = life.records.friction()!!
+        assertEquals(2, third.repairs)
+        assertTrue(third.shortenedBy - firstCut < firstCut)
+    }
+
+    @Test fun fullRepairClearsMildAndSoftensReal() {
+        val (e, _) = engine(FakeClient(lifeReplies()))
+        val life = e.life
+        val t0 = at(monday, 20)
+        life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), t0)
+        val cleared = life.applyFriction(0, "", "full", emptyList(), t0 + 3_600_000L)
+        assertNotNull(cleared)
+        assertNull(life.records.friction())
+        assertEquals(t0 + 3_600_000L, life.records.frictionClearedAt())
+
+        life.applyFriction(2, "they forgot our dinner plan", "none", emptyList(), t0)
+        assertNotNull(life.applyFriction(0, "", "full", emptyList(), t0 + 3_600_000L), "softening counts as talking it through")
+        val softened = life.records.friction()!!
+        assertEquals(1, softened.level)
+        assertEquals(t0 + 3_600_000L, softened.since)
+        assertNull(softened.raisedAt)
+    }
+
+    @Test fun maxHoursEndsAnyFriction() {
+        val (e, _) = engine(FakeClient(lifeReplies()))
+        val life = e.life
+        val t0 = at(monday, 20)
+        life.applyFriction(2, "they forgot our dinner plan", "none", emptyList(), t0)
+        life.markFrictionRaised(t0 + 20 * 3_600_000L)
+        assertNotNull(life.frictionNow(t0 + 35 * 3_600_000L))
+        assertNull(life.frictionNow(t0 + 37 * 3_600_000L), "hard cap ends it")
+        assertNull(life.records.friction())
+    }
+
+    @Test fun softWordsNearTheEnd() {
+        val (e, _) = engine(FakeClient(lifeReplies()))
+        val life = e.life
+        val t0 = at(monday, 20)
+        life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), t0)
+        val end = life.endsAt(life.records.friction()!!)
+        val near = end - 3_600_000L
+        assertTrue(life.moodLine(near, false).contains("nearly let go of being put out"))
+        assertTrue(life.moodLine(t0 + 3_600_000L, false).contains("slightly put out"))
+    }
+
+    @Test fun afterglowFollowsAFullRepairThenFades() {
+        val (e, _) = engine(FakeClient(lifeReplies()))
+        val life = e.life
+        val t0 = at(monday, 20)
+        life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), t0)
+        life.applyFriction(0, "", "full", emptyList(), t0 + 3_600_000L)
+        assertTrue(life.moodLine(t0 + 3_600_000L + 60_000L, false).contains("You've made up"))
+        assertFalse(life.moodLine(t0 + 3_600_000L + 3 * 3_600_000L, false).contains("You've made up"))
+    }
+
+    @Test fun userOverridesAreClamped() {
+        val store = InMemoryStore()
+        val clock = FixedClock(at(monday, 21))
+        val b = repoBehaviour()
+        val settings = UserSettings(frictionMildHours = 0.5, frictionMaxHours = 100.0, frictionAfterglowHours = -1.0)
+        val router = Router(FakeClient(lifeReplies()), store, { b }, { settings }, clock)
+        val e = CompanionEngine(store, router, { b }, { settings }, clock, Random(3))
+        val c = e.life.frictionCfg()
+        assertEquals(1.0, c.mildHours)
+        assertEquals(72.0, c.maxHours)
+        assertEquals(0.0, c.afterglowHours)
+    }
+
+    @Test fun partialRepairMakesItEndSooner() {
+        val (e, _) = engine(FakeClient(lifeReplies()))
+        val life = e.life
+        val t0 = at(monday, 8)
+        life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), t0)
+        val plainEnd = life.endsAt(life.records.friction()!!)
+        life.applyFriction(0, "", "partial", emptyList(), t0 + 3_600_000L)
+        val end = life.endsAt(life.records.friction()!!)
+        assertTrue(end < plainEnd, "a quick sorry shortens it")
+        assertNotNull(life.frictionNow(end - 60_000L), "but doesn't end it at once")
+        assertNull(life.frictionNow(end + 60_000L), "and it is gone once its shortened life is over")
+    }
+
+    @Test fun aThreeDayGapStartsNoFriction() {
+        val (e, _) = engine(FakeClient(lifeReplies()))
+        val life = e.life
+        val t0 = at(monday, 20)
+        assertNull(life.frictionNow(t0 + 3 * 86_400_000L))
+        assertNull(life.records.friction())
+    }
+
+    @Test fun frictionDoesNotChangeNoticeTiming() {
+        val (a, _) = engine(FakeClient(lifeReplies()))
+        val (b, _) = engine(FakeClient(lifeReplies()))
+        val t0 = at(monday, 21)
+        b.life.applyFriction(2, "they forgot our dinner plan", "none", emptyList(), t0)
+        assertEquals(a.timing.noticeDelayMs(a.liveState(t0), t0), b.timing.noticeDelayMs(b.liveState(t0), t0))
     }
 
     @Test fun awayItsRoutinePausesAndItsWeatherFollowsThePlace() {

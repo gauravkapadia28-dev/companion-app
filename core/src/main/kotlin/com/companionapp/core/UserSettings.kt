@@ -24,6 +24,12 @@ data class UserSettings(
     val protectSensitiveMemories: Boolean = true,
     /** Let it be put out when you give it a real reason (never for being away). */
     val friction: Boolean = true,
+    /** How long a mild hurt lasts, in hours; null uses the behaviour layer's number. */
+    val frictionMildHours: Double? = null,
+    /** The longest any hurt lasts, in hours; null uses the behaviour layer's number. */
+    val frictionMaxHours: Double? = null,
+    /** How long the afterglow lasts after making up, in hours; null uses the behaviour layer's number. */
+    val frictionAfterglowHours: Double? = null,
     /** Let it text first now and then, with a reason. */
     val outreach: Boolean = true,
     /** Nothing it sends first arrives between these times (24-hour, your time). */

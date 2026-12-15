@@ -47,6 +47,9 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
     var quietStart by remember { mutableStateOf(s.quietStart) }
     var quietEnd by remember { mutableStateOf(s.quietEnd) }
     var perDay by remember { mutableStateOf((s.openingsPerDay ?: app.behaviour.outreach.perDay).toString()) }
+    var mildHours by remember { mutableStateOf((s.frictionMildHours ?: app.behaviour.life.friction.mildHours).toString()) }
+    var maxHours by remember { mutableStateOf((s.frictionMaxHours ?: app.behaviour.life.friction.maxHours).toString()) }
+    var afterglowHours by remember { mutableStateOf((s.frictionAfterglowHours ?: app.behaviour.life.friction.afterglowHours).toString()) }
     var bigPerYear by remember { mutableStateOf((s.bigChangesPerYear ?: app.behaviour.evolution.bigPerYear).toString()) }
     var newKey by remember { mutableStateOf("") }
     var newWebKey by remember { mutableStateOf("") }
@@ -93,6 +96,9 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
                     openingsPerDay = perDay.trim().toIntOrNull()?.coerceIn(0, 10),
                     webRequestsPerDay = webPerDay.trim().toIntOrNull()?.coerceIn(0, 100),
                     neverSearch = neverSearch,
+                    frictionMildHours = mildHours.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(1.0, 24.0),
+                    frictionMaxHours = maxHours.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(6.0, 72.0),
+                    frictionAfterglowHours = afterglowHours.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, 12.0),
                 )
                 app.saveSettings(s)
                 com.companionapp.OutreachAlarm.schedule(app)
@@ -181,6 +187,9 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             SwitchRow("Let it get a little hurt when something you say gives it a reason (it fades, or you talk it through)", s.friction) {
                 s = s.copy(friction = it)
             }
+            Field("Mild hurt fades after (hours)", mildHours, { mildHours = it })
+            Field("Longest any hurt lasts (hours)", maxHours, { maxHours = it })
+            Field("Afterglow after making up (hours)", afterglowHours, { afterglowHours = it })
 
             Section("Memory")
             Note("How often it asks again about things. Minor details are always re-asked more than big ones.")
