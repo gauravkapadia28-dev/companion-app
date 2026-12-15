@@ -819,6 +819,27 @@ class Evolution(private val engine: CompanionEngine) {
         return if (edits.isEmpty()) card else cardWith(edits, card)
     }
 
+    /** Saves a shaping event as one change you can undo. A blank id gets a new one. */
+    fun saveShapingEvent(e: ShapingEvent) {
+        val now = clock.now()
+        val id = e.id.ifBlank { engine.shaping.newId() }
+        val saved = e.copy(
+            id = id,
+            createdAt = if (e.createdAt == 0L) now else e.createdAt,
+            updatedAt = now,
+        )
+        val tx = Tx("Studio: what shaped them: ${saved.title}", "studio")
+        tx.putRecord(ShapingEvents.KIND, id, lenientJson.encodeToString(ShapingEvent.serializer(), saved))
+        tx.commit()
+    }
+
+    fun deleteShapingEvent(id: String) {
+        val title = engine.shaping.get(id)?.title.orEmpty()
+        val tx = Tx("Studio: what shaped them: ${title.ifBlank { "(deleted)" }}", "studio")
+        tx.putRecord(ShapingEvents.KIND, id, null)
+        tx.commit()
+    }
+
     fun recordStudioEdit(before: CharacterCard, after: CharacterCard) {
         if (before == after) return
         val id = life.records.newId("cs")

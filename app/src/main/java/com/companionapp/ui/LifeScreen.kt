@@ -35,6 +35,7 @@ import com.companionapp.core.MonthClimate
 import com.companionapp.core.OpenLoop
 import com.companionapp.core.Routine
 import com.companionapp.core.RoutineBlock
+import com.companionapp.core.ShapingEvent
 import com.companionapp.core.Storyline
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -94,7 +95,7 @@ fun LifeScreen(app: CompanionApp, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Life", onBack = onBack)
         Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState())) {
-            listOf("Today", "Routine", "People", "Going on", "Loops", "Places", "Diary", "Calendar").forEachIndexed { i, label ->
+            listOf("Today", "Routine", "People", "Shaped them", "Going on", "Loops", "Places", "Diary", "Calendar").forEachIndexed { i, label ->
                 FilterChip(selected = tab == i, onClick = { tab = i; busy = null }, label = { Text(label) },
                     modifier = Modifier.padding(end = 8.dp))
             }
@@ -105,10 +106,11 @@ fun LifeScreen(app: CompanionApp, onBack: () -> Unit) {
                 0 -> TodayTab(app, version)
                 1 -> RoutineTab(app, version) { runBusy("Drafting from the card…") { if (life.draftLife()) "Drafted. Check it over and fix anything that's off." else "Couldn't draft a routine this time." } }
                 2 -> PeopleTab(app, version)
-                3 -> StoriesTab(app, version)
-                4 -> LoopsTab(app, version)
-                5 -> PlacesTab(app, version)
-                6 -> DiaryTab(app, version)
+                3 -> ShapedTab(app, version)
+                4 -> StoriesTab(app, version)
+                5 -> LoopsTab(app, version)
+                6 -> PlacesTab(app, version)
+                7 -> DiaryTab(app, version)
                 else -> CalendarTab(app, version) { l, b -> runBusy(l, b) }
             }
         }
@@ -262,6 +264,143 @@ private fun PeopleTab(app: CompanionApp, version: Long) {
                 editing = null
             }
         }
+    }
+}
+
+private fun splitList(s: String): List<String> = s.split(',').map { it.trim() }.filter { it.isNotBlank() }
+
+@Composable
+private fun ShapedTab(app: CompanionApp, version: Long) {
+    val events = remember(version) { app.engine.shaping.all() }
+    var editing by remember { mutableStateOf<ShapingEvent?>(null) }
+    var drafting by remember { mutableStateOf(false) }
+    var sentence by remember { mutableStateOf("") }
+    var draftBusy by remember { mutableStateOf(false) }
+    var draftError by remember { mutableStateOf<String?>(null) }
+
+    Note("Things that happened to them before you met, and how each still shows in the way they act. The 'how it shows now' line is always part of who they are; the full story only comes up when a conversation touches it, and they decide whether to tell it.")
+    Row {
+        OutlinedButton(onClick = { editing = ShapingEvent(id = "") }, modifier = Modifier.padding(end = 8.dp)) { Text("Add one") }
+        OutlinedButton(onClick = { sentence = ""; draftError = null; drafting = true }) { Text("Draft from a sentence") }
+    }
+    events.forEach { e ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = e }) {
+            Column(Modifier.padding(10.dp)) {
+                Text(e.title.ifBlank { e.whatHappened.take(60) }, style = MaterialTheme.typography.bodyLarge)
+                Note(listOf(e.whenText, e.processed, "shows up ${e.showsUp}").filter { it.isNotBlank() }.joinToString(" · ") +
+                    if (e.sharedWithUser) " · they've told you" else "")
+                if (e.effectNow.isNotBlank()) Note(e.effectNow)
+            }
+        }
+    }
+    Note("Every save can be undone from Growing → Changes.")
+
+    if (drafting) {
+        AlertDialog(
+            onDismissRequest = { if (!draftBusy) drafting = false },
+            title = { Text("Draft from a sentence") },
+            text = {
+                Column {
+                    Field("In one sentence", sentence, { sentence = it })
+                    draftError?.let { Note(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !draftBusy && sentence.isNotBlank(), onClick = {
+                    draftBusy = true
+                    draftError = null
+                    app.scope.launch {
+                        val d = try {
+                            app.engine.shapingAssist.draft(sentence)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        draftBusy = false
+                        if (d != null) {
+                            drafting = false
+                            editing = d
+                        } else draftError = "Couldn't draft that one."
+                    }
+                }) { Text(if (draftBusy) "Drafting…" else "Draft") }
+            },
+            dismissButton = { TextButton(enabled = !draftBusy, onClick = { drafting = false }) { Text("Cancel") } },
+        )
+    }
+
+    editing?.let { ev ->
+        var title by remember(ev) { mutableStateOf(ev.title) }
+        var whenText by remember(ev) { mutableStateOf(ev.whenText) }
+        var whatHappened by remember(ev) { mutableStateOf(ev.whatHappened) }
+        var people by remember(ev) { mutableStateOf(ev.people.joinToString(", ")) }
+        var processed by remember(ev) { mutableStateOf(ev.processed) }
+        var processedNotes by remember(ev) { mutableStateOf(ev.processedNotes) }
+        var effectNow by remember(ev) { mutableStateOf(ev.effectNow) }
+        var triggers by remember(ev) { mutableStateOf(ev.triggers.joinToString(", ")) }
+        var showsUp by remember(ev) { mutableStateOf(ev.showsUp) }
+        var error by remember(ev) { mutableStateOf<String?>(null) }
+
+        fun currentDraft() = ShapingEvent(
+            id = ev.id, title = title, whenText = whenText, whatHappened = whatHappened,
+            people = splitList(people), processed = processed, processedNotes = processedNotes,
+            effectNow = effectNow, triggers = splitList(triggers), showsUp = showsUp,
+            sharedWithUser = ev.sharedWithUser, createdAt = ev.createdAt, updatedAt = ev.updatedAt,
+        )
+
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("What shaped them") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SuggestField("Title", title, { title = it }, scope = app.scope,
+                        suggest = { app.engine.shapingAssist.suggest(currentDraft(), "title") })
+                    SuggestField("When", whenText, { whenText = it }, hint = "when she was 14, or a year", scope = app.scope,
+                        suggest = { app.engine.shapingAssist.suggest(currentDraft(), "whenText") })
+                    SuggestField("What happened", whatHappened, { whatHappened = it }, minLines = 3, scope = app.scope,
+                        suggest = { app.engine.shapingAssist.suggest(currentDraft(), "whatHappened") })
+                    SuggestField("People", people, { people = it }, hint = "names, comma separated", scope = app.scope,
+                        suggest = { app.engine.shapingAssist.suggest(currentDraft(), "people") })
+                    SuggestField("How far they've come with it", processed, { processed = it },
+                        hint = "raw, working through it, mostly at peace, resolved", scope = app.scope,
+                        suggest = { app.engine.shapingAssist.suggest(currentDraft(), "processed") })
+                    Field("Notes on that", processedNotes, { processedNotes = it })
+                    SuggestField("How it shows now", effectNow, { effectNow = it }, minLines = 2,
+                        hint = "a behaviour today, e.g. goes quiet when plans change last minute", scope = app.scope,
+                        suggest = { app.engine.shapingAssist.suggest(currentDraft(), "effectNow") })
+                    SuggestField("What brings it up", triggers, { triggers = it }, hint = "topics or situations, comma separated",
+                        scope = app.scope, suggest = { app.engine.shapingAssist.suggest(currentDraft(), "triggers") })
+                    Field("How often it surfaces", showsUp, { showsUp = it }, hint = "rarely, sometimes, often")
+                    error?.let { Note(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (title.isBlank() && whatHappened.isBlank()) {
+                        error = "Give it a title or say what happened."
+                    } else {
+                        val p = processed.trim().lowercase().takeIf { it in setOf("raw", "working through it", "mostly at peace", "resolved") }
+                            ?: "working through it"
+                        val s = showsUp.trim().lowercase().takeIf { it in setOf("rarely", "sometimes", "often") } ?: "sometimes"
+                        app.engine.evolution.saveShapingEvent(ev.copy(
+                            title = title.trim(), whenText = whenText.trim(), whatHappened = whatHappened.trim(),
+                            people = splitList(people), processed = p, processedNotes = processedNotes.trim(),
+                            effectNow = effectNow.trim(), triggers = splitList(triggers), showsUp = s,
+                        ))
+                        editing = null
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    if (ev.id.isNotBlank()) TextButton(onClick = {
+                        app.engine.evolution.deleteShapingEvent(ev.id)
+                        editing = null
+                    }) { Text("Delete") }
+                    TextButton(onClick = { editing = null }) { Text("Cancel") }
+                }
+            },
+        )
     }
 }
 

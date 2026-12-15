@@ -35,5 +35,6 @@ Reply with only a JSON object:
  "bubbles": ["each separate text you send, in order"],
  "reaction": "one emoji, only when move is reaction",
  "reply_to": <#n of the message you're answering, only if you're answering an earlier one out of order, else null>,
- "react": null}
-"reply" is a normal answer, split into bubbles the way you text. "reaction" is when an emoji tapback is all a person would send. "holding" is a short line when you're busy and will answer properly later. "none" is when a person wouldn't reply at all, such as an "ok" that closes the thread. "reply_to" is the #n of the message you're answering, only when it isn't the newest one. "react" is null unless you are told you may react, in which case it may be {"to": <#n>, "emoji": "…"}.
+ "react": null,
+ "told_story": true}
+"reply" is a normal answer, split into bubbles the way you text. "reaction" is when an emoji tapback is all a person would send. "holding" is a short line when you're busy and will answer properly later. "none" is when a person wouldn't reply at all, such as an "ok" that closes the thread. "reply_to" is the #n of the message you're answering, only when it isn't the newest one. "react" is null unless you are told you may react, in which case it may be {"to": <#n>, "emoji": "…"}. "told_story" is optional: include it as true only when you have just told {{user}} a story from your past that you had never told them before.
