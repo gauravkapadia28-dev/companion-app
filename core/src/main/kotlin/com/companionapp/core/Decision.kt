@@ -25,9 +25,23 @@ data class ExchangeDecision(
     val holding: Boolean = false,
     val replyTo: Int? = null,
     val reacted: Boolean = false,
+    val stance: String = "",
 )
 
 object DecisionText {
+    private val approaches = mapOf(
+        "comfort" to "being there",
+        "celebrate" to "celebrating with you",
+        "curious" to "asking about what you said",
+        "banter" to "teasing back",
+        "share_own" to "sharing something from its day",
+        "plain_answer" to "answering directly",
+        "warm_short" to "keeping it short and warm",
+        "plan_together" to "getting concrete about the plan",
+        "wind_down" to "winding down",
+        "reassure" to "offering reassurance",
+    )
+
     fun lines(d: ExchangeDecision): List<String> = buildList {
         if (d.forced && !d.quietAck) {
             add("You tapped Get Reply, so it answered at once.")
@@ -38,6 +52,7 @@ object DecisionText {
         else if (d.held) add("It had sent a holding line earlier.")
         if (d.crisis) add("Safety mode: it answered with care and support resources.")
         if (d.aiQuestion) add("You asked if it's an AI, so it answered honestly.")
+        if (d.stance.isNotBlank()) add("Its approach: ${approaches[d.stance] ?: d.stance.replace('_', ' ')}")
         if (d.followUpLine.isNotBlank()) add("It followed up on an open loop: ${d.followUpLine}")
         if (d.frictionCause.isNotBlank()) add("Something still bothered it: ${d.frictionCause}")
         if (d.reacted) add("It reacted with an emoji.")

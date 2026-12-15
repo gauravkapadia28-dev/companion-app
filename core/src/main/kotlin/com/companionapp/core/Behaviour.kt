@@ -128,6 +128,7 @@ class Behaviour(
     val loops: LoopsConfig = LoopsConfig(),
     val shaping: ShapingConfig = ShapingConfig(),
     val tags: TagsConfig = TagsConfig(),
+    val stance: StanceConfig = StanceConfig(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -164,6 +165,7 @@ class Behaviour(
                 loops = parse("settings/loops.json", LoopsConfig.serializer(), LoopsConfig()),
                 shaping = parse("settings/shaping.json", ShapingConfig.serializer(), ShapingConfig()),
                 tags = parse("settings/tags.json", TagsConfig.serializer(), TagsConfig()),
+                stance = parse("settings/stance.json", StanceConfig.serializer(), StanceConfig()),
             )
         }
     }
