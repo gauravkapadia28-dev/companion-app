@@ -401,33 +401,91 @@ class LifeEngine(
             }
             parts += "$line$wants."
         } else if (lateNight) parts += "It's late and you're winding down."
-        frictionNow(now)?.let { fr ->
-            parts += if (fr.level >= 2) "You're still a bit hurt that ${fr.cause}; it shows a little until you two talk about it."
-            else "You're slightly put out that ${fr.cause}, though it'll pass."
+        val fr = frictionNow(now)
+        if (fr != null) {
+            val end = endsAt(fr)
+            val total = (end - (fr.raisedAt ?: fr.since)).coerceAtLeast(1L)
+            val nearEnd = (end - now) < total / 3
+            parts += when {
+                fr.level >= 2 && nearEnd -> "You're mostly over it that ${fr.cause}, though it still stings a little."
+                fr.level >= 2 -> "You're still a bit hurt that ${fr.cause}; it shows a little until you two talk about it."
+                nearEnd -> "You've nearly let go of being put out that ${fr.cause}."
+                else -> "You're slightly put out that ${fr.cause}, though it'll pass."
+            }
+        } else {
+            val cleared = records.frictionClearedAt()
+            val afterglow = frictionCfg().afterglowHours
+            if (cleared != null && afterglow > 0 && now - cleared < (afterglow * 3_600_000.0).toLong()) {
+                parts += "You've made up; you're over it, maybe a touch quieter than usual."
+            }
         }
         return parts.joinToString(" ")
     }
 
     // ---- friction ----
 
+    /** The friction settings in force: the user's overrides (clamped) over the behaviour layer's numbers. */
+    fun frictionCfg(): FrictionConfig {
+        val b = cfg().friction
+        val s = settings()
+        fun pick(user: Double?, fallback: Double) = if (user != null && user.isFinite()) user else fallback
+        val mild = pick(s.frictionMildHours, b.mildHours).coerceIn(1.0, 24.0)
+        val max = pick(s.frictionMaxHours, b.maxHours).coerceIn(6.0, 72.0).coerceAtLeast(mild)
+        val afterglow = pick(s.frictionAfterglowHours, b.afterglowHours).coerceIn(0.0, 12.0)
+        return b.copy(mildHours = mild, maxHours = max, afterglowHours = afterglow)
+    }
+
+    /** When this friction ends: the earliest of its level's limit (shortened by partial repairs) and the hard cap. */
+    fun endsAt(f: Friction): Long {
+        val c = frictionCfg()
+        val cap = f.since + (c.maxHours * 3_600_000.0).toLong()
+        val levelEnd = when {
+            f.level <= 1 -> f.since + ((c.mildHours - f.shortenedBy).coerceAtLeast(0.0) * 3_600_000.0).toLong()
+            f.raisedAt != null -> f.raisedAt + ((c.healAfterRaisedHours - f.shortenedBy).coerceAtLeast(0.0) * 3_600_000.0).toLong()
+            else -> f.since + ((c.maxHours - f.shortenedBy).coerceAtLeast(0.0) * 3_600_000.0).toLong()
+        }
+        return min(levelEnd, cap)
+    }
+
     fun frictionNow(now: Long): Friction? {
         if (!cfg().friction.enabled || !settings().friction) return null
         val f = records.friction() ?: return null
-        val c = cfg().friction
+        val c = frictionCfg()
         val h = (now - f.since) / 3_600_000.0
-        val expired = (f.level <= 1 && h > c.mildHours) ||
-            (f.raisedAt != null && (now - f.raisedAt) / 3_600_000.0 > c.healAfterRaisedHours)
+        // One place decides when it ends: its level's own life, shortened by partial repairs, never past the cap.
+        val expired = now > endsAt(f) || h > c.maxHours
         if (expired) { records.saveFriction(null); return null }
         return f
     }
 
-    /** From the read step. Only a cause in your message can start friction; repair ends it. Returns a note if repaired. */
-    fun applyFriction(level: Int, cause: String, repair: Boolean, sourceIds: List<Long>, now: Long): Friction? {
+    /**
+     * From the read step. Only a cause in your message can start friction. A full repair clears a mild hurt
+     * (returning it so the shared memory is written) or softens a real one to mild; a partial repair only
+     * shortens its life. Returns the cleared friction, or null.
+     */
+    fun applyFriction(level: Int, cause: String, repairQuality: String, sourceIds: List<Long>, now: Long): Friction? {
         if (!cfg().friction.enabled || !settings().friction) return null
         val existing = frictionNow(now)
-        if (repair && existing != null) {
-            records.saveFriction(null)
-            return existing
+        if (existing != null) {
+            when (repairQuality) {
+                "full" -> {
+                    if (existing.level <= 1) {
+                        records.saveFriction(null)
+                        records.saveFrictionClearedAt(now)
+                        return existing
+                    }
+                    records.saveFriction(Friction(1, existing.cause, now, null, existing.sourceIds))
+                    return existing
+                }
+                "partial" -> {
+                    val c = frictionCfg()
+                    val share = c.partialRepairShare / (1 + existing.repairs)
+                    val remaining = (endsAt(existing) - now).coerceAtLeast(0L) / 3_600_000.0
+                    val shorten = share * remaining
+                    records.saveFriction(existing.copy(repairs = existing.repairs + 1, shortenedBy = existing.shortenedBy + shorten))
+                    return null
+                }
+            }
         }
         if (level >= 1 && cause.isNotBlank()) {
             val lv = level.coerceAtMost(2)
@@ -442,7 +500,7 @@ class LifeEngine(
     fun frictionToRaise(now: Long): Friction? {
         val f = frictionNow(now) ?: return null
         if (f.level < 2 || f.raisedAt != null) return null
-        return if ((now - f.since) / 3_600_000.0 >= cfg().friction.raiseAfterHours) f else null
+        return if ((now - f.since) / 3_600_000.0 >= frictionCfg().raiseAfterHours) f else null
     }
 
     fun markFrictionRaised(now: Long) { records.friction()?.let { records.saveFriction(it.copy(raisedAt = now)) } }

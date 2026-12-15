@@ -15,4 +15,5 @@ Return only a JSON object with these keys:
  "friction": 0, 1 or 2. 1 if the message gives {{name}} a real reason to be mildly put out (brushing off something {{name}} cared about, a careless jab); 2 if it would genuinely hurt a close friend (forgetting a plan you made together, mocking something important to {{name}}). 0 otherwise. Never for being away, slow to reply or busy, and never for disagreeing,
  "friction_cause": "if friction is 1 or 2, the cause in a few words written as a clause, like \"they laughed off the gig I was excited about\"; otherwise empty",
  "repair": true only if they apologise for, acknowledge or make up for something that had hurt {{name}} earlier,
+ "repair_quality": "full" if they sincerely apologise or acknowledge it; "partial" for a quick brush-off ("sorry lol", a change of subject with some warmth); "none" otherwise,
  "note": "one short line on anything {{name}} should keep in mind when replying, or empty"}

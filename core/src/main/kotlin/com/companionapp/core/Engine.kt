@@ -32,6 +32,8 @@ data class ReadResult(
     val frictionCause: String = "",
     /** They acknowledged or made up for something that had hurt. */
     val repair: Boolean = false,
+    /** "full" | "partial" | "none": how well they repaired something that had hurt. */
+    val repairQuality: String = "none",
     val note: String = "",
 )
 
@@ -195,7 +197,7 @@ class CompanionEngine(
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
         } else {
             if (read.captureNow) store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
-            val repaired = life.applyFriction(read.friction, read.frictionCause, read.repair, incoming.map { it.id }, noticeAt)
+            val repaired = life.applyFriction(read.friction, read.frictionCause, read.repairQuality, incoming.map { it.id }, noticeAt)
             if (repaired != null) {
                 // Making up goes into your shared history.
                 store.addMemory(Memory(kind = Memory.KIND_SHARED, about = userName(card),
@@ -417,7 +419,15 @@ class CompanionEngine(
             needsReply = (o["needs_reply"] as? JsonPrimitive)?.booleanOrNull ?: true,
             sincereAiQuestion = b("sincere_ai_question"), crisis = b("crisis"), captureNow = b("capture_now"),
             friction = ((o["friction"] as? JsonPrimitive)?.intOrNull ?: 0).coerceIn(0, 2), frictionCause = s("friction_cause"),
-            repair = b("repair"), note = s("note"),
+            repair = b("repair"),
+            repairQuality = s("repair_quality").lowercase().let { q ->
+                when {
+                    q == "full" || q == "partial" || q == "none" -> q
+                    b("repair") -> "full" // an older read prompt only says repair: true
+                    else -> "none"
+                }
+            },
+            note = s("note"),
         )
     }
 
