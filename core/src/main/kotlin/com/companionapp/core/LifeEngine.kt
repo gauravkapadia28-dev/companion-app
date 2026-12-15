@@ -40,6 +40,7 @@ class LifeEngine(
     private val character: () -> CharacterCard,
 ) {
     val records = LifeRecords(store)
+    private val illnessDraws = IllnessDrawMarkers(store)
     var onNightlyDone: (Long) -> Unit = {}
     private val mutex = Mutex()
     private fun cfg() = behaviour().life
@@ -178,15 +179,15 @@ class LifeEngine(
     /** Today's plan: the stored one, or one worked out now from the routine and the day's events. */
     /** After you change its routine or its places: plans from [d] on are worked out again (its events stay). */
     fun replanFrom(d: LocalDate) = synchronized(this) {
-        pruneIllnessDrawsBefore(d)
+        illnessDraws.prune(dateOf(clock.now()))
         store.records(LifeRecords.K_PLAN).forEach { (k, _) -> if (k >= d.toString()) store.putRecord(LifeRecords.K_PLAN, k, null) }
     }
 
     fun ensureDay(d: LocalDate): DayPlan = synchronized(this) {
+        val today = dateOf(clock.now())
+        illnessDraws.prune(today)
         records.plan(d.toString())?.let { return it }
-        // Feelings can backfill the previous two days. Planning ahead must not move this cutoff.
-        pruneIllnessDrawsBefore(minOf(d, dateOf(clock.now()).minusDays(2)))
-        maybeStartIllness(d)
+        maybeStartIllness(d, today)
         val base = codePlan(d)
         val events = records.events(d.toString()) ?: drawEvents(d, base).also { records.saveEvents(d.toString(), it) }
         val plan = withEvents(base, events)
@@ -194,36 +195,9 @@ class LifeEngine(
         plan
     }
 
-    private fun pruneIllnessDrawsBefore(d: LocalDate) {
-        val cutoff = d.toString()
-        if (store.get(KEY_ILLNESS_DRAWS_MIGRATED) == null) {
-            // Old installs stored these as individual settings. Recover the dates from their plans.
-            store.records(LifeRecords.K_PLAN).forEach { (day, _) ->
-                val key = "life.illness_drawn.$day"
-                if (store.get(key) != null) {
-                    if (day >= cutoff) store.putRecord(K_ILLNESS_DRAW, day, "1")
-                    store.put(key, null)
-                }
-            }
-            store.put(KEY_ILLNESS_DRAWS_MIGRATED, "1")
-        }
-        store.records(K_ILLNESS_DRAW).forEach { (day, _) ->
-            if (day < cutoff) store.putRecord(K_ILLNESS_DRAW, day, null)
-        }
-    }
-
-    private fun maybeStartIllness(d: LocalDate) {
+    private fun maybeStartIllness(d: LocalDate, today: LocalDate) {
         if (illnessOn(d) != null || illnessOn(d.minusDays(1)) != null) return
-        val day = d.toString()
-        if (store.record(K_ILLNESS_DRAW, day) != null) return
-        val legacyKey = "life.illness_drawn.$day"
-        val alreadyDrawn = store.get(legacyKey) != null
-        store.putRecord(K_ILLNESS_DRAW, day, "1")
-        // A legacy marker can outlive its plan if an earlier replan removed that plan.
-        if (alreadyDrawn) {
-            store.put(legacyKey, null)
-            return
-        }
+        if (!illnessDraws.markIfNew(d, today) { records.events(d.toString()) != null }) return
         val c = cfg().illness
         val months = records.climate(placeOn(d))?.illnessMonths.orEmpty()
         val n = months.size.coerceIn(0, 12)
@@ -1013,9 +987,7 @@ class LifeEngine(
         const val KEY_DONE = "life.nightly_done"
         const val KEY_DRAFTED = "life.drafted"
         const val KEY_LAST = "life.last_nightly"
-        private const val K_ILLNESS_DRAW = "life.illness_drawn"
-        private const val KEY_ILLNESS_DRAWS_MIGRATED = "life.illness_draws_migrated"
-
+ 
         /** A routine worked out from the studio's simple timetable, used until it has its own. */
         fun defaultRoutine(s: SimpleSchedule): Routine {
             val wd = s.workDays.ifBlank { "Mon,Tue,Wed,Thu,Fri" }
@@ -1041,6 +1013,52 @@ class LifeEngine(
             }
             return Routine(blocks)
         }
+    }
+}
+
+internal class IllnessDrawMarkers(private val store: Store) {
+    private var prunedOn: LocalDate? = null
+
+    fun prune(today: LocalDate) {
+        if (prunedOn == today) return
+        // Feelings can backfill two days. Neither planning ahead nor replanning moves this cutoff.
+        val cutoff = today.minusDays(2).toString()
+        if (store.get(KEY_MIGRATED) == null) {
+            // Old installs stored these as individual settings. Recover the dates from their plans.
+            store.records(LifeRecords.K_PLAN).forEach { (day, _) ->
+                val key = "$K_DRAW.$day"
+                if (store.get(key) != null) {
+                    if (day >= cutoff) store.putRecord(K_DRAW, day, "1")
+                    store.put(key, null)
+                }
+            }
+            store.put(KEY_MIGRATED, "1")
+        }
+        store.records(K_DRAW).forEach { (day, _) ->
+            if (day < cutoff) store.putRecord(K_DRAW, day, null)
+        }
+        prunedOn = today
+    }
+
+    fun markIfNew(d: LocalDate, today: LocalDate, hasEvents: () -> Boolean): Boolean {
+        val day = d.toString()
+        val legacyKey = "$K_DRAW.$day"
+        // A legacy marker can outlive its plan if an earlier replan removed that plan.
+        val legacy = store.get(legacyKey) != null
+        if (store.record(K_DRAW, day) != null) {
+            if (legacy) store.put(legacyKey, null)
+            return false
+        }
+        val recent = !d.isBefore(today.minusDays(2))
+        if (recent) store.putRecord(K_DRAW, day, "1")
+        if (legacy) store.put(legacyKey, null)
+        // Events are saved after the illness check and survive replans, even for an empty draw.
+        return !legacy && (recent || !hasEvents())
+    }
+
+    private companion object {
+        const val K_DRAW = "life.illness_drawn"
+        const val KEY_MIGRATED = "life.illness_draws_migrated"
     }
 }
 

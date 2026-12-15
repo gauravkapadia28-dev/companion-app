@@ -108,6 +108,21 @@ data class OutreachConfig(
 data class OutreachReport(val planned: Int, val note: String)
 data class DeliveryReport(val sent: List<Message>, val dropped: List<Opening>, val nextAt: Long?)
 
+internal fun expiredOpenings(openings: List<Opening>, now: Long, config: OutreachConfig): List<Opening> {
+    // The prompt can look further back than the normal retention window. The balance and
+    // same-day quota rules are already inside that window.
+    val cutoff = now - maxOf(60, config.freshnessDays) * 86_400_000L
+    // The pause never expires on its own, and delivery also needs the latest send for its gap.
+    val lastSentIds = openings.asSequence().filter { it.status == "sent" }
+        .sortedByDescending { it.sentAt ?: 0L }
+        .take(config.pauseAfterUnanswered.coerceAtLeast(1))
+        .map { it.id }.toSet()
+    return openings.filter {
+        (it.status == "sent" || it.status == "dropped") && it.id !in lastSentIds &&
+            (it.sentAt ?: maxOf(it.sendAt, it.createdAt)) < cutoff
+    }
+}
+
 /**
  * Writing first, as in the design doc: a daily review keeps the thread tracker's follow-up dates,
  * an idea pass lists what it could bring up, code scores and places the best into its day, and
@@ -141,6 +156,10 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     fun saveOpening(o: Opening) = store.putRecord(K_OPENING, o.id, lenientJson.encodeToString(Opening.serializer(), o))
     fun pending() = openings().filter { it.status == "pending" }
     fun nextAt(): Long? = pending().minOfOrNull { it.sendAt }
+
+    private fun pruneOpenings(now: Long) {
+        expiredOpenings(openings(), now, cfg()).forEach { store.putRecord(K_OPENING, it.id, null) }
+    }
 
     /** Why it wrote first, for the long-press view. */
     fun whyFor(exchangeId: Long?): String? = exchangeId?.let { store.get("$KEY_WHY$it") }
@@ -208,8 +227,10 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val s = engine.settings()
         if (midday) {
             val since = store.get(KEY_PLANNED_AT)?.toLongOrNull() ?: 0L
-            if (store.recentMessages(40).none { it.role == Role.USER && it.createdAt > since })
+            if (store.recentMessages(40).none { it.role == Role.USER && it.createdAt > since }) {
+                pruneOpenings(now)
                 return@withLock OutreachReport(0, "nothing new since the morning")
+            }
         }
         // Keep the previous drafts until the replacement pass has succeeded.
         val (replaced, kept) = pending().partition { life.dateOf(it.sendAt) != d || (midday && it.sendAt > now + 30 * 60_000L) }
@@ -217,6 +238,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             replaced.forEach {
                 saveOpening(it.copy(status = "dropped", note = if (midday) "replanned at midday" else "not sent that day"))
             }
+            pruneOpenings(now)
             store.put(KEY_PLANNED, d.toString())
             store.put(KEY_PLANNED_AT, now.toString())
             return OutreachReport(n, note)
@@ -511,7 +533,10 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val now = clock.now()
         val c = cfg()
         val due = pending().filter { it.sendAt <= now }
-        if (due.isEmpty()) return@withLock DeliveryReport(emptyList(), emptyList(), nextAt())
+        if (due.isEmpty()) {
+            pruneOpenings(now)
+            return@withLock DeliveryReport(emptyList(), emptyList(), nextAt())
+        }
         val dropped = mutableListOf<Opening>()
         fun drop(o: Opening, why: String) { val x = o.copy(status = "dropped", note = why); saveOpening(x); dropped += x }
 
@@ -534,6 +559,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
                 else -> drop(o, why)
             }
         }
+        pruneOpenings(now)
         DeliveryReport(sent, dropped, nextAt())
     }
 

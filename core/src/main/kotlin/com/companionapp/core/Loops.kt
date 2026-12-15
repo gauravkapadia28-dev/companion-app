@@ -228,6 +228,24 @@ object DueParser {
     }
 }
 
+/** Remembers that a story already had a loop, but only while the story still exists. */
+internal class StoryLoopIds(private val store: Store, existing: Set<String>) {
+    private val previous = store.get(Loops.KEY_STORIES)?.let {
+        runCatching { lenientJson.decodeFromString(STORY_IDS, it) }.getOrNull()
+    }.orEmpty().toSet()
+    val remembered = previous.intersect(existing).toMutableSet()
+
+    fun save() {
+        if (remembered != previous) {
+            store.put(Loops.KEY_STORIES, lenientJson.encodeToString(STORY_IDS, remembered.toList()))
+        }
+    }
+
+    private companion object {
+        val STORY_IDS = ListSerializer(String.serializer())
+    }
+}
+
 class Loops(
     private val store: Store,
     private val clock: Clock,
@@ -298,20 +316,18 @@ class Loops(
         if (!c.enabled || !c.fromStories) return
 
         val byId = stories.associateBy { it.id }
-        val remembered = store.get(KEY_STORIES)?.let {
-            runCatching { lenientJson.decodeFromString(STORY_IDS, it) }.getOrNull()
-        }.orEmpty().toMutableSet()
-        val previousSize = remembered.size
+        val storyIds = StoryLoopIds(store, byId.keys)
+        val remembered = storyIds.remembered
 
         // Free slots from finished or removed stories before applying the cap to new ones.
         for (loop in all()) {
             if (loop.storyId.isBlank()) continue
-            remembered += loop.storyId
             val story = byId[loop.storyId]
             if (story == null) {
                 delete(loop.id)
                 continue
             }
+            remembered += loop.storyId
             val note = story.latestNote()
             var updated = loop.copy(storyNote = note)
             if (loop.state == "open" || loop.state == "muted") {
@@ -349,9 +365,7 @@ class Loops(
             ), now)
             remembered += story.id
         }
-        if (remembered.size != previousSize) {
-            store.put(KEY_STORIES, lenientJson.encodeToString(STORY_IDS, remembered.toList()))
-        }
+        storyIds.save()
     }
 
     private fun Storyline.nextDate(): LocalDate? =
@@ -589,7 +603,6 @@ class Loops(
     companion object {
         const val KIND = "loop"
         internal const val KEY_STORIES = "loops.stories"
-        private val STORY_IDS = ListSerializer(String.serializer())
         private val STORY_DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
         private const val HOUR_MS = 3_600_000L
         private const val DAY_MS = 86_400_000L
