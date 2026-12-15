@@ -37,6 +37,7 @@ data class ReadResult(
     val note: String = "",
     val newLoops: List<NewLoop> = emptyList(),
     val loopUpdates: List<LoopUpdate> = emptyList(),
+    val eventNews: String = "",
 )
 
 @Serializable
@@ -95,6 +96,8 @@ class CompanionEngine(
     val guardrails = Guardrails { behaviour().guardrails }
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
+    val feelings = InnerLife(life.records, clock, ::feelingsConfig,
+        { at -> life.frictionNow(at) != null }, { behaviour().voice.pressurePatterns })
     val reactions = Reactions(store)
     val loops = Loops(store, clock, { behaviour().loops }, rnd)
     val shaping = ShapingEvents(store) { behaviour().shaping }
@@ -120,6 +123,7 @@ class CompanionEngine(
         memory.shown = { shownText(it) }
         life.onNightlyDone = { now ->
             synchronized(loops) { loops.syncStories(life.records.storylines(), now) }
+            feelings.refresh(now)
         }
     }
 
@@ -134,6 +138,24 @@ class CompanionEngine(
     fun hasCharacter() = store.get(KEY_CHARACTER) != null
 
     // ---- state ----
+
+    private fun storedSettings(): UserSettings = store.get(KEY_SETTINGS)?.let {
+        runCatching { lenientJson.decodeFromString(UserSettings.serializer(), it) }.getOrNull()
+    } ?: settings()
+
+    fun feelingsOverrides(): FeelingsOverrides? = storedSettings().feelings
+
+    fun feelingsConfig(): FeelingsConfig = behaviour().feelings.resolve(feelingsOverrides())
+
+    fun saveFeelingsOverrides(overrides: FeelingsOverrides?) {
+        val resolved = behaviour().feelings.resolve(overrides)
+        val clean = overrides?.copy(
+            emotionHalfLifeHours = overrides.emotionHalfLifeHours?.let { resolved.emotionHalfLifeHours },
+            needBuildScale = overrides.needBuildScale?.let { resolved.needBuildScale },
+        )
+        store.put(KEY_SETTINGS, lenientJson.encodeToString(UserSettings.serializer(), storedSettings().copy(feelings = clean)))
+        feelings.refresh(clock.now())
+    }
 
     fun liveState(now: Long = clock.now()): LiveState {
         val base = runCatching { life.liveState(now) }.getOrElse { Schedule.baseState(character().schedule, clock.zoned(now)) }
@@ -208,6 +230,7 @@ class CompanionEngine(
         val existing = dueAt()
         val due = if (existing != null && existing < computed) existing else computed
         store.put(KEY_DUE, due.toString())
+        if (!crisis) feelings.contact(now)
         return due
     }
 
@@ -268,26 +291,54 @@ class CompanionEngine(
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
         } else {
             if (read.captureNow) store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
+            val signals = mutableListOf<Emotion>()
+            when (read.eventNews) {
+                "good" -> signals += Emotion.PROUD
+                "difficult" -> signals += Emotion.WORRIED
+            }
+            val previousFriction = life.frictionNow(noticeAt)
             val repaired = life.applyFriction(read.friction, read.frictionCause, read.repairQuality, incoming.map { it.id }, noticeAt)
+            val currentFriction = life.frictionNow(noticeAt)
+            if (currentFriction != null && (previousFriction == null ||
+                    currentFriction.since != previousFriction.since || currentFriction.level > previousFriction.level)) {
+                signals += Emotion.HURT
+            }
+            if (currentFriction != null && previousFriction != null && currentFriction.repairs > previousFriction.repairs) {
+                signals += Emotion.GRATEFUL
+            }
             if (repaired != null) {
+                signals += Emotion.RELIEVED
                 // Making up goes into your shared history.
                 store.addMemory(Memory(kind = Memory.KIND_SHARED, about = userName(card),
                     text = "We had a bit of friction because ${repaired.cause}, and talked it through", importance = 4,
                     strength = behaviour().memory.baseStrengthDays * 4, createdAt = noticeAt, sourceIds = repaired.sourceIds + incoming.map { it.id }))
             }
             val incomingIds = incoming.map { it.id }
+            val beforeAdd = loops.open().map { it.id }.toSet()
             read.newLoops.forEach { nl ->
                 loops.add("user", nl.what, nl.kind, nl.`when`, nl.importance, incomingIds, noticeAt)
             }
+            val afterAdd = loops.open().map { it.id }.toSet()
+            if ((afterAdd - beforeAdd).isNotEmpty()) signals += Emotion.EXCITED
+            val closing = mutableSetOf<String>()
             read.loopUpdates.forEach { u ->
                 val id = loopMap[u.ref] ?: return@forEach
                 when (u.state) {
-                    "done" -> loops.update(id, "done", null, u.outcome, noticeAt)
-                    "cancelled" -> loops.update(id, "cancelled", null, null, noticeAt)
+                    "done" -> {
+                        loops.update(id, "done", null, u.outcome, noticeAt)
+                        closing += id
+                    }
+                    "cancelled" -> {
+                        loops.update(id, "cancelled", null, null, noticeAt)
+                        closing += id
+                    }
                     "moved" -> if (u.newWhen.isNotBlank()) loops.update(id, "moved", u.newWhen, null, noticeAt)
                     "stop_asking" -> loops.update(id, "muted", null, null, noticeAt)
                 }
             }
+            val afterUpdate = loops.open().map { it.id }.toSet()
+            if (closing.any { it in afterAdd && it !in afterUpdate }) signals += Emotion.CONTENT
+            if (!aiQuestion) feelings.read(noticeAt, incoming.last().id, signals)
             // Read the story snapshot under the same lock that applies it.
             synchronized(loops) { loops.syncStories(life.records.storylines(), noticeAt) }
             loops.lapse(noticeAt)
@@ -301,10 +352,15 @@ class CompanionEngine(
         val picked = if (canBringUpContext) shaping.pick(read.topics, incoming.joinToString(" ") { shownText(it) }, noticeAt) else emptyList()
         val frictionToRaise = if (canBringUpContext) life.frictionToRaise(noticeAt) else null
         val raisingFriction = frictionToRaise != null
-        val stanceConfig = behaviour().stance
+        val allowFeelings = canBringUpContext && !raisingFriction &&
+            read.tone !in setOf("serious", "heavy") && read.situation !in setOf("comfort", "distress")
+        val feelingWords = if (allowFeelings) feelings.reply(noticeAt, picked.map { it.id }) else FeelingWords()
+        val baseStance = behaviour().stance
+        val stanceConfig = if (allowFeelings) baseStance.copy(rules = baseStance.rules + feelingsConfig().stanceRules) else baseStance
         val stance = if (!quietAck && !crisis && !aiQuestion && stanceConfig.enabled) {
             val facts = StanceFacts(read.situation, read.tone, read.matters, card.stage,
-                state.availability.name, clock.zoned(noticeAt).hour, followUp != null, raisingFriction)
+                state.availability.name, clock.zoned(noticeAt).hour, followUp != null, raisingFriction,
+                feelingWords.mood, feelingWords.needs)
             val id = StancePicker.pick(stanceConfig, facts, recentStances(), noticeAt xor rnd.nextLong())
             stanceConfig.stances.firstOrNull { it.id == id }
         } else null
@@ -316,6 +372,7 @@ class CompanionEngine(
             followUpLine = followUp?.let { (loop, index) -> loops.line(loop, loop.followUps[index], noticeAt) }.orEmpty(),
             frictionCause = frictionToRaise?.cause.orEmpty(),
             shapingIds = picked.map { it.id }, topics = read.topics, stance = stance?.id.orEmpty(),
+            feelings = feelingWords,
         )
         if (decision.quietAck) {
             // A closing "ok" or thumbs up: it has seen it, and that is the whole answer.
@@ -330,6 +387,7 @@ class CompanionEngine(
             "\nHow to answer this time: " + fill(it.card, mapOf("user" to userName(card), "name" to name(card)))
         }.orEmpty()
         val extra = buildString {
+            decision.feelings.promptLine().takeIf { it.isNotBlank() }?.let { append("\n" + it) }
             if (decision.crisis) append("\n" + fill(behaviour().prompt("crisis"), mapOf(
                 "user" to userName(card), "resources" to behaviour().guardrails.crisisResources)))
             if (decision.aiQuestion && !decision.crisis) append("\n" + behaviour().prompt("honesty_retry"))
@@ -570,6 +628,7 @@ class CompanionEngine(
         val system = fill(behaviour().prompt("read_system"), mapOf("name" to name(card), "user" to userName(card)))
         val user = buildString {
             appendLine("Time: ${formatTime(at)}. ${name(card)} is ${state.availability.line}.")
+            appendLine("In the result JSON, also include event_news: \"good\", \"difficult\", or \"\". Use it only for explicit news about something that happened, not a guess about their mood. If unclear, leave it empty.")
             appendLine("Recent chat:")
             appendLine(transcript(card, history).ifBlank { "(nothing yet)" })
             appendLine()
@@ -615,6 +674,7 @@ class CompanionEngine(
             note = s("note"),
             newLoops = parseNewLoops(o["new_loops"] as? JsonArray),
             loopUpdates = parseLoopUpdates(o["loop_updates"] as? JsonArray),
+            eventNews = s("event_news").takeIf { it == "good" || it == "difficult" }.orEmpty(),
         )
     }
 
@@ -744,7 +804,11 @@ class CompanionEngine(
         "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
         "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
         "never_extra" to card.neverList.lines().filter { it.isNotBlank() }.joinToString("\n") { "- ${it.trim()}" },
-    )).substringBefore("\nOUTPUT").trim()
+    )).substringBefore("\nOUTPUT").trim() +
+        if (CompanionNeed.CONNECTION in feelings.current().activeNeeds(feelingsConfig())) {
+            "\nIf there is already a fitting reason to send this, you feel like sharing something or asking about it. " +
+                "Never refer to a gap in contact or make them responsible for your feelings."
+        } else ""
 
     fun samplesFor(card: CharacterCard, situation: String) = pickSamples(card, situation)
 

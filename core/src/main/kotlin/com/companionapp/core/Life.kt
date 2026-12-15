@@ -296,6 +296,9 @@ class LifeRecords(private val store: Store) {
     fun festivals(year: Int): List<Festival>? = get(K_FESTIVALS, year.toString(), FESTIVALS)
     fun saveFestivals(year: Int, f: List<Festival>) = put(K_FESTIVALS, year.toString(), FESTIVALS, f.sortedBy { it.date })
 
+    fun innerState(): InnerState? = get(K_STATE, "feelings", InnerState.serializer())
+    fun saveInnerState(state: InnerState) = put(K_STATE, "feelings", InnerState.serializer(), state)
+
     fun friction(): Friction? = get(K_STATE, "friction", Friction.serializer())
     fun saveFriction(f: Friction?) = put(K_STATE, "friction", Friction.serializer(), f)
 

@@ -69,4 +69,5 @@ data class UserSettings(
     val updateSource: String = "github",
     /** The update server's address (https://…/behaviour); empty uses the one built into the app, if any. */
     val updateServer: String = "",
+    val feelings: FeelingsOverrides? = null,
 )
