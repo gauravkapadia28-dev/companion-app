@@ -1,5 +1,7 @@
 package com.companionapp.core
 
+import kotlinx.coroutines.test.runTest
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -217,10 +219,111 @@ class IntimacyBridgeTest {
         assertFalse(UserSettings().intimacyModule)
     }
 
+    // ---- The hint must never become text (contract tests) ----
+    // A live hint may be USED by the app's prompt builder (branch on the enum),
+    // but its vocabulary — enum names, digest field names, the slot key — must
+    // never reach model-visible text, persisted turns, memories, or snapshots.
+    // Snapshot-bytes tests alone do not catch a future paraphrase path; these
+    // do: they run the real engine exchange and re-read the real store.
+
+    private fun assertClean(text: String, where: String) {
+        val vocabulary = listOf(
+            "WARMER", "COLDER", "UNCHANGED", // canonical band tokens (case-sensitive on purpose)
+            "ClosenessBand", "StopRequested", // enum type names
+            "closeness_band", "stop_requested", "schema_version", // digest field names
+            "intimacy.digestSlot", // the hidden slot key
+        )
+        for (token in vocabulary) {
+            assertFalse(text.contains(token), "digest vocabulary \"$token\" leaked into $where")
+        }
+    }
+
+    @Test
+    fun hintNeverReachesTheModelVisiblePrompt() = runTest {
+        val store = InMemoryStore()
+        val clock = FixedClock(clockAt(20))
+        val b = repoBehaviour()
+        val settings = { UserSettings() }
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) READ_JSON
+            else """{"move":"reply","bubbles":["haha no."]}"""
+        }
+        val router = Router(client, store, { b }, settings, clock)
+        val e = CompanionEngine(store, router, { b }, settings, clock, Random(7))
+        e.saveCharacter(CharacterCard(name = "Asha", userName = "G", city = "Pune", stage = "middle",
+            samples = "[banter] lol no way\n[comfort] ugh that's rough, come here\nhaha ok fine"))
+
+        val bridge = IntimacyBridge(store, clock, settings, writeDigests = true)
+        assertTrue(bridge.applyDigestJson(WARMER_NO), "hint live for this test")
+        assertEquals(IntimacyBridge.ClosenessBand.WARMER, bridge.currentClosenessBand())
+
+        // A full exchange runs with the hint live; whatever the prompt builder
+        // did with it, nothing digest-flavored may reach the model.
+        val due = e.receiveUserMessage("guess what happened")
+        clock.time = due
+        e.runDueExchange()
+
+        assertTrue(client.calls.isNotEmpty(), "the exchange must have called the model")
+        for ((_, msgs) in client.calls) {
+            for (m in msgs) assertClean(m.content, "prompt sent to the model")
+        }
+    }
+
+    @Test
+    fun turnsAndMemoriesWrittenWhileHintLiveStayClean() {
+        val store = InMemoryStore()
+        val clock = FixedClock(1000)
+        val bridge = IntimacyBridge(store, clock, { UserSettings() }, writeDigests = true)
+        assertTrue(bridge.applyDigestJson(COLDER_NO))
+
+        // A turn and a memory persisted through the normal write paths while
+        // the hint is live, then re-read from the store.
+        store.addMessage(Message(role = Role.USER, text = "a normal turn", createdAt = 1001, deliverAt = 1001))
+        store.addMessage(Message(role = Role.COMPANION, text = "a normal reply", createdAt = 1002, deliverAt = 1002))
+        store.addMemory(Memory(text = "a normal memory", kind = Memory.KIND_EVENT, importance = 5, createdAt = 1003))
+
+        for (m in store.recentMessages(50)) assertClean(m.text, "transcript row")
+        for (m in store.memories()) assertClean(m.text, "memory row")
+        assertClean(bridge.snapshotJson(), "snapshot (the snapshot-producing query result)")
+    }
+
+    @Test
+    fun hintPersistsOnlyInTheBridgeSlotRow() {
+        val store = InMemoryStore()
+        val clock = FixedClock(1000)
+        val bridge = IntimacyBridge(store, clock, { UserSettings() }, writeDigests = true)
+        assertTrue(bridge.applyDigestJson(WARMER_NO))
+        // The hint's only footprint is the bridge's own hidden slot row: no
+        // message, memory, or prompt-input surface gains a copy of it.
+        assertEquals(listOf("intimacy.digestSlot"), store.kvKeys("intimacy."))
+        assertTrue(store.recentMessages(50).isEmpty(), "no transcript copy of the hint")
+        assertTrue(store.memories().isEmpty(), "no memory copy of the hint")
+    }
+
+    @Test
+    fun stringReturningSurfaceNeverCarriesTheSlot() {
+        val b = enabled()
+        assertTrue(b.applyDigestJson(UNCHANGED_YES))
+        // The bridge's public surface returns typed enums for the hint; every
+        // zero-arg String-returning method (today: snapshotJson) must itself
+        // be free of digest vocabulary, so a future String-shaped accessor
+        // cannot smuggle the slot out unnoticed.
+        for (m in b.javaClass.methods) {
+            if (m.returnType != String::class.java || m.parameterCount != 0) continue
+            if (m.declaringClass == Any::class.java) continue // toString etc.
+            val value = runCatching { m.invoke(b) as? String }.getOrNull() ?: continue
+            assertClean(value, "String-returning surface method ${m.name}")
+        }
+    }
+
     companion object {
         private const val COLDER_NO = """{"schema_version":2,"closeness_band":"COLDER","stop_requested":"NO"}"""
         private const val UNCHANGED_NO = """{"schema_version":2,"closeness_band":"UNCHANGED","stop_requested":"NO"}"""
         private const val WARMER_NO = """{"schema_version":2,"closeness_band":"WARMER","stop_requested":"NO"}"""
         private const val UNCHANGED_YES = """{"schema_version":2,"closeness_band":"UNCHANGED","stop_requested":"YES"}"""
+        private const val READ_JSON = """{"wants":"chat","mood":"fine","tone":"light","situation":"banter","matters":1,"topics":[],"query":"","needs_reply":true,"sincere_ai_question":false,"crisis":false,"note":""}"""
+
+        private fun clockAt(h: Int): Long =
+            Clock().at(java.time.LocalDate.of(2026, 12, 12), java.time.LocalTime.of(h, 0)) // a Saturday
     }
 }
