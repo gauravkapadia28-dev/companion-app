@@ -57,7 +57,7 @@ data class UserSettings(
     val bigChangesPerYear: Double? = null,
     /** Let the review propose a permanent move to another city. Off by default. */
     val allowMove: Boolean = false,
-    /** Let the private companion-2 module connect through the bridge. Off by default. */
+    /** Share the companion with Companion 2 when you tap Send or Update. Off by default; while off, nothing is sent. */
     val intimacyModule: Boolean = false,
     /** Models to take turns on, by job ("compose", "life_night"…). Empty uses the one model set for that job. */
     val cycleModels: Map<String, List<String>> = emptyMap(),
