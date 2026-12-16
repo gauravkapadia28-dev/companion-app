@@ -1,10 +1,10 @@
 package com.companion2.module
 
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.Test
 import java.lang.reflect.Modifier
 
 class ImportSyncTest {
@@ -99,7 +99,7 @@ class ImportSyncTest {
 
         val entry = store.entryBySource("companion")!!
         assertEquals(privateBytes, entry.privateData)
-        assertArrayEquals(privateBytes.toByteArray(Charsets.UTF_8), entry.privateData.toByteArray(Charsets.UTF_8))
+        assertContentEquals(privateBytes.toByteArray(Charsets.UTF_8), entry.privateData.toByteArray(Charsets.UTF_8))
     }
 
     @Test
@@ -129,14 +129,14 @@ class ImportSyncTest {
             .map { it.name.lowercase() }
         for (name in methodNames) {
             for (bad in forbidden) {
-                assertFalse("ImportSyncService must not expose a scheduling method: $name", name.contains(bad))
+                assertFalse(name.contains(bad), "ImportSyncService must not expose a scheduling method: $name")
             }
         }
         val fieldTypes = clazz.declaredFields.map { it.type.name }
         val forbiddenTypes = listOf("Timer", "ScheduledExecutorService", "Handler", "AlarmManager", "WorkManager")
         for (type in fieldTypes) {
             for (bad in forbiddenTypes) {
-                assertFalse("ImportSyncService must not hold a scheduling field: $type", type.contains(bad))
+                assertFalse(type.contains(bad), "ImportSyncService must not hold a scheduling field: $type")
             }
         }
     }
