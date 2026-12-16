@@ -70,4 +70,13 @@ data class UserSettings(
     /** The update server's address (https://…/behaviour); empty uses the one built into the app, if any. */
     val updateServer: String = "",
     val feelings: FeelingsOverrides? = null,
+    val editsTeachStyle: EditStyle = EditStyle.NORMAL,
 )
+
+@Serializable
+enum class EditStyle(val label: String, val markWeight: Double) {
+    OFF("Off", 0.0),
+    LIGHT("Light", 1.5),
+    NORMAL("Normal", 2.0),
+    STRONG("Strong", 3.0),
+}

@@ -74,7 +74,10 @@ class ReplayRunner(private val engine: CompanionEngine) {
                 val ai = engine.guardrails.aiQuestionByRule(c.message)
                 val extra = if (ai) "\n" + engine.behaviour().prompt("honesty_retry") else ""
                 engine.compose(card, state, history, incoming, ReadResult(situation = c.situation, sincereAiQuestion = ai), extra, useModel).bubbles
-            } catch (e: CapReachedException) { throw e } catch (e: Exception) { listOf("(failed: ${e.message})") }
+            } catch (e: CapReachedException) { throw e } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                listOf("(failed: ${e.message})")
+            }
             ReplayResult(c.id, r)
         }
         val before = runs().firstOrNull()
@@ -104,7 +107,7 @@ class ReplayRunner(private val engine: CompanionEngine) {
         val scores = mutableMapOf<String, Pair<Double, String>>()
         var summary = ""
         runCatching { engine.router.call("replay_review", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text }
-            .getOrNull()?.let { extractJsonObject(it) }?.let { o ->
+            .onFailure { it.rethrowIfCancellation() }.getOrNull()?.let { extractJsonObject(it) }?.let { o ->
                 summary = o["summary"].asText().take(400)
                 (o["cases"] as? JsonArray)?.forEach { el ->
                     val c = el as? JsonObject ?: return@forEach
@@ -181,12 +184,17 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
         val cfg = b.testing
         val model = cfg.simModel
         val start = real.clock.now()
-        val store = InMemoryStore()
+        val ledger = InMemoryStore()
+        val store = object : Store by ledger {
+            // The Router checks a daily cap. For a simulation, charge every simulated day
+            // against the same allowance rather than stopping at a fraction of the week's budget.
+            override fun costSince(at: Long): Double = ledger.costSince(0L)
+        }
         val clock = FixedClock(real.clock.at(real.clock.zoned(start).toLocalDate().plusDays(1), LocalTime.of(6, 0)), real.clock.zone())
         // Every text job on the cheap model; images and embeddings as configured.
         val jobs = b.models.jobs.keys.filter { it != "embed" && it != "vision" }.associateWith { model }
         val settings = real.settings().copy(replyModel = model, readModel = model, jobModels = jobs, cycleModels = emptyMap(),
-            web = false, pacing = true, dailyCapUsd = cfg.simBudgetUsd / days)
+            web = false, pacing = true, dailyCapUsd = cfg.simBudgetUsd)
         val router = Router(client, store, { b }, { settings }, clock)
         val e = CompanionEngine(store, router, { b }, { settings }, clock, rnd)
         copyInto(store)
@@ -202,10 +210,10 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
                 progress("Day ${dayIndex + 1} of $days")
                 // Its night: memory, life, change over time, then what it might text first.
                 clock.time = clock.at(d, LocalTime.of(4, 0))
-                runCatching { e.memory.nightly() }
-                runCatching { e.life.nightly() }
-                if (settings.evolution) runCatching { e.evolution.daily() }
-                if (settings.outreach) runCatching { e.outreach.plan(false) }
+                simulationStep { e.memory.nightly(stopOnCap = true) }
+                simulationStep { e.life.nightly(stopOnCap = true) }
+                if (settings.evolution) simulationStep { e.evolution.daily() }
+                if (settings.outreach) simulationStep { e.outreach.plan(false) }
                 val sessions = cfg.simSessions.mapNotNull { runCatching { LocalTime.parse(it) }.getOrNull() }
                     .map { clock.at(d, it) + rnd.nextLong(-30L, 31L) * 60_000L }.sorted()
                 for (sAt in sessions) {
@@ -261,7 +269,17 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
             val next = e.outreach.nextAt() ?: return
             if (next > until) return
             clock.time = maxOf(clock.time, next)
-            runCatching { e.outreach.deliverDue(background = false) }
+            simulationStep { e.outreach.deliverDue(background = false) }
+        }
+    }
+
+    internal suspend fun simulationStep(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CapReachedException) {
+            throw e
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
         }
     }
 
@@ -296,7 +314,8 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
             appendLine("THE WEEK'S CHAT (day, time, who)")
             appendLine(r.transcript.takeLast(40_000))
         }
-        val text = runCatching { real.router.call("sim_review", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text }.getOrNull()
+        val text = runCatching { real.router.call("sim_review", listOf(ChatMessage("system", sys), ChatMessage("user", user))).text }
+            .onFailure { it.rethrowIfCancellation() }.getOrNull()
             ?: return r.copy(summary = "The review couldn't run.")
         val o = extractJsonObject(text) ?: return r.copy(summary = text.take(400))
         val flags = (o["flags"] as? JsonArray)?.mapNotNull { el ->

@@ -54,14 +54,16 @@ class Slips(private val cfg: () -> SlipConfig, private val rnd: Random) {
                 else {
                     val i = candidates.filter { core(words[it]).length >= 5 }.randomOrNull(rnd) ?: return SlipResult(bubbles, false, null)
                     val w = words[i]
-                    val pos = 1 + rnd.nextInt(core(w).length - 2)
+                    val word = core(w)
+                    val pos = w.indexOf(word) + 1 + rnd.nextInt(word.length - 2)
                     words[i] = w.removeRange(pos, pos + 1)
                 }
             }
             else -> {
                 val i = candidates.filter { core(words[it]).length >= 3 }.randomOrNull(rnd) ?: return SlipResult(bubbles, false, null)
                 val w = words[i]
-                val pos = rnd.nextInt(core(w).length)
+                val word = core(w)
+                val pos = w.indexOf(word) + rnd.nextInt(word.length)
                 words[i] = w.substring(0, pos + 1) + w[pos] + w.substring(pos + 1)
             }
         }

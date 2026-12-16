@@ -40,6 +40,7 @@ class LifeEngine(
     private val character: () -> CharacterCard,
 ) {
     val records = LifeRecords(store)
+    private val illnessDraws = IllnessDrawMarkers(store)
     var onNightlyDone: (Long) -> Unit = {}
     private val mutex = Mutex()
     private fun cfg() = behaviour().life
@@ -178,12 +179,15 @@ class LifeEngine(
     /** Today's plan: the stored one, or one worked out now from the routine and the day's events. */
     /** After you change its routine or its places: plans from [d] on are worked out again (its events stay). */
     fun replanFrom(d: LocalDate) = synchronized(this) {
+        illnessDraws.prune(dateOf(clock.now()))
         store.records(LifeRecords.K_PLAN).forEach { (k, _) -> if (k >= d.toString()) store.putRecord(LifeRecords.K_PLAN, k, null) }
     }
 
     fun ensureDay(d: LocalDate): DayPlan = synchronized(this) {
+        val today = dateOf(clock.now())
+        illnessDraws.prune(today)
         records.plan(d.toString())?.let { return it }
-        maybeStartIllness(d)
+        maybeStartIllness(d, today)
         val base = codePlan(d)
         val events = records.events(d.toString()) ?: drawEvents(d, base).also { records.saveEvents(d.toString(), it) }
         val plan = withEvents(base, events)
@@ -191,10 +195,9 @@ class LifeEngine(
         plan
     }
 
-    private fun maybeStartIllness(d: LocalDate) {
+    private fun maybeStartIllness(d: LocalDate, today: LocalDate) {
         if (illnessOn(d) != null || illnessOn(d.minusDays(1)) != null) return
-        if (store.get("life.illness_drawn.$d") != null) return
-        store.put("life.illness_drawn.$d", "1")
+        if (!illnessDraws.markIfNew(d, today) { records.events(d.toString()) != null }) return
         val c = cfg().illness
         val months = records.climate(placeOn(d))?.illnessMonths.orEmpty()
         val n = months.size.coerceIn(0, 12)
@@ -348,11 +351,13 @@ class LifeEngine(
         }
         // Last night's sleep and how long it has been awake.
         val blocks = ensureDay(d.minusDays(1)).blocks + ensureDay(d).blocks
-        val lastSleep = blocks.filter { it.kind == "sleep" && it.end <= now }.maxByOrNull { it.end }
+        // Before this morning's wake, the last completed sleep may belong to the day before yesterday.
+        val sleeps = (ensureDay(d.minusDays(2)).blocks + blocks).filter { it.kind == "sleep" }
+        val lastSleep = sleeps.filter { it.end <= now }.maxByOrNull { it.end }
         if (lastSleep != null) {
             val slept = (lastSleep.end - lastSleep.start) / 3_600_000.0
             f += Feelings(energy = (slept - c.sleepNeedHours) * c.energyPerSleepHour)
-            val awake = (now - lastSleep.end) / 3_600_000.0
+            val awake = awakeHours(now, lastSleep.end, sleeps)
             if (awake > c.awakeHoursBeforeTiring) f += Feelings(energy = -(awake - c.awakeHoursBeforeTiring) * c.energyDropPerHourAfter)
             // Time among people drains its social battery; time alone fills it back up.
             var social = 0.0
@@ -451,6 +456,7 @@ class LifeEngine(
     fun frictionNow(now: Long): Friction? {
         if (!cfg().friction.enabled || !settings().friction) return null
         val f = records.friction() ?: return null
+        if (now < f.since) return null
         val c = frictionCfg()
         val h = (now - f.since) / 3_600_000.0
         // One place decides when it ends: its level's own life, shortened by partial repairs, never past the cap.
@@ -476,7 +482,7 @@ class LifeEngine(
                         return existing
                     }
                     records.saveFriction(Friction(1, existing.cause, now, null, existing.sourceIds))
-                    return existing
+                    return null
                 }
                 "partial" -> {
                     val c = frictionCfg()
@@ -513,28 +519,16 @@ class LifeEngine(
         val place = placeOn(d)
         val climate = records.climate(place) ?: return null
         val m = climate.months.getOrNull(d.monthValue - 1) ?: return null
-        val prev = records.weather(d.minusDays(1).toString())?.takeIf { it.place.equals(place, true) }
-        val rnd = seeded("weather", d, place)
-        val z = gaussian(rnd)
-        val offset = (0.6 * (prev?.offset ?: 0.0) + 0.8 * z).coerceIn(-2.5, 2.5)
-        val swing = max(1.0, (m.highC - m.lowC) * 0.18)
-        val pRain = (m.rainDays / d.lengthOfMonth()).coerceIn(0.0, 0.95).let { p ->
-            if (prev?.rain == true) min(0.95, p * 1.5 + 0.1) else p * 0.85
-        }
-        val rain = rnd.nextDouble() < pRain
-        val cond = if (rain) listOf("light rain", "showers", "rain on and off", "heavy rain")[
-            (rnd.nextDouble() * if (m.rainDays > 15) 4 else 3).toInt().coerceAtMost(3)]
-        else m.conditions.ifEmpty { listOf("clear") }.let { it[rnd.nextInt(it.size)] }
-        val w = Weather(d.toString(), place, round1(m.lowC + offset * swing), round1(m.highC + offset * swing - if (rain) 1.5 else 0.0),
-            rain, cond, offset)
+        val previousDay = d.minusDays(1)
+        val previousPlace = placeOn(previousDay)
+        val prior = if (previousPlace.equals(place, true)) {
+            climate.months.getOrNull(previousDay.monthValue - 1)?.let {
+                it to seeded("weather", previousDay, previousPlace)
+            }
+        } else null
+        val w = drawWeather(d, place, m, seeded("weather", d, place), prior)
         records.saveWeather(w)
         return w
-    }
-
-    private fun round1(x: Double) = Math.round(x * 10) / 10.0
-    private fun gaussian(rnd: Random): Double {
-        val u = max(rnd.nextDouble(), 1e-9)
-        return sqrt(-2 * ln(u)) * kotlin.math.cos(2 * Math.PI * rnd.nextDouble())
     }
 
     fun festivalsNear(d: LocalDate): List<Pair<Festival, Long>> {
@@ -659,13 +653,26 @@ class LifeEngine(
 
     fun nightlyDone(now: Long) = store.get(KEY_DONE) == dateOf(now).toString()
 
-    suspend fun nightly(): LifeReport = mutex.withLock {
+    suspend fun nightly(): LifeReport = nightly(stopOnCap = false)
+
+    internal suspend fun nightly(stopOnCap: Boolean): LifeReport = mutex.withLock {
         val now = clock.now()
         val today = dateOf(now)
         val steps = mutableListOf<String>()
         val errors = mutableListOf<String>()
-        suspend fun step(name: String, block: suspend () -> Boolean) {
-            try { if (block()) steps += name } catch (e: CapReachedException) { throw e } catch (e: Exception) { errors += "$name: ${e.message}" }
+        var requiredSucceeded = true
+        suspend fun step(name: String, required: Boolean = false, block: suspend () -> Boolean) {
+            val succeeded = try {
+                block().also { if (!it && required) errors += "$name: no valid result" }
+            } catch (e: CapReachedException) {
+                throw e
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                errors += "$name: ${e.message}"
+                false
+            }
+            if (succeeded) steps += name
+            if (required && !succeeded) requiredSucceeded = false
         }
         try {
             if (records.cast().isEmpty() && !hasOwnRoutine() && store.get(KEY_DRAFTED) == null) step("drafted its life") { draftLife() }
@@ -677,13 +684,16 @@ class LifeEngine(
                 if (records.festivals(y) == null && character().city.isNotBlank()) step("festivals for $y") { writeFestivals(y) }
             }
             val y = today.minusDays(1)
-            if (records.diary(y.toString()) == null && records.plan(y.toString()) != null) step("diary for $y") { writeDiary(y) }
-            if (records.plan(today.toString())?.source != "nightly") step("plan for $today") { planDay(today) }
-            store.put(KEY_DONE, today.toString())
+            if (records.diary(y.toString()) == null && records.plan(y.toString()) != null)
+                step("diary for $y", required = true) { writeDiary(y) }
+            if (records.plan(today.toString())?.source != "nightly")
+                step("plan for $today", required = true) { planDay(today) }
+            if (requiredSucceeded) store.put(KEY_DONE, today.toString())
         } catch (e: CapReachedException) {
+            if (stopOnCap) throw e
             errors += "daily cap reached; today runs on its routine"
         }
-        runCatching { onNightlyDone(clock.now()) }
+        runCatching { onNightlyDone(clock.now()) }.onFailure { it.rethrowIfCancellation() }
         LifeReport(steps, errors)
     }
 
@@ -730,7 +740,9 @@ class LifeEngine(
         return "Its usual hours: wakes ${s.wake}, sleeps ${s.sleep}; works ${s.workDays} from ${s.workStart} to ${s.workEnd} (phone ${s.workPhone} at work)."
     }
 
-    private fun addPeople(arr: JsonArray?, limit: Int): List<CastMember> {
+    private fun addPeople(
+        arr: JsonArray?, limit: Int, save: (CastMember) -> Unit = { records.saveCast(it) },
+    ): List<CastMember> {
         val existing = records.cast().map { it.name.lowercase() }.toMutableSet()
         val added = mutableListOf<CastMember>()
         arr?.forEach { el ->
@@ -739,7 +751,7 @@ class LifeEngine(
             if (name.isBlank() || name.lowercase() in existing || added.size >= limit || existing.size >= 14) return@forEach
             val c = CastMember(records.newId("c"), name, (p["relation"] as? JsonPrimitive)?.content?.trim().orEmpty(),
                 (p["traits"] as? JsonPrimitive)?.content?.trim().orEmpty())
-            records.saveCast(c); existing += name.lowercase(); added += c
+            save(c); existing += name.lowercase(); added += c
         }
         return added
     }
@@ -849,63 +861,102 @@ class LifeEngine(
         val sleep = code.blocks.lastOrNull { it.kind == "sleep" }
         val wake = sleepBlockOn(d.minusDays(1))?.end ?: code.blocks.first().start
         val dayEnd = sleep?.start ?: at(d.plusDays(1), LocalTime.MIDNIGHT)
-        val modelBlocks = (o["plan"] as? JsonArray)?.mapNotNull { el ->
-            val b = el as? JsonObject ?: return@mapNotNull null
-            fun s(k: String) = (b[k] as? JsonPrimitive)?.content?.trim() ?: ""
-            val st = runCatching { LocalTime.parse(s("start").padStart(5, '0')) }.getOrNull() ?: return@mapNotNull null
-            val en = runCatching { LocalTime.parse(s("end").padStart(5, '0')) }.getOrNull() ?: return@mapNotNull null
+        val blocks = o["plan"] as? JsonArray ?: return false
+        val modelBlocks = blocks.mapNotNull { el ->
+            val b = el as? JsonObject ?: return false
+            fun s(k: String) = (b[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            val st = runCatching { LocalTime.parse(s("start").padStart(5, '0')) }.getOrNull() ?: return false
+            val en = runCatching { LocalTime.parse(s("end").padStart(5, '0')) }.getOrNull() ?: return false
             val start = at(d, st)
             val end = if (!en.isAfter(st)) at(d.plusDays(1), en) else at(d, en)
-            if (s("what").isBlank() || s("kind") == "sleep") return@mapNotNull null
+            if (s("what").isBlank()) return false
+            if (s("kind") == "sleep") return@mapNotNull null
             val cs = max(start, wake)
             val ce = min(end, dayEnd)
             if (ce - cs < 5 * 60_000L) return@mapNotNull null
             PlanBlock(cs, ce, s("what").take(80), s("where").take(60), s("with").take(60), normPhone(s("phone")), s("kind"), "", s("note").take(200))
-        }.orEmpty()
+        }
+        val storySteps = if ("steps" in o) o.modelObjects("steps") { step ->
+            (step["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true &&
+                (step["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true
+        } else emptyList()
+        val people = if ("new_people" in o) o.modelObjects("new_people") { person ->
+            (person["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true
+        } else emptyList()
+        val newStory = when (val story = o["new_story"]) {
+            null, kotlinx.serialization.json.JsonNull -> null
+            is JsonObject -> story
+            else -> return false
+        }
         val covered = modelBlocks.sumOf { it.end - it.start }
         val plan = if (modelBlocks.size >= 3 && covered >= (dayEnd - wake) * 0.5) {
             val tl = code.blocks.toMutableList()
             modelBlocks.sortedByDescending { it.end - it.start }.forEach { paint(tl, it) }
             withEvents(code.copy(blocks = tl.sortedBy { it.start }, source = "nightly"), events)
         } else code.copy(source = "nightly")
-        records.savePlan(plan)
 
-        // Storyline steps, only for the ones that were due, and at most one stage on.
-        val byId = active.associateBy { it.id }
-        (o["steps"] as? JsonArray)?.forEach { el ->
-            val st = el as? JsonObject ?: return@forEach
-            val id = (st["id"] as? JsonPrimitive)?.content ?: return@forEach
-            val s = byId[id]?.takeIf { it in due } ?: return@forEach
-            val text2 = (st["text"] as? JsonPrimitive)?.content?.trim().orEmpty()
-            if (text2.isBlank()) return@forEach
-            // A small storyline can't grow into a big change of its own life step by step: that waits for your yes.
-            val selfStory = s.who.isBlank() || s.who.equals("self", true) || s.who.equals(character().name, true)
-            if (isBigStory(text2.lowercase(), selfStory) && !isBigStory("${s.title} ${s.kind}".lowercase(), selfStory)) {
-                records.saveStory(s.copy(nextStepOn = d.plusDays(pace(s.kind, d, s.id).toLong()).toString()))
-                return@forEach
-            }
-            val stage = ((st["stage"] as? JsonPrimitive)?.intOrNull ?: (s.stage + 1)).coerceIn(s.stage, min(4, s.stage + 1))
-            val next = d.plusDays(pace(s.kind, d, s.id).toLong())
-            records.saveStory(s.copy(stage = stage, steps = s.steps + StoryStep(d.toString(), stage, text2.take(300)),
-                nextStepOn = next.toString(), active = stage < 4))
+        // Keep the plan as the last write, and restore touched records if the pass fails.
+        val before = linkedMapOf<Pair<String, String>, String?>()
+        fun remember(kind: String, key: String) {
+            val record = kind to key
+            if (record !in before) before[record] = store.record(kind, key)
         }
-        // A finished storyline (aftermath reached) stops being active.
-        records.storylines().filter { it.active && it.stage >= 4 }.forEach { records.saveStory(it.copy(active = false)) }
-
-        // A new small storyline, never one of the big kinds (those wait for your yes, later).
-        addPeople(o["new_people"] as? JsonArray, 2)
-        val ns = o["new_story"] as? JsonObject
-        if (wantNew && ns != null && records.storylines().count { it.active } < c.activeStoriesMax) {
-            fun s(k: String) = (ns[k] as? JsonPrimitive)?.content?.trim().orEmpty()
-            val kind = s("kind").lowercase().ifBlank { "other" }
-            val about = (s("title") + " " + s("text") + " " + kind).lowercase()
-            val self = s("who").isBlank() || s("who").equals("self", true) || s("who").equals(character().name, true)
-            val big = isBigStory(about, self)
-            if (!big && s("title").isNotBlank() && s("text").isNotBlank()) {
-                val id = records.newId("s")
-                records.saveStory(Storyline(id, s("title").take(80), s("who").ifBlank { "self" }, kind, 0,
-                    d.plusDays(pace(kind, d, id).toLong()).toString(), listOf(StoryStep(d.toString(), 0, s("text").take(300)))))
+        fun saveStory(story: Storyline) {
+            remember(LifeRecords.K_STORY, story.id)
+            records.saveStory(story)
+        }
+        try {
+            // Storyline steps, only for the ones that were due, and at most one stage on.
+            val byId = active.associateBy { it.id }
+            storySteps.forEach { st ->
+                val id = (st["id"] as? JsonPrimitive)?.content ?: return@forEach
+                val s = byId[id]?.takeIf { it in due } ?: return@forEach
+                val text2 = (st["text"] as? JsonPrimitive)?.content?.trim().orEmpty()
+                if (text2.isBlank()) return@forEach
+                // A small storyline can't grow into a big change of its own life step by step: that waits for your yes.
+                val selfStory = s.who.isBlank() || s.who.equals("self", true) || s.who.equals(character().name, true)
+                if (isBigStory(text2.lowercase(), selfStory) && !isBigStory("${s.title} ${s.kind}".lowercase(), selfStory)) {
+                    saveStory(s.copy(nextStepOn = d.plusDays(pace(s.kind, d, s.id).toLong()).toString()))
+                    return@forEach
+                }
+                val stage = ((st["stage"] as? JsonPrimitive)?.intOrNull ?: (s.stage + 1)).coerceIn(s.stage, min(4, s.stage + 1))
+                val next = d.plusDays(pace(s.kind, d, s.id).toLong())
+                saveStory(s.copy(stage = stage, steps = s.steps + StoryStep(d.toString(), stage, text2.take(300)),
+                    nextStepOn = next.toString(), active = stage < 4))
             }
+            // A finished storyline (aftermath reached) stops being active.
+            records.storylines().filter { it.active && it.stage >= 4 }.forEach { saveStory(it.copy(active = false)) }
+
+            // A new small storyline, never one of the big kinds (those wait for your yes, later).
+            addPeople(JsonArray(people), 2) { person ->
+                remember(LifeRecords.K_CAST, person.id)
+                records.saveCast(person)
+            }
+            val ns = newStory
+            if (wantNew && ns != null && records.storylines().count { it.active } < c.activeStoriesMax) {
+                fun s(k: String) = (ns[k] as? JsonPrimitive)?.content?.trim().orEmpty()
+                val kind = s("kind").lowercase().ifBlank { "other" }
+                val about = (s("title") + " " + s("text") + " " + kind).lowercase()
+                val self = s("who").isBlank() || s("who").equals("self", true) || s("who").equals(character().name, true)
+                val big = isBigStory(about, self)
+                if (!big && s("title").isNotBlank() && s("text").isNotBlank()) {
+                    val id = records.newId("s")
+                    saveStory(Storyline(id, s("title").take(80), s("who").ifBlank { "self" }, kind, 0,
+                        d.plusDays(pace(kind, d, id).toLong()).toString(), listOf(StoryStep(d.toString(), 0, s("text").take(300)))))
+                }
+            }
+            remember(LifeRecords.K_PLAN, d.toString())
+            records.savePlan(plan)
+        } catch (e: Exception) {
+            before.entries.toList().asReversed().forEach { (key, json) ->
+                try {
+                    store.putRecord(key.first, key.second, json)
+                } catch (restore: Exception) {
+                    restore.rethrowIfCancellation()
+                    if (restore !== e) e.addSuppressed(restore)
+                }
+            }
+            throw e
         }
         return true
     }
@@ -936,7 +987,7 @@ class LifeEngine(
         const val KEY_DONE = "life.nightly_done"
         const val KEY_DRAFTED = "life.drafted"
         const val KEY_LAST = "life.last_nightly"
-
+ 
         /** A routine worked out from the studio's simple timetable, used until it has its own. */
         fun defaultRoutine(s: SimpleSchedule): Routine {
             val wd = s.workDays.ifBlank { "Mon,Tue,Wed,Thu,Fri" }
@@ -963,4 +1014,85 @@ class LifeEngine(
             return Routine(blocks)
         }
     }
+}
+
+internal class IllnessDrawMarkers(private val store: Store) {
+    private var prunedOn: LocalDate? = null
+
+    fun prune(today: LocalDate) {
+        if (prunedOn == today) return
+        // Feelings can backfill two days. Neither planning ahead nor replanning moves this cutoff.
+        val cutoff = today.minusDays(2).toString()
+        if (store.get(KEY_MIGRATED) == null) {
+            // Old installs stored these as individual settings. Recover the dates from their plans.
+            store.records(LifeRecords.K_PLAN).forEach { (day, _) ->
+                val key = "$K_DRAW.$day"
+                if (store.get(key) != null) {
+                    if (day >= cutoff) store.putRecord(K_DRAW, day, "1")
+                    store.put(key, null)
+                }
+            }
+            store.put(KEY_MIGRATED, "1")
+        }
+        store.records(K_DRAW).forEach { (day, _) ->
+            if (day < cutoff) store.putRecord(K_DRAW, day, null)
+        }
+        prunedOn = today
+    }
+
+    fun markIfNew(d: LocalDate, today: LocalDate, hasEvents: () -> Boolean): Boolean {
+        val day = d.toString()
+        val legacyKey = "$K_DRAW.$day"
+        // A legacy marker can outlive its plan if an earlier replan removed that plan.
+        val legacy = store.get(legacyKey) != null
+        if (store.record(K_DRAW, day) != null) {
+            if (legacy) store.put(legacyKey, null)
+            return false
+        }
+        val recent = !d.isBefore(today.minusDays(2))
+        if (recent) store.putRecord(K_DRAW, day, "1")
+        if (legacy) store.put(legacyKey, null)
+        // Events are saved after the illness check and survive replans, even for an empty draw.
+        return !legacy && (recent || !hasEvents())
+    }
+
+    private companion object {
+        const val K_DRAW = "life.illness_drawn"
+        const val KEY_MIGRATED = "life.illness_draws_migrated"
+    }
+}
+
+internal fun awakeHours(now: Long, wake: Long, sleeps: List<PlanBlock>): Double {
+    val sleepStart = sleeps.filter { it.start >= wake && now >= it.start && now < it.end }
+        .minOfOrNull { it.start }
+    return ((sleepStart ?: now) - wake) / 3_600_000.0
+}
+
+internal fun drawWeather(d: LocalDate, place: String, m: MonthClimate, rnd: Random, prior: Pair<MonthClimate, Random>?): Weather {
+    fun rainChance(month: MonthClimate, date: LocalDate) = (month.rainDays / date.lengthOfMonth()).coerceIn(0.0, 0.95)
+    fun round1(x: Double) = Math.round(x * 10) / 10.0
+
+    // Use yesterday's base draw, without recursively applying its own carryover or reading the cache.
+    var previousOffset = 0.0
+    var previousRain = false
+    if (prior != null) {
+        val (month, previousRandom) = prior
+        previousOffset = (0.8 * gaussian(previousRandom)).coerceIn(-2.5, 2.5)
+        previousRain = previousRandom.nextDouble() < rainChance(month, d.minusDays(1)) * 0.85
+    }
+    val offset = (0.6 * previousOffset + 0.8 * gaussian(rnd)).coerceIn(-2.5, 2.5)
+    val swing = max(1.0, (m.highC - m.lowC) * 0.18)
+    val p = rainChance(m, d)
+    val rain = rnd.nextDouble() < if (previousRain) min(0.95, p * 1.5 + 0.1) else p * 0.85
+    val cond = if (rain) listOf("light rain", "showers", "rain on and off", "heavy rain")[
+        (rnd.nextDouble() * if (m.rainDays > 15) 4 else 3).toInt().coerceAtMost(3)]
+    else m.conditions.ifEmpty { listOf("clear") }.let { it[rnd.nextInt(it.size)] }
+    val low = round1(m.lowC + offset * swing)
+    val high = max(low, round1(m.highC + offset * swing - if (rain) 1.5 else 0.0))
+    return Weather(d.toString(), place, low, high, rain, cond, offset)
+}
+
+private fun gaussian(rnd: Random): Double {
+    val u = max(rnd.nextDouble(), 1e-9)
+    return sqrt(-2 * ln(u)) * kotlin.math.cos(2 * Math.PI * rnd.nextDouble())
 }

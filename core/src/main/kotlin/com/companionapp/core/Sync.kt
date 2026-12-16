@@ -142,36 +142,55 @@ class BehaviourSync(
     /** Checks for a newer release, checks it loads, and switches to it. Returns what happened, in a line. */
     suspend fun check(): String {
         val src = source() ?: return note(noSourceLine())
-        val tags = try { src.tags() } catch (e: Exception) { return note("Couldn't check: ${e.message}") }
+        val tags = try { src.tags() } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            return note("Couldn't check: ${e.message}")
+        }
         // Withdrawn releases are never taken, and one in use is dropped at once.
-        val withdrawn = runCatching { src.revoked() }.getOrDefault(emptySet())
-        var rolled: String? = null
-        if (withdrawn.isNotEmpty()) {
+        val withdrawn = runCatching { src.revoked() }.onFailure { it.rethrowIfCancellation() }.getOrDefault(emptySet())
+        val rolled = if (withdrawn.isEmpty()) null else store.transaction {
             val before = state()
-            save(before.copy(bad = (before.bad + withdrawn).distinct(),
-                previous = before.previous?.takeIf { it !in withdrawn }))
-            if (before.active in withdrawn) rolled = rollBack("its publisher withdrew it")
+            val updated = before.copy(bad = (before.bad + withdrawn).distinct(),
+                previous = before.previous?.takeIf { it !in withdrawn })
+            if (before.active in withdrawn) {
+                rollBack(updated, "its publisher withdrew it")
+            } else {
+                save(updated)
+                null
+            }
         }
         val s = state()
         val current = maxOf(bundledVersion(), s.active?.let { versionOf(it) } ?: 0)
         val newest = tags.filter { TAG.matches(it) && it !in s.bad }.maxByOrNull { versionOf(it) }
             ?: return note(rolled ?: "No releases yet.")
         if (versionOf(newest) <= current) return note(rolled ?: "Up to date ($current).")
-        val needs = runCatching { src.minAppBuild(newest) }.getOrNull()
+        val needs = runCatching { src.minAppBuild(newest) }.onFailure { it.rethrowIfCancellation() }.getOrNull()
         if (needs != null && needs > appBuild) return note("$newest needs app build $needs or later; this is $appBuild.")
-        val f = try { src.files(newest) } catch (e: Exception) { return note("Couldn't download $newest: ${e.message}") }
+        val f = try { src.files(newest) } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            return note("Couldn't download $newest: ${e.message}")
+        }
         val minApp = f["MIN_APP_BUILD"]?.trim()?.toIntOrNull()
         if (minApp != null && minApp > appBuild) return note("$newest needs app build $minApp or later; this is $appBuild.")
         val problem = validate(f, newest)
-        if (problem != null) {
-            save(state().copy(bad = (s.bad + newest).distinct()))
-            return note("Skipped $newest: $problem")
+        return store.transaction {
+            // Downloads can overlap a switch, a rollback, or a withdrawal.
+            val latest = state()
+            val activeVersion = maxOf(bundledVersion(), latest.active?.let { versionOf(it) } ?: 0)
+            when {
+                newest in latest.bad -> saveNote(latest, "Skipped $newest: no longer eligible.")
+                versionOf(newest) <= activeVersion -> saveNote(latest, "Up to date ($activeVersion).")
+                problem != null -> saveNote(latest.copy(bad = (latest.bad + newest).distinct()), "Skipped $newest: $problem")
+                else -> {
+                    store.putRecord(K_RELEASE, newest, lenientJson.encodeToString(FILES, f))
+                    // Keep only the two releases that can be in use.
+                    store.records(K_RELEASE).map { it.first }.filter { it != newest && it != latest.active }
+                        .forEach { store.putRecord(K_RELEASE, it, null) }
+                    saveNote(latest.copy(previous = latest.active, active = newest, switchedAt = clock.now(), failuresSinceSwitch = 0),
+                        "Switched to $newest.")
+                }
+            }
         }
-        store.putRecord(K_RELEASE, newest, lenientJson.encodeToString(FILES, f))
-        save(state().copy(previous = s.active, active = newest, switchedAt = clock.now(), failuresSinceSwitch = 0))
-        // Keep only the two releases that can be in use.
-        store.records(K_RELEASE).map { it.first }.filter { it != newest && it != s.active }.forEach { store.putRecord(K_RELEASE, it, null) }
-        return note("Switched to $newest.")
     }
 
     /** Why a release can't be used, or null if it can. */
@@ -192,27 +211,35 @@ class BehaviourSync(
     }
 
     /** Call after each reply: replies that keep failing soon after a switch put the last good release back. */
-    fun noteOutcome(ok: Boolean): String? {
+    fun noteOutcome(ok: Boolean): String? = store.transaction {
         val s = state()
-        val at = s.switchedAt ?: return null
-        if (s.active == null || clock.now() - at > watchHours * 3_600_000L) return null
-        if (ok) { if (s.failuresSinceSwitch > 0) save(s.copy(failuresSinceSwitch = 0)); return null }
+        val at = s.switchedAt ?: return@transaction null
+        if (s.active == null || clock.now() - at > watchHours * 3_600_000L) return@transaction null
+        if (ok) {
+            if (s.failuresSinceSwitch > 0) save(s.copy(failuresSinceSwitch = 0))
+            return@transaction null
+        }
         val n = s.failuresSinceSwitch + 1
-        if (n < failuresToRollBack) { save(s.copy(failuresSinceSwitch = n)); return null }
-        return rollBack("replies failed $n times in a row after switching")
+        if (n < failuresToRollBack) {
+            save(s.copy(failuresSinceSwitch = n))
+            return@transaction null
+        }
+        rollBack(s, "replies failed $n times in a row after switching")
     }
 
     /** Goes back to the release before (or the app's own copy) and never takes the current one again. */
-    fun rollBack(reason: String = "you asked"): String {
-        val s = state()
-        val bad = s.active ?: return note("Nothing to roll back; this is the app's own copy.")
-        save(s.copy(active = s.previous?.takeIf { it !in s.bad && files(it) != null }, previous = null, switchedAt = null,
-            bad = (s.bad + bad).distinct(), failuresSinceSwitch = 0))
-        return note("Rolled back from $bad: $reason.")
+    fun rollBack(reason: String = "you asked"): String = store.transaction { rollBack(state(), reason) }
+
+    private fun rollBack(s: SyncState, reason: String): String {
+        val bad = s.active ?: return saveNote(s, "Nothing to roll back; this is the app's own copy.")
+        return saveNote(s.copy(active = s.previous?.takeIf { it !in s.bad && files(it) != null }, previous = null, switchedAt = null,
+            bad = (s.bad + bad).distinct(), failuresSinceSwitch = 0), "Rolled back from $bad: $reason.")
     }
 
-    private fun note(line: String): String {
-        save(state().copy(lastCheck = clock.now(), lastResult = line))
+    private fun note(line: String): String = store.transaction { saveNote(state(), line) }
+
+    private fun saveNote(s: SyncState, line: String): String {
+        save(s.copy(lastCheck = clock.now(), lastResult = line))
         return line
     }
 
