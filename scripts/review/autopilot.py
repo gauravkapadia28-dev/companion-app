@@ -51,8 +51,12 @@ def diff():
 
 
 def ask(role, system, user, max_tokens=12000, effort="medium"):
-    for e in (effort, "low", False):
-        r = orcall.call(role, system, user, max_tokens=max_tokens, temperature=0.2, reasoning=e)
+    for i, e in enumerate((effort, "low", False)):
+        try:  # a retry gets more room: an empty answer usually means reasoning used up max_tokens
+            r = orcall.call(role, system, user, max_tokens=max_tokens * (1 + i), temperature=0.2, reasoning=e)
+        except RuntimeError as ex:
+            if e is False: break  # some endpoints refuse reasoning off
+            raise
         print(f"  [{role}] ${r['cost']:.4f} total=${r['total']:.3f}")
         if r["text"].strip():
             return r["text"]

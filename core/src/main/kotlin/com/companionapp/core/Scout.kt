@@ -42,11 +42,40 @@ data class ScoutConfig(
     val findsInPrompt: Int = 4,
     val freshDays: Int = 10,
     val festivalChecksMax: Int = 12,
-    /** Words never treated as personal, even when they show up capitalised in what it knows about you. */
+    /** Common words ignored when inferring identifiers from private memory text. */
     val commonWords: List<String> = emptyList(),
 )
 
 data class ScoutReport(val searched: Int, val fetched: Int, val kept: Int, val blocked: List<String>, val note: String)
+
+private val scoutWord = Regex("""[\p{L}\p{M}\p{N}]+""")
+private fun scoutWords(text: String) = scoutWord.findAll(text.lowercase()).map { it.value }
+
+internal fun scoutPersonalTerms(
+    userName: String,
+    city: String,
+    neverSearch: String,
+    companion: String,
+    memories: Iterable<Memory>,
+    commonWords: Iterable<String>,
+): Set<String> {
+    val common = commonWords.flatMap { scoutWords(it).toList() }.toSet()
+    val terms = mutableSetOf<String>()
+    terms.addAll(scoutWords(userName))
+    terms.addAll(scoutWords(city))
+    terms.addAll(scoutWords(neverSearch))
+    for (m in memories) {
+        if (m.about.equals(companion, true)) continue
+        // In private free text we can't tell a lowercase name from a topic. Don't use the
+        // persona's work or interests as an allowlist for words found in these memories.
+        terms.addAll(scoutWords(m.text).filterNot { it in common })
+        if (m.kind == Memory.KIND_PERSON) terms.addAll(scoutWords(m.about))
+    }
+    return terms
+}
+
+internal fun scoutBlockedTerm(query: String, terms: Set<String>): String? =
+    scoutWords(query).firstOrNull { word -> word in terms }
 
 /**
  * The interest scout. Queries come only from its own interests and life, never from your chat or
@@ -74,28 +103,19 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
     fun personalTerms(): Set<String> {
         val card = engine.character()
         val s = engine.settings()
-        val own = Words.tokens(listOf(card.interests, card.work, card.personality, card.values).joinToString(" ")).toSet()
-        val common = (cfg().commonWords + COMMON).flatMap { listOf(it.lowercase()) + Words.tokens(it) }.toSet()
-        val terms = mutableSetOf<String>()
-        terms += Words.tokens(card.userName)
-        if (!s.allowCityInSearch) terms += Words.tokens(card.city)
-        s.neverSearch.lines().forEach { terms += Words.tokens(it) }
-        // Capitalised words in what it knows about you and your people: names, places, employers.
-        val proper = Regex("""\b\p{Lu}[\p{L}'’-]{2,}""")
-        val companion = engine.name(card).lowercase()
-        store.memories().filter { !it.about.equals(companion, true) }.forEach { m ->
-            proper.findAll(m.text).forEach { w ->
-                Words.tokens(w.value).forEach { t -> if (t !in common && t !in own && t.length > 2) terms += t }
-            }
-            if (m.kind == Memory.KIND_PERSON) Words.tokens(m.about).forEach { if (it !in common && it !in own) terms += it }
-        }
-        return terms
+        return scoutPersonalTerms(
+            userName = card.userName,
+            city = if (s.allowCityInSearch) "" else card.city,
+            neverSearch = s.neverSearch,
+            companion = engine.name(card),
+            memories = store.memories(),
+            commonWords = cfg().commonWords + COMMON,
+        )
     }
 
     /** Null if the query may go; otherwise the word that stopped it. */
     fun blockedBy(query: String, terms: Set<String> = personalTerms()): String? {
-        val q = Words.tokens(query)
-        q.firstOrNull { it in terms }?.let { return it }
+        scoutBlockedTerm(query, terms)?.let { return it }
         val lower = query.lowercase()
         engine.settings().neverSearch.lines().map { it.trim().lowercase() }.filter { it.length > 2 }
             .firstOrNull { it in lower }?.let { return it }

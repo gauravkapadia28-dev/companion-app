@@ -4,8 +4,16 @@ package com.companionapp.core
 interface Store {
     fun addMessage(m: Message): Long
     fun updateMessage(m: Message)
-    /** The last [limit] messages by delivery time, oldest first, including ones not yet delivered. */
+    /** Direct lookup, including soft-deleted rows. */
+    fun message(id: Long): Message?
+    /** Batch lookup with the same visibility as [message]. */
+    fun messagesByIds(ids: Collection<Long>): List<Message> = ids.distinct().mapNotNull(::message)
+    /** Returns the previous row if a change was made. */
+    fun editMessage(id: Long, newText: String, at: Long): Message?
+    fun deleteMessage(id: Long, at: Long): Message?
+    /** The last [limit] non-deleted messages by delivery time, oldest first, including ones not yet delivered. */
     fun recentMessages(limit: Int): List<Message>
+    /** Messages with IDs greater than [id], ordered by delivery time rather than by ID. */
     fun messagesAfter(id: Long): List<Message>
     /** Deletes companion bubbles not yet delivered at [now]; returns how many. */
     fun deleteUndelivered(now: Long): Int
@@ -19,6 +27,16 @@ interface Store {
     fun get(key: String): String?
     fun put(key: String, value: String?)
 
+    /** Allocates the current counter value (starting at 1) and advances it atomically. */
+    fun nextId(counterKey: String): Long
+
+    /**
+     * Runs synchronous store work atomically on the calling thread. Nested calls join the outer
+     * transaction; an exception escaping a nested block prevents the outer commit even if caught.
+     * Store wrappers must forward this call to the backing store that performs their writes.
+     */
+    fun <T> transaction(block: () -> T): T
+
     /** Visible messages whose time (sent, or delivered for the companion) falls in [start, end). */
     fun messagesBetween(start: Long, end: Long): List<Message>
 
@@ -26,11 +44,13 @@ interface Store {
     fun updateMemory(m: Memory)
     fun memory(id: Long): Memory?
     fun memories(): List<Memory>
+    fun memoriesIncludingPending(): List<Memory>
     fun deleteMemories(ids: Collection<Long>)
 
     fun addSummary(s: Summary): Long
     fun updateSummary(s: Summary)
     fun summaries(): List<Summary>
+    fun deleteSummaries(ids: Collection<Long>)
 
     fun addTombstone(t: Tombstone): Long
     fun tombstones(): List<Tombstone>
@@ -52,10 +72,58 @@ class InMemoryStore : Store {
     private val messages = mutableListOf<Message>()
     private val costs = mutableListOf<CostEntry>()
     private val kv = mutableMapOf<String, String>()
-    private var nextId = 1L
+    private var nextMessageId = 1L
+    private var inTransaction = false
+    private var transactionFailed = false
+
+    @Synchronized override fun <T> transaction(block: () -> T): T {
+        if (inTransaction) {
+            return try {
+                block()
+            } catch (failure: Throwable) {
+                transactionFailed = true
+                throw failure
+            }
+        }
+
+        val savedMessages = messages.toList()
+        val savedCosts = costs.toList()
+        val savedKv = kv.toMap()
+        val savedMemories = mems.toList()
+        val savedSummaries = sums.toList()
+        val savedTombstones = tombs.toList()
+        val savedLife = life.mapValues { java.util.TreeMap(it.value) }
+        val savedMessageId = nextMessageId
+        val savedMemId = nextMemId
+        val savedSumId = nextSumId
+        val savedTombId = nextTombId
+
+        inTransaction = true
+        try {
+            val result = block()
+            check(!transactionFailed) { "A nested store transaction failed" }
+            return result
+        } catch (failure: Throwable) {
+            messages.clear(); messages.addAll(savedMessages)
+            costs.clear(); costs.addAll(savedCosts)
+            kv.clear(); kv.putAll(savedKv)
+            mems.clear(); mems.addAll(savedMemories)
+            sums.clear(); sums.addAll(savedSummaries)
+            tombs.clear(); tombs.addAll(savedTombstones)
+            life.clear(); life.putAll(savedLife)
+            nextMessageId = savedMessageId
+            nextMemId = savedMemId
+            nextSumId = savedSumId
+            nextTombId = savedTombId
+            throw failure
+        } finally {
+            inTransaction = false
+            transactionFailed = false
+        }
+    }
 
     @Synchronized override fun addMessage(m: Message): Long {
-        val id = nextId++
+        val id = nextMessageId++
         messages += m.copy(id = id)
         return id
     }
@@ -65,11 +133,30 @@ class InMemoryStore : Store {
         if (i >= 0) messages[i] = m
     }
 
+    @Synchronized override fun message(id: Long): Message? = messages.firstOrNull { it.id == id }
+
+    @Synchronized override fun messagesByIds(ids: Collection<Long>): List<Message> {
+        val wanted = ids.toSet()
+        return messages.filter { it.id in wanted }
+    }
+
+    @Synchronized override fun editMessage(id: Long, newText: String, at: Long): Message? {
+        val before = message(id)?.takeIf { it.canEditOrDelete && newText.isNotBlank() && it.text != newText } ?: return null
+        updateMessage(before.copy(text = newText, editedAt = at, originalText = before.originalText ?: before.text))
+        return before
+    }
+
+    @Synchronized override fun deleteMessage(id: Long, at: Long): Message? {
+        val before = message(id)?.takeIf { it.canEditOrDelete } ?: return null
+        updateMessage(before.copy(deletedAt = at))
+        return before
+    }
+
     @Synchronized override fun recentMessages(limit: Int): List<Message> =
-        messages.sortedWith(compareBy({ it.deliverAt }, { it.id })).takeLast(limit)
+        messages.filter { it.deletedAt == null }.sortedWith(compareBy({ it.deliverAt }, { it.id })).takeLast(limit)
 
     @Synchronized override fun messagesAfter(id: Long): List<Message> =
-        messages.filter { it.id > id }.sortedWith(compareBy({ it.deliverAt }, { it.id }))
+        messages.filter { it.id > id && it.deletedAt == null }.sortedWith(compareBy({ it.deliverAt }, { it.id }))
 
     @Synchronized override fun deleteUndelivered(now: Long): Int {
         val before = messages.size
@@ -97,8 +184,18 @@ class InMemoryStore : Store {
         if (value == null) kv.remove(key) else kv[key] = value
     }
 
+    @Synchronized override fun nextId(counterKey: String): Long {
+        val id = kv[counterKey]?.toLongOrNull() ?: 1L
+        check(id < Long.MAX_VALUE) { "ID counter exhausted: $counterKey" }
+        kv[counterKey] = (id + 1).toString()
+        return id
+    }
+
     @Synchronized override fun messagesBetween(start: Long, end: Long): List<Message> =
-        messages.filter { val t = if (it.role == Role.COMPANION) it.deliverAt else it.createdAt; t >= start && t < end }
+        messages.filter {
+            val t = if (it.role == Role.COMPANION) it.deliverAt else it.createdAt
+            it.deletedAt == null && t >= start && t < end
+        }
             .sortedWith(compareBy({ it.deliverAt }, { it.id }))
 
     private val mems = mutableListOf<Memory>()
@@ -110,13 +207,17 @@ class InMemoryStore : Store {
 
     @Synchronized override fun addMemory(m: Memory): Long { val id = nextMemId++; mems += m.copy(id = id); return id }
     @Synchronized override fun updateMemory(m: Memory) { val i = mems.indexOfFirst { it.id == m.id }; if (i >= 0) mems[i] = m }
-    @Synchronized override fun memory(id: Long) = mems.firstOrNull { it.id == id }
-    @Synchronized override fun memories() = mems.toList()
+    @Synchronized override fun memory(id: Long) =
+        mems.firstOrNull { it.id == id && get(CaptureRevisions.PENDING_MEMORY_PREFIX + id) == null }
+    @Synchronized override fun memories() =
+        mems.filter { get(CaptureRevisions.PENDING_MEMORY_PREFIX + it.id) == null }
+    @Synchronized override fun memoriesIncludingPending() = mems.toList()
     @Synchronized override fun deleteMemories(ids: Collection<Long>) { mems.removeAll { it.id in ids } }
 
     @Synchronized override fun addSummary(s: Summary): Long { val id = nextSumId++; sums += s.copy(id = id); return id }
     @Synchronized override fun updateSummary(s: Summary) { val i = sums.indexOfFirst { it.id == s.id }; if (i >= 0) sums[i] = s }
     @Synchronized override fun summaries() = sums.toList()
+    @Synchronized override fun deleteSummaries(ids: Collection<Long>) { sums.removeAll { it.id in ids } }
 
     @Synchronized override fun addTombstone(t: Tombstone): Long { val id = nextTombId++; tombs += t.copy(id = id); return id }
     @Synchronized override fun tombstones() = tombs.toList()

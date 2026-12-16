@@ -92,12 +92,12 @@ class ShapingSeedTest {
         assertTrue(e.shaping.all().isEmpty())
     }
 
-    @Test fun clientFailureReturnsEmptyAndMarksTheAttempt() = runTest {
+    @Test fun clientFailureReturnsEmptyWithoutMarkingTheAttempt() = runTest {
         val client = FakeClient { _, _ -> throw IllegalStateException("offline") }
         val e = engine(client)
 
         assertTrue(e.shapingAssist.seedFromBiography().isEmpty())
         assertTrue(client.calls.isNotEmpty())
-        assertTrue(e.shapingAssist.seeded())
+        assertFalse(e.shapingAssist.seeded())
     }
 }

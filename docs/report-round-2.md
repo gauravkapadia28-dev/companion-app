@@ -37,10 +37,12 @@ Gaurav approved all five orchestrator suggestions, option B from the item 1 repo
 | #19 | "Find events in their story": drafts shaping events from the biography, each kept by hand. | v19 |
 | #20 | Item 1 decision method (option B): a rule table (`stance.json`, 10 stances, 32 rules) picks how to answer, with a seeded pick and a repeat penalty. The writer gets one "How to answer this time" line. | v20 |
 | #21 | Item 6 Studio redesign: one review screen for every kind of change (before and after, Accept, Edit or Skip per field); a guard that restores sentences the AI wasn't asked to touch; at most 3 fields per AI proposal. | v21 |
+| #22 | Feelings: short-lived emotions, a slower mood and needs, editable in the studio. | v22 |
 
 Caught by the orchestrator:
 - In #19, the build had added home, family and friends to the card text that feeds every reply prompt. That was reverted, and they go only to the seeding request.
 - In #21, the new Suggest note was reworded so it is true where the button is used: the backstory-event editor saves without review.
+- The intimacy bridge's `snapshotJson()` now returns nothing while the `intimacyModule` setting is off, and its test compiles again, with a new test for the off state.
 
 ## Waiting on you
 

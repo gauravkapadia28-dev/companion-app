@@ -49,11 +49,7 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
 
     fun delete(id: String) = store.putRecord(KIND, id, null)
 
-    fun newId(): String {
-        val n = (store.get("shaping.next_id")?.toLongOrNull() ?: 1L)
-        store.put("shaping.next_id", (n + 1).toString())
-        return "se$n"
-    }
+    fun newId(): String = "se${store.nextId("shaping.next_id")}"
 
     /** What shaped it, as it shows now: one line per event, no story and no title. */
     fun effectLines(): List<String> =
@@ -199,20 +195,18 @@ class ShapingAssist(private val engine: CompanionEngine) {
                 .filter { it.second.isNotBlank() }.joinToString("") { "\n${it.first}: ${it.second.trim()}" }
             val user = "THE CARD\n" + engine.cardTextFor(card) + context + "\n\nEVENTS ALREADY RECORDED\n" +
                 titles.joinToString("\n").ifBlank { "(none)" } + "\n\nFIND THE FORMATIVE EVENTS IN THE BIOGRAPHY ABOVE."
-            val reply = try {
-                engine.router.call("shaping_seed", listOf(ChatMessage("system", system), ChatMessage("user", user)))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
+            val reply = engine.router.call("shaping_seed", listOf(ChatMessage("system", system), ChatMessage("user", user)))
+            val o = extractJsonObject(reply.text) ?: return emptyList()
+            val drafts = o["events"] as? JsonArray ?: return emptyList()
+            val validated = drafts.mapNotNull { draft ->
+                (draft as? JsonObject)?.let(::parseEvent)
+                    ?.takeIf { it.title.isNotBlank() && it.whatHappened.isNotBlank() }
             }
+            // A valid empty list means there was nothing to seed; an all-invalid list is retryable.
+            if (drafts.isNotEmpty() && validated.isEmpty()) return emptyList()
+            val events = validated.filter { it.title.lowercase() !in existingTitles }.take(5)
             engine.store.put(KEY_SEEDED, "1")
-            val events = reply?.let { extractJsonObject(it.text)?.get("events") as? JsonArray } ?: return emptyList()
-            events.asSequence()
-                .mapNotNull { (it as? JsonObject)?.let(::parseEvent) }
-                .filter { it.title.isNotBlank() && it.whatHappened.isNotBlank() && it.title.lowercase() !in existingTitles }
-                .take(5)
-                .toList()
+            events
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

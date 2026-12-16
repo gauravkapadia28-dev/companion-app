@@ -10,6 +10,7 @@ import java.time.Month
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import java.util.UUID
 import kotlin.random.Random
 
 @Serializable
@@ -18,6 +19,7 @@ data class FollowUp(
     val kind: String, // before | after | check
     val done: Boolean = false,
     val how: String = "", // in_reply | opening | ""
+    val id: String = "", // Older records acquire an ID when read.
 )
 
 @Serializable
@@ -39,7 +41,15 @@ data class OpenLoop(
     val closedAt: Long? = null,
     val storyId: String = "", // blank for loops from chat
     val storyNote: String = "", // latest storyline step
+    val needsReread: Boolean = false,
 )
+
+internal fun OpenLoop.withLegacyFollowUpIds(): OpenLoop {
+    if (followUps.none { it.id.isBlank() }) return this
+    return copy(followUps = followUps.mapIndexed { index, f ->
+        if (f.id.isNotBlank()) f else f.copy(id = "legacy:$id:${f.kind}:${f.at}:$index")
+    })
+}
 
 @Serializable
 data class LoopsConfig(
@@ -90,16 +100,19 @@ object DueParser {
     private val H24 = Regex("""\b(\d{1,2}):(\d{2})\b""")
     private val AT_HOUR = Regex("""\bat\s+(\d{1,2})\b""")
 
-    fun parse(text: String, now: Long, clock: Clock): Pair<Long?, String> {
+    fun parse(text: String, now: Long, clock: Clock): Pair<Long?, String> =
+        parse(text, clock.zoned(now).toLocalDate()) { date, time -> clock.at(date, time) }
+
+    internal fun parse(text: String, today: LocalDate, at: (LocalDate, LocalTime) -> Long): Pair<Long?, String> {
         val t = text.trim().lowercase()
         if (t.isEmpty()) return null to "vague"
-        val today = LocalDate.from(clock.zoned(now))
-        val time = parseTime(t)
+        val parsedTime = parseTime(t)
+        val time = parsedTime ?: DEFAULT_TIME
 
         // ISO date
         ISO.find(t)?.let { m ->
             val d = runCatching { LocalDate.of(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt()) }.getOrNull()
-            if (d != null) return clock.at(d, time) to "fixed"
+            if (d != null) return at(d, time) to "fixed"
         }
 
         // "20 dec" / "20th december"
@@ -108,7 +121,7 @@ object DueParser {
             val day = m.groupValues[1].toIntOrNull()
             if (month != null && day != null) {
                 val d = dateThisOrNextYear(today, month, day)
-                if (d != null) return clock.at(d, time) to "fixed"
+                if (d != null) return at(d, time) to "fixed"
             }
         }
 
@@ -118,47 +131,51 @@ object DueParser {
             val day = m.groupValues[2].toIntOrNull()
             if (month != null && day != null) {
                 val d = dateThisOrNextYear(today, month, day)
-                if (d != null) return clock.at(d, time) to "fixed"
+                if (d != null) return at(d, time) to "fixed"
             }
         }
 
         // relative days
-        if (t.contains("day after tomorrow")) return clock.at(today.plusDays(2), time) to "fixed"
-        if (t.contains("tomorrow")) return clock.at(today.plusDays(1), time) to "fixed"
-        if (t.contains("tonight")) return clock.at(today, if (time == DEFAULT_TIME) LocalTime.of(20, 0) else time) to "fixed"
-        if (t.contains("today")) return clock.at(today, time) to "fixed"
+        if (t.contains("day after tomorrow")) return at(today.plusDays(2), time) to "fixed"
+        if (t.contains("tomorrow")) return at(today.plusDays(1), time) to "fixed"
+        if (t.contains("tonight")) return at(today, parsedTime ?: LocalTime.of(20, 0)) to "fixed"
+        if (t.contains("today")) return at(today, time) to "fixed"
 
         // weekdays
-        val weekday = findWeekday(t)
-        if (weekday != null) {
-            val next = t.contains("next ")
-            val base = today.with(TemporalAdjusters.next(weekday))
-            val d = if (next) base.plusDays(7) else base
-            return clock.at(d, time) to "fixed"
+        findWeekday(t)?.let { (weekday, modifier) ->
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val thisWeekday = monday.plusDays(weekday.value - 1L)
+            val d = when (modifier) {
+                "this" -> thisWeekday
+                "next" -> thisWeekday.plusWeeks(1)
+                else -> today.with(TemporalAdjusters.next(weekday))
+            }
+            return at(d, time) to "fixed"
         }
 
         // fuzzy
         if (t.contains("this weekend")) {
-            val sat = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
-            return clock.at(sat, if (time == DEFAULT_TIME) LocalTime.of(12, 0) else time) to "fixed"
+            val day = if (today.dayOfWeek == DayOfWeek.SUNDAY) today
+                else today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            return at(day, time) to "fixed"
         }
         if (t.contains("next week")) {
-            return clock.at(today.plusDays(7), if (time == DEFAULT_TIME) LocalTime.of(12, 0) else time) to "likely"
+            return at(today.plusDays(7), time) to "likely"
         }
         if (t.contains("end of the month") || t.contains("end of month")) {
             val last = today.with(TemporalAdjusters.lastDayOfMonth())
-            return clock.at(last, if (time == DEFAULT_TIME) LocalTime.of(18, 0) else time) to "likely"
+            return at(last, parsedTime ?: LocalTime.of(18, 0)) to "likely"
         }
         IN_N.find(t)?.let { m ->
             val n = m.groupValues[1].toIntOrNull() ?: return@let
-            return clock.at(today.plusDays(n.toLong()), if (time == DEFAULT_TIME) LocalTime.of(12, 0) else time) to "likely"
+            return at(today.plusDays(n.toLong()), time) to "likely"
         }
         if (Regex("""\bin\s+a\s+week\b""").containsMatchIn(t)) {
-            return clock.at(today.plusDays(7), if (time == DEFAULT_TIME) LocalTime.of(12, 0) else time) to "likely"
+            return at(today.plusDays(7), time) to "likely"
         }
 
         // only a time given: today
-        if (time != DEFAULT_TIME) return clock.at(today, time) to "likely"
+        if (parsedTime != null) return at(today, parsedTime) to "likely"
 
         return null to "vague"
     }
@@ -172,14 +189,15 @@ object DueParser {
         } else thisYear
     }
 
-    private fun findWeekday(t: String): DayOfWeek? {
+    private fun findWeekday(t: String): Pair<DayOfWeek, String>? {
         for ((name, dow) in WEEKDAYS) {
-            if (Regex("""\b$name\b""").containsMatchIn(t)) return dow
+            val match = Regex("""\b(?:(this|next)\s+)?$name\b""").find(t) ?: continue
+            return dow to match.groupValues[1]
         }
         return null
     }
 
-    private fun parseTime(t: String): LocalTime {
+    private fun parseTime(t: String): LocalTime? {
         CLOCK.find(t)?.let { m ->
             val h = m.groupValues[1].toIntOrNull() ?: return@let
             val min = m.groupValues[2].toIntOrNull() ?: 0
@@ -206,7 +224,25 @@ object DueParser {
         if (t.contains("evening")) return LocalTime.of(19, 0)
         if (t.contains("tonight")) return LocalTime.of(20, 0)
         if (t.contains("night")) return LocalTime.of(21, 0)
-        return DEFAULT_TIME
+        return null
+    }
+}
+
+/** Remembers that a story already had a loop, but only while the story still exists. */
+internal class StoryLoopIds(private val store: Store, existing: Set<String>) {
+    private val previous = store.get(Loops.KEY_STORIES)?.let {
+        runCatching { lenientJson.decodeFromString(STORY_IDS, it) }.getOrNull()
+    }.orEmpty().toSet()
+    val remembered = previous.intersect(existing).toMutableSet()
+
+    fun save() {
+        if (remembered != previous) {
+            store.put(Loops.KEY_STORIES, lenientJson.encodeToString(STORY_IDS, remembered.toList()))
+        }
+    }
+
+    private companion object {
+        val STORY_IDS = ListSerializer(String.serializer())
     }
 }
 
@@ -217,19 +253,21 @@ class Loops(
     private val rnd: Random,
 ) {
     private fun decode(json: String): OpenLoop? =
-        runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull()
+        runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull()?.withLegacyFollowUpIds()
 
     fun all(): List<OpenLoop> =
         store.records(KIND).mapNotNull { decode(it.second) }.sortedBy { it.createdAt }
 
     fun open(owner: String? = null): List<OpenLoop> =
-        all().filter { it.state == "open" && (owner == null || it.owner == owner) }
+        all().filter { it.state == "open" && !it.needsReread && (owner == null || it.owner == owner) }
             .sortedWith(compareBy<OpenLoop> { it.dueAt == null }.thenBy { it.dueAt ?: Long.MAX_VALUE }.thenBy { it.createdAt })
 
     fun get(id: String): OpenLoop? = store.record(KIND, id)?.let { decode(it) }
 
     @Synchronized
-    fun save(l: OpenLoop) = store.putRecord(KIND, l.id, lenientJson.encodeToString(OpenLoop.serializer(), l))
+    fun save(l: OpenLoop) = store.putRecord(
+        KIND, l.id, lenientJson.encodeToString(OpenLoop.serializer(), l.withLegacyFollowUpIds()),
+    )
 
     @Synchronized
     fun delete(id: String) = store.putRecord(KIND, id, null)
@@ -278,20 +316,18 @@ class Loops(
         if (!c.enabled || !c.fromStories) return
 
         val byId = stories.associateBy { it.id }
-        val remembered = store.get(KEY_STORIES)?.let {
-            runCatching { lenientJson.decodeFromString(STORY_IDS, it) }.getOrNull()
-        }.orEmpty().toMutableSet()
-        val previousSize = remembered.size
+        val storyIds = StoryLoopIds(store, byId.keys)
+        val remembered = storyIds.remembered
 
         // Free slots from finished or removed stories before applying the cap to new ones.
         for (loop in all()) {
             if (loop.storyId.isBlank()) continue
-            remembered += loop.storyId
             val story = byId[loop.storyId]
             if (story == null) {
                 delete(loop.id)
                 continue
             }
+            remembered += loop.storyId
             val note = story.latestNote()
             var updated = loop.copy(storyNote = note)
             if (loop.state == "open" || loop.state == "muted") {
@@ -329,9 +365,7 @@ class Loops(
             ), now)
             remembered += story.id
         }
-        if (remembered.size != previousSize) {
-            store.put(KEY_STORIES, lenientJson.encodeToString(STORY_IDS, remembered.toList()))
-        }
+        storyIds.save()
     }
 
     private fun Storyline.nextDate(): LocalDate? =
@@ -360,28 +394,32 @@ class Loops(
         val c = cfg()
         val due = l.dueAt
         val out = mutableListOf<FollowUp>()
+        // A new schedule replaces the old follow-ups, even when a slot has the same time.
+        fun followUp(at: Long, kind: String) = FollowUp(
+            at, kind, id = UUID.nameUUIDFromBytes("${l.id}:${out.size}:$kind:$at".toByteArray()).toString(),
+        )
 
         if (l.kind == "promise") {
-            out += FollowUp(at = due ?: (now + 2 * DAY_MS), kind = "after")
+            out += followUp(at = due ?: (now + 2 * DAY_MS), kind = "after")
             return out
         }
 
         if (l.kind == "decision" || l.kind == "waiting_on") {
             val n = c.maxChecks.coerceAtLeast(0)
             for (i in 1..n) {
-                out += FollowUp(at = now + (c.checkEveryDays * i * DAY_MS).toLong(), kind = "check")
+                out += followUp(at = now + (c.checkEveryDays * i * DAY_MS).toLong(), kind = "check")
             }
             return out
         }
 
         if (l.kind == "worry") {
-            out += FollowUp(at = now + (c.checkEveryDays * DAY_MS).toLong(), kind = "check")
+            out += followUp(at = now + (c.checkEveryDays * DAY_MS).toLong(), kind = "check")
             return out
         }
 
         if (due == null) {
             val d = range(c.vagueCheckDays, 5.0)
-            out += FollowUp(at = now + (d * DAY_MS).toLong(), kind = "check")
+            out += followUp(at = now + (d * DAY_MS).toLong(), kind = "check")
             return out
         }
 
@@ -391,18 +429,18 @@ class Loops(
                     if (l.importance >= 3 && due - now > 12 * HOUR_MS) {
                         val dueDate = LocalDate.from(clock.zoned(due))
                         val beforeAt = clock.at(dueDate, LocalTime.of(c.beforeHour, 0))
-                        if (beforeAt < due && beforeAt > now) out += FollowUp(at = beforeAt, kind = "before")
+                        if (beforeAt < due && beforeAt > now) out += followUp(at = beforeAt, kind = "before")
                     }
                     val h = range(c.afterHours, 1.0)
-                    out += FollowUp(at = due + (h * HOUR_MS).toLong(), kind = "after")
+                    out += followUp(at = due + (h * HOUR_MS).toLong(), kind = "after")
                 } else {
                     val d = range(c.vagueCheckDays, 5.0)
-                    out += FollowUp(at = now + (d * DAY_MS).toLong(), kind = "check")
+                    out += followUp(at = now + (d * DAY_MS).toLong(), kind = "check")
                 }
             }
             else -> {
                 val h = range(c.afterHours, 1.0)
-                out += FollowUp(at = due + (h * HOUR_MS).toLong(), kind = "after")
+                out += followUp(at = due + (h * HOUR_MS).toLong(), kind = "after")
             }
         }
         return out
@@ -413,7 +451,7 @@ class Loops(
         val topicWords = topics.flatMap { words(it) }.toSet()
         val candidates = mutableListOf<Triple<OpenLoop, Int, Boolean>>()
         for (l in all()) {
-            if (l.state != "open") continue
+            if (l.state != "open" || l.needsReread) continue
             for ((i, f) in l.followUps.withIndex()) {
                 if (f.done) continue
                 if (now >= f.at && now < f.at + window) {
@@ -433,6 +471,13 @@ class Loops(
 
     private fun words(s: String): List<String> =
         s.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }
+
+    @Synchronized
+    fun markDone(id: String, followUpId: String, how: String, now: Long) {
+        val loop = get(id) ?: return
+        val match = loop.followUps.withIndex().singleOrNull { it.value.id == followUpId } ?: return
+        if (!match.value.done) markDone(id, match.index, how, now, match.value)
+    }
 
     @Synchronized
     fun markDone(id: String, index: Int, how: String, now: Long, expected: FollowUp? = null) {
@@ -473,7 +518,7 @@ class Loops(
         val lapseMs = (c.lapseAfterDays * DAY_MS).toLong()
         val window = (c.windowHours * HOUR_MS).toLong()
         for (l in all()) {
-            if (l.state != "open" || l.storyId.isNotBlank()) continue
+            if (l.state != "open" || l.storyId.isNotBlank() || l.needsReread) continue
             val due = l.dueAt
             val shouldLapse = if (due != null) {
                 val pastDue = now > due + lapseMs
@@ -486,10 +531,43 @@ class Loops(
         }
     }
 
+    @Synchronized
+    internal fun messageChanged(id: Long, deleted: Boolean, now: Long) {
+        for (l in all().filter { id in it.sourceIds }) {
+            val active = l.state == "open" || l.state == "muted"
+            if (!active && !deleted) continue
+            save(l.copy(what = "", dueAt = null, dueText = "", certainty = "vague", outcome = "",
+                followUps = emptyList(), updatedAt = now, needsReread = active && !deleted,
+                state = if (active && deleted) "cancelled" else l.state,
+                closedAt = if (active && deleted) now else l.closedAt))
+        }
+    }
+
+    internal fun needingReread(): List<OpenLoop> = all().filter { it.needsReread }
+
+    @Synchronized
+    internal fun finishReread(expected: OpenLoop, revised: NewLoop?, now: Long) {
+        val l = get(expected.id)?.takeIf { it == expected && it.needsReread } ?: return
+        if (revised == null) {
+            save(l.copy(state = "cancelled", closedAt = now, updatedAt = now, needsReread = false))
+            return
+        }
+        val sourceAt = l.sourceIds.mapNotNull { store.message(it)?.createdAt }.maxOrNull() ?: now
+        val (dueAt, certainty) = DueParser.parse(revised.`when`, sourceAt, clock)
+        val updated = l.copy(what = revised.what, kind = revised.kind, importance = revised.importance,
+            dueText = revised.`when`, dueAt = dueAt, certainty = certainty, needsReread = false, updatedAt = now)
+        save(updated.copy(followUps = schedule(updated, now)))
+        enforceCap(updated.owner, now, keep = updated.id)
+    }
+
+    @Synchronized
     fun deleteForMessages(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
         val idSet = ids.toSet()
-        for (l in all()) {
-            if (l.sourceIds.isNotEmpty() && l.sourceIds.all { it in idSet }) delete(l.id)
+        store.transaction {
+            for (l in all()) {
+                if (l.sourceIds.isNotEmpty() && l.sourceIds.all { it in idSet }) delete(l.id)
+            }
         }
     }
 
@@ -520,16 +598,11 @@ class Loops(
         }
     }
 
-    private fun newId(): String {
-        val n = (store.get("loops.next_id")?.toLongOrNull() ?: 1L)
-        store.put("loops.next_id", (n + 1).toString())
-        return "loop$n"
-    }
+    private fun newId(): String = "loop${store.nextId("loops.next_id")}"
 
     companion object {
         const val KIND = "loop"
         internal const val KEY_STORIES = "loops.stories"
-        private val STORY_IDS = ListSerializer(String.serializer())
         private val STORY_DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
         private const val HOUR_MS = 3_600_000L
         private const val DAY_MS = 86_400_000L
