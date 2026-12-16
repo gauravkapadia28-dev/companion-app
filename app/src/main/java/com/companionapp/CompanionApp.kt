@@ -41,6 +41,11 @@ class CompanionApp : Application() {
     val clock = Clock()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** The private companion-2 module; built on first use so Keystore work stays off app start. */
+    val private: com.companionapp.privatechat.PrivateRuntime by lazy {
+        com.companionapp.privatechat.PrivateRuntime(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -70,7 +75,6 @@ class CompanionApp : Application() {
         previewer = LinkPreviewer(store, clock)
         engine.linkPreview = { url -> previewer.preview(url) }
         engine.imageBytes = { path -> Images.read(this, path) }
-        engine.deleteImageFile = { path -> Images.delete(this, path) }
         scheduler = ExchangeScheduler(this)
         memoryScheduler = MemoryScheduler(this)
         val nm = getSystemService(NotificationManager::class.java)

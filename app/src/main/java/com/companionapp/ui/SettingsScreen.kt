@@ -35,7 +35,7 @@ import java.util.Locale
 private val stamp = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 
 @Composable
-fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, onData: () -> Unit = {}, onTesting: () -> Unit = {}) {
+fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, onData: () -> Unit = {}, onTesting: () -> Unit = {}, onPrivate: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val scope = rememberCoroutineScope()
     var s by remember { mutableStateOf(app.settings()) }
@@ -115,6 +115,12 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             Row {
                 OutlinedButton(onClick = onData, modifier = Modifier.padding(end = 8.dp)) { Text("You and your data") }
                 OutlinedButton(onClick = onTesting) { Text("Testing") }
+            }
+            SwitchRow("Enable the private companion module (18+, its own key, its own chats, nothing leaks back here)", s.intimacyModule) {
+                s = s.copy(intimacyModule = it)
+            }
+            if (s.intimacyModule) {
+                OutlinedButton(onClick = onPrivate, modifier = Modifier.padding(end = 8.dp)) { Text("Open the private module") }
             }
             val warnings = remember(version) { app.router.privacyWarnings() }
             if (warnings.isNotEmpty()) Note("No provider that keeps nothing was left for ${warnings.joinToString(", ")} in the last week, " +
