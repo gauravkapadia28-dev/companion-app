@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.EditStyle
+import com.companionapp.core.ShareContract
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -35,7 +36,7 @@ import java.util.Locale
 private val stamp = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 
 @Composable
-fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, onData: () -> Unit = {}, onTesting: () -> Unit = {}, onPrivate: () -> Unit = {}) {
+fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, onData: () -> Unit = {}, onTesting: () -> Unit = {}, onShare: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val scope = rememberCoroutineScope()
     var s by remember { mutableStateOf(app.settings()) }
@@ -116,11 +117,13 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
                 OutlinedButton(onClick = onData, modifier = Modifier.padding(end = 8.dp)) { Text("You and your data") }
                 OutlinedButton(onClick = onTesting) { Text("Testing") }
             }
-            SwitchRow("Enable the private companion module (18+, its own key, its own chats, nothing leaks back here)", s.intimacyModule) {
-                s = s.copy(intimacyModule = it)
+            // Takes effect at once, without Save, so turning sharing off can't wait on the rest of the form.
+            SwitchRow("Share my companion with ${ShareContract.APP_NAME}", s.intimacyModule) { on ->
+                s = s.copy(intimacyModule = on)
+                app.saveSettings(app.settings().copy(intimacyModule = on))
             }
             if (s.intimacyModule) {
-                OutlinedButton(onClick = onPrivate, modifier = Modifier.padding(end = 8.dp)) { Text("Open the private module") }
+                OutlinedButton(onClick = onShare, modifier = Modifier.padding(end = 8.dp)) { Text("Send or update in ${ShareContract.APP_NAME}") }
             }
             val warnings = remember(version) { app.router.privacyWarnings() }
             if (warnings.isNotEmpty()) Note("No provider that keeps nothing was left for ${warnings.joinToString(", ")} in the last week, " +

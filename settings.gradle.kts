@@ -22,10 +22,6 @@ rootProject.name = "companion-app"
 
 include(":core")
 
-// The private companion-2 module is vendored as a pure-Kotlin project and built
-// with the app; it is never a dependency of :core, only of :app.
 if (withApp) {
     include(":app")
-    include(":module")
-    project(":module").projectDir = file("vendor/companion2/module")
 }

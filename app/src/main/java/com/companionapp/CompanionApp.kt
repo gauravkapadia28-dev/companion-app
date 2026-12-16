@@ -41,11 +41,6 @@ class CompanionApp : Application() {
     val clock = Clock()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** The private companion-2 module; built on first use so Keystore work stays off app start. */
-    val private: com.companionapp.privatechat.PrivateRuntime by lazy {
-        com.companionapp.privatechat.PrivateRuntime(this)
-    }
-
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -87,6 +82,8 @@ class CompanionApp : Application() {
         OutreachAlarm.schedule(this)
         // Look for a newer behaviour release each time the app starts.
         scope.launch { checkBehaviour() }
+        // The private module moved to Companion 2; clear what it left here. A no-op once done.
+        scope.launch(Dispatchers.IO) { com.companionapp.share.clearRetiredModuleData(this@CompanionApp, store) }
     }
 
     /** Public keys that behaviour releases from the update server must be signed with (the .pem files in assets/update-keys). */

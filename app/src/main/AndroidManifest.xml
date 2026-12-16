@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Lets the app see Companion 2 and check its signature before sharing the companion with it. -->
+    <queries>
+        <package android:name="com.companion2.app" />
+    </queries>
+
     <application
         android:name=".CompanionApp"
         android:allowBackup="false"
