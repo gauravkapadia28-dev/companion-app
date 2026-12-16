@@ -140,6 +140,18 @@ class LifeTest {
         assertEquals(dry[3], life.weather(jan.plusDays(3)), "stored once")
     }
 
+    @Test fun weatherDoesNotDependOnWhetherYesterdayIsCached() {
+        val (coldCache, _) = engine(FakeClient(lifeReplies()))
+        val (warmCache, _) = engine(FakeClient(lifeReplies()))
+        coldCache.life.records.saveClimate(puneClimate())
+        warmCache.life.records.saveClimate(puneClimate())
+        val day = LocalDate.of(2027, 7, 1)
+
+        assertNotNull(warmCache.life.weather(day.minusDays(1)))
+        val expected = assertNotNull(coldCache.life.weather(day))
+        assertEquals(expected, warmCache.life.weather(day))
+    }
+
     @Test fun moodFollowsSleepEventsAndPeople() {
         val (e, _) = engine(FakeClient(lifeReplies()))
         val life = e.life
@@ -268,17 +280,28 @@ class LifeTest {
         val compose = client.calls.last { it.second.first().content.contains("You are writing as") }.second.last().content
         assertTrue(compose.contains("Something still bothers you: they forgot our dinner plan"))
         assertNotNull(e.life.records.friction()!!.raisedAt)
-        // An apology repairs it, and the repair becomes shared history.
+        // The apology softens the hurt without clearing it or recording a resolved repair.
         read = readJson.replace("\"note\":\"\"", "\"repair\":true,\"note\":\"\"")
         clock.time += 3_600_000L
         clock.time = e.receiveUserMessage("i'm really sorry about dinner, that was crap of me")
         e.runDueExchange()
-        val softened = e.life.records.friction()
-        assertNotNull(softened)
+        val softened = assertNotNull(e.life.records.friction(), "softening leaves a mild friction in place")
         assertEquals(1, softened.level)
-        assertTrue(e.store.memories().any { it.kind == Memory.KIND_SHARED && it.text.contains("forgot our dinner plan") })
+        assertFalse(e.store.memories().any { it.kind == Memory.KIND_SHARED && it.text.contains("forgot our dinner plan") })
         clock.time += 13 * 3_600_000L
         assertNull(e.life.frictionNow(clock.now()))
+    }
+
+    @Test fun frictionIsHiddenBeforeItStartsWithoutChangingTheRecord() {
+        val (e, _) = engine(FakeClient(lifeReplies()))
+        val life = e.life
+        val start = at(monday, 20)
+        life.applyFriction(2, "they forgot our dinner plan", "none", emptyList(), start)
+        val stored = assertNotNull(life.records.friction())
+
+        assertNull(life.frictionNow(start - 1))
+        assertEquals(stored, life.records.friction())
+        assertEquals(stored, life.frictionNow(start))
     }
 
     @Test fun mildFrictionFadesOnItsOwn() {
@@ -321,8 +344,8 @@ class LifeTest {
         assertEquals(t0 + 3_600_000L, life.records.frictionClearedAt())
 
         life.applyFriction(2, "they forgot our dinner plan", "none", emptyList(), t0)
-        assertNotNull(life.applyFriction(0, "", "full", emptyList(), t0 + 3_600_000L), "softening counts as talking it through")
-        val softened = life.records.friction()!!
+        assertNull(life.applyFriction(0, "", "full", emptyList(), t0 + 3_600_000L), "softening does not clear friction")
+        val softened = assertNotNull(life.records.friction())
         assertEquals(1, softened.level)
         assertEquals(t0 + 3_600_000L, softened.since)
         assertNull(softened.raisedAt)

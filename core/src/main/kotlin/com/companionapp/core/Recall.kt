@@ -171,7 +171,8 @@ class Recall(
         val c = cfg()
         val tombs = store.tombstones()
         val mems = store.memories().filter { m ->
-            !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT)
+            !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT) &&
+                !matchesTombstone(m.text, m.embedding, m.embedModel, tombs)
         }
         val sums = store.summaries().filter { !it.needsRewrite }
         // Summary ids are offset so they share one index with memories.
@@ -195,7 +196,6 @@ class Recall(
             if (relevance <= 0.0 && !m.pinned) continue
             val score = relevance + c.importanceWeight * m.importance / 10.0 + c.recencyWeight * recency(m.lastUsedAt)
             if (relevance <= 0.0 || score < c.recallMinScore) continue
-            if (matchesTombstone(m.text, m.embedding, m.embedModel, tombs)) continue
             val r = forgetting.recollection(m, now, clock.zone())
             scored += Recalled(m, null, r, score, line(m, r))
         }

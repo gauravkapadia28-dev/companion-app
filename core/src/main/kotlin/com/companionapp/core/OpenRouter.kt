@@ -12,9 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -102,12 +100,26 @@ open class OpenRouterClient(
             val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
                 .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
             json["error"]?.let { if (it !is JsonNull) throw LlmException(errorMessage(resp.code, text, model), resp.code, text) }
-            val choice = json["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                ?: throw LlmException("OpenRouter returned no choices", resp.code, text)
-            val content = choice["message"]?.jsonObject?.get("content").asText()
+            val choices = json["choices"] as? JsonArray
+                ?: throw LlmException("OpenRouter returned invalid choices", resp.code, text)
+            val choice = choices.firstOrNull() ?: throw LlmException("OpenRouter returned no choices", resp.code, text)
+            val message = (choice as? JsonObject)?.get("message") as? JsonObject
+                ?: throw LlmException("OpenRouter returned an invalid message", resp.code, text)
+            val content = when (val value = message["content"]) {
+                null, JsonNull -> ""
+                is JsonPrimitive -> value.takeIf { it.isString }?.content
+                is JsonArray -> value.mapNotNull { part ->
+                    val entry = part as? JsonObject
+                        ?: throw LlmException("OpenRouter returned invalid message content", resp.code, text)
+                    val partText = entry["text"] ?: return@mapNotNull null
+                    (partText as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        ?: throw LlmException("OpenRouter returned invalid message content", resp.code, text)
+                }.joinToString("")
+                else -> null
+            } ?: throw LlmException("OpenRouter returned invalid message content", resp.code, text)
             // An empty reply (often reasoning that used up the token budget) is a failure, so the router falls
             // back to the next model rather than sending nothing.
-            if (content.isBlank()) throw LlmException("$model returned an empty reply (finish: ${choice["finish_reason"].asText().ifBlank { "?" }})", EMPTY_REPLY, text)
+            if (content.isBlank()) throw LlmException("$model returned an empty reply (finish: ${(choice as? JsonObject)?.get("finish_reason").asText().ifBlank { "?" }})", EMPTY_REPLY, text)
             val usage = json["usage"] as? JsonObject
             LlmResult(
                 text = content,
@@ -150,10 +162,13 @@ open class OpenRouterClient(
             json["error"]?.let { if (it !is JsonNull) throw LlmException(errorMessage(resp.code, text, model), resp.code, text) }
             val data = json["data"] as? JsonArray ?: throw LlmException("OpenRouter returned no embeddings", resp.code, text)
             val byIndex = data.mapIndexed { i, el ->
-                val o = el.jsonObject
+                val o = el as? JsonObject ?: throw LlmException("OpenRouter returned an invalid embedding", resp.code, text)
                 val idx = (o["index"] as? JsonPrimitive)?.intOrNull ?: i
-                val vec = o["embedding"]?.jsonArray?.map { (it as JsonPrimitive).doubleOrNull?.toFloat() ?: 0f }?.toFloatArray()
-                    ?: throw LlmException("Embedding missing", resp.code, text)
+                val values = o["embedding"] as? JsonArray ?: throw LlmException("Embedding missing", resp.code, text)
+                val vec = FloatArray(values.size) { n ->
+                    (values[n] as? JsonPrimitive)?.doubleOrNull?.toFloat()?.takeIf { it.isFinite() }
+                        ?: throw LlmException("OpenRouter returned an invalid embedding value", resp.code, text)
+                }
                 idx to vec
             }.sortedBy { it.first }.map { it.second }
             if (byIndex.size != inputs.size) throw LlmException("Got ${byIndex.size} embeddings for ${inputs.size} inputs")
@@ -199,6 +214,50 @@ internal fun JsonElement?.asText(): String = when (this) {
 }
 
 internal fun JsonElement?.asInt(): Int = (this as? JsonPrimitive)?.intOrNull ?: 0
+
+/** In-flight estimates and actual charges share one admission lock. */
+internal class CallBudget(
+    private val spent: (Long) -> Double,
+    private val cap: () -> Double,
+    private val startOfToday: () -> Long,
+    private val record: (CostEntry) -> Unit,
+) {
+    private val inFlight = mutableMapOf<Any, Double>()
+    private val unrecorded = mutableListOf<CostEntry>()
+
+    suspend fun <T> charge(estimate: Double, entry: (T) -> CostEntry, request: suspend () -> T): T {
+        val reservation = Any()
+        synchronized(inFlight) {
+            val today = startOfToday()
+            unrecorded.removeAll { it.at < today }
+            val limit = cap()
+            if (limit > 0) {
+                val committed = spent(today) + unrecorded.sumOf { it.costUsd }
+                val admitted = committed + inFlight.values.sum()
+                if (admitted >= limit || admitted + estimate > limit) throw CapReachedException(committed, limit)
+            }
+            inFlight[reservation] = estimate
+        }
+        try {
+            val result = request()
+            val cost = entry(result)
+            synchronized(inFlight) {
+                try {
+                    record(cost)
+                } catch (e: Exception) {
+                    // The provider already billed this request. Count it even if the log write fails.
+                    unrecorded += cost
+                    throw e
+                } finally {
+                    inFlight.remove(reservation)
+                }
+            }
+            return result
+        } finally {
+            synchronized(inFlight) { inFlight.remove(reservation) }
+        }
+    }
+}
 
 /**
  * The shell's router: picks each job's model from the behaviour layer and the phone's settings,
@@ -267,6 +326,14 @@ class Router(
     fun dailyCap(): Double = settings().dailyCapUsd ?: behaviour().models.dailyCapUsd
     fun spentToday(): Double = store.costSince(clock.startOfToday())
 
+    private val budget = CallBudget(store::costSince, ::dailyCap, { clock.startOfToday() }, store::addCost)
+
+    // Admission estimates only; providers report the actual charge after the request.
+    private fun chatEstimate(messages: List<ChatMessage>, maxTokens: Int): Double {
+        val input = messages.sumOf { 4.0 + it.content.length / 4.0 + if (it.imageDataUrl != null) 2_000.0 else 0.0 }
+        return (input * 10.0 + maxTokens.coerceAtLeast(0) * 30.0) / 1_000_000.0
+    }
+
     suspend fun call(
         job: String,
         messages: List<ChatMessage>,
@@ -274,9 +341,6 @@ class Router(
         maxTokensOverride: Int? = null,
     ): LlmResult {
         val cfg = jobConfig(job)
-        val spent = spentToday()
-        val cap = dailyCap()
-        if (cap > 0 && spent >= cap) throw CapReachedException(spent, cap)
         val models = chain(job, modelOverride)
         var last: Exception? = null
         for (model in models) {
@@ -294,25 +358,26 @@ class Router(
     private suspend fun attempt(job: String, model: String, messages: List<ChatMessage>, maxTokens: Int, cfg: JobConfig): LlmResult {
         val policy = behaviour().models.provider
         val started = clock.now()
+        val mandatory = store.get(KEY_REASONING_MANDATORY + model) != null
+        val estimatedTokens = if (mandatory || cfg.reasoning != null) maxTokens + REASONING_ALLOWANCE else maxTokens
         return try {
-            val mandatory = store.get(KEY_REASONING_MANDATORY + model) != null
-            val r = try {
-                if (mandatory) client.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
-                else client.chat(model, messages, maxTokens, cfg.temperature, policy, cfg.reasoning)
-            } catch (e: LlmException) {
-                // Some endpoints refuse to switch reasoning off. Leaving the switch out turns it fully on, which
-                // can use the whole token budget and leave an empty reply, so ask for low effort with room for it.
-                if (!mandatory && cfg.reasoning != null && e.status == 400 && (e.body ?: "").contains("reasoning", ignoreCase = true)) {
-                    store.put(KEY_REASONING_MANDATORY + model, clock.now().toString())
-                    client.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
-                } else throw e
-            }
-            store.addCost(
+            budget.charge<LlmResult>(chatEstimate(messages, estimatedTokens), entry = { r ->
                 CostEntry(at = started, job = job, model = r.model, provider = r.provider, promptTokens = r.promptTokens,
                     completionTokens = r.completionTokens, cachedTokens = r.cachedTokens, costUsd = r.costUsd,
                     latencyMs = r.latencyMs, ok = true)
-            )
-            r
+            }) {
+                try {
+                    if (mandatory) client.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
+                    else client.chat(model, messages, maxTokens, cfg.temperature, policy, cfg.reasoning)
+                } catch (e: LlmException) {
+                    // Some endpoints refuse to switch reasoning off. Leaving the switch out turns it fully on, which
+                    // can use the whole token budget and leave an empty reply, so ask for low effort with room for it.
+                    if (!mandatory && cfg.reasoning != null && e.status == 400 && (e.body ?: "").contains("reasoning", ignoreCase = true)) {
+                        store.put(KEY_REASONING_MANDATORY + model, clock.now().toString())
+                        client.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
+                    } else throw e
+                }
+            }
         } catch (e: LlmException) {
             store.addCost(
                 CostEntry(at = started, job = job, model = model, provider = null, promptTokens = 0, completionTokens = 0,
@@ -328,18 +393,18 @@ class Router(
      */
     suspend fun embed(texts: List<String>): EmbedResult {
         val cfg = jobConfig("embed")
-        val spent = spentToday()
-        val cap = dailyCap()
-        if (cap > 0 && spent >= cap) throw CapReachedException(spent, cap)
+        val estimate = texts.sumOf { 1.0 + it.length / 4.0 } / 1_000_000.0
         var last: Exception? = null
         for (model in listOfNotNull(cfg.model, cfg.fallback).distinct()) {
             val started = clock.now()
             try {
-                val r = client.embed(model, texts, behaviour().models.provider)
-                store.addCost(CostEntry(at = started, job = "embed", model = model, provider = r.provider,
-                    promptTokens = r.promptTokens, completionTokens = 0, cachedTokens = 0, costUsd = r.costUsd,
-                    latencyMs = r.latencyMs, ok = true))
-                return r
+                return budget.charge<EmbedResult>(estimate, entry = { r ->
+                    CostEntry(at = started, job = "embed", model = model, provider = r.provider,
+                        promptTokens = r.promptTokens, completionTokens = 0, cachedTokens = 0, costUsd = r.costUsd,
+                        latencyMs = r.latencyMs, ok = true)
+                }) {
+                    client.embed(model, texts, behaviour().models.provider)
+                }
             } catch (e: LlmException) {
                 store.addCost(CostEntry(at = started, job = "embed", model = model, provider = null, promptTokens = 0,
                     completionTokens = 0, cachedTokens = 0, costUsd = 0.0, latencyMs = clock.now() - started, ok = false,
@@ -354,12 +419,14 @@ class Router(
     /** A tiny zero-retention call to check that a model is reachable; returns the provider that served it. */
     suspend fun ping(model: String): Result<LlmResult> = runCatching {
         val started = clock.now()
-        val r = client.chat(model, listOf(ChatMessage("user", "Reply with the single word: ok")), 16, 0.0,
-            behaviour().models.provider, null)
-        store.addCost(CostEntry(at = started, job = "check", model = r.model, provider = r.provider,
-            promptTokens = r.promptTokens, completionTokens = r.completionTokens, cachedTokens = r.cachedTokens,
-            costUsd = r.costUsd, latencyMs = r.latencyMs, ok = true))
-        r
+        val messages = listOf(ChatMessage("user", "Reply with the single word: ok"))
+        budget.charge<LlmResult>(chatEstimate(messages, 16), entry = { r ->
+            CostEntry(at = started, job = "check", model = r.model, provider = r.provider,
+                promptTokens = r.promptTokens, completionTokens = r.completionTokens, cachedTokens = r.cachedTokens,
+                costUsd = r.costUsd, latencyMs = r.latencyMs, ok = true)
+        }) {
+            client.chat(model, messages, 16, 0.0, behaviour().models.provider, null)
+        }
     }
 
     companion object {

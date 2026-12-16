@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import com.companionapp.core.CostEntry
 import com.companionapp.core.Memory
@@ -18,15 +19,66 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.io.OutputStream
 
 /** Everything lives in this one SQLite file, so a backup is a copy of it. */
-class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, 3), Store {
+class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, SCHEMA_VERSION), Store {
 
+    companion object {
+        internal const val SCHEMA_VERSION = 4
+        private const val ACTIVE_MEMORY = "NOT EXISTS (SELECT 1 FROM kv WHERE key = 'memory.pending_recapture.' || memories.id)"
+    }
+
+    private val cacheDir = context.cacheDir
     private val _changes = MutableStateFlow(0L)
-    /** Bumps on every write, so screens can re-read. */
+    /** Bumps after a write or a committed batch of writes, so screens can re-read. */
     val changes: StateFlow<Long> = _changes
 
-    private fun changed() { _changes.value = _changes.value + 1 }
+    private class TransactionState(var dirty: Boolean = false, var failed: Boolean = false)
+    private val activeTransaction = ThreadLocal<TransactionState>()
+
+    private fun changed() {
+        val active = activeTransaction.get()
+        if (active != null) {
+            active.dirty = true
+        } else {
+            do {
+                val version = _changes.value
+            } while (!_changes.compareAndSet(version, version + 1))
+        }
+    }
+
+    override fun <T> transaction(block: () -> T): T {
+        val active = activeTransaction.get()
+        if (active != null) {
+            return try {
+                block()
+            } catch (failure: Throwable) {
+                active.failed = true
+                throw failure
+            }
+        }
+
+        val db = writableDatabase
+        val state = TransactionState()
+        db.beginTransaction()
+        val result = try {
+            activeTransaction.set(state)
+            val value = block()
+            check(!state.failed) { "A nested store transaction failed" }
+            db.setTransactionSuccessful()
+            value
+        } finally {
+            try {
+                db.endTransaction()
+            } finally {
+                activeTransaction.remove()
+            }
+        }
+        if (state.dirty) changed()
+        return result
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -40,7 +92,10 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
                 seen_at INTEGER,
                 kind TEXT NOT NULL DEFAULT 'text',
                 exchange_id INTEGER,
-                mark TEXT
+                mark TEXT,
+                edited_at INTEGER,
+                original_text TEXT,
+                deleted_at INTEGER
             )"""
         )
         db.execSQL("CREATE INDEX messages_deliver ON messages(deliver_at)")
@@ -70,6 +125,11 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         // One step per version, so any old copy can be brought up to date.
         if (oldVersion < 2) createMemory(db)
         if (oldVersion < 3) createLife(db)
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE messages ADD COLUMN edited_at INTEGER")
+            db.execSQL("ALTER TABLE messages ADD COLUMN original_text TEXT")
+            db.execSQL("ALTER TABLE messages ADD COLUMN deleted_at INTEGER")
+        }
     }
 
     /** Version 3: its life (routine, day plans, events, people, storylines, places, diary, weather...), one JSON record each. */
@@ -189,6 +249,9 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         kind = str("kind") ?: Message.KIND_TEXT,
         exchangeId = long("exchange_id"),
         mark = str("mark"),
+        editedAt = long("edited_at"),
+        originalText = str("original_text"),
+        deletedAt = long("deleted_at"),
     )
 
     private fun Message.values() = ContentValues().apply {
@@ -201,6 +264,9 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         put("kind", kind)
         if (exchangeId != null) put("exchange_id", exchangeId) else putNull("exchange_id")
         if (mark != null) put("mark", mark) else putNull("mark")
+        put("edited_at", editedAt)
+        put("original_text", originalText)
+        put("deleted_at", deletedAt)
     }
 
     private fun queryMessages(sql: String, args: Array<String>): List<Message> =
@@ -217,11 +283,42 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         changed()
     }
 
+    override fun message(id: Long): Message? =
+        queryMessages("SELECT * FROM messages WHERE id = ?", arrayOf(id.toString())).firstOrNull()
+
+    override fun messagesByIds(ids: Collection<Long>): List<Message> =
+        ids.distinct().chunked(900).flatMap { batch ->
+            val placeholders = batch.joinToString(",") { "?" }
+            queryMessages("SELECT * FROM messages WHERE id IN ($placeholders)", batch.map { it.toString() }.toTypedArray())
+        }
+
+    override fun editMessage(id: Long, newText: String, at: Long): Message? =
+        changeMessage(id) { before ->
+            if (newText.isBlank() || newText == before.text) null else ContentValues().apply {
+                put("text", newText)
+                put("edited_at", at)
+                put("original_text", before.originalText ?: before.text)
+            }
+        }
+
+    override fun deleteMessage(id: Long, at: Long): Message? =
+        changeMessage(id) { ContentValues().apply { put("deleted_at", at) } }
+
+    private fun changeMessage(id: Long, values: (Message) -> ContentValues?): Message? =
+        transaction {
+            val current = message(id)?.takeIf { it.canEditOrDelete } ?: return@transaction null
+            val update = values(current) ?: return@transaction null
+            writableDatabase.update("messages", update, "id = ?", arrayOf(id.toString()))
+            changed()
+            current
+        }
+
     override fun recentMessages(limit: Int): List<Message> =
-        queryMessages("SELECT * FROM messages ORDER BY deliver_at DESC, id DESC LIMIT ?", arrayOf(limit.toString())).reversed()
+        queryMessages("SELECT * FROM messages WHERE deleted_at IS NULL ORDER BY deliver_at DESC, id DESC LIMIT ?",
+            arrayOf(limit.toString())).reversed()
 
     override fun messagesAfter(id: Long): List<Message> =
-        queryMessages("SELECT * FROM messages WHERE id > ? ORDER BY deliver_at, id", arrayOf(id.toString()))
+        queryMessages("SELECT * FROM messages WHERE id > ? AND deleted_at IS NULL ORDER BY deliver_at, id", arrayOf(id.toString()))
 
     override fun deleteUndelivered(now: Long): Int =
         writableDatabase.delete("messages", "role = ? AND deliver_at > ?", arrayOf(Role.COMPANION.name, now.toString()))
@@ -229,15 +326,11 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
 
     override fun markSeen(ids: List<Long>, at: Long) {
         if (ids.isEmpty()) return
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
+        transaction {
+            val db = writableDatabase
             for (id in ids) db.execSQL("UPDATE messages SET seen_at = ? WHERE id = ? AND seen_at IS NULL", arrayOf<Any>(at, id))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+            changed()
         }
-        changed()
     }
 
     override fun setMark(id: Long, mark: String?) {
@@ -246,7 +339,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     }
 
     override fun addCost(c: CostEntry) {
-        writableDatabase.insert("cost_log", null, ContentValues().apply {
+        writableDatabase.insertOrThrow("cost_log", null, ContentValues().apply {
             put("at", c.at); put("job", c.job); put("model", c.model); put("provider", c.provider)
             put("prompt_tokens", c.promptTokens); put("completion_tokens", c.completionTokens)
             put("cached_tokens", c.cachedTokens); put("cost_usd", c.costUsd); put("latency_ms", c.latencyMs)
@@ -300,24 +393,69 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     private fun likePrefix(p: String) = p.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
     /** Writes a consistent copy of the whole database to [out], for a backup. */
-    fun backupTo(out: java.io.OutputStream) {
+    fun backupTo(out: OutputStream) {
         val db = writableDatabase
-        db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
-        // Hold the write lock while copying, so no commit or automatic checkpoint can change the file mid-copy.
-        db.beginTransactionNonExclusive()
-        try { java.io.File(db.path).inputStream().use { it.copyTo(out) } } finally { db.endTransaction() }
+        val snapshot = File.createTempFile("backup-", ".db", cacheDir)
+        try {
+            try {
+                db.execSQL("VACUUM INTO ?", arrayOf(snapshot.path))
+            } catch (vacuumFailure: SQLiteException) {
+                // Older Android SQLite versions don't support VACUUM INTO.
+                try {
+                    checkpointCopy(db, snapshot)
+                } catch (checkpointFailure: Exception) {
+                    checkpointFailure.addSuppressed(vacuumFailure)
+                    throw checkpointFailure
+                }
+            }
+            snapshot.inputStream().use { it.copyTo(out) }
+        } finally {
+            snapshot.delete()
+        }
+    }
+
+    private fun checkpointCopy(db: SQLiteDatabase, snapshot: File) {
+        val wal = File(db.path + "-wal")
+        repeat(3) {
+            val checkpointed = db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { result ->
+                result.moveToFirst() && result.getInt(0) == 0
+            }
+            if (checkpointed) {
+                db.beginTransactionNonExclusive()
+                try {
+                    // A writer may have committed between the checkpoint and acquiring this lock.
+                    // Copy only if there are still no frames outside the main database.
+                    if (wal.length() == 0L) {
+                        File(db.path).inputStream().use { input ->
+                            snapshot.outputStream().use { input.copyTo(it) }
+                        }
+                        return
+                    }
+                } finally {
+                    db.endTransaction()
+                }
+            }
+        }
+        error("The database was busy. Try backing up again.")
     }
 
     override fun put(key: String, value: String?) {
         if (value == null) writableDatabase.delete("kv", "key = ?", arrayOf(key))
-        else writableDatabase.insertWithOnConflict("kv", null, ContentValues().apply { put("key", key); put("value", value) },
-            SQLiteDatabase.CONFLICT_REPLACE)
+        else check(writableDatabase.insertWithOnConflict("kv", null,
+            ContentValues().apply { put("key", key); put("value", value) }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
         changed()
+    }
+
+    override fun nextId(counterKey: String): Long = transaction {
+        val id = get(counterKey)?.toLongOrNull() ?: 1L
+        check(id < Long.MAX_VALUE) { "ID counter exhausted: $counterKey" }
+        put(counterKey, (id + 1).toString())
+        id
     }
 
     override fun messagesBetween(start: Long, end: Long): List<Message> =
         queryMessages(
-            "SELECT * FROM messages WHERE (CASE WHEN role = ? THEN deliver_at ELSE created_at END) >= ? " +
+            "SELECT * FROM messages WHERE deleted_at IS NULL AND (CASE WHEN role = ? THEN deliver_at ELSE created_at END) >= ? " +
                 "AND (CASE WHEN role = ? THEN deliver_at ELSE created_at END) < ? ORDER BY deliver_at, id",
             arrayOf(Role.COMPANION.name, start.toString(), Role.COMPANION.name, end.toString()),
         )
@@ -329,22 +467,25 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     }
 
     override fun memory(id: Long): Memory? =
-        readableDatabase.rawQuery("SELECT * FROM memories WHERE id = ?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.toMemory() else null }
+        readableDatabase.rawQuery("SELECT * FROM memories WHERE id = ? AND $ACTIVE_MEMORY", arrayOf(id.toString()))
+            .use { if (it.moveToFirst()) it.toMemory() else null }
 
-    override fun memories(): List<Memory> =
-        readableDatabase.rawQuery("SELECT * FROM memories ORDER BY id", emptyArray()).use { c ->
+    override fun memories(): List<Memory> = queryMemories("SELECT * FROM memories WHERE $ACTIVE_MEMORY ORDER BY id")
+
+    override fun memoriesIncludingPending(): List<Memory> = queryMemories("SELECT * FROM memories ORDER BY id")
+
+    private fun queryMemories(sql: String): List<Memory> =
+        readableDatabase.rawQuery(sql, emptyArray()).use { c ->
             val out = ArrayList<Memory>(c.count); while (c.moveToNext()) out += c.toMemory(); out
         }
 
     override fun deleteMemories(ids: Collection<Long>) {
         if (ids.isEmpty()) return
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
+        transaction {
+            val db = writableDatabase
             ids.forEach { db.delete("memories", "id = ?", arrayOf(it.toString())) }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
-        changed()
+            changed()
+        }
     }
 
     override fun addSummary(s: Summary): Long = writableDatabase.insertOrThrow("summaries", null, s.values()).also { changed() }
@@ -357,6 +498,15 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         readableDatabase.rawQuery("SELECT * FROM summaries ORDER BY start", emptyArray()).use { c ->
             val out = ArrayList<Summary>(c.count); while (c.moveToNext()) out += c.toSummary(); out
         }
+
+    override fun deleteSummaries(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        transaction {
+            val db = writableDatabase
+            ids.forEach { db.delete("summaries", "id = ?", arrayOf(it.toString())) }
+            changed()
+        }
+    }
 
     override fun addTombstone(t: Tombstone): Long = writableDatabase.insertOrThrow("tombstones", null, ContentValues().apply {
         put("text", t.text); put("about", t.about); put("deleted_at", t.deletedAt)
@@ -379,9 +529,9 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     override fun putRecord(kind: String, key: String, json: String?) {
         val db = writableDatabase
         if (json == null) db.delete("life", "kind = ? AND key = ?", arrayOf(kind, key))
-        else db.insertWithOnConflict("life", null, ContentValues().apply {
+        else check(db.insertWithOnConflict("life", null, ContentValues().apply {
             put("kind", kind); put("key", key); put("json", json); put("updated", System.currentTimeMillis())
-        }, SQLiteDatabase.CONFLICT_REPLACE)
+        }, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
         changed()
     }
 

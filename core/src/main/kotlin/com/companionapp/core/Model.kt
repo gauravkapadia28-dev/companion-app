@@ -20,8 +20,15 @@ data class Message(
     val kind: String = KIND_TEXT,
     val exchangeId: Long? = null,
     val mark: String? = null,
+    val editedAt: Long? = null,
+    val originalText: String? = null,
+    val deletedAt: Long? = null,
 ) {
-    fun visibleAt(now: Long) = deliverAt <= now
+    fun visibleAt(now: Long) = deletedAt == null && deliverAt <= now
+
+    val canEditOrDelete: Boolean
+        get() = deletedAt == null && role != Role.SYSTEM &&
+            kind in setOf(KIND_TEXT, KIND_OPENING, KIND_HOLDING, KIND_CORRECTION)
 
     companion object {
         const val KIND_TEXT = "text"

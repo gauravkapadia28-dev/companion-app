@@ -120,7 +120,7 @@ class MemoryTest {
 
     @Test fun aLongConversationIsCapturedInTurnsWithNothingSkipped() = runTest {
         val seen = mutableListOf<String>()
-        val r = rig { _, msgs -> if (isCapture(msgs)) { seen += msgs.last().content; """{"ops":[]}""" } else "" }
+        val r = rig { _, msgs -> if (isCapture(msgs)) { seen += msgs.last().content; """{"items":[]}""" } else "" }
         val t = at(day0, 18)
         repeat(300) { i -> r.say(if (i % 2 == 0) Role.USER else Role.COMPANION, "line number $i", t + i * 10_000L) }
         r.clock.time = t + 300 * 10_000L + 31 * 60_000L

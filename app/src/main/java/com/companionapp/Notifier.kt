@@ -27,6 +27,7 @@ object Notifier {
     fun show(app: CompanionApp, m: Message) {
         if (!canNotify(app)) return
         pending += m
+        if (pending.size > 8) pending.removeAt(0)
         val name = app.engine.name(app.engine.character())
         val avatar = companionAvatar(app)
         val person = Person.Builder().setName(name).apply {
@@ -34,7 +35,7 @@ object Notifier {
         }.build()
         val me = Person.Builder().setName("You").build()
         val style = NotificationCompat.MessagingStyle(me)
-        for (p in pending.takeLast(8)) style.addMessage(p.text, p.deliverAt, person)
+        for (p in pending) style.addMessage(p.text, p.deliverAt, person)
         val open = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(app, CHANNEL_MESSAGES)
