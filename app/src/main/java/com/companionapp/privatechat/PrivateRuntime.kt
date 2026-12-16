@@ -2,6 +2,8 @@ package com.companionapp.privatechat
 
 import com.companion2.module.AdultGate
 import com.companion2.module.DigestV3
+import com.companion2.module.ImportSyncService
+import com.companion2.module.InMemoryEntryStore
 import com.companion2.module.ModelPolicy
 import com.companion2.module.ModuleStore
 import com.companion2.module.OpenRouterClient
@@ -47,6 +49,20 @@ class PrivateRuntime(private val app: CompanionApp) {
             AndroidVaultCodec(app, "companion2-store"),
             { id -> AndroidVaultCodec(app, "companion2-variant-$id") },
         ).also { storeInstance = it }
+    }
+
+    // One Import/Sync service for the process lifetime, so the screen sees the entry it imported.
+    // Its entries live in the module's in-memory store only; nothing is written to the app's storage.
+    // It runs only when the user taps Import or confirms Sync: nothing here schedules a re-pull.
+    @Volatile private var importSyncInstance: ImportSyncService? = null
+
+    fun importSync(): ImportSyncService = importSyncInstance ?: synchronized(this) {
+        importSyncInstance ?: ImportSyncService(
+            port = BridgeCompanionPort { bridge() },
+            entryStore = InMemoryEntryStore(),
+            gate = gate(),
+            clock = { app.clock.now() },
+        ).also { importSyncInstance = it }
     }
 
     fun modelKeyVault(): KeyVault = KeyVault(app, alias = "companion2-openrouter", prefix = "module.")
