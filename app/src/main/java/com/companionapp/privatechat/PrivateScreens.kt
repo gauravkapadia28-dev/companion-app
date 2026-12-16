@@ -111,6 +111,24 @@ fun PrivateVariantsScreen(
     var policy by remember { mutableStateOf(OutboundBoundary.Policy.SEALED) }
     var pendingDelete by remember { mutableStateOf<VariantRecord?>(null) }
 
+    // Import and Sync: manual only, one tap or one confirmed dialog per call.
+    val importSync = remember { ImportSyncActions { runtime.importSync() } }
+    val scope = rememberCoroutineScope()
+    var importSyncBusy by remember { mutableStateOf(false) }
+    var importSyncMessage by remember { mutableStateOf<String?>(null) }
+    var importSyncStatus by remember { mutableStateOf(importSync.status()) }
+    var confirmingSync by remember { mutableStateOf(false) }
+
+    fun runImportSync(action: () -> String?) {
+        importSyncBusy = true
+        scope.launch {
+            val message = withContext(Dispatchers.IO) { action() }
+            message?.let { importSyncMessage = it }
+            importSyncStatus = withContext(Dispatchers.IO) { importSync.status() }
+            importSyncBusy = false
+        }
+    }
+
     fun refresh() {
         runCatching { store.variants() }
             .onSuccess { variants = it }
@@ -125,6 +143,22 @@ fun PrivateVariantsScreen(
             OutlinedButton(onClick = onBack) { Text("Back") }
         }
         error?.let { Hint(it) }
+
+        SectionTitle("Companion")
+        Hint("Import copies the companion's persona, memories and recent chat into the private area. Sync refreshes that copy. Both run only when you tap them.")
+        Hint(importSyncStatus)
+        Row(Modifier.fillMaxWidth()) {
+            Button(
+                enabled = !importSyncBusy,
+                onClick = { runImportSync { importSync.importNow() } },
+                modifier = Modifier.padding(end = 8.dp),
+            ) { Text("Import") }
+            OutlinedButton(
+                enabled = !importSyncBusy,
+                onClick = { confirmingSync = true },
+            ) { Text("Sync") }
+        }
+        importSyncMessage?.let { Hint(it) }
 
         if (!hasKey) {
             SectionTitle("Model key")
@@ -223,6 +257,23 @@ fun PrivateVariantsScreen(
                     .onFailure { error = it.message ?: "Could not create the variant" }
             },
         ) { Text("Create") }
+    }
+
+    if (confirmingSync) {
+        AlertDialog(
+            onDismissRequest = { confirmingSync = false; importSync.answerSyncDialog(false) },
+            title = { Text("Sync the companion?") },
+            text = { Text("This replaces the imported persona, memories and recent chat with what the companion has now.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingSync = false
+                    runImportSync { importSync.answerSyncDialog(true) }
+                }) { Text("Sync") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingSync = false; importSync.answerSyncDialog(false) }) { Text("Cancel") }
+            },
+        )
     }
 
     pendingDelete?.let { v ->
