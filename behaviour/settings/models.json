@@ -152,6 +152,7 @@
     },
     "vision": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "z-ai/glm-5.3-flash",
       "maxTokens": 250,
       "temperature": 0.2,
       "reasoning": {

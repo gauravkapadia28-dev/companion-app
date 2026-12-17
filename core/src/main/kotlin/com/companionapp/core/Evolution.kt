@@ -1131,7 +1131,11 @@ class Evolution(private val engine: CompanionEngine) {
         val linkedProposals = proposals().filter { it.changeId == cs.id }
         val before = if (cs.cardPatch == null) legacyCardBefore(cs) else null
         var skipped = emptySet<String>()
-        if (cs.cardPatch != null || before != null) {
+        if ((cs.cardPatch != null || before != null) && engine.storedCardUnreadable()) {
+            // The stored card can't be read, so character() is a blank: restoring onto it would write a near-blank
+            // card over the real one. Leave the card alone (as saveCharacter does) and report its fields as skipped.
+            skipped = cs.cardPatch?.fields ?: setOf("the companion")
+        } else if (cs.cardPatch != null || before != null) {
             val current = undoCardJson(engine.character())
             val patch = cs.cardPatch ?: legacyCardPatch(
                 undoCardJson(checkNotNull(before)), current, cs.lines,

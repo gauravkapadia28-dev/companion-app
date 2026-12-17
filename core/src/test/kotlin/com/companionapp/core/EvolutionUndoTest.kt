@@ -113,4 +113,24 @@ class EvolutionUndoTest {
         assertEquals(listOf("first", "last"), applied)
         assertFailsWith<CancellationException> { tryProposal { throw CancellationException("cancelled") } }
     }
+
+    @Test
+    fun undoNeverWritesOverACardThatCantBeRead() {
+        val store = InMemoryStore()
+        val clock = FixedClock(FixedClock(0).at(LocalDate.of(2026, 12, 12), java.time.LocalTime.of(20, 0)))
+        val b = repoBehaviour()
+        val s = UserSettings()
+        val e = CompanionEngine(store, Router(FakeClient { _, _ -> "{}" }, store, { b }, { s }, clock), { b }, { s }, clock, kotlin.random.Random(7))
+        val unreadable = """{"name": "Asha", "voice": "not an object""""
+        store.put(CompanionEngine.KEY_CHARACTER, unreadable)
+        // An edit that cleared personality: its "after" equals the blank card's default, so a restore onto the blank
+        // that character() hands out would otherwise go through and write a near-blank card over Asha.
+        val patch = CardPatch(card("personality" to "Warm"), card("personality" to ""))
+        store.putRecord(Evolution.K_CHANGE, "cs1", lenientJson.encodeToString(ChangeSet.serializer(),
+            ChangeSet("cs1", 5, "Studio edit", "studio", lines = listOf("personality changed"), cardPatch = patch)))
+        val result = e.evolution.undoWithResult("cs1")
+        assertEquals(unreadable, store.get(CompanionEngine.KEY_CHARACTER), "the unreadable card is left exactly as it was")
+        assertEquals(setOf("personality"), result.skippedFields)
+        assertTrue(e.storedCardUnreadable())
+    }
 }

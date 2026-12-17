@@ -189,6 +189,9 @@ class CompanionEngine(
 
     fun hasCharacter() = store.get(KEY_CHARACTER) != null
 
+    /** True when a card is stored but can't be read: [character] hands out a blank, so nothing may write over it. */
+    fun storedCardUnreadable(): Boolean = store.get(KEY_CHARACTER)?.let { decodeCard(it) == null } ?: false
+
     // ---- state ----
 
     private fun storedSettings(): UserSettings = store.get(KEY_SETTINGS)?.let {
@@ -555,6 +558,10 @@ class CompanionEngine(
         val retryUpTo = store.get(KEY_RETRY)?.toLongOrNull()
         val replay = retryUpTo != null && incoming.all { it.id <= retryUpTo }
         val retryNote = if (retryUpTo != null) store.get(KEY_RETRY_NOTE) else null
+        // A new message after a failed retry: the older messages were counted the first time round, so their side
+        // effects are taken only from a read of the new messages (the reply still reads them all).
+        val counted = if (retryUpTo != null && !replay) incoming.filter { it.id <= retryUpTo } else emptyList()
+        val fresh = if (counted.isEmpty()) incoming else incoming.filter { it.id !in counted.map { c -> c.id } }
 
         val card = character()
         val state = liveState(noticeAt)
@@ -573,20 +580,22 @@ class CompanionEngine(
         val cueLine = reactionCue?.let { reactionLine(history, card, it.first, it.second) }.orEmpty()
         val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine)
         val crisis = read.crisis || ruleCrisis
+        val effects = if (counted.isEmpty() || crisis) read
+            else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads)
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
 
         if (crisis) {
             // Nothing from a crisis exchange is kept as a memory unless they ask.
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
         } else if (!replay) {
-            if (read.captureNow) store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
+            if (effects.captureNow) store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
             val signals = mutableListOf<Emotion>()
-            when (read.eventNews) {
+            when (effects.eventNews) {
                 "good" -> signals += Emotion.PROUD
                 "difficult" -> signals += Emotion.WORRIED
             }
             val previousFriction = life.frictionNow(noticeAt)
-            val repaired = life.applyFriction(read.friction, read.frictionCause, read.repairQuality, incoming.map { it.id }, noticeAt)
+            val repaired = life.applyFriction(effects.friction, effects.frictionCause, effects.repairQuality, fresh.map { it.id }, noticeAt)
             val currentFriction = life.frictionNow(noticeAt)
             if (currentFriction != null && (previousFriction == null ||
                     currentFriction.since != previousFriction.since || currentFriction.level > previousFriction.level)) {
@@ -600,17 +609,17 @@ class CompanionEngine(
                 // Making up goes into your shared history.
                 store.addMemory(Memory(kind = Memory.KIND_SHARED, about = userName(card),
                     text = "We had a bit of friction because ${repaired.cause}, and talked it through", importance = 4,
-                    strength = behaviour().memory.baseStrengthDays * 4, createdAt = noticeAt, sourceIds = repaired.sourceIds + incoming.map { it.id }))
+                    strength = behaviour().memory.baseStrengthDays * 4, createdAt = noticeAt, sourceIds = repaired.sourceIds + fresh.map { it.id }))
             }
-            val incomingIds = incoming.map { it.id }
+            val incomingIds = fresh.map { it.id }
             val beforeAdd = loops.open().map { it.id }.toSet()
-            read.newLoops.forEach { nl ->
+            effects.newLoops.forEach { nl ->
                 loops.add("user", nl.what, nl.kind, nl.`when`, nl.importance, incomingIds, noticeAt)
             }
             val afterAdd = loops.open().map { it.id }.toSet()
             if ((afterAdd - beforeAdd).isNotEmpty()) signals += Emotion.EXCITED
             val closing = mutableSetOf<String>()
-            read.loopUpdates.forEach { u ->
+            effects.loopUpdates.forEach { u ->
                 val id = loopMap[u.ref] ?: return@forEach
                 when (u.state) {
                     "done" -> {
@@ -627,14 +636,14 @@ class CompanionEngine(
             }
             val afterUpdate = loops.open().map { it.id }.toSet()
             if (closing.any { it in afterAdd && it !in afterUpdate }) signals += Emotion.CONTENT
-            if (!aiQuestion) feelings.read(noticeAt, incoming.lastOrNull()?.id ?: reactionCue?.first ?: 0L, signals)
+            if (!aiQuestion) feelings.read(noticeAt, fresh.lastOrNull()?.id ?: reactionCue?.first ?: 0L, signals)
             // Read the story snapshot under the same lock that applies it.
             synchronized(loops) { loops.syncStories(life.records.storylines(), noticeAt) }
             loops.lapse(noticeAt)
         }
 
         // A retry asked for an answer, so it never answers with silence.
-        val quietAck = !replay && !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5
+        val quietAck = retryUpTo == null && !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5
         val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
         val canReact = !quietAck && reactAllowed(noticeAt, read, crisis, aiQuestion)
         val canBringUpContext = !quietAck && !crisis && !aiQuestion

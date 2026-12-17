@@ -105,7 +105,8 @@ fun isSingleEmoji(s: String): Boolean {
     var k = 0
     while (k < t.length) {
         val cp = t.codePointAt(k)
-        if (isEmojiCodePoint(cp)) return true
+        // A keycap (1️⃣) or an emoji-style selector (©️, ↔️) makes the one character an emoji.
+        if (isEmojiCodePoint(cp) || cp == 0x20E3 || cp == 0xFE0F) return true
         k += Character.charCount(cp)
     }
     return false

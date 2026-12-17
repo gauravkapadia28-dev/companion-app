@@ -207,6 +207,11 @@ class BehaviourSync(
         val missing = have.models.jobs.keys - b.models.jobs.keys
         if (missing.isNotEmpty()) return "it has no model for ${missing.joinToString(", ")}"
         if (b.prompts.any { it.value.isBlank() }) return "a prompt is empty"
+        // A prompt that asks for a {{field}} this app never fills would reach the model with the braces still in it.
+        for ((name, text) in b.prompts) {
+            val unknown = placeholders(text) - placeholders(have.prompts[name].orEmpty())
+            if (unknown.isNotEmpty()) return "prompt $name needs ${unknown.joinToString(", ") { "{{$it}}" }}, which this app doesn't fill"
+        }
         return null
     }
 
@@ -251,3 +256,6 @@ class BehaviourSync(
         fun versionOf(tag: String) = TAG.find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: 0
     }
 }
+
+private val PLACEHOLDER = Regex("""\{\{(\w+)}}""")
+internal fun placeholders(text: String): Set<String> = PLACEHOLDER.findAll(text).map { it.groupValues[1] }.toSet()
