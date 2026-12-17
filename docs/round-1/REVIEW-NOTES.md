@@ -33,7 +33,7 @@ Verdict: **continue to step 6.** Steps 4 and 5 match the spec, nothing protected
 
 Fixed on this branch:
 - `setUsualHours` overlap check now handles blocks past midnight: a sleep from 23:30 to 09:45 was compared only on one day, so it could run into the next morning's commute or work without a clash when no morning block was there to catch it. It now compares each pair shifted by a day as well. New test `UsualHoursTest.aSleepPastMidnightThatRunsIntoWorkIsRefusedWithNoMorningBlock`.
-- Windows: `.gitattributes` keeps `behaviour/**` and `core/src/test/resources/**` LF on every machine, which fixes `replyPromptMatchesGolden` there (after pulling, run `git rm --cached -r -q behaviour core/src/test/resources && git reset --hard` once so existing files are rewritten with LF). `outreachGatesOverThreeMonths` now has a five-minute `runTest` timeout. `UpdateServerTest` needs `bash` and `openssl` and stays a Linux/CI-only check; on Windows, treat those three failures as expected.
+- Windows: `.gitattributes` keeps `behaviour/**` and `core/src/test/resources/**` LF on every machine, which fixes `replyPromptMatchesGolden` there (after pulling, with nothing uncommitted in those two folders, run `rm -rf behaviour core/src/test/resources && git checkout -- behaviour core/src/test/resources` once so the files are written again with LF). `outreachGatesOverThreeMonths` now has a five-minute `runTest` timeout. `UpdateServerTest` needs `bash` and `openssl` and stays a Linux/CI-only check; on Windows, treat those three failures as expected.
 
 Open question answered: for a rarely card, a midday replan replacing the morning's single draft is fine (still at most one a day; the extra write call is at most one a day). Leave it.
 
