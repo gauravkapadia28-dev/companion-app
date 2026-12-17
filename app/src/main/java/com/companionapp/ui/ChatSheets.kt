@@ -6,7 +6,7 @@ import android.provider.MediaStore
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -17,6 +17,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -29,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.companionapp.CompanionApp
 import com.companionapp.ExchangeScheduler
 import com.companionapp.Images
@@ -139,7 +142,6 @@ internal fun MessageSheet(
 }
 
 /** Edit a bubble in a full-height sheet; on their messages, a line says the edit also teaches their voice. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditMessageSheet(
     app: CompanionApp,
@@ -148,7 +150,6 @@ internal fun EditMessageSheet(
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var replacement by remember(m.id) { mutableStateOf(m.text) }
     var unavailable by remember(m.id) { mutableStateOf(false) }
@@ -156,38 +157,41 @@ internal fun EditMessageSheet(
     var asking by remember { mutableStateOf(false) }
     val dirty = replacement != m.text
 
-    ModalBottomSheet(onDismissRequest = { if (dirty) asking = true else onDismiss() }, sheetState = sheetState) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(16.dp)) {
-            Text("Edit message", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(
-                value = replacement,
-                onValueChange = { replacement = it; unavailable = false },
-                enabled = !saving,
-                isError = unavailable,
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
-            )
-            if (m.role == Role.COMPANION) {
-                Note("Editing their message also teaches how they text ($teachStrength). Change this in How they text.")
-            }
-            if (unavailable) Note("This edit couldn't be saved. Close the editor and reopen the message to try again.")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(enabled = !saving, onClick = { if (dirty) asking = true else onDismiss() }) { Text("Cancel") }
-                Button(enabled = !saving && !unavailable && replacement.isNotBlank() && dirty, onClick = {
-                    val text = replacement
-                    saving = true
-                    scope.launch {
-                        try {
-                            if (app.engine.editMessage(m.id, text)) {
-                                onSaved()
-                                onDismiss()
-                            } else {
-                                unavailable = true
+    // A full-height sheet over the chat. The dialog stays put on Back until the discard question is answered.
+    Dialog(onDismissRequest = { if (dirty) asking = true else onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Text("Edit message", style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(
+                    value = replacement,
+                    onValueChange = { replacement = it; unavailable = false },
+                    enabled = !saving,
+                    isError = unavailable,
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
+                )
+                if (m.role == Role.COMPANION) {
+                    Note("Editing their message also teaches how they text ($teachStrength). Change this in How they text.")
+                }
+                if (unavailable) Note("This edit couldn't be saved. Close the editor and reopen the message to try again.")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(enabled = !saving, onClick = { if (dirty) asking = true else onDismiss() }) { Text("Cancel") }
+                    Button(enabled = !saving && !unavailable && replacement.isNotBlank() && dirty, onClick = {
+                        val text = replacement
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (app.engine.editMessage(m.id, text)) {
+                                    onSaved()
+                                    onDismiss()
+                                } else {
+                                    unavailable = true
+                                }
+                            } finally {
+                                saving = false
                             }
-                        } finally {
-                            saving = false
                         }
-                    }
-                }, modifier = Modifier.padding(start = 8.dp)) { Text("Save") }
+                    }, modifier = Modifier.padding(start = 8.dp)) { Text("Save") }
+                }
             }
         }
     }

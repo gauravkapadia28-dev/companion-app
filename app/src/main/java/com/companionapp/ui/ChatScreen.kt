@@ -44,8 +44,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -78,7 +76,6 @@ import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
 import com.companionapp.Notifier
 import com.companionapp.core.Availability
-import com.companionapp.core.DecisionText
 import com.companionapp.core.Message
 import com.companionapp.core.Role
 import kotlinx.coroutines.delay
@@ -90,7 +87,7 @@ private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
 fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit, onLife: () -> Unit,
-               onPhone: () -> Unit) {
+               onPhone: () -> Unit, onWhy: (Long) -> Unit) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -152,7 +149,6 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
         }
     }
-    var marking by remember { mutableStateOf<Message?>(null) }
     var replyingTo by remember { mutableStateOf<Message?>(null) }
     var acting by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
@@ -354,7 +350,8 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 retrying = m
                 acting = null
             }) else null,
-            onWhy = if (m.role == Role.COMPANION) ({ marking = m; acting = null }) else null,
+            onWhy = if (m.role == Role.COMPANION) ({ acting = null; onWhy(m.id) }) else null,
+            whyLabel = "Why they said this",
         )
     }
 
@@ -386,45 +383,6 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 }) { Text("Restore original") }
             },
             dismissButton = { TextButton(onClick = { showingOriginal = null }) { Text("Close") } },
-        )
-    }
-
-    marking?.let { m ->
-        val remembered = remember(m.id) { m.exchangeId?.let { app.engine.recalledFor(it) } ?: emptyList() }
-        val decided = remember(m.id) {
-            m.exchangeId?.let { app.engine.decisionFor(it) }?.let { DecisionText.lines(it) }.orEmpty()
-        }
-        val why = remember(m.id) { if (m.kind == Message.KIND_OPENING) app.engine.outreach.whyFor(m.exchangeId) else null }
-        AlertDialog(
-            onDismissRequest = { marking = null },
-            title = { Text("How did this one land?") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("\"${m.text}\"\n\nYour marks help tune its voice.")
-                    if (why != null) {
-                        Text("Why it wrote first", style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                        Text(why, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Text("What it remembered for this reply", style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                    if (remembered.isEmpty()) Text("Nothing from memory this time.", style = MaterialTheme.typography.bodySmall)
-                    remembered.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
-                    Text("What it decided", style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                    if (decided.isEmpty()) Text("Nothing recorded for this one.", style = MaterialTheme.typography.bodySmall)
-                    decided.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
-                }
-            },
-            confirmButton = {
-                Row {
-                    TextButton(onClick = { app.store.setMark(m.id, Message.MARK_JUST_RIGHT); marking = null }) { Text("Just right") }
-                    TextButton(onClick = { app.store.setMark(m.id, Message.MARK_NOT_LIKE); marking = null }) { Text("Not like them") }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { app.store.setMark(m.id, null); marking = null }) { Text("Clear") }
-            },
         )
     }
 }

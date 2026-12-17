@@ -35,6 +35,7 @@ object Screens {
     const val DATA = "data"
     const val TESTING = "testing"
     const val SHARE = "share"
+    const val WHY = "why"
 }
 
 /** One place on the back stack: a screen, and optionally the message or memory it is about. */
@@ -88,11 +89,15 @@ fun Root(app: CompanionApp) {
                     Screens.DATA -> DataScreen(app, onBack = { pop() })
                     Screens.TESTING -> TestingScreen(app, onBack = { pop() })
                     Screens.PHONE -> PhoneSetupScreen(app, onBack = { pop() })
-                    Screens.MEMORY -> MemoryScreen(app, onBack = { pop() })
+                    Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = current.text)
                     Screens.LIFE -> LifeScreen(app, onBack = { pop() })
+                    Screens.WHY -> current.arg?.let { id ->
+                        WhyScreen(app, messageId = id, onBack = { pop() },
+                            onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })
+                    }
                     else -> ChatScreen(app, onStudio = { push(Route(Screens.STUDIO)) }, onSettings = { push(Route(Screens.SETTINGS)) },
                         onMemory = { push(Route(Screens.MEMORY)) }, onLife = { push(Route(Screens.LIFE)) },
-                        onPhone = { push(Route(Screens.PHONE)) })
+                        onPhone = { push(Route(Screens.PHONE)) }, onWhy = { id -> push(Route(Screens.WHY, arg = id)) })
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }

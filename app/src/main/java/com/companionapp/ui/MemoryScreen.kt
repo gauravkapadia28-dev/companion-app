@@ -40,10 +40,10 @@ private val day = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
 
 /** Everything it remembers, where each came from, and your corrections, pins and deletions. */
 @Composable
-fun MemoryScreen(app: CompanionApp, onBack: () -> Unit) {
+fun MemoryScreen(app: CompanionApp, onBack: () -> Unit, focus: String? = null) {
     val version by app.store.changes.collectAsState()
     var tab by remember { mutableStateOf(0) }
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(focus.orEmpty()) }
     var editing by remember { mutableStateOf<Memory?>(null) }
     var adding by remember { mutableStateOf(false) }
     val keeper = app.engine.memory
