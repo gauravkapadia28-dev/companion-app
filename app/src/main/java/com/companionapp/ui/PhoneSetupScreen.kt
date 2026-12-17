@@ -106,14 +106,6 @@ private fun makerSteps(maker: String): MakerSteps {
 @SuppressLint("BatteryLife")
 @Composable
 fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
-    val context = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
-    val battery = remember(tick) { batteryUnrestricted(context) }
-    val exact = remember(tick) { OutreachAlarm.canExact(context) }
-    val notify = remember(tick) { Notifier.canNotify(context) }
-    val maker = remember { makerSteps(Build.MANUFACTURER ?: "your phone") }
-
     ChoicesScreen("Phone setup", onBack = onBack, actions = {
         Button(onClick = {
             app.store.put(KEY_PHONE_SETUP_DONE, "1")
@@ -122,6 +114,23 @@ fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
         }) { Text("Done") }
     }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            PhoneSetupSteps(app)
+        }
+    }
+}
+
+/** The four phone setup steps: battery, on-time alarms, notifications and the maker's battery saver, rechecked while shown. */
+@SuppressLint("BatteryLife")
+@Composable
+fun PhoneSetupSteps(app: CompanionApp) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
+    val battery = remember(tick) { batteryUnrestricted(context) }
+    val exact = remember(tick) { OutreachAlarm.canExact(context) }
+    val notify = remember(tick) { Notifier.canNotify(context) }
+    val maker = remember { makerSteps(Build.MANUFACTURER ?: "your phone") }
+    Column(Modifier.fillMaxWidth()) {
             Note("When it texts you first, the message is written ahead and arrives by a timer on this phone. " +
                 "Android and ${maker.name}'s battery saver can hold that timer back, so these switches let it arrive on time with the app closed.")
 
@@ -160,5 +169,4 @@ fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
             Section("Test it")
             Note("To test it, close the app and wait for its next planned message. Settings > Messages they start shows when the last one went and what was let go.")
         }
-    }
 }

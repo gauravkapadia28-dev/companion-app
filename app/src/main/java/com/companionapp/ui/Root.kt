@@ -24,9 +24,8 @@ import androidx.compose.ui.Modifier
 import com.companionapp.CompanionApp
 
 object Screens {
-    const val SETUP = "setup"
+    const val FIRST_RUN = "first_run"
     const val CHAT = "chat"
-    const val STUDIO = "studio"
     const val SETTINGS = "settings"
     const val MEMORY = "memory"
     const val MEMORY_ITEM = "memory_item"
@@ -116,8 +115,7 @@ data class Route(val screen: String, val arg: Long? = null, val text: String? = 
 @Composable
 fun Root(app: CompanionApp) {
     val first = when {
-        !app.vault.hasKey() -> Route(Screens.SETUP)
-        !app.engine.hasCharacter() -> Route(Screens.STUDIO)
+        !app.vault.hasKey() || !app.engine.hasCharacter() -> Route(Screens.FIRST_RUN)
         else -> Route(Screens.CHAT)
     }
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Route>, String>(
@@ -140,11 +138,7 @@ fun Root(app: CompanionApp) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 when (current.screen) {
-                    Screens.SETUP -> SetupScreen(app) {
-                        reset(if (app.engine.hasCharacter()) Route(Screens.CHAT) else Route(Screens.STUDIO))
-                    }
-                    Screens.STUDIO -> StudioScreen(app, onDone = { if (stack.size > 1) pop() else reset(Route(Screens.CHAT)) },
-                        onCheck = { push(Route(Screens.CHECK)) })
+                    Screens.FIRST_RUN -> FirstRunScreen(app, onDone = { reset(Route(Screens.CHAT)) })
                     Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) })
                     Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })

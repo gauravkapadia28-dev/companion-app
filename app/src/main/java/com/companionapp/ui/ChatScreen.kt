@@ -1,7 +1,5 @@
 package com.companionapp.ui
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
@@ -79,7 +77,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
 import com.companionapp.ExchangeScheduler
-import com.companionapp.Notifier
 import com.companionapp.core.Availability
 import com.companionapp.core.Message
 import com.companionapp.core.NoticeKind
@@ -106,11 +103,6 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             now = app.clock.now()
         }
     }
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 && !Notifier.canNotify(app)) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
-
     val all = remember(version) { app.store.recentMessages(400) }
     val settings = remember(version) { app.settings() }
     val card = remember(version) { app.engine.character() }
@@ -244,6 +236,27 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             HorizontalDivider()
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            // The chat opens empty on a new companion: their picture, their name, and one line. The keyboard stays closed.
+            if (visible.isEmpty() && !typing) {
+                Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (avatarPath != null) {
+                        key(avatarPath) {
+                            val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
+                                value = Images.local(avatarPath, 256, app)
+                            }
+                            bitmap?.let {
+                                Image(it.asImageBitmap(), contentDescription = app.engine.name(card), contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(96.dp).clip(CircleShape))
+                            }
+                        }
+                    }
+                    Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
+                    Text("Say hi. They'll answer in their own time.", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),

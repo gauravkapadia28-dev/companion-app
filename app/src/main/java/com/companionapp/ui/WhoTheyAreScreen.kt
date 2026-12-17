@@ -286,7 +286,7 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
 
 /** Friend, Close friend, Partner, or In your own words: text kept in relationship, what they talk like in relationshipKind. */
 @Composable
-private fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
+internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
     val kinds = listOf("friend" to "Friend", "close friend" to "Close friend", "partner" to "Partner")
     var ownWords by remember { mutableStateOf(card.relationship.isNotBlank()) }
     val kind = card.relationshipKind.trim().lowercase().takeIf { k -> kinds.any { it.first == k } } ?: "close friend"
