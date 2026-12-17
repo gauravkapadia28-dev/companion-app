@@ -428,6 +428,13 @@ class CompanionEngine(
         if (theirs.isNotEmpty()) store.markSeen(theirs, at)
     }
 
+    /**
+     * The oldest delivered message of theirs the person hasn't read yet, if any: the chat opens at it with
+     * the Unread messages divider above it.
+     */
+    fun firstUnreadFromThem(now: Long = clock.now()): Long? =
+        store.recentMessages(400).firstOrNull { it.role == Role.COMPANION && it.seenAt == null && it.visibleAt(now) }?.id
+
     /** The reaction waiting to be answered: the message it was on and the emoji. */
     private fun pendingReaction(): Pair<Long, String>? {
         val raw = store.get(KEY_REACTION_CUE) ?: return null

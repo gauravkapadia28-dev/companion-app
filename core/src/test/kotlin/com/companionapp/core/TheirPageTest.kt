@@ -5,6 +5,7 @@ import java.time.LocalTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -52,6 +53,38 @@ class TheirPageTest {
         assertEquals("Pune", TheirPage.places(e, now))
         e.life.records.savePlace(LocationPeriod(id = "p1", place = "Goa", start = "2026-12-11", end = "2026-12-14"))
         assertEquals("Away in Goa until Monday", TheirPage.places(e, now), "the 14th is the Monday coming")
+    }
+
+    @Test fun theWaitingDotShowsForWhatWaitsAndGoesOnceTheirPageIsOpened() {
+        val (e, clock) = engine()
+        val now = clock.time
+        assertNull(TheirPage.waitingKey(e, now, phoneSetupUnfinished = false))
+        assertFalse(TheirPage.showsWaitingDot(e, now, phoneSetupUnfinished = false))
+
+        assertTrue(TheirPage.showsWaitingDot(e, now, phoneSetupUnfinished = true), "phone setup unfinished waits")
+        TheirPage.markWaitingSeen(e, now, phoneSetupUnfinished = true)
+        assertFalse(TheirPage.showsWaitingDot(e, now, phoneSetupUnfinished = true), "opening their page clears it")
+
+        // A new wait shows the dot again.
+        e.evolution.saveProposal(Proposal(id = "p1", size = "big", category = "work", title = "New job", why = "wants a change",
+            createdAt = now, status = "pending"))
+        assertTrue(TheirPage.showsWaitingDot(e, now, phoneSetupUnfinished = true))
+        TheirPage.markWaitingSeen(e, now, phoneSetupUnfinished = true)
+        assertFalse(TheirPage.showsWaitingDot(e, now, phoneSetupUnfinished = true))
+        e.evolution.decline("p1")
+        assertFalse(TheirPage.showsWaitingDot(e, now, phoneSetupUnfinished = false), "dealing with it clears the dot too")
+        e.evolution.saveProposal(Proposal(id = "p2", size = "big", category = "work", title = "Another", why = "w",
+            createdAt = now + 1, status = "pending"))
+        assertTrue(TheirPage.showsWaitingDot(e, now, phoneSetupUnfinished = false), "a wait after a quiet spell shows again")
+
+        // Today's cap reached waits, and the day counts: the same spend tomorrow doesn't.
+        e.evolution.decline("p2")
+        e.store.addCost(CostEntry(at = now, job = "compose", model = "m", provider = "p", promptTokens = 0,
+            completionTokens = 0, cachedTokens = 0, costUsd = 1.0, latencyMs = 1, ok = true))
+        clock.time = at(21)
+        assertTrue(TheirPage.waitingKey(e, clock.time, phoneSetupUnfinished = false)?.startsWith("cap:") == true)
+        clock.time = at(21) + 86_400_000L
+        assertNull(TheirPage.waitingKey(e, clock.time, phoneSetupUnfinished = false), "a new day starts over")
     }
 
     @Test fun followUpsCountOpenOnesAndTheirsDueToday() {

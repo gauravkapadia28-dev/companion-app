@@ -220,4 +220,41 @@ object TheirPage {
     /** The hurt state's cause while it lasts, for the card on their page. */
     fun stillOnTheirMind(e: CompanionEngine, now: Long): String? =
         runCatching { e.life.frictionNow(now)?.cause?.takeIf { it.isNotBlank() } }.getOrNull()
+
+    const val KEY_DOT_SEEN = "chat.dot_seen"
+
+    /**
+     * What waits for the person right now, as one key: a big change to answer, phone setup unfinished, or
+     * today's cap reached (the day counts, so tomorrow's cap counts again). Null when nothing waits.
+     */
+    fun waitingKey(e: CompanionEngine, now: Long, phoneSetupUnfinished: Boolean): String? {
+        val big = bigChangesWaiting(e)
+        val cap = e.settings().dailyCapUsd ?: e.behaviour().models.dailyCapUsd
+        val spent = runCatching { e.router.spentToday() }.getOrDefault(0.0)
+        val day = runCatching { e.life.dateOf(now) }.getOrNull()?.toString().orEmpty()
+        val parts = buildList {
+            if (big > 0) add("big:$big")
+            if (phoneSetupUnfinished) add("phone")
+            if (spent >= cap) add("cap:$day")
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("|")
+    }
+
+    /**
+     * True while something waits and the person hasn't opened their page since it began to wait. Once
+     * nothing waits, the mark goes, so a later wait shows the dot again.
+     */
+    fun showsWaitingDot(e: CompanionEngine, now: Long, phoneSetupUnfinished: Boolean): Boolean {
+        val key = waitingKey(e, now, phoneSetupUnfinished)
+        if (key == null) {
+            if (e.store.get(KEY_DOT_SEEN) != null) e.store.put(KEY_DOT_SEEN, null)
+            return false
+        }
+        return e.store.get(KEY_DOT_SEEN) != key
+    }
+
+    /** The person opened their page: nothing that was waiting there counts as unseen any more. */
+    fun markWaitingSeen(e: CompanionEngine, now: Long, phoneSetupUnfinished: Boolean) {
+        waitingKey(e, now, phoneSetupUnfinished)?.let { e.store.put(KEY_DOT_SEEN, it) }
+    }
 }

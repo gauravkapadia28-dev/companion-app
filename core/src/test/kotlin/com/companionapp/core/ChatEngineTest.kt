@@ -83,6 +83,26 @@ class ChatEngineTest {
         assertTrue(e.store.message(theirs.id)?.seenAt == clock.now() - 60_000 && before < clock.now())
     }
 
+    @Test fun theFirstUnreadFromThemOpensTheChatAtTheOldestUnreadOne() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["made it","and one more"]}"""
+        }
+        val clock = startClock()
+        val e = engine(client, clock)
+        assertNull(e.firstUnreadFromThem())
+        val first = firstExchange(e, clock)
+        val oldest = e.store.recentMessages(10).first { it.role == Role.COMPANION }
+        assertEquals(oldest.id, e.firstUnreadFromThem(), "the oldest unread message of theirs comes first")
+        assertTrue(first.id >= oldest.id)
+        e.markSeenByUser(listOf(oldest.id))
+        val next = e.firstUnreadFromThem()
+        assertNotNull(next)
+        assertTrue(next > oldest.id, "after reading one, the next unread takes its place")
+        e.markSeenByUser(e.store.recentMessages(20).map { it.id })
+        assertNull(e.firstUnreadFromThem(), "nothing unread once you have read them all")
+    }
+
     @Test fun aSecondReactionReplacesTheFirstAndTakingItBackCancelsTheWait() = runTest {
         val prompts = mutableListOf<String>()
         val client = FakeClient { _, msgs ->
