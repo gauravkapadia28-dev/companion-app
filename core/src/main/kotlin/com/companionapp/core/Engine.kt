@@ -122,6 +122,7 @@ class CompanionEngine(
 
     init {
         memory.shown = { shownText(it) }
+        life.onWriteHours = { routine, seed, line -> evolution.writeUsualHours(routine, seed, line) }
         life.onNightlyDone = { now ->
             synchronized(loops) { loops.syncStories(life.records.storylines(), now) }
             feelings.refresh(now)

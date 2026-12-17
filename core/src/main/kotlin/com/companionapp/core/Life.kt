@@ -40,6 +40,30 @@ data class RoutineBlock(
 @Serializable
 data class Routine(val blocks: List<RoutineBlock> = emptyList())
 
+/**
+ * The usual hours read from the routine itself: wake and sleep from its sleep blocks, work hours from its
+ * work blocks, one group per set of days (weekday sleep and weekend sleep are two groups). Times are "HH:mm".
+ */
+data class UsualHours(
+    /** Days these hours apply to, written like [RoutineBlock.days]. */
+    val days: String = "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
+    val wake: String = "",
+    val sleep: String = "",
+    /** The days it works; blank when those days have no work block. */
+    val workDays: String = "",
+    val workStart: String = "",
+    val workEnd: String = "",
+    /** nearby or away: whether its phone is at hand while working. */
+    val workPhone: String = "",
+)
+
+/** What happened when the usual hours were written: saved, or a clash with another block (nothing changed). */
+sealed class HoursResult {
+    data object Ok : HoursResult()
+    /** [what] names the block the edit would run into. */
+    data class Clash(val what: String) : HoursResult()
+}
+
 /** A block of one day's plan, in epoch ms. [note] is the texture the nightly plan or an event gives it. */
 @Serializable
 data class PlanBlock(

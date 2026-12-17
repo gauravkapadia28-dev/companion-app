@@ -1083,6 +1083,20 @@ class Evolution(private val engine: CompanionEngine) {
             lines = patch.fields.map { "$it changed" }, cardPatch = patch))
     }
 
+    /**
+     * The usual hours write: the routine record (when there is one) and the simple schedule seed as one
+     * change, so History lists it and Undo restores both.
+     */
+    fun writeUsualHours(routine: Routine?, seed: SimpleSchedule, line: String) {
+        store.transaction {
+            val tx = Tx("Usual hours", "studio")
+            if (routine != null) tx.putRoutine(routine)
+            tx.editSchedule(seed)
+            tx.line(line)
+            tx.commit()
+        }
+    }
+
     private fun undoCardJson(card: CharacterCard): JsonObject =
         undoJson.encodeToJsonElement(CharacterCard.serializer(), card).jsonObject
 
@@ -1115,6 +1129,19 @@ class Evolution(private val engine: CompanionEngine) {
 
         fun putStory(s: Storyline) = putRecord(LifeRecords.K_STORY, s.id, lenientJson.encodeToString(Storyline.serializer(), s))
         fun putPlace(p: LocationPeriod) = putRecord(LifeRecords.K_PLACE, p.id, lenientJson.encodeToString(LocationPeriod.serializer(), p))
+        fun putRoutine(r: Routine?) =
+            putRecord(LifeRecords.K_ROUTINE, "routine", r?.let { lenientJson.encodeToString(Routine.serializer(), it) })
+
+        /** The usual hours seed lives on the card, so it is patched like a card edit. */
+        fun editSchedule(s: SimpleSchedule) {
+            val card = engine.character()
+            if (card.schedule == s) return
+            val before = undoCardJson(card)
+            if (cardBefore == null) cardBefore = before
+            engine.saveCharacter(card.copy(schedule = s))
+            val after = undoCardJson(engine.character())
+            CardPatch.between(before, after).fields.forEach { k -> lines += "$k: ${after[k].asText()}".take(200) }
+        }
 
         private fun snap(m: Memory) {
             if (memBefore.none { it.id == m.id } && m.id !in memAdded)
