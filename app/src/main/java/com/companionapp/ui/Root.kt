@@ -50,8 +50,16 @@ object Screens {
     const val TOGETHER = "together"
     const val HISTORY = "history"
     const val DATA = "data"
-    const val TESTING = "testing"
+    const val DEVELOPER = "developer"
     const val SHARE = "share"
+    const val CHAT_SETTINGS = "chat_settings"
+    const val MESSAGES_SETTINGS = "messages_settings"
+    const val LOOKING_SETTINGS = "looking_settings"
+    const val MODELS = "models_spending"
+    const val REPLY_MODEL = "reply_model"
+    const val READ_MODEL = "read_model"
+    const val KEYS = "keys"
+    const val RECENT_CALLS = "recent_calls"
     const val WHY = "why"
     const val THEIR_PAGE = "their_page"
     const val WHO_ARE = "who_are"
@@ -150,16 +158,36 @@ fun Root(app: CompanionApp) {
                         onCheck = { push(Route(Screens.CHECK)) })
                     Screens.CHECK -> CheckDraftScreen(app, onBack = { pop() },
                         onHistory = { push(Route(Screens.HISTORY)) }, onApplied = { popToPage() })
-                    Screens.TRY_MESSAGE -> TryMessageScreen(app, onBack = { pop() })
+                    Screens.TRY_MESSAGE -> TryMessageScreen(app, onBack = { pop() }, compareInitially = current.arg == 1L)
                     Screens.BIG_CHANGES -> BigChangesScreen(app, onBack = { pop() })
                     Screens.TOGETHER -> YoursTogetherScreen(app, onBack = { pop() })
                     Screens.HISTORY -> HistoryScreen(app, onBack = { pop() })
-                    Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() }, onPhone = { push(Route(Screens.PHONE)) },
-                        onData = { push(Route(Screens.DATA)) }, onTesting = { push(Route(Screens.TESTING)) },
-                        onShare = { push(Route(Screens.SHARE)) }, focus = current.text)
+                    Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() },
+                        onChat = { push(Route(Screens.CHAT_SETTINGS)) },
+                        onMessages = { push(Route(Screens.MESSAGES_SETTINGS)) },
+                        onLooking = { push(Route(Screens.LOOKING_SETTINGS)) },
+                        onModels = { push(Route(Screens.MODELS)) },
+                        onData = { push(Route(Screens.DATA)) },
+                        onDeveloper = { push(Route(Screens.DEVELOPER)) })
+                    Screens.CHAT_SETTINGS -> ChatSettingsScreen(app, onBack = { pop() })
+                    Screens.MESSAGES_SETTINGS -> MessagesStartSettingsScreen(app, onBack = { pop() },
+                        onPhone = { push(Route(Screens.PHONE)) })
+                    Screens.LOOKING_SETTINGS -> LookingThingsUpScreen(app, onBack = { pop() })
+                    Screens.MODELS -> ModelsSpendingScreen(app, onBack = { pop() },
+                        onReplyModel = { push(Route(Screens.REPLY_MODEL)) },
+                        onReadModel = { push(Route(Screens.READ_MODEL)) },
+                        onTryMessage = { push(Route(Screens.TRY_MESSAGE, arg = 1)) },
+                        onKeys = { push(Route(Screens.KEYS)) },
+                        onRecentCalls = { push(Route(Screens.RECENT_CALLS)) },
+                        focus = current.text)
+                    Screens.REPLY_MODEL -> ModelChooserScreen(app, onBack = { pop() }, readModel = false,
+                        onTry = { push(Route(Screens.TRY_MESSAGE, arg = 1)) })
+                    Screens.READ_MODEL -> ModelChooserScreen(app, onBack = { pop() }, readModel = true, onTry = {})
+                    Screens.KEYS -> KeysScreen(app, onBack = { pop() })
+                    Screens.RECENT_CALLS -> RecentCallsScreen(app, onBack = { pop() })
                     Screens.SHARE -> ShareScreen(app, onBack = { pop() })
-                    Screens.DATA -> DataScreen(app, onBack = { pop() })
-                    Screens.TESTING -> TestingScreen(app, onBack = { pop() })
+                    Screens.DATA -> YourDataScreen(app, onBack = { pop() }, onShare = { push(Route(Screens.SHARE)) })
+                    Screens.DEVELOPER -> DeveloperScreen(app, onBack = { pop() })
                     Screens.PHONE -> PhoneSetupScreen(app, onBack = { pop() })
                     Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = current.text,
                         onOpen = { id -> push(Route(Screens.MEMORY_ITEM, arg = id)) },
@@ -189,7 +217,7 @@ fun Root(app: CompanionApp) {
                     else -> ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
                         onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
                         onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
-                        onCap = { push(Route(Screens.SETTINGS, text = "cap")) },
+                        onCap = { push(Route(Screens.MODELS, text = "cap")) },
                         focusMessage = current.arg)
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))

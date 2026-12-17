@@ -54,6 +54,14 @@ private fun open(context: Context, vararg intents: Intent): Boolean {
 private fun appDetails(context: Context) =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
 
+/** Opens the phone's own notification page for this app. */
+fun openAppNotificationSettings(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
 /** Steps for the makers whose battery savers are known to stop background apps, by Build.MANUFACTURER. */
 private data class MakerSteps(val name: String, val steps: List<String>, val extra: List<Intent> = emptyList())
 
@@ -149,8 +157,8 @@ fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
                 Text("Open Companion's app settings")
             }
 
-            Section("Check")
-            Note("To test it, close the app and wait for its next planned message. Settings > Texting first shows when the last one went and what was let go.")
+            Section("Test it")
+            Note("To test it, close the app and wait for its next planned message. Settings > Messages they start shows when the last one went and what was let go.")
         }
     }
 }
