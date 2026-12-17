@@ -38,6 +38,26 @@ class ProfileTest {
         assertFalse(card.profileText in user)
     }
 
+    @Test fun editingAFieldTheProfileWasDraftedFromMarksItOutOfDate() = runTest {
+        val e = engine(FakeClient { _, _ -> "She listens before speaking." })
+        val card = CharacterCard(name = "Riya", userName = "Arjun", personality = "Listens before speaking.", interests = "Baking")
+        val text = e.profileDraft.draft(card, ProfileLength.ONE, ProfileVoice.THIRD)!!
+        val drafted = card.copy(profileText = text, profileSource = e.profileDraft.sourceHash(card))
+        assertFalse(e.profileOutOfDate(drafted), "a fresh draft is up to date")
+        assertFalse(e.profileOutOfDate(drafted.copy(profileText = "Edited by hand.")), "the profile text is not a source")
+        assertFalse(e.profileOutOfDate(drafted.copy(schedule = SimpleSchedule(wake = "06:00", sleep = "22:30"))),
+            "the routine is not a source")
+        assertTrue(e.profileOutOfDate(drafted.copy(interests = "Baking, climbing")), "Interests is a source")
+        assertTrue(e.profileOutOfDate(drafted.copy(userName = "Someone else")), "the name it is written for is a source")
+    }
+
+    @Test fun aBlankHashReadsAsUpToDateAndAnOldHashDoesNot() {
+        val e = engine()
+        val card = CharacterCard(name = "Riya", interests = "Baking")
+        assertFalse(e.profileOutOfDate(card))
+        assertTrue(e.profileOutOfDate(card.copy(profileSource = "stale")))
+    }
+
     @Test fun cleanStripsWrappersAndLimitsParagraphs() {
         val raw = "  ```text\r\nProfile:\r\n“First paragraph.\r\n\r\n\r\nSecond paragraph.\r\n \r\nThird paragraph.”\r\n```  "
         assertEquals("First paragraph.", ProfileDraft.clean(raw, ProfileLength.SHORT))

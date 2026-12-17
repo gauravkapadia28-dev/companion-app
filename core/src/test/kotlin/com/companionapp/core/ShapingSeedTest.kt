@@ -65,7 +65,6 @@ class ShapingSeedTest {
         assertTrue(card.contains("A flat above a bakery"))
         assertEquals(
             "THE CARD\n" + e.cardTextFor(e.character()) +
-                "\nHome: ${e.character().home}\nFamily: ${e.character().family}\nFriends: ${e.character().friends}" +
                 "\n\nEVENTS ALREADY RECORDED\nFirst gig\n\nFIND THE FORMATIVE EVENTS IN THE BIOGRAPHY ABOVE.",
             card,
         )

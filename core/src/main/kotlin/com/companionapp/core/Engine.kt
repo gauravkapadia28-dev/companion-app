@@ -948,7 +948,8 @@ class CompanionEngine(
         val never = neverLists(card)
         val system = fill(b.prompt("compose_system"), mapOf(
             "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
-            "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
+            "card" to cardText(card), "voice" to voiceText(card),
+            "register" to register(card.relationshipKind, currentStage(card)),
             "never_words" to never.first, "never_do" to never.second,
         ))
         val avoid = variety.avoidList(
@@ -1029,7 +1030,8 @@ class CompanionEngine(
     fun voiceSystem(card: CharacterCard): String = neverLists(card).let { never ->
         fill(behaviour().prompt("compose_system"), mapOf(
             "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
-            "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
+            "card" to cardText(card), "voice" to voiceText(card),
+            "register" to register(card.relationshipKind, currentStage(card)),
             "never_words" to never.first, "never_do" to never.second,
         ))
     }.substringBefore("\nOUTPUT").trim() +
@@ -1058,7 +1060,9 @@ class CompanionEngine(
     private fun cardText(c: CharacterCard) = buildString {
         fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
         line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns); line("Lives in", c.city)
-        line("Work", c.work); line("Personality", c.personality)
+        line("Work", c.work)
+        homeLines(c).forEach { appendLine(it) }
+        line("Personality", c.personality)
         val tagLabels = tagVocab.parse(c.tags)
         if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
         line("Values", c.values)
@@ -1066,6 +1070,50 @@ class CompanionEngine(
         val effects = shaping.effectLines()
         if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
     }.trim()
+
+    /**
+     * Home, Family and Friends, then one line naming the people in its life and how each relates.
+     * Kept to about [ADDED_TOKENS] tokens: when it runs over, the cast line gives up its last people
+     * first, and only then are the three fields themselves shortened, longest first.
+     */
+    private fun homeLines(c: CharacterCard): List<String> {
+        val fields = listOf("Home" to c.home, "Family" to c.family, "Friends" to c.friends)
+            .filter { it.second.isNotBlank() }.map { "${it.first}: ${it.second.trim()}" }
+        // A failure here (no life records yet, say) just leaves the cast line out.
+        val people = runCatching {
+            life.records.cast().mapNotNull { m ->
+                val name = m.name.trim()
+                when {
+                    name.isEmpty() -> null
+                    m.relation.isBlank() -> name
+                    else -> "$name, ${m.relation.trim()}"
+                }
+            }
+        }.getOrDefault(emptyList())
+        fun castLine(n: Int) = if (n <= 0) emptyList() else listOf("Their people: " + people.take(n).joinToString("; "))
+        fun chars(lines: List<String>) = lines.joinToString("\n").length
+        var n = people.size
+        while (n > 0 && chars(fields + castLine(n)) > ADDED_TOKENS * 4) n--
+        var lines = fields + castLine(n)
+        while (lines.isNotEmpty() && chars(lines) > ADDED_TOKENS * 4) {
+            val i = lines.indices.maxByOrNull { lines[it].length } ?: break
+            val line = lines[i]
+            val cut = shortenLine(line, line.length - (chars(lines) - ADDED_TOKENS * 4))
+            lines = if (cut.isBlank() || cut.length >= line.length) lines.filterIndexed { j, _ -> j != i }
+                else lines.toMutableList().also { it[i] = cut }
+        }
+        return lines
+    }
+
+    /** [line] cut to about [keep] characters at a word boundary, ending in an ellipsis; blank if too short to keep. */
+    private fun shortenLine(line: String, keep: Int): String {
+        if (keep >= line.length) return line
+        if (keep < 12) return ""
+        val head = line.take(keep)
+        val cut = if (line.getOrNull(keep)?.isLetterOrDigit() == true) head.substringBeforeLast(' ', "") else head
+        if (cut.isBlank()) return ""
+        return cut.trimEnd().trimEnd(',', ';', '-', ' ') + "…"
+    }
 
     /**
      * The two labelled lists under NEVER: the words to cut out of a reply, and the things it never does
@@ -1090,6 +1138,9 @@ class CompanionEngine(
     /** The card as the prompts see it, for the studio's helpers. */
     fun cardTextFor(c: CharacterCard) = cardText(c)
 
+    /** True when a field the profile was drafted from has changed since. A blank hash reads as up to date. */
+    fun profileOutOfDate(card: CharacterCard): Boolean = profileDraft.outOfDate(card)
+
     private fun voiceText(c: CharacterCard) = buildString {
         val v = c.voice
         appendLine("Messages are usually ${v.usualWordsMin} to ${v.usualWordsMax} words; you often split a thought across up to ${v.maxBubbles} bubbles.")
@@ -1106,10 +1157,15 @@ class CompanionEngine(
         if (v.notes.isNotBlank()) appendLine(v.notes.trim())
     }.trim()
 
-    private fun register(stage: String) = when (stage.lowercase()) {
-        "early" -> "You're still getting to know each other: friendly but a little careful. You ask more and assume less, and there are no pet names yet."
-        "close" -> "You're very close: comfortable with silence, you use shorthand and pet names if that suits you, you can be blunt with them, and you don't need to fill every gap."
-        else -> "You know each other well: you tease, refer back to things you've shared, have opinions about their people and plans, and say what you think."
+    /**
+     * How it talks to them, from the table in stance.json by relationship kind (friend, close friend,
+     * partner) and stage (early, middle, close). A blank or unknown kind reads as close friend; a
+     * missing cell falls back to the three texts this used before the table existed.
+     */
+    private fun register(kind: String, stage: String): String {
+        val k = kind.trim().lowercase().takeIf { it in REGISTER_KINDS } ?: "close friend"
+        val s = stage.trim().lowercase().takeIf { it in REGISTER_STAGES } ?: "middle"
+        return behaviour().stance.registers[k]?.get(s)?.trim()?.takeIf { it.isNotEmpty() } ?: REGISTER_FALLBACK.getValue(s)
     }
 
     private fun stateLine(s: LiveState): String = when (s.availability) {
@@ -1233,5 +1289,16 @@ class CompanionEngine(
         const val KEY_IMAGE_PATH = "image.path."
         const val KEY_IMAGE_DESC = "image.desc."
         const val KEY_LINK_DESC = "link.desc."
+
+        /** About how many tokens cardText spends on Home, Family, Friends and the cast line. */
+        private const val ADDED_TOKENS = 150
+        private val REGISTER_KINDS = setOf("friend", "close friend", "partner")
+        private val REGISTER_STAGES = listOf("early", "middle", "close")
+        /** Today's three register texts (close friend, before the table), the fallback for any missing cell. */
+        private val REGISTER_FALLBACK = mapOf(
+            "early" to "You're still getting to know each other: friendly but a little careful. You ask more and assume less, and there are no pet names yet.",
+            "middle" to "You know each other well: you tease, refer back to things you've shared, have opinions about their people and plans, and say what you think.",
+            "close" to "You're very close: comfortable with silence, you use shorthand and pet names if that suits you, you can be blunt with them, and you don't need to fill every gap.",
+        )
     }
 }
