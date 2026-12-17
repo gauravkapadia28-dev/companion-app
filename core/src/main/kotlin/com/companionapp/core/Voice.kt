@@ -9,8 +9,9 @@ class VoicePolisher(private val cfg: () -> VoiceConfig) {
 
     fun polish(bubbles: List<String>, card: CharacterCard, tired: Boolean): List<String> {
         val v = card.voice
+        // Only the word list is filtered out of what it sends; neverDo is guidance for the prompt and never cuts words.
         val never = (cfg().neverPatterns + cfg().pressurePatterns +
-            (card.neverWords.lines() + card.neverDo.lines()).map { it.trim() }.filter { it.isNotEmpty() }.map { Regex.escape(it) })
+            card.neverWords.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { Regex.escape(it) })
             .mapNotNull { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
 
         var out = bubbles

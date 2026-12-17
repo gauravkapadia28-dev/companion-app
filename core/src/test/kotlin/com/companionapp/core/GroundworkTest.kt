@@ -110,6 +110,13 @@ class GroundworkTest {
         assertEquals(file.readText(), system, "The reply prompt changed. Rerun with UPDATE_GOLDEN=1 if that was meant.")
     }
 
+    @Test fun neverDoGuidesThePromptButNeverCutsWords() {
+        val p = VoicePolisher { repoBehaviour().voice }
+        val card = CharacterCard(neverWords = "babe", neverDo = "never talk about my ex")
+        val out = p.polish(listOf("never talk about my ex. babe listen. ok fine"), card, tired = false)
+        assertEquals(listOf("never talk about my ex. ok fine"), out, "neverDo is guidance only; neverWords still filters")
+    }
+
     @Test fun tagVocabularyHangsTogether() {
         val dir = listOf(File("../behaviour"), File("behaviour")).first { it.exists() }
         val root = lenientJson.parseToJsonElement(File(dir, "settings/tags.json").readText()).jsonObject
