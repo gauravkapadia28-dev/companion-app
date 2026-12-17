@@ -64,6 +64,19 @@ class EvolutionTest {
             importance = 4, createdAt = at(d, 20, 6)))
     }
 
+    @Test fun aStudioEditReturnsItsHistoryIdAndUndoRestoresIt() {
+        val (e, _) = engine(FakeClient(replies()))
+        val ev = e.evolution
+        val before = e.character()
+        val id = assertNotNull(ev.saveStudioEdit(before.copy(interests = "pottery, long walks")))
+        assertEquals("pottery, long walks", e.character().interests)
+        assertEquals(listOf(id), ev.history().map { it.id }, "one entry, whose id Undo can use after the screen closes")
+        assertTrue(ev.undo(id))
+        assertEquals(before.interests, e.character().interests)
+        assertNull(ev.saveStudioEdit(e.character()), "nothing changed, so no new History entry")
+        assertEquals(1, ev.history().size)
+    }
+
     @Test fun behaviourHasEvolution() {
         val b = repoBehaviour()
         listOf("shared_history", "evolution", "consistency", "shaping", "impact").forEach { assertNotNull(b.models.jobs[it], it) }

@@ -1131,12 +1131,25 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
-    fun recordStudioEdit(before: CharacterCard, after: CharacterCard) {
+    /** Records a studio edit as one History entry and returns its id for Undo, or null when nothing changed. */
+    fun recordStudioEdit(before: CharacterCard, after: CharacterCard): String? {
         val patch = CardPatch.between(undoCardJson(before), undoCardJson(after))
-        if (patch.fields.isEmpty()) return
+        if (patch.fields.isEmpty()) return null
         val id = life.records.newId("cs")
         put(K_CHANGE, id, ChangeSet.serializer(), ChangeSet(id, clock.now(), "Studio edit", "studio",
             lines = patch.fields.map { "$it changed" }, cardPatch = patch))
+        return id
+    }
+
+    /**
+     * Saves [after] when it differs from the current card and records it as one History entry, so a
+     * Choices screen can save at once and offer Undo by that entry's id. Null when nothing changed or the save was refused.
+     */
+    fun saveStudioEdit(after: CharacterCard): String? {
+        val before = engine.character()
+        if (after == before) return null
+        if (!engine.saveCharacter(after)) return null
+        return recordStudioEdit(before, after)
     }
 
     /**
