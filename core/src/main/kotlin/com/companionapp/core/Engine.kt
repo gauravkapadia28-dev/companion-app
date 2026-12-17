@@ -418,6 +418,16 @@ class CompanionEngine(
         store.put(KEY_DUE, (if (existing != null && existing < computed) existing else computed).toString())
     }
 
+    /**
+     * The person read their messages (from the notification's Mark as read, or by having the chat in
+     * front of them): records when they saw each of their messages that wasn't read yet. Your own
+     * messages and notices are left alone, and a message already read keeps its first time.
+     */
+    fun markSeenByUser(ids: List<Long>, at: Long = clock.now()) {
+        val theirs = ids.distinct().filter { id -> store.message(id)?.let { it.role == Role.COMPANION && it.seenAt == null } == true }
+        if (theirs.isNotEmpty()) store.markSeen(theirs, at)
+    }
+
     /** The reaction waiting to be answered: the message it was on and the emoji. */
     private fun pendingReaction(): Pair<Long, String>? {
         val raw = store.get(KEY_REACTION_CUE) ?: return null

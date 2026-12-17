@@ -61,6 +61,28 @@ class ChatEngineTest {
         assertTrue(e.store.recentMessages(50).none { it.role == Role.USER && "❤" in it.text }, "a cue, never a message")
     }
 
+    @Test fun readingFromTheNotificationMarksOnlyTheirMessagesAsSeen() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["made it"]}"""
+        }
+        val clock = startClock()
+        val e = engine(client, clock)
+        val theirs = firstExchange(e, clock)
+        val unread = e.receiveUserMessage("one more thing")
+        val before = clock.now()
+        assertNull(e.store.message(theirs.id)?.seenAt)
+        assertNull(e.store.message(unread)?.seenAt)
+        clock.time += 60_000
+        e.markSeenByUser(listOf(theirs.id, unread, theirs.id))
+        assertEquals(clock.now(), e.store.message(theirs.id)?.seenAt, "their message records when you read it")
+        assertNull(e.store.message(unread)?.seenAt, "your own message is never marked by your reading")
+        // A second read keeps the first time.
+        clock.time += 60_000
+        e.markSeenByUser(listOf(theirs.id))
+        assertTrue(e.store.message(theirs.id)?.seenAt == clock.now() - 60_000 && before < clock.now())
+    }
+
     @Test fun aSecondReactionReplacesTheFirstAndTakingItBackCancelsTheWait() = runTest {
         val prompts = mutableListOf<String>()
         val client = FakeClient { _, msgs ->
