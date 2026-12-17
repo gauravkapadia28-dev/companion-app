@@ -52,6 +52,9 @@ data class ReplayRun(
 class ReplayRunner(private val engine: CompanionEngine) {
     private val store get() = engine.store
 
+    /** Called before each test conversation, with "Test conversation 2 of 5" and the like. */
+    var progress: (String) -> Unit = {}
+
     fun runs(): List<ReplayRun> = store.records(K_REPLAY).mapNotNull { runCatching { lenientJson.decodeFromString(ReplayRun.serializer(), it.second) }.getOrNull() }
         .sortedByDescending { it.at }
 
@@ -64,7 +67,8 @@ class ReplayRunner(private val engine: CompanionEngine) {
         val now = engine.clock.now()
         val useModel = model ?: engine.router.jobConfig("compose").model
         val state = engine.liveState(now)
-        val results = cases.map { c ->
+        val results = cases.mapIndexed { index, c ->
+            progress("Test conversation ${index + 1} of ${cases.size}")
             val history = c.history.mapIndexed { i, l ->
                 val at = now - (c.history.size - i + 1) * 90_000L
                 Message(role = if (l.from == "you") Role.USER else Role.COMPANION, text = l.text, createdAt = at)

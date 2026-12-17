@@ -101,7 +101,7 @@ class CompanionShare(
     companion object {
         const val REASON_CHARS = 160
         val UPDATE_CANCELLED = "Update cancelled. Nothing was sent."
-        val SHARING_OFF = "Sharing is off. Turn on \"Share my companion with ${ShareContract.APP_NAME}\" in Settings first."
+        val SHARING_OFF = "Sharing is off. Turn on \"Share my companion with ${ShareContract.APP_NAME}\" above first."
         val NOT_INSTALLED = "${ShareContract.APP_NAME} isn't installed on this phone, so nothing was sent."
         val SIGNATURE_MISMATCH = "The ${ShareContract.APP_NAME} on this phone isn't signed with its release key, so nothing was sent."
         val NO_COMPANION = "There's no companion to share yet. Set one up first."
