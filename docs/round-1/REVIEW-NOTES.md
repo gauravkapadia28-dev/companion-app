@@ -133,7 +133,7 @@ Open questions:
 
 Tests: `:core:test` — 433 tests, 429 passed, 1 skipped, 3 failed. The 3 failures are the Windows-only `UpdateServerTest` (needs `bash` and `openssl`), the same as at the base commit. New tests all pass: `NoticesTest` 5, `TheirPageTest` 7, `WhoTheyAreSaveTest` 3, `TagApplyTest` 5, `CompanionImagesTest` +1, `LifeAssistTest` 2. `:app:assembleDebug` compiles after every step.
 
-CI: run 122, commit cbcec99 (step 18), `result: success`; run 124, commit c2bc8e0 (step 20 part 2, including step 19 and the start of step 20 pushed before it), `result: success`. Build tags `build-121` to `build-124` exist for those pushes; step 21's push (14fa720) is the last thing committed before this note.
+CI: run 122, commit cbcec99 (step 18), `result: success`; run 124, commit c2bc8e0 (step 20 part 2, including step 19 and the start of step 20 pushed before it), `result: success`; run 126, commit 8e716a2 (steps 18 to 21 and these notes), `result: success`. Build tags `build-121` to `build-124` and `build-126` exist; run 125 (for the step 21 push 14fa720) was cancelled by the workflow's `cancel-in-progress` when these notes were pushed on top of it, and run 126 built the branch with them.
 
 ## Review 3 (after step 27)
 ## Review 3 (after step 27)
