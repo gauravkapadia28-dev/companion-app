@@ -623,6 +623,23 @@ class CompanionEngine(
             }
         }
 
+        // Length: a reply over twice its usual length is cut at a bubble boundary; if that would cut a
+        // thought (one bubble, or a bubble ending mid-sentence), the model is asked once for a shorter
+        // reply instead. Crisis replies, honesty replies and holding lines are never trimmed or asked again.
+        val maxWords = 2 * card.voice.usualWordsMax
+        if (!decision.crisis && !decision.aiQuestion && composed.move != "none" && composed.move != "holding") {
+            val trimmed = ReplyLength.trim(bubbles, maxWords, composed.bubbles)
+            if (trimmed != null) {
+                bubbles = trimmed
+            } else if (ReplyLength.words(bubbles) > maxWords) {
+                composed = compose(card, state, history, incoming, read, extra +
+                    "\nYour last reply ran to ${ReplyLength.words(bubbles)} words. Say it again in at most $maxWords words.",
+                    null, memories, stanceExtra)
+                if (!decision.canReact) composed = composed.copy(react = null)
+                bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt))
+            }
+        }
+
         if (decision.aiQuestion && composed.move != "none" && !guardrails.isHonestAboutAi(bubbles)) {
             composed = compose(card, state, history, incoming, read, extra + "\n" + behaviour().prompt("honesty_retry") +
                 " This is required.", null, memories)
@@ -954,6 +971,7 @@ class CompanionEngine(
         ))
         val avoid = variety.avoidList(
             store.recentMessages(behaviour().voice.variety.window).filter { it.role == Role.COMPANION }.map { it.text }, card)
+        val holdEmoji = emojiShareTooHigh(card)
         val now = clock.now()
         // History is numbered #1..#k and the new messages continue from #k+1, matching the exchange's map.
         val shown = history.takeLast(18).filter { it.role != Role.SYSTEM }
@@ -972,7 +990,10 @@ class CompanionEngine(
             "finds" to runCatching { scout.promptLines(now) }.getOrDefault("").ifBlank { "(nothing in particular)" },
             "shared" to runCatching { if (settings().evolution) evolution.sharedLines(now) else "" }.getOrDefault("").ifBlank { "(nothing yet)" },
             "read_note" to readNote(read),
-            "avoid" to if (avoid.isEmpty()) "" else "\nAvoid for now (you've used these a lot lately): ${avoid.joinToString(", ")}.",
+            "avoid" to listOfNotNull(
+                avoid.takeIf { it.isNotEmpty() }?.let { "Avoid for now (you've used these a lot lately): ${it.joinToString(", ")}." },
+                if (holdEmoji) "Hold back on emoji for now: recent messages have used more than your usual share of them." else null,
+            ).joinToString("") { "\n$it" },
             "extra" to extra,
         ))
         return listOf(ChatMessage("system", system + stanceExtra), ChatMessage("user", situation))
@@ -1039,6 +1060,19 @@ class CompanionEngine(
             "\nIf there is already a fitting reason to send this, you feel like sharing something or asking about it. " +
                 "Never refer to a gap in contact or make them responsible for your feelings."
         } else ""
+
+    /**
+     * True when the share of the last 20 replies carrying an emoji runs above twice the card's usual rate.
+     * Uses the same emoji check as the variety tracker's emoji window; a tapback is not a reply.
+     */
+    private fun emojiShareTooHigh(card: CharacterCard): Boolean {
+        val recent = store.recentMessages(behaviour().voice.variety.window)
+            .filter { it.role == Role.COMPANION && it.kind != Message.KIND_REACTION && it.kind != Message.KIND_NOTICE }
+            .takeLast(20)
+        if (recent.isEmpty()) return false
+        val share = recent.count { variety.hasEmoji(it.text) }.toDouble() / recent.size
+        return share > 2 * card.voice.emojiRate
+    }
 
     fun samplesFor(card: CharacterCard, situation: String) = pickSamples(card, situation)
 
