@@ -137,6 +137,17 @@ class GroundworkTest {
         (known - removed).forEach { assertTrue(it in labels, "tag label disappeared without the migration: $it") }
     }
 
+    @Test fun tagsSetValuesAndMentionNoVoiceNotesOrReplyTimes() {
+        val vocab = repoBehaviour().tags.tags
+        assertTrue(vocab.none { RemovedTags.isRemoved(it.label) })
+        val byLabel = vocab.associateBy { it.label }
+        assertEquals("quick", byLabel["quick responder"]!!.sets["replyPace"]!!.content)
+        assertEquals("rarely", byLabel["low message volume"]!!.sets["textsFirst"]!!.content)
+        assertEquals(120, byLabel["night owl"]!!.sets["sleepShift"]!!.content.toInt())
+        val banned = Regex("voice note|voice memo|\\bgifs?\\b|\\bmemes?\\b|within seconds|reply days|replies? (slowly|late)|\\bhours? later")
+        vocab.forEach { assertTrue(!banned.containsMatchIn(it.prompt.lowercase()), "${it.label}: ${it.prompt}") }
+    }
+
     @Test fun migrationFixtureIsTodaysShape() {
         val file = File("src/test/resources/fixtures/card-v1.json")
         if (!file.exists()) file.writeText(lenientJson.encodeToString(CharacterCard.serializer(), TestCards.full()))
@@ -161,7 +172,6 @@ class GroundworkTest {
             "phoneAway" to { v -> v in setOf("evening", "random") },
         )
         /** Labels taken out of the vocabulary in step 2 and from cards by the migration in step 3. */
-        val REMOVED_TAG_LABELS = listOf("voice note sender", "voice notes", "rambling voice memo", "short voice notes",
-            "meme fluent", "meme sender")
+        val REMOVED_TAG_LABELS = RemovedTags.LABELS
     }
 }

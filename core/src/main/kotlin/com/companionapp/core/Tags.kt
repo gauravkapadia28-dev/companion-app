@@ -13,8 +13,18 @@ data class Tag(
     val aka: List<String> = emptyList(),
     val near: List<String> = emptyList(),
     val far: List<String> = emptyList(),
+    /** Card values that picking this tag sets, by field: replyPace, textsFirst, fixTypos, usualMood, emojiRate, usualWordsMax, sleepShift, phoneAway. */
+    val sets: Map<String, JsonPrimitive> = emptyMap(),
     val prompt: String = "",
 )
+
+/** Tags taken out of the vocabulary, with the other names they went by, so the card migration can drop them from cards. */
+object RemovedTags {
+    val LABELS = listOf("voice note sender", "voice notes", "rambling voice memo", "short voice notes", "meme fluent", "meme sender")
+    val OLD_NAMES = listOf("audio messages", "talker", "voice messages", "audio texter", "long voice notes", "audio essay",
+        "quick audio", "clipped audio", "reaction images", "internet funny", "gif person", "joke forwarder")
+    fun isRemoved(label: String): Boolean = label.trim().lowercase().let { it in LABELS || it in OLD_NAMES }
+}
 
 @Serializable
 data class TagsConfig(val tags: List<Tag> = emptyList())
