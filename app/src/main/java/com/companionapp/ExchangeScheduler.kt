@@ -47,7 +47,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
         deleteJob?.cancel()
         deleteJob = app.scope.launch {
             delay(delayMs)
-            app.engine.commitDueDeletes()
+            // The usual delete path runs when the hold ends; memory capture follows it, as for an edit.
+            if (app.engine.commitDueDeletes()) app.memoryScheduler.schedule()
         }
     }
 

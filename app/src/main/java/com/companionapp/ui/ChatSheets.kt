@@ -1,0 +1,195 @@
+package com.companionapp.ui
+
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import com.companionapp.Images
+import com.companionapp.core.Message
+import com.companionapp.core.Role
+import com.companionapp.core.isSingleEmoji
+import kotlinx.coroutines.launch
+
+/** True for a message that must never be edited, deleted, reacted to or retried: a crisis message. */
+internal fun crisisMessage(app: CompanionApp, m: Message): Boolean =
+    m.kind == Message.KIND_CRISIS || (m.role == Role.USER && app.engine.guardrails.crisisByRule(m.text))
+
+/** Copies a photo you sent, kept in the app's folder, into the phone's Pictures. */
+internal fun savePhotoToPictures(app: CompanionApp, path: String): Boolean {
+    val bytes = Images.read(app, path) ?: return false
+    return runCatching {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "companion-${System.currentTimeMillis()}.jpg")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
+        }
+        val uri = app.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
+        app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return@runCatching false
+        true
+    }.getOrDefault(false)
+}
+
+/**
+ * The long-press sheet for one bubble: the reaction row with + for any single emoji, then Reply, Copy
+ * (or Save to phone for a photo), Edit and Delete, and for their messages Retry and the why action.
+ * A crisis message only offers the actions the engine allows (never react, edit, delete or retry).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MessageSheet(
+    app: CompanionApp,
+    m: Message,
+    now: Long,
+    onDismiss: () -> Unit,
+    onReply: (() -> Unit)?,
+    onCopy: (() -> Unit)?,
+    onSavePhoto: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+    onRetry: (() -> Unit)?,
+    onWhy: (() -> Unit)?,
+    whyLabel: String = "How did this land?",
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val crisis = crisisMessage(app, m)
+    var customOpen by remember(m.id) { mutableStateOf(false) }
+    var custom by remember(m.id) { mutableStateOf("") }
+    val existing = remember(m.id, now / 500) { app.engine.reactions.on(m.id, now).firstOrNull { it.role == "user" }?.emoji }
+    fun react(emoji: String?) {
+        app.engine.reactAsUser(m.id, emoji)
+        app.engine.dueAt()?.let { app.scheduler.schedule(it) }
+        onDismiss()
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            if (!crisis) {
+                ChipGroup {
+                    listOf("❤️", "😂", "😮", "😢", "👍", "🙏").forEach { emoji ->
+                        FilterChip(selected = existing == emoji, onClick = { react(if (existing == emoji) null else emoji) },
+                            label = { Text(emoji) })
+                    }
+                    FilterChip(selected = customOpen, onClick = { customOpen = !customOpen }, label = { Text("+") })
+                }
+                if (customOpen) {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = custom,
+                            onValueChange = { custom = it.take(16) },
+                            placeholder = { Text("Pick one emoji") },
+                            singleLine = true,
+                            isError = custom.isNotBlank() && !isSingleEmoji(custom),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(enabled = isSingleEmoji(custom), onClick = { react(custom.trim()) },
+                            modifier = Modifier.padding(start = 8.dp)) { Text("Done") }
+                    }
+                    if (custom.isNotBlank() && !isSingleEmoji(custom)) Note("Pick one emoji.")
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                listOfNotNull(
+                    onReply?.let { "Reply" to it },
+                    onCopy?.let { "Copy" to it },
+                    onSavePhoto?.let { "Save to phone" to it },
+                    onEdit?.let { "Edit" to it },
+                    onDelete?.let { "Delete" to it },
+                    onRetry?.let { "Retry" to it },
+                    onWhy?.let { whyLabel to it },
+                ).forEach { (label, action) ->
+                    TextButton(onClick = action, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth()) { Text(label) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Edit a bubble in a full-height sheet; on their messages, a line says the edit also teaches their voice. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditMessageSheet(
+    app: CompanionApp,
+    m: Message,
+    teachStrength: String,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var replacement by remember(m.id) { mutableStateOf(m.text) }
+    var unavailable by remember(m.id) { mutableStateOf(false) }
+    var saving by remember(m.id) { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val dirty = replacement != m.text
+
+    ModalBottomSheet(onDismissRequest = { if (dirty) asking = true else onDismiss() }, sheetState = sheetState) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(16.dp)) {
+            Text("Edit message", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(
+                value = replacement,
+                onValueChange = { replacement = it; unavailable = false },
+                enabled = !saving,
+                isError = unavailable,
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
+            )
+            if (m.role == Role.COMPANION) {
+                Note("Editing their message also teaches how they text ($teachStrength). Change this in How they text.")
+            }
+            if (unavailable) Note("This edit couldn't be saved. Close the editor and reopen the message to try again.")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(enabled = !saving, onClick = { if (dirty) asking = true else onDismiss() }) { Text("Cancel") }
+                Button(enabled = !saving && !unavailable && replacement.isNotBlank() && dirty, onClick = {
+                    val text = replacement
+                    saving = true
+                    scope.launch {
+                        try {
+                            if (app.engine.editMessage(m.id, text)) {
+                                onSaved()
+                                onDismiss()
+                            } else {
+                                unavailable = true
+                            }
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }, modifier = Modifier.padding(start = 8.dp)) { Text("Save") }
+            }
+        }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Discard your changes?") },
+            text = { Text("Your edit to this message hasn't been saved.") },
+            confirmButton = { TextButton(onClick = { asking = false; onDismiss() }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
+        )
+    }
+}
