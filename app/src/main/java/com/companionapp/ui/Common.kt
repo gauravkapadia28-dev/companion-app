@@ -3,6 +3,7 @@ package com.companionapp.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,8 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.UserSettings
@@ -287,5 +296,61 @@ fun DebouncedSave(key: Any?, delayMs: Long = 500, block: () -> Unit) {
     LaunchedEffect(key) {
         delay(delayMs)
         latest()
+    }
+}
+
+/**
+ * A full-height edit sheet (flow F12): Save in its top bar, an optional Delete in its overflow menu, and
+ * Back or a tap outside asks before leaving when there is unsaved typing.
+ */
+@Composable
+fun EditSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    dirty: Boolean = false,
+    onSave: (() -> Unit)? = null,
+    saveEnabled: Boolean = true,
+    onDelete: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var asking by remember { mutableStateOf(false) }
+    var overflow by remember { mutableStateOf(false) }
+    fun leave() { if (dirty) asking = true else onDismiss() }
+    Dialog(onDismissRequest = ::leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = ::leave) { Text("Cancel") }
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    if (onDelete != null) {
+                        Box {
+                            IconButton(onClick = { overflow = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More")
+                            }
+                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                                DropdownMenuItem(text = { Text("Delete") }, onClick = {
+                                    overflow = false
+                                    onDelete.invoke()
+                                })
+                            }
+                        }
+                    }
+                    if (onSave != null) Button(enabled = saveEnabled, onClick = onSave) { Text("Save") }
+                }
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
+                    content = content,
+                )
+            }
+        }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Discard your changes?") },
+            text = { Text("What you changed here hasn't been saved.") },
+            confirmButton = { TextButton(onClick = { asking = false; onDismiss() }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
+        )
     }
 }

@@ -84,14 +84,13 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
     var c by remember { mutableStateOf(app.engine.character()) }
     var cardGeneration by remember { mutableStateOf(0) }
     var v by remember { mutableStateOf(c.voice) }
-    var s by remember { mutableStateOf(c.schedule) }
     var saving by remember { mutableStateOf<String?>(null) }
     val savedCard = remember(version) { app.engine.character() }
-    val dirty = c.copy(voice = v, schedule = s) != savedCard
+    val dirty = c.copy(voice = v) != savedCard
 
     fun save() {
         val before = app.engine.character()
-        val after = c.copy(voice = v, schedule = s)
+        val after = c.copy(voice = v)
         if (!existing) { app.engine.saveCharacter(after); onDone(); return }
         // Its voice and routine save at once, with Undo; edits to who it is go through the knock-on list first.
         val bible = app.engine.evolution.bibleEdits(before, after)
@@ -133,7 +132,7 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
                 Note("Describe who you'll be texting. You can change any of this later. To see how the form works, start from an example and rewrite it.")
                 OutlinedButton(onClick = {
                     cardGeneration += 1
-                    c = ExampleCharacter.card; v = c.voice; s = c.schedule
+                    c = ExampleCharacter.card; v = c.voice
                 }) { Text("Start from an example") }
             }
 
@@ -223,18 +222,7 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
             Field("Things they don't do", c.neverDo, { c = c.copy(neverDo = it) }, minLines = 3)
 
             Section("Their usual hours")
-            Note("A starting timetable, 24-hour. Their first nightly pass drafts a fuller weekly routine from this card; after that, edit the routine on the Life screen.")
-            Field("Wakes at", s.wake, { s = s.copy(wake = it) })
-            Field("Sleeps at", s.sleep, { s = s.copy(sleep = it) })
-            Field("Work days", s.workDays, { s = s.copy(workDays = it) }, hint = "Mon,Tue,Wed,Thu,Fri")
-            Field("Work starts", s.workStart, { s = s.copy(workStart = it) })
-            Field("Work ends", s.workEnd, { s = s.copy(workEnd = it) })
-            Row {
-                listOf("nearby", "away").forEach { p ->
-                    FilterChip(selected = s.workPhone == p, onClick = { s = s.copy(workPhone = p) },
-                        label = { Text("phone $p at work") }, modifier = Modifier.padding(end = 8.dp))
-                }
-            }
+            Note("Their hours are set on Routine and hours, once their companion is made. Their days start from the defaults until then.")
         }
     }
 }

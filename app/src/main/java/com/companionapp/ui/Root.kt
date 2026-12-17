@@ -29,7 +29,15 @@ object Screens {
     const val STUDIO = "studio"
     const val SETTINGS = "settings"
     const val MEMORY = "memory"
-    const val LIFE = "life"
+    const val TODAY = "today"
+    const val ROUTINE_HOURS = "routine_hours"
+    const val PEOPLE = "people"
+    const val PLACES = "places"
+    const val STORYLINES = "storylines"
+    const val THEIR_PAST = "their_past"
+    const val DIARY = "diary"
+    const val SEASONS = "seasons"
+    const val FOLLOW_UPS = "follow_ups"
     const val PHONE = "phone"
     const val GROWING = "growing"
     const val DATA = "data"
@@ -46,19 +54,19 @@ object Screens {
 }
 
 /**
- * Where a row on their page opens for now. The new screens replace these as they ship (steps 20 and 21);
- * until then the life rows open the Life screen at their tab, the old Shape and grow tabs and the Studio.
+ * Where a row on their page opens. The Shape and grow screens are replaced by their own screens in step 23;
+ * until then those rows open Shape and grow at its tab.
  */
 private fun pageRoute(target: PageTarget): Route = when (target) {
-    PageTarget.TODAY -> Route(Screens.LIFE, arg = 0)
-    PageTarget.ROUTINE_HOURS -> Route(Screens.LIFE, arg = 1)
-    PageTarget.PEOPLE -> Route(Screens.LIFE, arg = 2)
-    PageTarget.THEIR_PAST -> Route(Screens.LIFE, arg = 3)
-    PageTarget.STORYLINES -> Route(Screens.LIFE, arg = 4)
-    PageTarget.FOLLOW_UPS -> Route(Screens.LIFE, arg = 5)
-    PageTarget.PLACES -> Route(Screens.LIFE, arg = 6)
-    PageTarget.DIARY -> Route(Screens.LIFE, arg = 7)
-    PageTarget.SEASONS -> Route(Screens.LIFE, arg = 8)
+    PageTarget.TODAY -> Route(Screens.TODAY)
+    PageTarget.ROUTINE_HOURS -> Route(Screens.ROUTINE_HOURS)
+    PageTarget.PEOPLE -> Route(Screens.PEOPLE)
+    PageTarget.PLACES -> Route(Screens.PLACES)
+    PageTarget.STORYLINES -> Route(Screens.STORYLINES)
+    PageTarget.THEIR_PAST -> Route(Screens.THEIR_PAST)
+    PageTarget.DIARY -> Route(Screens.DIARY)
+    PageTarget.SEASONS -> Route(Screens.SEASONS)
+    PageTarget.FOLLOW_UPS -> Route(Screens.FOLLOW_UPS)
     PageTarget.MEMORY -> Route(Screens.MEMORY)
     PageTarget.BIG_CHANGES -> Route(Screens.GROWING, arg = 2)
     PageTarget.YOURS_TOGETHER -> Route(Screens.GROWING, arg = 4)
@@ -135,7 +143,15 @@ fun Root(app: CompanionApp) {
                     Screens.TESTING -> TestingScreen(app, onBack = { pop() })
                     Screens.PHONE -> PhoneSetupScreen(app, onBack = { pop() })
                     Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = current.text)
-                    Screens.LIFE -> LifeScreen(app, onBack = { pop() }, initialTab = (current.arg ?: 0L).toInt())
+                    Screens.TODAY -> TodayScreen(app, onBack = { pop() })
+                    Screens.ROUTINE_HOURS -> RoutineHoursScreen(app, onBack = { pop() })
+                    Screens.PEOPLE -> PeopleScreen(app, onBack = { pop() })
+                    Screens.PLACES -> PlacesScreen(app, onBack = { pop() }, onWho = { push(Route(Screens.WHO_ARE)) })
+                    Screens.STORYLINES -> StorylinesScreen(app, onBack = { pop() })
+                    Screens.THEIR_PAST -> TheirPastScreen(app, onBack = { pop() })
+                    Screens.DIARY -> DiaryScreen(app, onBack = { pop() })
+                    Screens.SEASONS -> SeasonsScreen(app, onBack = { pop() })
+                    Screens.FOLLOW_UPS -> FollowUpsScreen(app, onBack = { pop() })
                     Screens.WHY -> current.arg?.let { id ->
                         WhyScreen(app, messageId = id, onBack = { pop() },
                             onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })

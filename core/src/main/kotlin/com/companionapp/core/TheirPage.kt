@@ -16,7 +16,7 @@ object TheirPage {
     private fun cap(s: String) = s.trim().replaceFirstChar { it.uppercaseChar() }
 
     /** "7:30" from "07:30": the hour without a leading zero. */
-    internal fun clockWord(hhmm: String): String = hhmm.trim().let { t ->
+    fun clockWord(hhmm: String): String = hhmm.trim().let { t ->
         val p = t.split(':')
         if (p.size == 2) (p[0].toIntOrNull()?.toString() ?: p[0]) + ":" + p[1] else t
     }
