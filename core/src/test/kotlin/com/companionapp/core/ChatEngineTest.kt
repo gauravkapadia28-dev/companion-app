@@ -189,4 +189,26 @@ class ChatEngineTest {
         assertEquals(0L, e.holdDelete(crisis), "a crisis message can't be deleted")
         assertNull(e.pendingDelete())
     }
+
+    @Test fun aHeldDeleteNeverReachesAReplyEvenInsideItsUndoWindow() = runTest {
+        val prompts = mutableListOf<String>()
+        val client = FakeClient { _, msgs ->
+            prompts += msgs.joinToString("\n") { it.content }
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["sure"]}"""
+        }
+        val clock = startClock()
+        val e = engine(client, clock)
+        firstExchange(e, clock)
+        clock.time = maxOf(clock.time, e.receiveUserMessage("my secret is pineapple"))
+        val secret = e.store.recentMessages(50).last { it.text == "my secret is pineapple" }
+        clock.time = maxOf(clock.time, e.receiveUserMessage("anyway, how was lunch"))
+        e.holdDelete(secret.id)
+        prompts.clear()
+        e.runDueExchange()
+        assertTrue(prompts.none { "pineapple" in it }, "the held message never reaches the model")
+        assertNotNull(e.store.message(secret.id)!!.deletedAt, "the exchange commits the held delete first")
+        assertNull(e.pendingDelete())
+        assertFalse(e.undoDelete(secret.id), "too late to take it back once the reply has been written")
+    }
 }

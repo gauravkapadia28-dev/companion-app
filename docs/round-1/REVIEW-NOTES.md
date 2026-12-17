@@ -68,4 +68,20 @@ Tests: `:core:test` — 406 tests, 3 failed, 1 skipped. The 3 failures are the W
 
 CI: run 110, commit 7bf8d4f (step 6), `result: success`; run 112, commit 19fde36 (step 8), `result: success`; run 115, commit 3ebad80 (step 11), `result: success`. The step 9 and 10 pushes were tagged build-113 (ef69afb) and build-114 (bdcb355), so those runs succeeded too.
 
+### Review 2 outcome (reviewer)
+
+Verdict: steps 6 to 11 match the change plan and the spec. Cline can carry on with step 12.
+
+Checked: the retry lines in `exchange()` (replay, quietAck, the side-effect skip, the retry note, the clearing of the retry marker), `retry`/`retryPlan`/`rewindPoint`/`clearInferencesFrom`/`runExchangeNow`, `CardMigration`, the save guard, and `recordRetryNote` are unchanged. `behaviour/VERSION` is still 22. CardMigrationTest, RetryTest and BehaviourVersionPinnedTest are unchanged; the edits to GroundworkTest, ProfileTest, TagsTest and ShapingSeedTest follow new signatures and add checks, none removed. Full `:core:test` passes on Linux.
+
+Fixed on this branch:
+- **A held delete could reach a reply.** `exchange()` only committed a delete whose 5 seconds had passed, so a message deleted moments before an exchange ran (pacing off, or a quick notice) was still read and could be answered. The exchange now commits any held delete before it reads; Undo after that point returns false. New test `ChatEngineTest.aHeldDeleteNeverReachesAReplyEvenInsideItsUndoWindow`.
+- **A reaction answered with a holding line was dropped.** The cue is consumed when the exchange starts; if the companion was busy and sent "back in a bit", the follow-up exchange found nothing to answer and returned Nothing. The cue is now kept for the follow-up when a reaction alone was held.
+- **IDE build output.** Commit 0d1a994 added `core/bin/` (96 compiled copies of the sources from the editor's Java build). Removed from the branch and `bin/` added to `.gitignore`. Cline or the editor should not commit `bin/` folders; nothing else was in that commit.
+
+Pointers for steps 12 onward:
+- Step 14: hide the message while `pendingDelete()` names it, and call `scheduler.scheduleDeleteCommit(deadline)` right after `holdDelete`. Undo can return false once an exchange has run; show the message as gone in that case.
+- Step 15: use `ExchangeScheduler.runRetryAndDeliver` from the sheet; don't call `engine.retry` directly from the screen.
+- Keep the committed Gradle wrapper (8.11.1). Don't accept an editor's offer to upgrade it.
+
 ## Review 3 (after step 27)

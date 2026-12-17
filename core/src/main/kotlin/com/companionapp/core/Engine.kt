@@ -276,9 +276,9 @@ class CompanionEngine(
     /** Runs the held delete once its deadline has passed: from the scheduler, and before an exchange runs. */
     suspend fun commitDueDeletes(): Boolean = mutex.withLock { commitDueDeleteLocked() }
 
-    private suspend fun commitDueDeleteLocked(): Boolean {
+    private suspend fun commitDueDeleteLocked(force: Boolean = false): Boolean {
         val pending = pendingDelete() ?: return false
-        if (pending.second > clock.now()) return false
+        if (!force && pending.second > clock.now()) return false
         store.put(KEY_PENDING_DELETE, null)
         return changeMessageLocked(pending.first, null)
     }
@@ -511,8 +511,9 @@ class CompanionEngine(
     }
 
     private suspend fun exchange(noticeAt: Long): ExchangeOutcome {
-        // A held delete that has run out of time goes through before anything is read, so it never leaks into a reply.
-        commitDueDeleteLocked()
+        // A held delete goes through before anything is read, even inside its Undo window, so it never
+        // leaks into a reply: the exchange is about to read, and Undo after that would be too late anyway.
+        commitDueDeleteLocked(force = true)
         val forced = store.get(KEY_FORCE) == "1"
         store.put(KEY_FORCE, null)
         val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
@@ -779,6 +780,10 @@ class CompanionEngine(
         if (isHolding) {
             val followUp = state.until!! + (60_000L + rnd.nextLong(240_000L))
             store.put(KEY_HELD, "1")
+            // A reaction alone has no message to come back to, so its cue waits for the follow-up instead.
+            if (incoming.isEmpty() && reactionCue != null && pendingReaction() == null) {
+                store.put(KEY_REACTION_CUE, "${reactionCue.first}|${reactionCue.second}")
+            }
             store.put(KEY_DUE, minOf(followUp, dueAt() ?: Long.MAX_VALUE).toString())
         } else {
             store.put(KEY_HELD, null)
