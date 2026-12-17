@@ -7,6 +7,7 @@ import java.time.LocalTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Deterministic simulation of the rule-based parts over months of simulated time, with no model calls
@@ -320,7 +321,8 @@ class SimulationHarnessTest {
     }
 
     // A8: the gates on writing first, over 90 days with a user who answers half the time.
-    @Test fun outreachGatesOverThreeMonths() = runTest {
+    // Ninety simulated days can pass runTest's one-minute default on a slower machine.
+    @Test fun outreachGatesOverThreeMonths() = runTest(timeout = 5.minutes) {
         val (e, clock, store) = engine(UserSettings(web = false))
         val rnd = Random(9)
         val sentTimes = mutableListOf<Long>()

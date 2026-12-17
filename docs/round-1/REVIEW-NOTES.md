@@ -27,6 +27,18 @@ Tests: `:core:test` — 364 tests, 359 passed, 1 skipped, 5 failed (the five mac
 
 CI: run 105, commit 981cc52 (step 4), `result: success`; run 106, commit 8460059 (step 5 and this note), `result: success`.
 
+### Review 1 outcome (reviewer)
+
+Verdict: **continue to step 6.** Steps 4 and 5 match the spec, nothing protected was touched, and the choices above are accepted as written.
+
+Fixed on this branch:
+- `setUsualHours` overlap check now handles blocks past midnight: a sleep from 23:30 to 09:45 was compared only on one day, so it could run into the next morning's commute or work without a clash when no morning block was there to catch it. It now compares each pair shifted by a day as well. New test `UsualHoursTest.aSleepPastMidnightThatRunsIntoWorkIsRefusedWithNoMorningBlock`.
+- Windows: `.gitattributes` keeps `behaviour/**` and `core/src/test/resources/**` LF on every machine, which fixes `replyPromptMatchesGolden` there (after pulling, run `git rm --cached -r -q behaviour core/src/test/resources && git reset --hard` once so existing files are rewritten with LF). `outreachGatesOverThreeMonths` now has a five-minute `runTest` timeout. `UpdateServerTest` needs `bash` and `openssl` and stays a Linux/CI-only check; on Windows, treat those three failures as expected.
+
+Open question answered: for a rarely card, a midday replan replacing the morning's single draft is fine (still at most one a day; the extra write call is at most one a day). Leave it.
+
+For the next steps: keep `applyTagSets` returning changes only (step 20 and 25 apply them). In step 6, `VoicePolisher` currently uses both `neverWords` and `neverDo`; restrict it to `neverWords`.
+
 ## Review 2 (after step 11)
 
 ## Review 3 (after step 27)

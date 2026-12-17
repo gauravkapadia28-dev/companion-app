@@ -151,6 +151,18 @@ class UsualHoursTest {
         assertTrue(e.evolution.history().isEmpty(), "a refused edit leaves no history")
     }
 
+    @Test fun aSleepPastMidnightThatRunsIntoWorkIsRefusedWithNoMorningBlock() {
+        val e = engine()
+        val life = e.life
+        // No morning block, so only the sleep block itself can catch the clash with work.
+        life.records.saveRoutine(Routine(workdayRoutine().blocks.filter { it.kind != "morning" }))
+        val routineBefore = life.records.routine()
+        val group = life.usualHours().single()
+        val result = life.setUsualHours(group.copy(wake = "09:45"))
+        assertIs<HoursResult.Clash>(result)
+        assertEquals(routineBefore, life.records.routine())
+    }
+
     @Test fun anEarlierWakeTrimsTheMorningBlockToFit() {
         val e = engine()
         val life = e.life

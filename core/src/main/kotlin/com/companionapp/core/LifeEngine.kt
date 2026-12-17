@@ -244,7 +244,11 @@ class LifeEngine(
                 val other = blocks[j]
                 if (days(other.days).none { it in aDays }) continue
                 val b = interval(other) ?: continue
-                if (a.first < b.second && b.first < a.second) return HoursResult.Clash(other.what)
+                // A block past midnight (sleep from 23:45 to 09:30) runs into the next morning's blocks too.
+                val clash = listOf(0, 1440, -1440).any { shift ->
+                    a.first < b.second + shift && b.first + shift < a.second
+                }
+                if (clash) return HoursResult.Clash(other.what)
             }
         }
 
