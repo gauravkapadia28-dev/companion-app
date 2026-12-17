@@ -92,6 +92,8 @@ class GroundworkTest {
         e.shapingAssist.suggest(e.shaping.get("se1")!!, "effectNow")
         e.suggestField(e.character(), "personality")
         e.fillRest(e.character().copy(interests = "", values = ""))
+        e.suggestPeople()
+        e.suggestStorylines()
         assertTrue(client.sent.isNotEmpty())
         client.sent.forEach { (_, msgs) -> msgs.forEach { assertFilled("helper prompt", it.content) } }
         // Every other listed prompt: filled with the names its call sites give it.
