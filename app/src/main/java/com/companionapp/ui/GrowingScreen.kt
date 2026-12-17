@@ -124,7 +124,9 @@ private fun DraftView(app: CompanionApp, d: ShapingDraft, runBusy: (String, susp
                 val label = when (field) {
                     "biography" -> "Life so far"
                     "userName" -> "Your name, as they call you"
-                    "neverList" -> "Never list"
+                    "neverWords" -> "Words they never use"
+                    "neverDo" -> "Things they don't do"
+                    "relationshipKind" -> "Talks like"
                     "tags" -> "Personality tags"
                     else -> field.replaceFirstChar { it.uppercaseChar() }
                 }
@@ -251,7 +253,8 @@ private fun fieldValue(c: com.companionapp.core.CharacterCard, k: String): Strin
     "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
     "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
     "friends" -> c.friends; "personality" -> c.personality; "values" -> c.values; "interests" -> c.interests
-    "biography" -> c.biography; "neverList" -> c.neverList
+    "biography" -> c.biography; "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
+    "relationshipKind" -> c.relationshipKind; "tags" -> c.tags
     else -> ""
 }
 

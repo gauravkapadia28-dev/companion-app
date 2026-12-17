@@ -199,8 +199,10 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
             Field("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8)
 
             Section("Never")
-            Note("Things they never say or do, one per line, on top of the built-in rules against assistant-speak and pressure.")
-            Field("Never list", c.neverList, { c = c.copy(neverList = it) }, minLines = 3)
+            Note("Words they never use, one per line: anything matching is taken out of what they send.")
+            Field("Words they never use", c.neverWords, { c = c.copy(neverWords = it) }, minLines = 2)
+            Note("Things they don't do, one per line. These guide them; they never cut words out.")
+            Field("Things they don't do", c.neverDo, { c = c.copy(neverDo = it) }, minLines = 3)
 
             Section("Their usual hours")
             Note("A starting timetable, 24-hour. Their first nightly pass drafts a fuller weekly routine from this card; after that, edit the routine on the Life screen.")
@@ -480,11 +482,7 @@ private fun ProfileSection(app: CompanionApp, c: CharacterCard, onChange: (Chara
         }) { Text("Undo") }
     }
     Field("Profile", c.profileText, { onChange(c.copy(profileText = it)) }, minLines = 5)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(checked = c.profileInReplies, onCheckedChange = { onChange(c.copy(profileInReplies = it)) })
-        Text("Use in replies", modifier = Modifier.padding(start = 8.dp))
-    }
-    Note("Off: it's only for show. On: it's added to what they know about themselves, which can drift from the fields above.")
+    Note("For show and sharing. Replies always go by the fields above.")
     TextButton(enabled = c.profileText.isNotBlank(), onClick = {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -767,7 +765,6 @@ object ExampleCharacter {
             [question] wait which one was the tall guy again
             ordered pav bhaji at 11pm and i regret nothing
         """.trimIndent(),
-        neverList = "",
         schedule = SimpleSchedule(),
     )
 }

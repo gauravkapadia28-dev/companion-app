@@ -191,7 +191,7 @@ object Backup {
             }
             bytes.toByteArray().toString(Charsets.UTF_8)
         }
-        val card = CardExport.fromV2(text)
+        val card = CardExport.fromV2(text, app.engine.behaviour().tags.tags)
         require(card.name.isNotBlank()) { "No character found in that file." }
         val before = runCatching { app.engine.character() }.getOrNull()
         app.engine.saveCharacter(card)

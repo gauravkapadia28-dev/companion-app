@@ -673,7 +673,7 @@ private fun CalendarTab(app: CompanionApp, version: Long, runBusy: (String, susp
     val city = app.engine.character().city.trim()
     val year = life.dateOf(app.clock.now()).year
     val climates = remember(version) { life.records.climates() }
-    val festivals = remember(version) { life.records.festivals(year).orEmpty() }
+    val festivals = remember(version) { life.records.festivals(city, year).orEmpty() }
     var editClimate by remember { mutableStateOf<Climate?>(null) }
     var editFestival by remember { mutableStateOf<Int?>(null) }  // -1 adds
     var error by remember { mutableStateOf<String?>(null) }
@@ -733,14 +733,14 @@ private fun CalendarTab(app: CompanionApp, version: Long, runBusy: (String, susp
         val f = if (i >= 0) festivals[i] else Festival("$year-", "")
         FormDialog(if (i >= 0) f.name else "New date", listOf(F("Date", f.date, hint = "$year-12-25"), F("Name", f.name), F("Note", f.note)),
             error = error, onDismiss = { editFestival = null },
-            onDelete = if (i >= 0) ({ life.records.saveFestivals(year, festivals.filterIndexed { j, _ -> j != i }); editFestival = null }) else null,
+            onDelete = if (i >= 0) ({ life.records.saveFestivals(city, year, festivals.filterIndexed { j, _ -> j != i }); editFestival = null }) else null,
         ) { v ->
             if (!okDate(v[0]) || LocalDate.parse(v[0]).year != year || v[1].isBlank()) error = "Needs a date in $year, like $year-12-25, and a name."
             else {
                 val list = festivals.toMutableList()
                 val nf = Festival(v[0], v[1], v[2])
                 if (i >= 0) list[i] = nf else list += nf
-                life.records.saveFestivals(year, list)
+                life.records.saveFestivals(city, year, list)
                 editFestival = null
             }
         }

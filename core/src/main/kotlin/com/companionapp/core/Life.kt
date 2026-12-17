@@ -289,8 +289,18 @@ class LifeRecords(private val store: Store) {
     fun saveWeather(w: Weather) = put(K_WEATHER, w.date, Weather.serializer(), w)
 
     private val FESTIVALS = ListSerializer(Festival.serializer())
-    fun festivals(year: Int): List<Festival>? = get(K_FESTIVALS, year.toString(), FESTIVALS)
-    fun saveFestivals(year: Int, f: List<Festival>) = put(K_FESTIVALS, year.toString(), FESTIVALS, f.sortedBy { it.date })
+    /** Festivals are kept by city and year, so a move fetches the new city's list instead of reusing the old one. */
+    fun festivals(city: String, year: Int): List<Festival>? = get(K_FESTIVALS, festivalKey(city, year), FESTIVALS)
+    fun saveFestivals(city: String, year: Int, f: List<Festival>) =
+        put(K_FESTIVALS, festivalKey(city, year), FESTIVALS, f.sortedBy { it.date })
+
+    /** Copies lists kept by year alone (before version 2) to [city]'s key, without overwriting one already there. */
+    fun migrateFestivals(city: String) {
+        store.records(K_FESTIVALS).filter { (key, _) -> key.all { it.isDigit() } }.forEach { (key, json) ->
+            val year = key.toIntOrNull() ?: return@forEach
+            if (store.record(K_FESTIVALS, festivalKey(city, year)) == null) store.putRecord(K_FESTIVALS, festivalKey(city, year), json)
+        }
+    }
 
     fun innerState(): InnerState? = get(K_STATE, "feelings", InnerState.serializer())
     fun saveInnerState(state: InnerState) = put(K_STATE, "feelings", InnerState.serializer(), state)
@@ -313,6 +323,7 @@ class LifeRecords(private val store: Store) {
         const val K_CLIMATE = "climate"
         const val K_WEATHER = "weather"
         const val K_FESTIVALS = "festivals"
+        fun festivalKey(city: String, year: Int) = "${city.trim().lowercase()}|$year"
         const val K_STATE = "state"
     }
 }

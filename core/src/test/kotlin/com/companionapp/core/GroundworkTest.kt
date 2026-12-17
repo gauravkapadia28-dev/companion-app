@@ -17,20 +17,20 @@ import kotlin.test.fail
 /** A card with every field filled, shared by the groundwork tests and later steps. */
 object TestCards {
     fun full() = CharacterCard(
-        name = "Asha", age = "29", pronouns = "she/her", relationship = "best friend", stage = "close",
+        name = "Asha", age = "29", pronouns = "she/her", relationship = "best friend", relationshipKind = "close friend", stage = "close",
         userName = "G", city = "Pune", work = "Product designer at a small studio", home = "A rented flat in Baner with one flatmate",
         family = "Parents in Nashik, a younger sister Maya", friends = "Arjun from school, a climbing group",
         personality = "Warm, teasing, a little impatient, honest even when it stings",
-        tags = "quick responder, banter, night owl, voice note sender",
+        tags = "quick responder, banter, night owl",
         values = "Loyalty, honesty", interests = "Bouldering, old Hindi films, filter coffee",
         biography = "Grew up in Nashik, moved to Pune for college and stayed.",
-        profileText = "Asha is the friend who texts back before you've put the phone down.", profileInReplies = true,
+        profileText = "Asha is the friend who texts back before you've put the phone down.",
         imagePrompt = "a woman in her late twenties with short hair",
         voice = VoiceProfile(usualWordsMin = 2, usualWordsMax = 14, maxBubbles = 3, casing = "mostly-lowercase",
             laugh = "hahaha", emoji = "😭 🙄", emojiRate = 0.15, petPhrases = "no but listen", endsWithFullStop = false,
             notes = "Uses 'yaar' with close friends."),
         samples = "[banter] lol no way\n[comfort] ugh that's rough, come here\nhaha ok fine",
-        neverList = "babe\nnever talk about my ex",
+        neverWords = "babe", neverDo = "never talk about my ex",
     )
 
     /** The test card's two people and one past event. */
@@ -150,8 +150,7 @@ class GroundworkTest {
 
     @Test fun migrationFixtureIsTodaysShape() {
         val file = File("src/test/resources/fixtures/card-v1.json")
-        if (!file.exists()) file.writeText(lenientJson.encodeToString(CharacterCard.serializer(), TestCards.full()))
-        val text = file.readText()
+                val text = file.readText()
         val o = lenientJson.parseToJsonElement(text).jsonObject
         for (k in listOf("neverList", "profileInReplies", "schedule", "relationship", "tags")) assertTrue(k in o, "fixture lacks $k")
         assertEquals("best friend", (o["relationship"] as JsonPrimitive).content)

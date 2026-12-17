@@ -130,11 +130,61 @@ class CompanionEngine(
 
     // ---- character ----
 
-    fun character(): CharacterCard = store.get(KEY_CHARACTER)
-        ?.let { runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), it) }.getOrNull() }
-        ?: CharacterCard()
+    fun character(): CharacterCard = store.get(KEY_CHARACTER)?.let { decodeCard(it) } ?: CharacterCard()
 
-    fun saveCharacter(c: CharacterCard) = store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
+    /**
+     * Decodes a stored card, moving an old-shape card to the new shape in memory (never saving it) if one turns up,
+     * for example from an undo or a restore. Null when it can't be read.
+     */
+    private fun decodeCard(raw: String): CharacterCard? = runCatching {
+        val json = if (CardMigration.needs(raw)) CardMigration.migrate(raw, behaviour().tags.tags).card.toString() else raw
+        lenientJson.decodeFromString(CharacterCard.serializer(), json)
+    }.getOrNull()
+
+    /**
+     * Saves the card, unless the stored card exists and can't be read: [character] would have handed out a blank card,
+     * and saving now would write that blank over the real one. Returns false when it refused.
+     */
+    fun saveCharacter(c: CharacterCard): Boolean {
+        val stored = store.get(KEY_CHARACTER)
+        if (stored != null && decodeCard(stored) == null) {
+            if (store.get(KEY_UNREADABLE_NOTICE) == null) {
+                store.put(KEY_UNREADABLE_NOTICE, clock.now().toString())
+                notice("The saved companion couldn't be read, so changes to it aren't being saved. Restoring a backup will bring it back.")
+            }
+            return false
+        }
+        store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
+        return true
+    }
+
+    /**
+     * Moves saved data to version 2, once, in one transaction: the card (keeping the untouched one under
+     * [CardMigration.KEY_BEFORE]), the festival lists (now kept by city and year), and pending proposals and shaping
+     * drafts that edit the old never list. Runs at start-up before anything is scheduled, after a restore, and is
+     * safe to run again. Returns true when it changed something.
+     */
+    fun migrateData(): Boolean = store.transaction {
+        val version = store.get(CardMigration.KEY_DATA_VERSION)?.toIntOrNull() ?: 1
+        val raw = store.get(KEY_CHARACTER)
+        val cardNeeds = raw != null && CardMigration.needs(raw)
+        if (version >= CardMigration.VERSION && !cardNeeds) return@transaction false
+        if (raw != null && cardNeeds) {
+            val result = runCatching { CardMigration.migrate(raw, behaviour().tags.tags) }.getOrNull()
+            if (result != null) {
+                val card = runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), result.card.toString()) }.getOrNull()
+                if (card != null) {
+                    store.put(CardMigration.KEY_BEFORE, raw)
+                    store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), card))
+                    if (result.profileWasInReplies) store.put(CardMigration.KEY_PROFILE_NOTE, "1")
+                }
+            }
+        }
+        life.records.migrateFestivals(character().city)
+        evolution.migrateEdits()
+        store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
+        true
+    }
 
     fun hasCharacter() = store.get(KEY_CHARACTER) != null
 
@@ -803,7 +853,7 @@ class CompanionEngine(
         val system = fill(b.prompt("compose_system"), mapOf(
             "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
             "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
-            "never_extra" to card.neverList.lines().filter { it.isNotBlank() }.joinToString("\n") { "- ${it.trim()}" },
+            "never_extra" to neverExtra(card),
         ))
         val avoid = variety.avoidList(
             store.recentMessages(behaviour().voice.variety.window).filter { it.role == Role.COMPANION }.map { it.text }, card)
@@ -883,7 +933,7 @@ class CompanionEngine(
     fun voiceSystem(card: CharacterCard): String = fill(behaviour().prompt("compose_system"), mapOf(
         "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
         "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
-        "never_extra" to card.neverList.lines().filter { it.isNotBlank() }.joinToString("\n") { "- ${it.trim()}" },
+        "never_extra" to neverExtra(card),
     )).substringBefore("\nOUTPUT").trim() +
         if (CompanionNeed.CONNECTION in feelings.current().activeNeeds(feelingsConfig())) {
             "\nIf there is already a fitting reason to send this, you feel like sharing something or asking about it. " +
@@ -914,10 +964,12 @@ class CompanionEngine(
         if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
         line("Values", c.values)
         line("Interests", c.interests); line("Life so far", c.biography)
-        if (c.profileInReplies && c.profileText.isNotBlank()) line("Profile", c.profileText)
         val effects = shaping.effectLines()
         if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
     }.trim()
+
+    private fun neverExtra(c: CharacterCard) = (c.neverWords.lines() + c.neverDo.lines())
+        .filter { it.isNotBlank() }.joinToString("\n") { "- ${it.trim()}" }
 
     /** The card as the prompts see it, for the studio's helpers. */
     fun cardTextFor(c: CharacterCard) = cardText(c)
@@ -1052,6 +1104,7 @@ class CompanionEngine(
 
     companion object {
         const val KEY_CHARACTER = "character"
+        const val KEY_UNREADABLE_NOTICE = "character.unreadable_notice"
         const val KEY_DUE = "exchange.due"
         private const val KEY_STANCES = "exchange.stances"
         const val KEY_LAST_ANSWERED = "exchange.last_answered"

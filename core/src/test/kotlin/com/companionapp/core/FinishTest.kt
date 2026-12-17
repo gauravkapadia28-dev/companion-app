@@ -171,7 +171,7 @@ class FinishTest {
 
     @Test fun cardRoundTripsThroughV2() {
         val card = CharacterCard(name = "Riya", userName = "Arjun", city = "Pune", work = "designer", interests = "baking",
-            voice = VoiceProfile(casing = "lowercase"), samples = "[banter] lol no", neverList = "talk about politics")
+            voice = VoiceProfile(casing = "lowercase"), samples = "[banter] lol no", neverDo = "talk about politics")
         val json = CardExport.toV2(card)
         assertTrue(json.contains("\"spec\""), "a chara_card_v2 file")
         val back = CardExport.fromV2(json)

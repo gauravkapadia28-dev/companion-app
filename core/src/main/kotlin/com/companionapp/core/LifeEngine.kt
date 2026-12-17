@@ -533,7 +533,7 @@ class LifeEngine(
 
     fun festivalsNear(d: LocalDate): List<Pair<Festival, Long>> {
         val ahead = cfg().festivalsLookAheadDays.toLong()
-        return (records.festivals(d.year).orEmpty() + records.festivals(d.year + 1).orEmpty()).mapNotNull { f ->
+        return (festivals(d.year).orEmpty() + festivals(d.year + 1).orEmpty()).mapNotNull { f ->
             val fd = runCatching { LocalDate.parse(f.date) }.getOrNull() ?: return@mapNotNull null
             val diff = fd.toEpochDay() - d.toEpochDay()
             if (diff in 0..ahead) f to diff else null
@@ -681,7 +681,7 @@ class LifeEngine(
             }.map { it.place }).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
             for (p in places) if (records.climate(p) == null) step("climate for $p") { writeClimate(p) }
             for (y in listOfNotNull(today.year, if (today.monthValue == 12) today.year + 1 else null)) {
-                if (records.festivals(y) == null && character().city.isNotBlank()) step("festivals for $y") { writeFestivals(y) }
+                if (festivals(y) == null && character().city.isNotBlank()) step("festivals for $y") { writeFestivals(y) }
             }
             val y = today.minusDays(1)
             if (records.diary(y.toString()) == null && records.plan(y.toString()) != null)
@@ -773,6 +773,9 @@ class LifeEngine(
         return true
     }
 
+    /** This year's festivals for the city it lives in now. */
+    fun festivals(year: Int): List<Festival>? = records.festivals(character().city, year)
+
     suspend fun writeFestivals(year: Int): Boolean {
         val c = character()
         val text = ask("festivals", "festivals_system",
@@ -786,7 +789,7 @@ class LifeEngine(
             Festival(date, name, (f["note"] as? JsonPrimitive)?.content?.trim().orEmpty())
         }
         if (list.isEmpty()) return false
-        records.saveFestivals(year, list)
+        records.saveFestivals(c.city, year, list)
         return true
     }
 

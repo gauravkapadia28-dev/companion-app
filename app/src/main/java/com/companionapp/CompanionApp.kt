@@ -64,6 +64,9 @@ class CompanionApp : Application() {
         client = OpenRouterClient({ vault.get() })
         router = Router(client, store, { behaviour }, { settings() }, clock)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
+        // Move saved data to the new card shape once, before anything that reads the card is scheduled.
+        // A restore restarts the app, so a restored older backup is moved here too.
+        runCatching { engine.migrateData() }.onFailure { android.util.Log.e("CompanionApp", "Data move failed", it) }
         webVault = KeyVault(this, "companion-deepseek", "deepseek.")
         val web = DeepSeekWeb({ webVault.get() })
         engine.web = { if (webVault.hasKey()) web else null }

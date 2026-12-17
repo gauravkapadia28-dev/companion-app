@@ -276,7 +276,8 @@ data class EvolutionConfig(
     val impactMaxRecords: Int = 40,
     /** Card fields the shaping chat and the review may change. */
     val editableFields: List<String> = listOf("name", "age", "pronouns", "relationship", "stage", "userName", "city", "work",
-        "home", "family", "friends", "personality", "tags", "values", "interests", "biography", "neverList"),
+        "home", "family", "friends", "personality", "tags", "values", "interests", "biography", "neverWords", "neverDo",
+        "samples", "relationshipKind"),
     /** Categories that are off unless you turn them on in settings. */
     val breakupCategories: List<String> = listOf("breakup"),
     val moveCategories: List<String> = listOf("move"),
@@ -963,7 +964,8 @@ class Evolution(private val engine: CompanionEngine) {
             for ((field, currentValue) in currentValues) {
                 val values = found[field]
                 if (values != null && values.size >= limit) continue
-                val value = if (patch != null) (patch.before[field] ?: continue).asText()
+                // Older changes to the never list show under Things they don't do.
+                val value = if (patch != null) (patch.before[field] ?: (if (field == "neverDo") patch.before["neverList"] else null) ?: continue).asText()
                 else fieldOf(checkNotNull(before), field)
                 val trimmed = value.trim()
                 if (trimmed.isEmpty() || trimmed == currentValue || values?.any { it.value.trim() == trimmed } == true) continue
@@ -977,6 +979,23 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     fun undo(changeId: String): Boolean = undoWithResult(changeId).undone
+
+    /**
+     * Part of the version 2 data move: pending proposals and open shaping drafts that edit the old never list edit
+     * Things they don't do instead, and edits to the removed "Use in replies" switch are dropped, because [cardWith]
+     * ignores any field outside the editable list and the change would otherwise vanish on approval.
+     */
+    internal fun migrateEdits() {
+        proposals().filter { it.status == "pending" || it.status == "approved" }.forEach { p ->
+            val edits = CardMigration.migrateEdits(p.edits)
+            if (edits != p.edits) saveProposal(p.copy(edits = edits))
+        }
+        drafts().filter { it.status == "open" }.forEach { d ->
+            val edits = CardMigration.migrateEdits(d.edits)
+            if (edits != d.edits) saveDraft(d.copy(edits = edits, before = CardMigration.migrateEdits(d.before),
+                skipped = d.skipped.map { if (it == "neverList") "neverDo" else it }.filter { it != "profileInReplies" }.toSet()))
+        }
+    }
 
     /** Reports card fields left alone because their values changed after this edit. */
     fun undoWithResult(changeId: String): UndoResult {
@@ -1136,7 +1155,8 @@ class Evolution(private val engine: CompanionEngine) {
         "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
         "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
         "friends" -> c.friends; "personality" -> c.personality; "tags" -> c.tags; "values" -> c.values; "interests" -> c.interests
-        "biography" -> c.biography; "samples" -> c.samples; "neverList" -> c.neverList
+        "biography" -> c.biography; "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
+        "relationshipKind" -> c.relationshipKind
         else -> ""
     }
 

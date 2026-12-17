@@ -23,7 +23,7 @@ class ProfileDraft(private val engine: CompanionEngine) {
             ProfileVoice.THIRD -> "third person, about $name"
             ProfileVoice.FIRST -> "first person, as $name describing themselves"
         }
-        val user = "THE CARD\n" + engine.cardTextFor(card.copy(profileText = "", profileInReplies = false)) +
+        val user = "THE CARD\n" + engine.cardTextFor(card.copy(profileText = "")) +
             "\n\nTAGS: $tags" +
             "\n\nLENGTH: ${length.paragraphs} paragraph(s), ${length.words} words in all\nVOICE: $voiceLine" +
             "\n\nWrite the profile."

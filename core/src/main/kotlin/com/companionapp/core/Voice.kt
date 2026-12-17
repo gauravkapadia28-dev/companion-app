@@ -10,7 +10,7 @@ class VoicePolisher(private val cfg: () -> VoiceConfig) {
     fun polish(bubbles: List<String>, card: CharacterCard, tired: Boolean): List<String> {
         val v = card.voice
         val never = (cfg().neverPatterns + cfg().pressurePatterns +
-            card.neverList.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { Regex.escape(it) })
+            (card.neverWords.lines() + card.neverDo.lines()).map { it.trim() }.filter { it.isNotEmpty() }.map { Regex.escape(it) })
             .mapNotNull { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
 
         var out = bubbles

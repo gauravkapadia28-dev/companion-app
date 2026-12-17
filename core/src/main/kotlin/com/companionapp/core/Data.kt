@@ -36,7 +36,7 @@ object CardExport {
                 put("system_prompt", "")
                 put("post_history_instructions", "")
                 put("alternate_greetings", buildJsonArray { })
-                put("tags", buildJsonArray { })
+                put("tags", buildJsonArray { c.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } })
                 put("creator", creator)
                 put("character_version", "")
                 put("extensions", buildJsonObject {
@@ -48,11 +48,13 @@ object CardExport {
     }
 
     /** Reads a V2 card: our own extension when it's there, else the card's general fields. */
-    fun fromV2(json: String): CharacterCard {
+    fun fromV2(json: String, tags: List<Tag> = emptyList()): CharacterCard {
         val root = lenientJson.parseToJsonElement(json).jsonObject
         val data = (root["data"] as? JsonObject) ?: root
         (data["extensions"] as? JsonObject)?.get("companion_app")?.let {
-            return lenientJson.decodeFromString(CharacterCard.serializer(), it.toString())
+            // A card exported before version 2 is moved to the new shape the same way a saved one is.
+            val own = (it as? JsonObject)?.takeIf { o -> CardMigration.needs(o) }?.let { o -> CardMigration.migrate(o, tags).card } ?: it
+            return lenientJson.decodeFromString(CharacterCard.serializer(), own.toString())
         }
         val samples = data["mes_example"].asText().lines()
             .map { it.trim().removePrefix("{{char}}:").removePrefix("${data["name"].asText()}:").trim() }

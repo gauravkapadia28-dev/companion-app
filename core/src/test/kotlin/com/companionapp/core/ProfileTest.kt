@@ -22,7 +22,7 @@ class ProfileTest {
         val effect = "Keeps a torch beside the door."
         e.shaping.save(ShapingEvent(id = "power_cut", title = "A power cut", effectNow = effect, createdAt = 1, updatedAt = 1))
         val card = CharacterCard(name = "Riya", userName = "Arjun", personality = "Listens before speaking.",
-            tags = "night owl", profileText = "This old draft should stay out of the prompt.", profileInReplies = true)
+            tags = "night owl", profileText = "This old draft should stay out of the prompt.")
 
         assertEquals("I make a point of listening first.", e.profileDraft.draft(card, ProfileLength.ONE, ProfileVoice.FIRST))
         assertEquals("profile_draft", e.store.recentCosts(10).single().job)
@@ -56,17 +56,16 @@ class ProfileTest {
         assertNull(e.profileDraft.draft(CharacterCard(name = "Riya"), ProfileLength.ONE, ProfileVoice.THIRD))
     }
 
-    @Test fun profileOnlyGoesIntoCardTextWhenEnabled() {
+    @Test fun profileNeverGoesIntoCardText() {
         val e = engine()
         val card = CharacterCard(name = "Riya", profileText = "She listens before speaking.")
         assertFalse(card.profileText in e.cardTextFor(card))
-        assertTrue("Profile: ${card.profileText}" in e.cardTextFor(card.copy(profileInReplies = true)))
-        assertFalse("Profile:" in e.cardTextFor(card.copy(profileInReplies = true, profileText = " ")))
+        assertFalse("Profile:" in e.cardTextFor(card))
     }
 
     @Test fun profileRoundTripsAndOldCardsKeepTheDefaults() {
         val e = engine()
-        val card = CharacterCard(name = "Riya", profileText = "First paragraph.\n\nSecond paragraph.", profileInReplies = true)
+        val card = CharacterCard(name = "Riya", profileText = "First paragraph.\n\nSecond paragraph.")
         e.saveCharacter(card)
         assertEquals(card, e.character())
 
@@ -74,15 +73,13 @@ class ProfileTest {
         val old = e.character()
         assertEquals("Riya", old.name)
         assertEquals("", old.profileText)
-        assertFalse(old.profileInReplies)
     }
 
     @Test fun deletingCharacterRecordLeavesNoProfile() {
         val e = engine()
-        e.saveCharacter(CharacterCard(name = "Riya", profileText = "Her profile.", profileInReplies = true))
+        e.saveCharacter(CharacterCard(name = "Riya", profileText = "Her profile."))
         e.store.put(CompanionEngine.KEY_CHARACTER, null)
         assertFalse(e.hasCharacter())
         assertEquals("", e.character().profileText)
-        assertFalse(e.character().profileInReplies)
     }
 }
