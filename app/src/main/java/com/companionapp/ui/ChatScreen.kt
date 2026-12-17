@@ -226,6 +226,7 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                         listOf("❤️", "😂", "😮", "😢", "👍", "🙏").forEach { emoji ->
                             TextButton(onClick = {
                                 app.engine.reactAsUser(m.id, if (existing == emoji) null else emoji)
+                                app.engine.dueAt()?.let { app.scheduler.schedule(it) }
                                 acting = null
                             }) { Text(emoji) }
                         }

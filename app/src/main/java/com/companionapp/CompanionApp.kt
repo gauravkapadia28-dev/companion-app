@@ -81,6 +81,8 @@ class CompanionApp : Application() {
         )
         // If anything was planned while the app was closed, make sure it is still scheduled.
         engine.dueAt()?.let { scheduler.schedule(it) }
+        // A delete held when the app closed still gets its chance to commit.
+        engine.pendingDelete()?.let { scheduler.scheduleDeleteCommit(it.second) }
         memoryScheduler.schedule()
         OutreachAlarm.schedule(this)
         // Look for a newer behaviour release each time the app starts.

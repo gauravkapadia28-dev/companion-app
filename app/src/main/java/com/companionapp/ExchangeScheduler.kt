@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
  */
 class ExchangeScheduler(private val app: CompanionApp) {
     private var inApp: Job? = null
+    private var deleteJob: Job? = null
 
     fun schedule(dueAt: Long) {
         val delayMs = (dueAt - app.clock.now()).coerceAtLeast(0)
@@ -40,13 +41,49 @@ class ExchangeScheduler(private val app: CompanionApp) {
         }
     }
 
+    /** Commits a held delete when its deadline passes; call it right after the engine's holdDelete(). */
+    fun scheduleDeleteCommit(deadline: Long) {
+        val delayMs = (deadline - app.clock.now()).coerceAtLeast(0) + 50
+        deleteJob?.cancel()
+        deleteJob = app.scope.launch {
+            delay(delayMs)
+            app.engine.commitDueDeletes()
+        }
+    }
+
     companion object {
         const val WORK_NAME = "exchange"
 
         /** Runs a due exchange, then waits for its bubbles to land and notifies if the app is closed. */
         suspend fun runAndDeliver(app: CompanionApp) {
+            // A held delete whose deadline has passed goes through before anything is read.
+            app.engine.commitDueDeletes()
             val out = app.engine.runDueExchange()
             // The conversation moved on, so the quiet-time capture moves with it.
+            if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
+            when (out) {
+                is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)
+                is ExchangeOutcome.Replied -> {
+                    app.noteReply(true)
+                    out.nextDueAt?.let { app.scheduler.schedule(it) }
+                    deliver(app, out.messages)
+                }
+                is ExchangeOutcome.Failed -> {
+                    if (out.byBehaviour) app.noteReply(false)
+                    out.nextDueAt?.let { app.scheduler.schedule(it) }
+                }
+                ExchangeOutcome.Nothing -> Unit
+            }
+        }
+
+        /**
+         * Runs a retry the chat asked for. Its outcome is reported like a due exchange's: a reply that came
+         * back (even a retry that ends in move "none") counts as a success for the behaviour rollback check.
+         * Notice the engine returns null when the reply can't be retried and Nothing when there is nothing
+         * to answer again.
+         */
+        suspend fun runRetryAndDeliver(app: CompanionApp, messageId: Long, note: String = "", teachVoice: Boolean = true) {
+            val out = app.engine.retry(messageId, note, teachVoice) ?: return
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
             when (out) {
                 is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)
