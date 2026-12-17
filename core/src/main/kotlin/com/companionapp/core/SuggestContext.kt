@@ -20,6 +20,21 @@ object SuggestFields {
 
     /** The names from [NAMES] still empty on [card], in a fixed order. */
     fun empty(card: CharacterCard): List<String> = NAMES.filter { value(card, it).isBlank() }
+
+    /**
+     * [card] with [field] set to [value]. Used when a Fill the rest draft is accepted: the screen passes
+     * its current draft card, so a field filled in the meantime is never overwritten (the screen checks it
+     * is still empty before calling). An unknown field returns the card unchanged.
+     */
+    fun apply(card: CharacterCard, field: String, value: String): CharacterCard = when (field) {
+        "name" -> card.copy(name = value); "age" -> card.copy(age = value); "pronouns" -> card.copy(pronouns = value)
+        "relationship" -> card.copy(relationship = value); "userName" -> card.copy(userName = value)
+        "city" -> card.copy(city = value); "work" -> card.copy(work = value)
+        "personality" -> card.copy(personality = value); "values" -> card.copy(values = value)
+        "interests" -> card.copy(interests = value); "biography" -> card.copy(biography = value)
+        "home" -> card.copy(home = value); "family" -> card.copy(family = value); "friends" -> card.copy(friends = value)
+        else -> card
+    }
 }
 
 /** About how much the context block may spend: tokens, at four characters a token. */

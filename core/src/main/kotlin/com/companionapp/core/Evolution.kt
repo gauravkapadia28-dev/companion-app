@@ -218,6 +218,15 @@ data class ShapingDraft(
     val before: Map<String, String> = emptyMap(),
     val skipped: Set<String> = emptySet(),
     val notes: List<String> = emptyList(),
+    /**
+     * The whole card to save with this draft when the save also changes fields outside the editable list
+     * (the values a tag sets, the schedule seed). Blank for an ordinary draft, which applies [edits].
+     */
+    val cardAfter: String = "",
+    /** The routine record to write with this draft (a tag that moves the usual hours or the phone away), as JSON. */
+    val routineAfter: String = "",
+    /** Extra lines Check what this changes shows: the values a tag set and the usual-hours change. */
+    val extraLines: List<String> = emptyList(),
 ) {
     fun keptEdits(): Map<String, String> = edits.filterKeys { it !in skipped }
 }
@@ -745,14 +754,19 @@ class Evolution(private val engine: CompanionEngine) {
      * touch are found and listed as knock-on effects for you to confirm one by one. Returns an open draft
      * even when there are no effects, or null if no field changed.
      */
-    suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio"): ShapingDraft? {
+    suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio",
+                               cardAfter: CharacterCard? = null, routineAfter: Routine? = null,
+                               extraLines: List<String> = emptyList()): ShapingDraft? {
         val card = engine.character()
         val editable = cfg().editableFields.toSet()
         val changed = edits.filter { (k, v) -> k in editable && fieldOf(card, k) != v }
         if (changed.isEmpty()) return null
         val effects = impact(card, changed, emptyList(), request)
         val d = ShapingDraft(life.records.newId("sd"), request, "", changed, effects, clock.now(),
-            before = changed.keys.associateWith { fieldOf(card, it) })
+            before = changed.keys.associateWith { fieldOf(card, it) },
+            cardAfter = cardAfter?.let { lenientJson.encodeToString(CharacterCard.serializer(), it) }.orEmpty(),
+            routineAfter = routineAfter?.let { lenientJson.encodeToString(Routine.serializer(), it) }.orEmpty(),
+            extraLines = extraLines)
         saveDraft(d)
         return d
     }
@@ -926,7 +940,15 @@ class Evolution(private val engine: CompanionEngine) {
         if (unconfirmed(d).isNotEmpty()) return null
         val card = engine.character()
         val tx = Tx("Studio: ${d.summary.ifBlank { d.request }.take(120)}", "shaping")
-        tx.editCard(edits)
+        // A draft from a tag pick carries the whole card and the routine it moves; an ordinary one applies its edits.
+        val whole = d.cardAfter.takeIf { it.isNotBlank() }?.let {
+            runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), it) }.getOrNull()
+        }
+        if (whole != null) tx.setCard(whole) else tx.editCard(edits)
+        if (d.routineAfter.isNotBlank()) {
+            runCatching { lenientJson.decodeFromString(Routine.serializer(), d.routineAfter) }.getOrNull()?.let { tx.putRoutine(it) }
+        }
+        d.extraLines.forEach { tx.line(it) }
         for (e in d.effects) {
             val opt = e.options.getOrNull(e.chosen) ?: continue
             when (opt.action) {
@@ -1166,6 +1188,27 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
+    /**
+     * Saves a whole card change together with an optional routine record as one History entry, so Undo puts
+     * back the card and the routine together. Used by Who they are and How they text when a save sets
+     * values outside the editable fields (a tag's values, the schedule seed, the hours a tag moves) and
+     * there are no knock-on effects to confirm first.
+     */
+    fun saveCardAndRoutine(after: CharacterCard, routine: Routine?, line: String = "",
+                           title: String = "Who they are"): ChangeSet? {
+        val before = engine.character()
+        if (after == before && routine == null) return null
+        val cs = store.transaction {
+            val tx = Tx(title, "studio")
+            tx.setCard(after)
+            if (routine != null) tx.putRoutine(routine)
+            tx.line(line)
+            tx.commit()
+        }
+        life.replanFrom(today())
+        return cs
+    }
+
     private fun undoCardJson(card: CharacterCard): JsonObject =
         undoJson.encodeToJsonElement(CharacterCard.serializer(), card).jsonObject
 
@@ -1210,6 +1253,17 @@ class Evolution(private val engine: CompanionEngine) {
             engine.saveCharacter(card.copy(schedule = s))
             val after = undoCardJson(engine.character())
             CardPatch.between(before, after).fields.forEach { k -> lines += "$k: ${after[k].asText()}".take(200) }
+        }
+
+        /** Saves the whole card as [after] and patches every field that differs, so Undo puts each back. */
+        fun setCard(after: CharacterCard) {
+            val card = engine.character()
+            if (after == card) return
+            val before = undoCardJson(card)
+            if (cardBefore == null) cardBefore = before
+            engine.saveCharacter(after)
+            val newAfter = undoCardJson(engine.character())
+            CardPatch.between(before, newAfter).fields.forEach { k -> lines += "$k: ${newAfter[k].asText()}".take(200) }
         }
 
         /** The sample lines live on the card, so they are patched like a card edit. */
