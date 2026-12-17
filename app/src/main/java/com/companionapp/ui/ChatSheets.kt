@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -29,11 +30,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
+import com.companionapp.ExchangeScheduler
 import com.companionapp.Images
+import com.companionapp.core.ExchangeOutcome
 import com.companionapp.core.Message
 import com.companionapp.core.Role
 import com.companionapp.core.isSingleEmoji
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** True for a message that must never be edited, deleted, reacted to or retried: a crisis message. */
 internal fun crisisMessage(app: CompanionApp, m: Message): Boolean =
@@ -191,5 +199,90 @@ internal fun EditMessageSheet(
             confirmButton = { TextButton(onClick = { asking = false; onDismiss() }) { Text("Discard") } },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
         )
+    }
+}
+
+private val sheetTime = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+/**
+ * Retry one of their replies, from flow F6: the sheet names exactly what goes (the whole reply and anything
+ * after it), takes an optional note and "Also teach their voice", and answers again straight away. Retry stays
+ * disabled until the attempt finishes so a double tap never rewinds twice. If it fails, the discarded messages
+ * stay gone and Try again reruns the same exchange.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val plan = remember(m.id, version) { app.engine.retryPlan(m.id) }
+    var note by remember(m.id) { mutableStateOf("") }
+    var teach by remember(m.id) { mutableStateOf(true) }
+    var running by remember(m.id) { mutableStateOf(false) }
+    var failure by remember(m.id) { mutableStateOf<String?>(null) }
+    val own = plan?.filter { it.role == Role.COMPANION && it.exchangeId == m.exchangeId }.orEmpty()
+    val after = (plan?.size ?: 0) - own.size
+    fun finish(out: ExchangeOutcome?) {
+        running = false
+        when (out) {
+            null -> failure = "This reply can't be retried any more."
+            is ExchangeOutcome.Failed -> failure = "Couldn't get a reply."
+            else -> onDismiss()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = { if (!running) onDismiss() }, sheetState = sheetState) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Retry this reply", style = MaterialTheme.typography.titleLarge)
+            if (plan == null) {
+                Note("This reply can't be retried any more.")
+                TextButton(onClick = onDismiss) { Text("Close") }
+                return@Column
+            }
+            if (own.size > 1) {
+                Text("Replaces their ${own.size} messages from ${sheetTime.format(Date(own.minOf { it.deliverAt }))}.")
+            }
+            if (after > 0) {
+                Text("This also removes the $after messages after it, yours included, and anything they learned from them.")
+            }
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                enabled = !running,
+                placeholder = { Text("What should be different?") },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            )
+            if (note.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = teach, enabled = !running, onCheckedChange = { teach = it })
+                    Text("Also teach their voice")
+                }
+            }
+            failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(enabled = !running, onClick = onDismiss) { Text("Cancel") }
+                if (failure != null) {
+                    Button(enabled = !running, onClick = {
+                        running = true
+                        failure = null
+                        scope.launch {
+                            val out = withContext(Dispatchers.Default) { ExchangeScheduler.runAgain(app) }
+                            finish(out)
+                        }
+                    }, modifier = Modifier.padding(start = 8.dp)) { Text("Try again") }
+                } else {
+                    Button(enabled = !running, onClick = {
+                        running = true
+                        failure = null
+                        val n = note.trim()
+                        scope.launch {
+                            val out = withContext(Dispatchers.Default) {
+                                ExchangeScheduler.runRetryAndDeliver(app, m.id, n, teach)
+                            }
+                            finish(out)
+                        }
+                    }, modifier = Modifier.padding(start = 8.dp)) { Text(if (running) "Retrying…" else "Retry") }
+                }
+            }
+        }
     }
 }

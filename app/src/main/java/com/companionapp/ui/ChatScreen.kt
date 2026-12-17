@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.heightIn
@@ -155,8 +156,13 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     var replyingTo by remember { mutableStateOf<Message?>(null) }
     var acting by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
+    var retrying by remember { mutableStateOf<Message?>(null) }
     var showingOriginal by remember { mutableStateOf<Message?>(null) }
     var flashId by remember { mutableStateOf<Long?>(null) }
+    // While the Retry sheet is open, the bubbles it will remove are outlined behind it.
+    val retryOutline = remember(retrying?.id, version) {
+        retrying?.let { target -> app.engine.retryPlan(target.id)?.map { it.id }?.toSet() }.orEmpty()
+    }
     val messages = LocalBottomMessages.current
     val clipboard = LocalClipboardManager.current
     val quoteOf: (Long) -> String? = { id -> visible.firstOrNull { it.id == id }?.text }
@@ -221,6 +227,7 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 items(visible.reversed(), key = { it.id }) { m ->
                     Column {
                         Bubble(app, m, now = now, version = version, quoteOf = quoteOf, flashed = flashId == m.id,
+                            outlined = m.id in retryOutline,
                             onLongPress = { acting = m }, onShowOriginal = { showingOriginal = m },
                             onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m })
                         if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
@@ -343,9 +350,16 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                     }
                 }
             }) else null,
-            onRetry = null,
+            onRetry = if (m.role == Role.COMPANION && app.engine.retryPlan(m.id) != null) ({
+                retrying = m
+                acting = null
+            }) else null,
             onWhy = if (m.role == Role.COMPANION) ({ marking = m; acting = null }) else null,
         )
+    }
+
+    retrying?.let { m ->
+        RetrySheet(app, m, version, onDismiss = { retrying = null })
     }
 
     editing?.let { m ->
@@ -418,7 +432,8 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quoteOf: (Long) -> String?, flashed: Boolean,
-                   onLongPress: () -> Unit, onShowOriginal: () -> Unit, onQuoteTap: (Long) -> Unit, onReply: () -> Unit) {
+                   outlined: Boolean, onLongPress: () -> Unit, onShowOriginal: () -> Unit, onQuoteTap: (Long) -> Unit,
+                   onReply: () -> Unit) {
     if (m.role == Role.SYSTEM) {
         Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
@@ -484,6 +499,7 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quot
                     Modifier
                         .widthIn(max = 300.dp)
                         .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                        .then(if (outlined) Modifier.border(1.dp, colors.primary, bubbleShape) else Modifier)
                         .then(if (background != null) Modifier.background(background, bubbleShape) else Modifier)
                         .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
                 ) {

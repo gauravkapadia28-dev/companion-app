@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.companionapp.core.CompanionEngine
 import com.companionapp.core.ExchangeOutcome
 import com.companionapp.core.Message
 import com.companionapp.core.Role
@@ -56,7 +57,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
         const val WORK_NAME = "exchange"
 
         /** Runs a due exchange, then waits for its bubbles to land and notifies if the app is closed. */
-        suspend fun runAndDeliver(app: CompanionApp) {
+        suspend fun runAndDeliver(app: CompanionApp): ExchangeOutcome {
             // A held delete whose deadline has passed goes through before anything is read.
             app.engine.commitDueDeletes()
             val out = app.engine.runDueExchange()
@@ -75,6 +76,16 @@ class ExchangeScheduler(private val app: CompanionApp) {
                 }
                 ExchangeOutcome.Nothing -> Unit
             }
+            return out
+        }
+
+        /**
+         * Tries the waiting exchange again: a failed retry keeps the engine's retry marker and note, so running
+         * the same exchange again answers once and counts nothing twice.
+         */
+        suspend fun runAgain(app: CompanionApp): ExchangeOutcome {
+            app.engine.store.put(CompanionEngine.KEY_DUE, app.clock.now().toString())
+            return runAndDeliver(app)
         }
 
         /**
@@ -83,8 +94,9 @@ class ExchangeScheduler(private val app: CompanionApp) {
          * Notice the engine returns null when the reply can't be retried and Nothing when there is nothing
          * to answer again.
          */
-        suspend fun runRetryAndDeliver(app: CompanionApp, messageId: Long, note: String = "", teachVoice: Boolean = true) {
-            val out = app.engine.retry(messageId, note, teachVoice) ?: return
+        suspend fun runRetryAndDeliver(app: CompanionApp, messageId: Long, note: String = "",
+                                       teachVoice: Boolean = true): ExchangeOutcome? {
+            val out = app.engine.retry(messageId, note, teachVoice) ?: return null
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
             when (out) {
                 is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)
@@ -99,6 +111,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
                 }
                 ExchangeOutcome.Nothing -> Unit
             }
+            return out
         }
 
         private suspend fun deliver(app: CompanionApp, messages: List<Message>) {
