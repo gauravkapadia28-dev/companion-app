@@ -11,6 +11,7 @@ import java.time.LocalTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -115,6 +116,41 @@ class GroundworkTest {
         val card = CharacterCard(neverWords = "babe", neverDo = "never talk about my ex")
         val out = p.polish(listOf("never talk about my ex. babe listen. ok fine"), card, tired = false)
         assertEquals(listOf("never talk about my ex. ok fine"), out, "neverDo is guidance only; neverWords still filters")
+    }
+
+    @Test fun neverListsGoToThePromptUnderTheirOwnHeadings() {
+        val e = engine(RecordingClient())
+        val system = composeSystem(e).first().content
+        assertTrue("Words you never use:\n- babe" in system, "the words list is missing from the reply prompt")
+        assertTrue("Things you don't do:\n- never talk about my ex" in system, "the things list is missing from the reply prompt")
+        val voice = e.voiceSystem(e.character())
+        assertTrue("Words you never use:\n- babe" in voice, "the words list is missing from the outreach prompt")
+        assertTrue("Things you don't do:\n- never talk about my ex" in voice, "the things list is missing from the outreach prompt")
+    }
+
+    @Test fun emptyNeverListsLeaveNoStrayHeading() {
+        val e = engine(RecordingClient())
+        fun systemFor(neverWords: String, neverDo: String): String {
+            e.saveCharacter(TestCards.full().copy(neverWords = neverWords, neverDo = neverDo))
+            return composeSystem(e).first().content
+        }
+        val neither = systemFor("", "")
+        assertFalse("Words you never use" in neither, "an empty words list left its heading behind")
+        assertFalse("Things you don't do" in neither, "an empty things list left its heading behind")
+        assertTrue("You are texting.\n\nMEMORY" in neither, "the NEVER section leaves one clean gap")
+
+        val wordsOnly = systemFor("babe", "")
+        assertTrue("Words you never use:\n- babe\n\nMEMORY" in wordsOnly)
+        assertFalse("Things you don't do" in wordsOnly, "an empty things list left its heading behind")
+
+        val thingsOnly = systemFor("", "never talk about my ex")
+        assertFalse("Words you never use" in thingsOnly, "an empty words list left its heading behind")
+        assertTrue("Things you don't do:\n- never talk about my ex\n\nMEMORY" in thingsOnly)
+
+        e.saveCharacter(TestCards.full().copy(neverWords = "", neverDo = ""))
+        val voice = e.voiceSystem(e.character())
+        assertFalse("Words you never use" in voice)
+        assertFalse("Things you don't do" in voice)
     }
 
     @Test fun tagVocabularyHangsTogether() {

@@ -945,10 +945,11 @@ class CompanionEngine(
         read: ReadResult, extra: String, memories: String = "(nothing yet)", stanceExtra: String = "",
     ): List<ChatMessage> {
         val b = behaviour()
+        val never = neverLists(card)
         val system = fill(b.prompt("compose_system"), mapOf(
             "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
             "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
-            "never_extra" to neverExtra(card),
+            "never_words" to never.first, "never_do" to never.second,
         ))
         val avoid = variety.avoidList(
             store.recentMessages(behaviour().voice.variety.window).filter { it.role == Role.COMPANION }.map { it.text }, card)
@@ -1025,11 +1026,13 @@ class CompanionEngine(
     // ---- pieces the outreach planner shares ----
 
     /** Its voice and rules, without the reply format, for writing messages it sends first. */
-    fun voiceSystem(card: CharacterCard): String = fill(behaviour().prompt("compose_system"), mapOf(
-        "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
-        "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
-        "never_extra" to neverExtra(card),
-    )).substringBefore("\nOUTPUT").trim() +
+    fun voiceSystem(card: CharacterCard): String = neverLists(card).let { never ->
+        fill(behaviour().prompt("compose_system"), mapOf(
+            "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
+            "card" to cardText(card), "voice" to voiceText(card), "register" to register(currentStage(card)),
+            "never_words" to never.first, "never_do" to never.second,
+        ))
+    }.substringBefore("\nOUTPUT").trim() +
         if (CompanionNeed.CONNECTION in feelings.current().activeNeeds(feelingsConfig())) {
             "\nIf there is already a fitting reason to send this, you feel like sharing something or asking about it. " +
                 "Never refer to a gap in contact or make them responsible for your feelings."
@@ -1064,8 +1067,25 @@ class CompanionEngine(
         if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
     }.trim()
 
-    private fun neverExtra(c: CharacterCard) = (c.neverWords.lines() + c.neverDo.lines())
-        .filter { it.isNotBlank() }.joinToString("\n") { "- ${it.trim()}" }
+    /**
+     * The two labelled lists under NEVER: the words to cut out of a reply, and the things it never does
+     * (guidance only). Each value carries its own leading newlines (the prompt puts the two placeholders
+     * straight after the last NEVER bullet), so an empty list leaves nothing behind, not even a heading.
+     */
+    private fun neverLists(c: CharacterCard): Pair<String, String> {
+        fun block(label: String, text: String): String? {
+            val items = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            return if (items.isEmpty()) null else "$label:\n" + items.joinToString("\n") { "- $it" }
+        }
+        val words = block("Words you never use", c.neverWords)
+        val does = block("Things you don't do", c.neverDo)
+        return when {
+            words != null && does != null -> "\n\n$words\n" to "\n$does"
+            words != null -> "\n\n$words" to ""
+            does != null -> "" to "\n\n$does"
+            else -> "" to ""
+        }
+    }
 
     /** The card as the prompts see it, for the studio's helpers. */
     fun cardTextFor(c: CharacterCard) = cardText(c)
