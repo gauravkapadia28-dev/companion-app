@@ -396,7 +396,7 @@ private fun <T> FeelingChoices(label: String, options: List<T>, selected: T, wor
 }
 
 @Composable
-private fun FieldHistory(values: List<FieldValue>, onUse: (String) -> Unit) {
+internal fun FieldHistory(values: List<FieldValue>, onUse: (String) -> Unit) {
     if (values.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
     TextButton(onClick = { expanded = !expanded }) {
@@ -653,7 +653,7 @@ private fun CompanionImagesSection(app: CompanionApp, c: CharacterCard, onChange
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChange: ((String) -> String) -> Unit) {
+internal fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChange: ((String) -> String) -> Unit) {
     val vocab = app.engine.tagVocab
     val tags = card.tags
     val picked = vocab.parse(tags)

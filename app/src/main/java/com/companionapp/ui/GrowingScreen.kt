@@ -162,6 +162,12 @@ private fun DraftView(app: CompanionApp, d: ShapingDraft, runBusy: (String, susp
         }
     }
 
+    if (d.extraLines.isNotEmpty()) {
+        Section("What else changes")
+        Note("Values a changed tag sets, and any change to their usual hours. They save with this change.")
+        d.extraLines.forEach { Text(it, modifier = Modifier.padding(vertical = 2.dp)) }
+    }
+
     val hasKeptEdits = d.keptEdits().isNotEmpty()
     val effects = if (hasKeptEdits) d.effects else emptyList()
     Section(if (effects.isEmpty()) "Knock-on effects: none to confirm" else "Knock-on effects (${effects.size})")

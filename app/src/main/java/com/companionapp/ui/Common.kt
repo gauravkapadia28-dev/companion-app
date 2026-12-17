@@ -64,27 +64,36 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                  scope: CoroutineScope, suggest: (suspend () -> List<String>)?) {
     var running by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<List<String>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth()) {
         Field(label, value, onChange, minLines, hint)
         if (suggest != null) {
             TextButton(onClick = {
                 running = true
                 options = null
+                problem = null
                 scope.launch {
                     val got = try {
                         suggest().take(3)
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (e: com.companionapp.core.CapReachedException) {
+                        // Today's cap is reached: say so here instead of pretending there were no ideas.
+                        problem = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
+                        emptyList()
                     } catch (_: Exception) {
                         emptyList()
                     }
-                    options = got
+                    if (got.isNotEmpty()) options = got else {
+                        options = emptyList()
+                        if (problem == null) problem = "No ideas this time."
+                    }
                     running = false
                 }
             }, enabled = !running) { Text(if (running) "Thinking…" else "Suggest") }
+            problem?.let { Note(it) }
             options?.let { list ->
-                if (list.isEmpty()) Note("No ideas this time.")
-                else {
+                if (list.isNotEmpty()) {
                     list.forEach { option ->
                         OutlinedButton(onClick = { onChange(option); options = null }, modifier = Modifier.fillMaxWidth()) {
                             Text(option, maxLines = 3, overflow = TextOverflow.Ellipsis)

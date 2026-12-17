@@ -37,6 +37,8 @@ object Screens {
     const val SHARE = "share"
     const val WHY = "why"
     const val THEIR_PAGE = "their_page"
+    const val WHO_ARE = "who_are"
+    const val PROFILE = "profile"
 }
 
 /**
@@ -60,8 +62,10 @@ private fun pageRoute(target: PageTarget): Route = when (target) {
     PageTarget.DESCRIBE_CHANGE -> Route(Screens.GROWING, arg = 0)
     PageTarget.TRY_MESSAGE -> Route(Screens.GROWING, arg = 1)
     PageTarget.HISTORY -> Route(Screens.GROWING, arg = 6)
-    PageTarget.WHO, PageTarget.PICTURES, PageTarget.PROFILE, PageTarget.HOW_THEY_TEXT, PageTarget.FEELINGS ->
-        Route(Screens.STUDIO)
+    PageTarget.WHO -> Route(Screens.WHO_ARE)
+    PageTarget.PROFILE -> Route(Screens.PROFILE)
+    // Until part 2 of step 20 ships these three still open the Studio.
+    PageTarget.PICTURES, PageTarget.HOW_THEY_TEXT, PageTarget.FEELINGS -> Route(Screens.STUDIO)
 }
 
 /** One place on the back stack: a screen, and optionally the message or memory it is about. */
@@ -109,6 +113,9 @@ fun Root(app: CompanionApp) {
                     Screens.STUDIO -> StudioScreen(app, onDone = { if (stack.size > 1) pop() else reset(Route(Screens.CHAT)) },
                         onGrowing = { push(Route(Screens.GROWING)) })
                     Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) })
+                    Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
+                        onCheck = { push(Route(Screens.GROWING, arg = 0)) }, onHistory = { push(Route(Screens.GROWING, arg = 6)) })
+                    Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.GROWING, arg = 0)) })
                     Screens.GROWING -> GrowingScreen(app, onBack = { pop() }, initialTab = (current.arg ?: 0L).toInt())
                     Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() }, onPhone = { push(Route(Screens.PHONE)) },
                         onData = { push(Route(Screens.DATA)) }, onTesting = { push(Route(Screens.TESTING)) },
