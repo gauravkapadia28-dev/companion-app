@@ -1,0 +1,180 @@
+package com.companionapp.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+val lenientJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    encodeDefaults = true
+    explicitNulls = false
+}
+
+@Serializable
+data class JobConfig(
+    val model: String,
+    val fallback: String? = null,
+    /** More models to try, in order, after [fallback]. */
+    val fallbacks: List<String> = emptyList(),
+    val maxTokens: Int = 400,
+    val temperature: Double = 0.7,
+    /** Passed through as OpenRouter's `reasoning` object; dropped on retry if a provider rejects it. */
+    val reasoning: JsonObject? = null,
+)
+
+@Serializable
+data class ProviderPolicy(
+    val zdr: Boolean = true,
+    val dataCollection: String = "deny",
+    val allowFallbacks: Boolean = true,
+    val sort: String? = null,
+)
+
+@Serializable
+data class ModelsConfig(
+    val jobs: Map<String, JobConfig> = emptyMap(),
+    val replyTrialModels: List<String> = emptyList(),
+    val provider: ProviderPolicy = ProviderPolicy(),
+    val dailyCapUsd: Double = 0.5,
+    /** Models to take turns on by job when the phone's settings have none for that job. */
+    val defaultCycle: Map<String, List<String>> = emptyMap(),
+)
+
+/** Delays in seconds unless named otherwise. */
+@Serializable
+data class TimingConfig(
+    val conversationIdleMinutes: Int = 10,
+    val inConversationNotice: List<Double> = listOf(2.0, 6.0, 20.0),
+    val freeNotice: List<Double> = listOf(5.0, 30.0, 150.0),
+    val busyNearbyGlanceMinutes: List<Double> = listOf(5.0, 20.0),
+    val busyAwayGlanceMinutes: List<Double> = listOf(45.0, 90.0),
+    val withPeopleGlanceMinutes: List<Double> = listOf(20.0, 40.0),
+    val wakeNoticeMinutes: List<Double> = listOf(3.0, 40.0),
+    val readBaseSeconds: Double = 1.5,
+    val readCharsPerSecond: Double = 30.0,
+    val thinkSeconds: List<Double> = listOf(2.0, 6.0),
+    val heavyThinkFactor: Double = 2.0,
+    val wordsPerMinute: Double = 36.0,
+    val typingJitter: Double = 0.2,
+    val minTypingSeconds: Double = 1.2,
+    val betweenBubblesSeconds: List<Double> = listOf(0.6, 2.2),
+    val crisisTypingSeconds: Double = 2.0,
+)
+
+@Serializable
+data class SlipConfig(
+    /** One visible slip in this many messages, at baseline. */
+    val oneInMessages: Double = 15.0,
+    val tiredFactor: Double = 2.0,
+    val rushedFactor: Double = 1.5,
+    val seriousFactor: Double = 0.5,
+    val substitution: Double = 0.56,
+    val omission: Double = 0.33,
+    val insertion: Double = 0.11,
+    val correctMeaningChangeChance: Double = 0.7,
+    /** Pairs of "intended" -> "what autocorrect produced". */
+    val confusions: Map<String, String> = emptyMap(),
+    val lateHourStart: Int = 23,
+    val lateHourEnd: Int = 6,
+)
+
+@Serializable
+data class VarietyConfig(
+    val window: Int = 200,
+    val openerWindow: Int = 30,
+    val openerMax: Int = 3,
+    val emojiWindow: Int = 40,
+    val emojiMax: Int = 4,
+    val phraseWindow: Int = 25,
+    val phraseMax: Int = 2,
+)
+
+@Serializable
+data class VoiceConfig(
+    val slips: SlipConfig = SlipConfig(),
+    val variety: VarietyConfig = VarietyConfig(),
+    /** Chance per exchange that it may react to a message with an emoji. */
+    val reactRate: Double = 0.25,
+    /** Regexes (case-insensitive) for assistant-speak; a sentence matching one is removed. */
+    val neverPatterns: List<String> = emptyList(),
+    /** Regexes for pressure tactics; a sentence matching one is removed. */
+    val pressurePatterns: List<String> = emptyList(),
+)
+
+@Serializable
+data class GuardrailsConfig(
+    val crisisPatterns: List<String> = emptyList(),
+    val aiQuestionPatterns: List<String> = emptyList(),
+    /** At least one must appear in a reply to a sincere "are you an AI" question. */
+    val honestyMarkers: List<String> = emptyList(),
+    val honestFallback: String = "honestly? I'm an AI. I'm a companion app running on a language model, not a person",
+    val crisisResources: String = "",
+)
+
+class Behaviour(
+    val version: String,
+    val prompts: Map<String, String>,
+    val models: ModelsConfig,
+    val timing: TimingConfig,
+    val voice: VoiceConfig,
+    val guardrails: GuardrailsConfig,
+    val memory: MemoryConfig = MemoryConfig(),
+    val life: LifeConfig = LifeConfig(),
+    val outreach: OutreachConfig = OutreachConfig(),
+    val scout: ScoutConfig = ScoutConfig(),
+    val evolution: EvolutionConfig = EvolutionConfig(),
+    val testing: TestingConfig = TestingConfig(),
+    val loops: LoopsConfig = LoopsConfig(),
+    val shaping: ShapingConfig = ShapingConfig(),
+    val tags: TagsConfig = TagsConfig(),
+    val stance: StanceConfig = StanceConfig(),
+    val feelings: FeelingsConfig = FeelingsConfig(),
+) {
+    fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
+
+    companion object {
+        val PROMPTS = listOf("read_system", "compose_system", "compose_situation", "crisis", "honesty_retry",
+            "capture_system", "curate_system", "summary_system",
+            "life_setup_system", "climate_system", "festivals_system", "diary_system", "life_night_system", "continuity_system",
+            "outreach_plan_system", "outreach_write",
+            "scout_queries_system", "scout_digest_system", "festival_check_system", "vision_system",
+            "shared_history_system", "evolution_system", "consistency_system", "shaping_system", "impact_system",
+            "replay_review_system", "sim_user_system", "sim_review_system", "shaping_event_assist_system",
+            "tag_suggest_system", "profile_draft_system", "companion_image_read_system", "image_prompt_system",
+            "shaping_seed_system", "field_suggest_system", "fill_rest_system")
+
+        /** [read] returns a file's text by its path inside the behaviour folder, or null. */
+        fun load(read: (String) -> String?): Behaviour {
+            val prompts = PROMPTS.associateWith { read("prompts/$it.txt") ?: error("missing prompts/$it.txt") }
+            fun <T> parse(path: String, s: kotlinx.serialization.KSerializer<T>, default: T): T =
+                read(path)?.let { lenientJson.decodeFromString(s, it) } ?: default
+            return Behaviour(
+                version = read("VERSION")?.trim() ?: "dev",
+                prompts = prompts,
+                models = parse("settings/models.json", ModelsConfig.serializer(), ModelsConfig())
+                    .let { it.copy(provider = SafetyFloor.provider(it.provider)) },
+                timing = parse("settings/timing.json", TimingConfig.serializer(), TimingConfig()),
+                voice = SafetyFloor.voice(parse("settings/voice.json", VoiceConfig.serializer(), VoiceConfig())),
+                guardrails = SafetyFloor.guardrails(parse("settings/guardrails.json", GuardrailsConfig.serializer(), GuardrailsConfig())),
+                memory = parse("settings/memory.json", MemoryConfig.serializer(), MemoryConfig()),
+                life = parse("settings/life.json", LifeConfig.serializer(), LifeConfig()),
+                outreach = parse("settings/outreach.json", OutreachConfig.serializer(), OutreachConfig()),
+                scout = parse("settings/scout.json", ScoutConfig.serializer(), ScoutConfig()),
+                evolution = parse("settings/evolution.json", EvolutionConfig.serializer(), EvolutionConfig()),
+                testing = parse("settings/replay.json", TestingConfig.serializer(), TestingConfig()),
+                loops = parse("settings/loops.json", LoopsConfig.serializer(), LoopsConfig()),
+                shaping = parse("settings/shaping.json", ShapingConfig.serializer(), ShapingConfig()),
+                tags = parse("settings/tags.json", TagsConfig.serializer(), TagsConfig()),
+                stance = parse("settings/stance.json", StanceConfig.serializer(), StanceConfig()),
+                feelings = parse("settings/feelings.json", FeelingsConfig.serializer(), FeelingsConfig()),
+            )
+        }
+    }
+}
+
+fun fill(template: String, values: Map<String, String>): String {
+    var out = template
+    for ((k, v) in values) out = out.replace("{{$k}}", v)
+    return out
+}

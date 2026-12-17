@@ -1,0 +1,722 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+data class CaptureReport(val added: Int = 0, val updated: Int = 0, val strengthened: Int = 0, val dropped: Int = 0) {
+    val changes get() = added + updated + strengthened
+}
+
+data class NightlyReport(
+    val capture: CaptureReport = CaptureReport(),
+    val summaries: Int = 0,
+    val rewritten: Int = 0,
+    val curated: Int = 0,
+    val embedded: Int = 0,
+    val errors: List<String> = emptyList(),
+)
+
+/**
+ * Everything to do with what it remembers: capturing a conversation once it goes quiet, the
+ * nightly curation and summaries, recall for a reply, and your corrections, pins and deletions.
+ */
+class MemoryKeeper(
+    private val store: Store,
+    private val router: Router,
+    private val behaviour: () -> Behaviour,
+    private val settings: () -> UserSettings,
+    private val clock: Clock,
+    /** The companion's name and the user's, for prompts. */
+    private val names: () -> Pair<String, String>,
+) {
+    private val cfg = { behaviour().memory }
+    val forgetting = Forgetting(cfg, settings)
+    val recall = Recall(store, cfg, forgetting, clock)
+    private val mutex = Mutex()
+
+    private val revisions = CaptureRevisions(store)
+
+    internal suspend fun <T> withMessageRevision(change: () -> T): T = mutex.withLock { change() }
+
+    internal fun messageChanged(before: Message, deleted: Boolean) {
+        revisions.invalidate(before, deleted)
+        val at = time(before)
+        // A month can also contain a weekly summary whose first or last days fall outside that month.
+        val thursday = clock.zoned(at).toLocalDate()
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(3)
+            .atStartOfDay(clock.zone()).toInstant().toEpochMilli()
+        val outdated = store.summaries().filter {
+            at in it.start until it.end || (it.period == "month" && thursday in it.start until it.end)
+        }
+        outdated.forEach { store.put(summaryRebuildKey(it.period, it.start), it.end.toString()) }
+        store.deleteSummaries(outdated.map { it.id })
+    }
+
+    private fun summaryRebuildPrefix(period: String) = "memory.rebuild_summary.$period."
+
+    private fun summaryRebuildKey(period: String, start: Long) = summaryRebuildPrefix(period) + start
+
+    // ---- when to run ----
+
+    /** When the next capture should run, or null if there is nothing new to capture. */
+    fun captureDueAt(now: Long = clock.now()): Long? {
+        val replayDue = revisions.dueAt(now)
+        if (replayDue == now) return now
+        val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
+        val candidates = captureCandidates(store, since)
+        val prefix = candidates.deliveredCapturePrefix(now)
+        val quiet = cfg().captureQuietMinutes * 60_000L
+        val immediate = store.get(KEY_CAPTURE_NOW) == "1"
+        val freshDue = when {
+            prefix.isEmpty() -> candidates.firstOrNull()?.let { it.deliverAt + if (immediate) 0L else quiet }
+            immediate -> now
+            else -> prefix.maxOf { time(it) } + quiet
+        }
+        return listOfNotNull(replayDue, freshDue).minOrNull()
+    }
+
+    /** The next time the nightly pass is due: tonight's slot, or now if last night's was missed. */
+    fun nightlyDueAt(now: Long = clock.now()): Long {
+        fun parseSlot(value: String): LocalTime? = runCatching {
+            val parts = value.split(":")
+            require(parts.size == 2)
+            LocalTime.of(parts[0].trim().toInt(), parts[1].trim().toInt())
+        }.getOrNull()
+        val time = parseSlot(cfg().nightlyAt) ?: checkNotNull(parseSlot(MemoryConfig().nightlyAt))
+        val today = clock.zoned(now).toLocalDate()
+        val todaySlot = clock.at(today, time)
+        val done = store.get(KEY_NIGHTLY_DONE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val due = when {
+            done == null || done.isBefore(today) -> if (now >= todaySlot) now else todaySlot
+            else -> clock.at(today.plusDays(1), time)
+        }
+        val wait = store.get(KEY_NIGHTLY_WAIT)?.toLongOrNull() ?: 0L
+        return maxOf(due, wait)
+    }
+
+    /** How a message reads to the model: the engine turns a photo into its description and adds what a link is. */
+    var shown: (Message) -> String = { it.text }
+
+    private fun time(m: Message) = if (m.role == Role.COMPANION) m.deliverAt else m.createdAt
+
+    /** Messages it may learn from: delivered, not notices, and nothing from a crisis exchange. */
+    private fun capturable(msgs: List<Message>, now: Long) = msgs.filter { it.isCaptureCandidate() && it.visibleAt(now) }
+
+    // ---- capture ----
+
+    suspend fun capture(force: Boolean = false): CaptureReport = mutex.withLock {
+        try {
+            captureLocked(force)
+        } catch (e: CapReachedException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            // A malformed answer is a failed turn: leave the cursor where it is so the next run retries it.
+            e.rethrowIfCancellation()
+            CaptureReport()
+        }
+    }
+
+    private suspend fun captureLocked(force: Boolean, embed: Boolean = true): CaptureReport {
+        val now = clock.now()
+        val due = captureDueAt(now) ?: return CaptureReport()
+        if (!force && now < due) return CaptureReport()
+        revisions.discardInvalid()
+        val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
+        val fresh = captureCandidates(store, since).deliveredCapturePrefix(now)
+        val windowSize = cfg().captureWindowMessages.takeIf { it > 0 } ?: MemoryConfig().captureWindowMessages
+        val replay = revisions.pending(now).take(windowSize)
+        val prefix = fresh.take(windowSize - replay.size)
+        val window = (replay + prefix).sortedWith(compareBy({ time(it) }, { it.id }))
+        if (window.isEmpty()) return CaptureReport()
+        val more = fresh.size > prefix.size
+        val (name, user) = names()
+        val replayIds = replay.map { it.id }.toSet()
+        val context = capturable(store.recentMessages(400).filter { it.id <= since && it.id !in replayIds }, now).takeLast(6)
+        val existing = relatedMemories(window.joinToString(" ") { it.text })
+        val tombs = relevantTombstones(window.joinToString(" ") { it.text } + " " + context.joinToString(" ") { it.text })
+
+        val prompt = buildString {
+            appendLine("Today is ${dateTime(now)}.")
+            appendLine()
+            appendLine("WHAT $name ALREADY REMEMBERS (#id [kind; about] text)")
+            appendLine(existing.joinToString("\n") { "#${it.id} [${it.kind}; ${it.about}] ${it.text}" }.ifBlank { "(nothing yet)" })
+            if (tombs.isNotEmpty()) {
+                appendLine()
+                appendLine("$user DELETED THESE; NEVER STORE THEM OR ANYTHING LIKE THEM AGAIN")
+                tombs.forEach { appendLine("- ${it.text}") }
+            }
+            if (context.isNotEmpty()) {
+                appendLine()
+                appendLine("EARLIER, FOR CONTEXT ONLY (don't cite these)")
+                appendLine(lines(context, name, user))
+            }
+            appendLine()
+            appendLine("THE CONVERSATION TO LEARN FROM")
+            appendLine(lines(window, name, user))
+        }
+        val system = fill(behaviour().prompt("capture_system"), mapOf("name" to name, "user" to user))
+        val r = router.call("capture", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
+        val report = applyCapture(r.text, window, now, protectUserMemories = replay.isNotEmpty())
+        if (prefix.isNotEmpty()) {
+            revisions.rememberWindow(prefix.first().id, prefix.last().id)
+            store.put(KEY_CAPTURED, prefix.last().id.toString())
+            store.put(KEY_CAPTURE_NOW, if (more) "1" else null)
+        }
+        revisions.complete(replay)
+        if (embed) runCatching { embedMissing() }.onFailure { it.rethrowIfCancellation() }
+        return report
+    }
+
+    /** Applies the capture model's ops after checking each against the conversation it came from. */
+    fun applyCapture(text: String, window: List<Message>, now: Long, protectUserMemories: Boolean = false): CaptureReport {
+        val o = checkNotNull(extractJsonObject(text)) { "Couldn't read capture output" }
+        val items = o.modelObjects("items") { item ->
+            when (item.str("op").lowercase()) {
+                "add" -> item.str("text").isNotBlank()
+                "mention" -> item.long("id") != null
+                "update", "correct" -> item.long("id") != null && item.str("text").isNotBlank()
+                // Unsupported ops are dropped below without discarding the valid ops beside them.
+                else -> true
+            }
+        }
+        val c = cfg()
+        val byId = window.filter { it.deletedAt == null }.associateBy { it.id }
+        val tombs = store.tombstones()
+        var added = 0; var updated = 0; var strengthened = 0; var dropped = 0
+        for (item in items) {
+            val op = item.str("op").lowercase()
+            val sources = item.longs("sources").filter { it in byId }
+            val fromUser = sources.any { byId[it]?.role == Role.USER }
+            when (op) {
+                "add" -> {
+                    val kind = item.str("kind").lowercase().takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT
+                    val txt = item.str("text").trim().take(280)
+                    // Evidence: a fact about them must come from something they said. Its own promises may come from its messages.
+                    val evidenced = sources.isNotEmpty() && (fromUser || kind == Memory.KIND_PROMISE)
+                    if (txt.isBlank() || !evidenced || Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) { dropped++; continue }
+                    val about = item.str("about").trim().take(60)
+                    val dupe = store.memories().firstOrNull { it.isDuplicate(kind, txt, c.duplicateOverlap) }
+                    if (dupe != null) {
+                        if (protectUserMemories && dupe.source == Memory.SOURCE_YOU) continue
+                        store.updateMemory(forgetting.grow(dupe, c.mentionGrowth, now).copy(
+                            mentions = dupe.mentions + 1, sourceIds = (dupe.sourceIds + sources).distinct()))
+                        strengthened++; continue
+                    }
+                    val importance = (item.int("importance") ?: 3).coerceIn(1, 10)
+                    val extracted = Memory(
+                        kind = kind, about = about, text = txt, importance = importance,
+                        strength = forgetting.initialStrength(importance), createdAt = now,
+                        eventAt = item.date("event_date"), sourceIds = sources, source = Memory.SOURCE_CHAT,
+                        protected = item.bool("protect") || isProtected(txt + " " + about),
+                    )
+                    if (protectUserMemories && revisions.replacePending(extracted, c.duplicateOverlap)) {
+                        updated++
+                    } else {
+                        store.addMemory(extracted)
+                        added++
+                    }
+                }
+                "mention" -> {
+                    val m = item.long("id")?.let { store.memory(it) } ?: run { dropped++; null } ?: continue
+                    if (sources.isEmpty() || (protectUserMemories && m.source == Memory.SOURCE_YOU)) { dropped++; continue }
+                    store.updateMemory(forgetting.grow(m, c.mentionGrowth, now).copy(
+                        mentions = m.mentions + 1, sourceIds = (m.sourceIds + sources).distinct()))
+                    strengthened++
+                }
+                "update", "correct" -> {
+                    val m = item.long("id")?.let { store.memory(it) } ?: run { dropped++; null } ?: continue
+                    val txt = item.str("text").trim().take(280)
+                    if (txt.isBlank() || !fromUser || (m.source == Memory.SOURCE_YOU && (protectUserMemories || op == "update"))) {
+                        dropped++; continue
+                    }
+                    if (Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) { dropped++; continue }
+                    val growth = if (op == "correct") c.correctionGrowth else c.mentionGrowth
+                    val importance = item.int("importance")?.coerceIn(1, 10)
+                        ?: if (op == "correct") (m.importance + 1).coerceAtMost(10) else m.importance
+                    store.updateMemory(forgetting.grow(m, growth, now).copy(
+                        text = txt, importance = importance, mentions = m.mentions + 1,
+                        eventAt = item.date("event_date") ?: m.eventAt,
+                        sourceIds = (m.sourceIds + sources).distinct(),
+                        protected = m.protected || item.bool("protect") || isProtected(txt),
+                        embedding = null, embedModel = null,
+                    ))
+                    updated++
+                }
+                else -> dropped++
+            }
+        }
+        return CaptureReport(added, updated, strengthened, dropped)
+    }
+
+    private fun isProtected(text: String) =
+        cfg().protectedPatterns.any { runCatching { Regex(it, RegexOption.IGNORE_CASE).containsMatchIn(text) }.getOrDefault(false) }
+
+    private fun relatedMemories(text: String): List<Memory> {
+        val all = store.memories()
+        if (all.isEmpty()) return emptyList()
+        val hits = KeywordIndex(all.map { it.id to (it.about + " " + it.text) }).search(text)
+        val top = hits.entries.sortedByDescending { it.value }.take(cfg().curateContextMemories).map { it.key }.toSet()
+        val recent = all.sortedByDescending { it.updatedAt }.take(10).map { it.id }
+        val ids = top + recent
+        return all.filter { it.id in ids }.sortedBy { it.id }
+    }
+
+    // ---- recall ----
+
+    /** Recalls what may matter for a reply; embedding the query is skipped if it fails or [embed] is false. */
+    suspend fun recallFor(query: String, windowStartId: Long, embed: Boolean = true): List<Recalled> {
+        if (store.memories().isEmpty() && store.summaries().isEmpty()) return emptyList()
+        var vec: FloatArray? = null
+        var model: String? = null
+        if (embed && query.isNotBlank()) {
+            try {
+                val r = router.embed(listOf(query.take(1000)))
+                vec = r.vectors.first(); model = r.model
+            } catch (e: CapReachedException) {
+                throw e
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+            }
+        }
+        return recall.recall(query, vec, model, windowStartId, clock.now())
+    }
+
+    /** A memory that shows up in what it actually said counts as used, which strengthens it. */
+    fun markUsed(recalled: List<Recalled>, said: List<String>) {
+        val text = said.joinToString(" ")
+        if (text.isBlank()) return
+        val now = clock.now()
+        for (r in recalled) {
+            val m = r.memory ?: continue
+            if (r.recollection == Recollection.ASK_AGAIN) continue
+            if (Words.overlap(m.text, text) >= 0.3) store.updateMemory(forgetting.grow(m, cfg().useGrowth, now).copy(updatedAt = m.updatedAt))
+        }
+    }
+
+    // ---- nightly ----
+
+    suspend fun nightly(): NightlyReport = nightly(stopOnCap = false)
+
+    internal suspend fun nightly(stopOnCap: Boolean): NightlyReport = mutex.withLock {
+        val date = clock.zoned(clock.now()).toLocalDate().toString()
+        val errors = mutableListOf<String>()
+        var capReached = false
+        suspend fun <T> step(label: String, default: T, block: suspend () -> T): T {
+            if (capReached) return default
+            return try { block() } catch (e: CapReachedException) {
+                if (stopOnCap) throw e
+                capReached = true; errors += "$label: ${e.message}"; default
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                errors += "$label: ${e.message}"
+                default
+            }
+        }
+        val cap = step("capture", CaptureReport()) { captureLocked(force = true, embed = false) }
+        val sums = step("summaries", 0) { summariseLocked() }
+        val rew = step("rewrites", 0) { rewriteFlagged() }
+        val cur = step("curation", 0) { curate() }
+        step("past plans", Unit) { pastPlans() }
+        val emb = step("embeddings", 0) { embedMissing() }
+        // A night stopped by the spending cap is tried again after the cap resets.
+        if (capReached) {
+            val tomorrow = clock.zoned(clock.now()).toLocalDate().plusDays(1)
+            store.put(KEY_NIGHTLY_WAIT, clock.at(tomorrow, LocalTime.of(0, 5)).toString())
+        } else if (errors.isEmpty()) {
+            store.put(KEY_NIGHTLY_DONE, date)
+            store.put(KEY_NIGHTLY_WAIT, null)
+        } else {
+            // Leave the night unfinished, but give the scheduler a future retry time.
+            store.put(KEY_NIGHTLY_WAIT, (clock.now() + 30 * 60_000L).toString())
+        }
+        NightlyReport(cap, sums, rew, cur, emb, errors)
+    }
+
+    /** Daily summaries for finished days, then weekly and monthly ones as weeks and months finish. */
+    suspend fun summarise(): Int = mutex.withLock { summariseLocked() }
+
+    private suspend fun summariseLocked(): Int {
+        val now = clock.now()
+        val zone = clock.zone()
+        val today = clock.zoned(now).toLocalDate()
+        val existing = store.summaries()
+        fun has(period: String, start: Long) = existing.any { it.period == period && it.start == start }
+        fun ms(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+
+        fun ranges(period: String, dates: List<LocalDate>, endDate: (LocalDate) -> LocalDate): List<Pair<Long, Long>> {
+            val prefix = summaryRebuildPrefix(period)
+            val rebuilds = store.kvKeys(prefix).mapNotNull { key ->
+                val start = key.removePrefix(prefix).toLongOrNull() ?: return@mapNotNull null
+                val end = store.get(key)?.toLongOrNull() ?: return@mapNotNull null
+                (start to end).takeIf { start < end && end <= now }
+            }
+            return (rebuilds + dates.map { ms(it) to ms(endDate(it)) }).distinctBy { it.first }.sortedBy { it.first }
+        }
+
+        var made = 0
+        suspend fun build(period: String, start: Long, end: Long, label: String, material: () -> String?) {
+            if (!has(period, start)) {
+                val input = material()
+                if (input != null) {
+                    val text = summaryCall(period, label, input)
+                    store.addSummary(Summary(period = period, start = start, end = end, text = text, createdAt = now))
+                    made++
+                }
+            }
+            val key = summaryRebuildKey(period, start)
+            if (store.get(key) != null) store.put(key, null)
+        }
+
+        val days = ranges("day", (7 downTo 1).map { today.minusDays(it.toLong()) }) { it.plusDays(1) }
+        for ((start, end) in days) {
+            build("day", start, end, dayLabel(start)) {
+                val msgs = capturable(store.messagesBetween(start, end), now)
+                if (msgs.size < 2) null else {
+                    val (name, user) = names()
+                    lines(msgs, name, user, ids = false)
+                }
+            }
+        }
+
+        val thisWeek = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weeks = ranges("week", (4 downTo 1).map { thisWeek.minusWeeks(it.toLong()) }) { it.plusWeeks(1) }
+        for ((start, end) in weeks) {
+            build("week", start, end, "the week of ${dayLabel(start)}") {
+                store.summaries().filter { it.period == "day" && it.start in start until end && !it.needsRewrite }
+                    .sortedBy { it.start }.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" }.ifBlank { null }
+            }
+        }
+
+        val thisMonth = today.withDayOfMonth(1)
+        val months = ranges("month", (3 downTo 1).map { thisMonth.minusMonths(it.toLong()) }) { it.plusMonths(1) }
+        for ((start, end) in months) {
+            build("month", start, end, clock.zoned(start).format(MONTH)) {
+                val summaries = store.summaries().filter { !it.needsRewrite }
+                // A week belongs to the month its Thursday falls in.
+                val parts = summaries.filter {
+                    it.period == "week" && ms(clock.zoned(it.start).toLocalDate().plusDays(3)) in start until end
+                }.ifEmpty { summaries.filter { it.period == "day" && it.start in start until end } }
+                parts.sortedBy { it.start }.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" }.ifBlank { null }
+            }
+        }
+        return made
+    }
+
+    private suspend fun summaryCall(period: String, label: String, material: String, extra: String = ""): String {
+        val (name, user) = names()
+        val tombs = relevantTombstones(material + " " + extra)
+        val system = fill(behaviour().prompt("summary_system"), mapOf("name" to name, "user" to user, "period" to period))
+        val prompt = buildString {
+            appendLine("Summarise $label.")
+            if (tombs.isNotEmpty()) {
+                appendLine("$user deleted these from your memory. Leave them, and anything that reveals them, out entirely:")
+                tombs.forEach { appendLine("- ${it.text}") }
+            }
+            if (extra.isNotBlank()) appendLine(extra)
+            appendLine()
+            appendLine(material)
+        }
+        val r = router.call("summary", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
+        val text = r.text.trim().removeSurrounding("\"").trim().take(1200)
+        // Rewrites explicitly allow an empty result when nothing remains after deletion.
+        check(extra.isNotBlank() || text.isNotBlank()) { "Blank $period summary" }
+        return text
+    }
+
+    /**
+     * Deleted memories the model needs to be told about for this call: only those the material itself touches.
+     * The rest stay on the phone, so something you deleted isn't sent out again with every unrelated call.
+     * Whatever slips through is still caught on the way back by [Recall.matchesTombstone].
+     */
+    private fun relevantTombstones(material: String): List<Tombstone> =
+        store.tombstones().sortedByDescending { it.deletedAt }
+            .filter { Words.overlap(it.text, material) >= TOMBSTONE_RELEVANCE }.take(30)
+
+    /** Rewrites summaries that mentioned something since deleted. */
+    suspend fun rewriteFlagged(): Int {
+        var n = 0
+        for (s in store.summaries().filter { it.needsRewrite }) {
+            val text = summaryCall(s.period, "this ${s.period} again, from the summary below", s.text,
+                "Rewrite the summary below without the deleted items. If nothing is left, reply with an empty line.")
+            val tombs = store.tombstones()
+            // Nothing left, or a rewrite that still carries what was deleted: the summary goes, rather than
+            // keeping the deleted words and asking again every night.
+            if (text.isBlank() || Recall.matchesTombstone(text, null, null, tombs, 0.85)) {
+                store.updateSummary(s.copy(text = "", needsRewrite = false, embedding = null, embedModel = null)); n++; continue
+            }
+            store.updateSummary(s.copy(text = text, needsRewrite = false, embedding = null, embedModel = null)); n++
+        }
+        return n
+    }
+
+    /**
+     * The curator: merges duplicates, and updates or adds facts only with evidence from messages
+     * since the last curation. It never deletes; only you do that.
+     */
+    suspend fun curate(): Int {
+        val now = clock.now()
+        val since = store.get(KEY_CURATED_AT)?.toLongOrNull() ?: 0L
+        val changed = store.memories().filter { it.updatedAt > since }
+        val msgs = capturable(store.messagesBetween(since, now + 1), now).takeLast(200)
+        if (changed.isEmpty() && msgs.isEmpty()) { store.put(KEY_CURATED_AT, now.toString()); return 0 }
+        val (name, user) = names()
+        val related = (changed + relatedMemories(changed.joinToString(" ") { it.text })).distinctBy { it.id }.take(80)
+        val prompt = buildString {
+            appendLine("Today is ${dateTime(now)}.")
+            appendLine()
+            appendLine("MEMORIES (#id [kind; about; importance] text). Ones marked * changed today.")
+            related.forEach { m -> appendLine("#${m.id}${if (m in changed) "*" else ""} [${m.kind}; ${m.about}; ${m.importance}] ${m.text}") }
+            appendLine()
+            appendLine("TODAY'S MESSAGES")
+            appendLine(lines(msgs, name, user).ifBlank { "(none)" })
+        }
+        val system = fill(behaviour().prompt("curate_system"), mapOf("name" to name, "user" to user))
+        val r = router.call("curate", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
+        val n = applyCuration(r.text, msgs, now)
+        store.put(KEY_CURATED_AT, now.toString())
+        return n
+    }
+
+    fun applyCuration(text: String, msgs: List<Message>, now: Long): Int {
+        val o = checkNotNull(extractJsonObject(text)) { "Couldn't read curation output" }
+        val ops = o.modelObjects("ops") { op ->
+            when (op.str("op").lowercase()) {
+                "merge" -> op.long("keep") != null && op.longs("drop").isNotEmpty()
+                "update" -> op.long("id") != null && op.str("text").isNotBlank()
+                "add" -> op.str("text").isNotBlank()
+                "importance" -> op.long("id") != null && op.int("importance") != null
+                else -> false
+            }
+        }
+        val byId = msgs.associateBy { it.id }
+        val tombs = store.tombstones()
+        val c = cfg()
+        var n = 0
+        for (op in ops) {
+            val sources = op.longs("sources").filter { byId[it]?.role == Role.USER }
+            when (op.str("op").lowercase()) {
+                "merge" -> {
+                    val keep = op.long("keep")?.let { store.memory(it) } ?: continue
+                    val drops = op.longs("drop").mapNotNull { store.memory(it) }
+                        .filter { it.id != keep.id && !it.pinned && (Words.overlap(it.text, keep.text) >= 0.5 || (it.about.isNotBlank() && it.about.equals(keep.about, true))) }
+                    if (drops.isEmpty()) continue
+                    val txt = op.str("text").trim().takeIf { it.isNotBlank() }?.take(280) ?: keep.text
+                    store.updateMemory(keep.copy(
+                        text = txt, importance = (drops.map { it.importance } + keep.importance).max(),
+                        strength = (drops.map { it.strength } + keep.strength).max(), mentions = keep.mentions + drops.sumOf { it.mentions },
+                        sourceIds = (keep.sourceIds + drops.flatMap { it.sourceIds }).distinct(),
+                        derivedFrom = (keep.derivedFrom + drops.flatMap { it.derivedFrom }).distinct(),
+                        pinned = keep.pinned || drops.any { it.pinned }, neverForget = keep.neverForget || drops.any { it.neverForget },
+                        protected = keep.protected || drops.any { it.protected },
+                        updatedAt = now, embedding = if (txt == keep.text) keep.embedding else null,
+                        embedModel = if (txt == keep.text) keep.embedModel else null,
+                    ))
+                    // Anything worked out from a merged memory now hangs off the one kept.
+                    store.memories().filter { m -> m.derivedFrom.any { d -> drops.any { it.id == d } } }.forEach { m ->
+                        store.updateMemory(m.copy(derivedFrom = (m.derivedFrom.filter { d -> drops.none { it.id == d } } + keep.id).distinct()))
+                    }
+                    store.deleteMemories(drops.map { it.id })
+                    n++
+                }
+                "update" -> {
+                    val m = op.long("id")?.let { store.memory(it) } ?: continue
+                    val txt = op.str("text").trim().take(280)
+                    if (txt.isBlank() || sources.isEmpty() || m.source == Memory.SOURCE_YOU) continue
+                    if (Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) continue
+                    store.updateMemory(m.copy(text = txt, updatedAt = now, sourceIds = (m.sourceIds + sources).distinct(),
+                        eventAt = op.date("event_date") ?: m.eventAt, embedding = null, embedModel = null))
+                    n++
+                }
+                "add" -> {
+                    val txt = op.str("text").trim().take(280)
+                    val from = op.longs("from").filter { store.memory(it) != null }
+                    if (txt.isBlank() || (sources.isEmpty() && from.isEmpty())) continue
+                    if (Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) continue
+                    val kind = op.str("kind").lowercase().takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT
+                    if (store.memories().any { it.isDuplicate(kind, txt, c.duplicateOverlap) }) continue
+                    val importance = (op.int("importance") ?: 3).coerceIn(1, 10)
+                    store.addMemory(Memory(
+                        kind = kind,
+                        about = op.str("about").take(60), text = txt, importance = importance,
+                        strength = forgetting.initialStrength(importance), createdAt = now, sourceIds = sources,
+                        source = Memory.SOURCE_CURATOR, derivedFrom = from, protected = isProtected(txt),
+                        eventAt = op.date("event_date"),
+                    ))
+                    n++
+                }
+                "importance" -> {
+                    val m = op.long("id")?.let { store.memory(it) } ?: continue
+                    val v = op.int("importance") ?: continue
+                    // A night's curation nudges importance by at most two.
+                    val nv = v.coerceIn(m.importance - 2, m.importance + 2).coerceIn(1, 10)
+                    if (nv != m.importance) { store.updateMemory(m.copy(importance = nv)); n++ }
+                }
+            }
+        }
+        return n
+    }
+
+    /** Plans whose day has passed become events; the curator can then update them from what was said. */
+    fun pastPlans() {
+        val today = clock.startOfToday()
+        store.memories().filter { it.kind == Memory.KIND_PLAN && it.eventAt != null && it.eventAt < today }
+            .forEach { store.updateMemory(it.copy(kind = Memory.KIND_EVENT)) }
+    }
+
+    /** Embeds memories and summaries that have no vector from the current embedding model. */
+    suspend fun embedMissing(limit: Int = 64): Int {
+        val model = runCatching { router.jobConfig("embed").model }.getOrNull() ?: return 0
+        val mems = store.memories().filter { it.embedding == null || it.embedModel != model }.take(limit)
+        val sums = store.summaries().filter { !it.needsRewrite && it.text.isNotBlank() && (it.embedding == null || it.embedModel != model) }
+            .take((limit - mems.size).coerceAtLeast(0))
+        if (mems.isEmpty() && sums.isEmpty()) return 0
+        val r = router.embed(mems.map { "${it.about}: ${it.text}" } + sums.map { it.text })
+        check(r.vectors.size == mems.size + sums.size) { "Unexpected embedding count" }
+        mems.forEachIndexed { i, m -> store.memory(m.id)?.let { store.updateMemory(it.copy(embedding = r.vectors[i], embedModel = r.model)) } }
+        sums.forEachIndexed { i, s -> store.updateSummary(s.copy(embedding = r.vectors[mems.size + i], embedModel = r.model)) }
+        return mems.size + sums.size
+    }
+
+    // ---- what you do in the memory screen ----
+
+    /** Everything that would go if [id] were deleted: it and whatever was worked out from it. */
+    fun withDerived(id: Long): List<Memory> {
+        val all = store.memories()
+        val out = linkedMapOf<Long, Memory>()
+        val queue = ArrayDeque(listOf(id))
+        while (queue.isNotEmpty()) {
+            val next = queue.removeFirst()
+            if (next in out) continue
+            val m = all.firstOrNull { it.id == next } ?: continue
+            out[next] = m
+            all.filter { next in it.derivedFrom }.forEach { queue.add(it.id) }
+        }
+        return out.values.toList()
+    }
+
+    /** Deletes a memory and everything derived from it, and remembers never to learn them again. */
+    fun delete(id: Long): Int {
+        val gone = withDerived(id)
+        if (gone.isEmpty()) return 0
+        val now = clock.now()
+        gone.forEach { store.addTombstone(Tombstone(text = it.text, about = it.about, deletedAt = now, embedding = it.embedding, embedModel = it.embedModel)) }
+        store.deleteMemories(gone.map { it.id })
+        for (s in store.summaries()) {
+            val hit = gone.any { m ->
+                summaryMentions(s.text, m.text) || namedIn(s.text, m.about) ||
+                    (s.embedding != null && m.embedding != null && s.embedModel == m.embedModel && Vectors.cosine(s.embedding, m.embedding) >= 0.8)
+            }
+            if (hit && !s.needsRewrite) store.updateSummary(s.copy(needsRewrite = true))
+        }
+        return gone.size
+    }
+
+    private fun summaryMentions(summary: String, fact: String): Boolean {
+        val f = Words.tokens(fact).toSet()
+        if (f.isEmpty()) return false
+        val s = Words.tokens(summary).toSet()
+        return f.intersect(s).size.toDouble() / f.size >= 0.5
+    }
+
+    /** A deleted memory about a named person or place flags any summary that names them. */
+    private fun namedIn(summary: String, about: String): Boolean {
+        val name = about.trim()
+        if (name.isEmpty() || !name.first().isUpperCase()) return false
+        return Regex("\\b" + Regex.escape(name) + "\\b", RegexOption.IGNORE_CASE).containsMatchIn(summary)
+    }
+
+    /** Lets it learn something you once deleted. */
+    fun allowAgain(tombstoneId: Long) = store.deleteTombstone(tombstoneId)
+
+    /** Your correction always wins: it replaces the text and makes the memory strong. */
+    fun edit(id: Long, text: String, importance: Int, pinned: Boolean, neverForget: Boolean): Memory? {
+        val m = store.memory(id) ?: return null
+        val now = clock.now()
+        val changedText = text.trim() != m.text
+        val updated = forgetting.grow(m, if (changedText) cfg().correctionGrowth else 1.0, now).copy(
+            text = text.trim().take(280), importance = importance.coerceIn(1, 10), pinned = pinned, neverForget = neverForget,
+            source = if (changedText) Memory.SOURCE_YOU else m.source,
+            embedding = if (changedText) null else m.embedding, embedModel = if (changedText) null else m.embedModel,
+            protected = m.protected || isProtected(text),
+        )
+        store.updateMemory(updated)
+        return updated
+    }
+
+    fun addByYou(text: String, kind: String, about: String, importance: Int): Long {
+        val now = clock.now()
+        val imp = importance.coerceIn(1, 10)
+        return store.addMemory(Memory(kind = kind.takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT, about = about.trim().take(60),
+            text = text.trim().take(280), importance = imp, strength = forgetting.initialStrength(imp) * 4,
+            createdAt = now, source = Memory.SOURCE_YOU, protected = isProtected(text)))
+    }
+
+    // ---- formatting ----
+
+    private fun lines(msgs: List<Message>, name: String, user: String, ids: Boolean = true): String {
+        var lastDay = ""
+        return msgs.joinToString("\n") { m ->
+            val at = time(m)
+            val day = dayLabel(at)
+            val head = if (day != lastDay) { lastDay = day; "-- $day --\n" } else ""
+            val who = if (m.role == Role.USER) user else name
+            val t = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else shown(m)
+            head + (if (ids) "[#${m.id}] " else "") + "${clock.zoned(at).format(HM)} $who: $t"
+        }
+    }
+
+    private fun dayLabel(at: Long) = clock.zoned(at).toLocalDate().format(DAY)
+    private fun dateTime(at: Long) = clock.zoned(at).format(DATETIME)
+
+    private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.content ?: ""
+    private fun JsonObject.int(k: String) = (this[k] as? JsonPrimitive)?.let { it.intOrNull ?: it.content.toDoubleOrNull()?.toInt() }
+    private fun JsonObject.long(k: String) = (this[k] as? JsonPrimitive)?.let { it.longOrNull ?: it.content.trim('#').toLongOrNull() }
+    private fun JsonObject.bool(k: String) = (this[k] as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.content == "true") } ?: false
+    private fun JsonObject.longs(k: String): List<Long> = when (val v = this[k]) {
+        is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.let { p -> p.longOrNull ?: p.content.trim('#').toLongOrNull() } }
+        is JsonPrimitive -> listOfNotNull(v.longOrNull ?: v.content.trim('#').toLongOrNull())
+        else -> emptyList()
+    }
+    private fun JsonObject.date(k: String): Long? = str(k).trim().takeIf { it.isNotEmpty() }?.let {
+        runCatching { LocalDate.parse(it.take(10)).atStartOfDay(clock.zone()).toInstant().toEpochMilli() }.getOrNull()
+    }
+
+    companion object {
+        const val TOMBSTONE_RELEVANCE = 0.5
+        const val KEY_CAPTURED = "memory.captured_through"
+        const val KEY_CAPTURE_NOW = "memory.capture_now"
+        const val KEY_NIGHTLY_DONE = "memory.nightly_done"
+        const val KEY_CURATED_AT = "memory.curated_at"
+        const val KEY_NIGHTLY_WAIT = "memory.nightly_wait"
+        private val DAY = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH)
+        private val MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+        private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+        private val DATETIME = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)
+    }
+}
+
+internal fun Memory.isDuplicate(kind: String, text: String, threshold: Double): Boolean =
+    this.kind == kind && Words.tokens(this.text).toSet().intersect(Words.tokens(text).toSet()).size > 1 &&
+        Words.overlap(this.text, text) >= threshold
+
+internal fun Message.isCaptureCandidate() =
+    deletedAt == null && role != Role.SYSTEM && kind != Message.KIND_NOTICE && kind != Message.KIND_CRISIS
+
+internal fun captureCandidates(store: Store, since: Long): List<Message> =
+    store.messagesAfter(since).filter { it.isCaptureCandidate() }.sortedBy { it.id }
+
+/** The candidates are in ID order; a pending bubble blocks the cursor from passing its ID. */
+internal fun List<Message>.deliveredCapturePrefix(now: Long): List<Message> =
+    takeWhile { it.visibleAt(now) }

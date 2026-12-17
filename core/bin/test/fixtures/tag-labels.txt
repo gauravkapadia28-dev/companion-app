@@ -1,0 +1,276 @@
+even-keeled
+restless
+slow to warm up
+high energy
+low energy
+quick responder
+slow paced
+volatile
+calm under pressure
+patient
+impatient
+quiet baseline
+bubbly
+enthusiastic
+flat affect
+observant
+absent-minded
+intense
+low drama
+life of the party
+private
+optimistic
+pessimistic
+anxious
+self-deprecating
+stubborn
+adaptable
+moody
+grounded
+dreamy
+competitive
+easygoing
+serious
+playful
+empathetic
+detached
+spontaneous
+consistent
+introverted
+outgoing
+shy
+socially confident
+one close friend
+small circle
+big network
+people-pleaser
+conflict-avoidant
+blunt
+direct
+overly polite
+supportive
+texts first
+rarely texts first
+group chat regular
+lurker
+networking-minded
+hermit
+obliging
+assertive
+teasing
+affectionate
+oversharer
+socially anxious
+opinionated
+good listener
+advice-giver
+small talk
+deep talk
+loyal
+flaky
+host
+banter
+dry humour
+deadpan delivery
+silly humour
+goofy
+sarcastic
+dark humour
+puns
+wholesome humour
+earnest
+boastful joking
+exuberant humour
+affectionate teasing
+observational
+absurdist
+storyteller
+meme fluent
+quick banter
+gentle humour
+cynical humour
+understated
+cheeky
+nerdy humour
+quick wit
+ironic
+self-aware joking
+physical comedy
+parody
+whimsical
+light banter
+self-mocking stories
+dad jokes
+observant dry wit
+edgy humour
+warm humour
+loyal to their people
+values honesty
+ambitious
+family first
+fairness matters
+independent
+kind by default
+traditional
+freedom-loving
+achievement-driven
+self-improving
+duty-bound
+caregiver at heart
+justice-minded
+self-reliant
+bluntly direct
+curious
+open-minded
+values security
+status-conscious
+generous
+community-minded
+wants autonomy
+respects elders
+pragmatic
+values creativity
+health-focused
+lifelong learner
+expects reciprocity
+values authenticity
+craves stability
+night owl
+early bird
+always late
+always on time
+list maker
+overthinks texts
+typo corrector
+mug collector
+plant parent
+book stack
+note taker
+plans everything
+pet obsessed
+voice note sender
+emoji heavy
+one-word replier
+double texter
+phone always dying
+screen-free evenings
+coffee ritual
+tea drinker
+kitchen experimenter
+serial hobbyist
+route planner
+weather watcher
+people watcher
+rememberer
+question asker
+story teller
+punster
+quiet texter
+constant updater
+link sharer
+meme sender
+paper planner
+chronically early
+habit stacker
+blunt texter
+one-word replies
+long paragraphs
+voice notes
+phone caller
+text only
+asks lots of questions
+active listener
+no small talk
+enthusiastic texter
+softens the message
+over-explainer
+prefers in person
+typo tolerant
+careful writer
+rapid replier
+slow replier
+low message volume
+silent lurker
+planner
+vague about plans
+frequent apologiser
+advice giver
+just listens
+rambling voice memo
+precise wording
+avoids voice
+short voice notes
+checks in often
+loves gossip
+formal register
+casual register
+initiates plans
+bottles things up
+quick to cry
+cries at films
+quick to anger
+quick to forgive
+holds grudges
+worrier
+overthinker
+needs space after a fight
+talks it out
+even keeled
+stoic
+wears heart on sleeve
+guarded
+slow to trust
+needs reassurance
+self-soothing
+sensitive to tone
+sentimental
+peacemaker
+emotionally avoidant
+ruminates at night
+emotionally volatile
+steady under pressure
+apologises often
+reserved
+emotional communicator
+self-critical
+easily hurt
+forgiving of self
+needs closure
+avoids conflict
+bounces back quickly
+bookworm
+gym regular
+gamer
+foodie
+music nerd
+outdoorsy
+film buff
+tech tinkerer
+traveller
+pet person
+sports fan
+concert goer
+diy maker
+photographer
+anime fan
+coffee snob
+couch potato
+homebody
+social butterfly
+early riser
+quiet hobbies
+history buff
+science nerd
+language learner
+board game fan
+fashion person
+volunteer
+car person
+art lover
+comedy fan
+true crime fan
+astronomy fan
+gardener
+cyclist
+knitter
+chess player

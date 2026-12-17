@@ -1,0 +1,163 @@
+package com.companionapp.core
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+/** The character as a V2 character card (chara_card_v2), which other companion apps can read. */
+object CardExport {
+    fun toV2(c: CharacterCard, creator: String = "Companion app"): String {
+        val description = buildString {
+            fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
+            line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", c.work)
+            line("Home", c.home); line("Family", c.family); line("Friends", c.friends)
+            line("Values", c.values); line("Interests", c.interests)
+            if (c.biography.isNotBlank()) { appendLine(); appendLine(c.biography.trim()) }
+        }.trim()
+        val examples = c.samples.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            .joinToString("\n") { "<START>\n{{char}}: " + it.replace(Regex("""^\[[^\]]+]\s*"""), "") }
+        val o = buildJsonObject {
+            put("spec", "chara_card_v2")
+            put("spec_version", "2.0")
+            put("data", buildJsonObject {
+                put("name", c.name)
+                put("description", description)
+                put("personality", c.personality)
+                put("scenario", "{{char}} is {{user}}'s ${c.relationship.ifBlank { "close friend" }}, and the two of them text each other.")
+                put("first_mes", "")
+                put("mes_example", examples)
+                put("creator_notes", "Exported from the companion app. The extension holds the full card, including its voice and hours.")
+                put("system_prompt", "")
+                put("post_history_instructions", "")
+                put("alternate_greetings", buildJsonArray { })
+                put("tags", buildJsonArray { c.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } })
+                put("creator", creator)
+                put("character_version", "")
+                put("extensions", buildJsonObject {
+                    put("companion_app", lenientJson.parseToJsonElement(lenientJson.encodeToString(CharacterCard.serializer(), c)))
+                })
+            })
+        }
+        return o.toString()
+    }
+
+    /** Reads a V2 card: our own extension when it's there, else the card's general fields. */
+    fun fromV2(json: String, tags: List<Tag> = emptyList()): CharacterCard {
+        val root = lenientJson.parseToJsonElement(json).jsonObject
+        val data = (root["data"] as? JsonObject) ?: root
+        (data["extensions"] as? JsonObject)?.get("companion_app")?.let {
+            // A card exported before version 2 is moved to the new shape the same way a saved one is.
+            val own = (it as? JsonObject)?.takeIf { o -> CardMigration.needs(o) }?.let { o -> CardMigration.migrate(o, tags).card } ?: it
+            return lenientJson.decodeFromString(CharacterCard.serializer(), own.toString())
+        }
+        val samples = data["mes_example"].asText().lines()
+            .map { it.trim().removePrefix("{{char}}:").removePrefix("${data["name"].asText()}:").trim() }
+            .filter { it.isNotEmpty() && it != "<START>" && !it.startsWith("{{user}}") }
+            .joinToString("\n")
+        return CharacterCard(
+            name = data["name"].asText(),
+            personality = data["personality"].asText(),
+            biography = data["description"].asText(),
+            samples = samples,
+        )
+    }
+}
+
+object ChatExport {
+    /** The whole chat as plain text, oldest first. */
+    fun text(store: Store, clock: Clock, card: CharacterCard, now: Long = clock.now()): String {
+        val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        val me = card.userName.ifBlank { "You" }
+        val it = card.name.ifBlank { "Them" }
+        return store.recentMessages(Int.MAX_VALUE).filter { m -> m.visibleAt(now) && m.kind != Message.KIND_NOTICE && m.role != Role.SYSTEM }
+            .joinToString("\n") { m ->
+                val who = if (m.role == Role.USER) me else it
+                val body = if (m.kind == Message.KIND_IMAGE) "[photo] ${m.text}".trim() else m.text
+                "${clock.zoned(m.deliverAt).format(fmt)}  $who: $body"
+            }
+    }
+}
+
+data class DaySummary(
+    val date: LocalDate,
+    val fromYou: Int,
+    val fromIt: Int,
+    /** Minutes spent in back-and-forth, counting gaps under the idle limit. */
+    val minutes: Int,
+    /** Your messages sent between midnight and 5 AM. */
+    val lateNight: Int,
+)
+
+data class WeekSummary(val days: List<DaySummary>, val previousWeekMinutes: Int, val costUsd: Double) {
+    val minutes get() = days.sumOf { it.minutes }
+    val fromYou get() = days.sumOf { it.fromYou }
+}
+
+/** How much you talked, day by day, for the wellbeing screen. */
+object Wellbeing {
+    fun week(store: Store, clock: Clock, idleMinutes: Int = 10, now: Long = clock.now()): WeekSummary {
+        val today = clock.zoned(now).toLocalDate()
+        val start = clock.at(today.minusDays(13), java.time.LocalTime.MIDNIGHT)
+        val msgs = store.messagesBetween(start, now + 1)
+            .filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE && it.role != Role.SYSTEM }
+        fun day(d: LocalDate): DaySummary {
+            val s = clock.at(d, java.time.LocalTime.MIDNIGHT)
+            val e = clock.at(d.plusDays(1), java.time.LocalTime.MIDNIGHT)
+            val ms = msgs.filter { it.deliverAt in s until e }.sortedBy { it.deliverAt }
+            var minutes = 0L
+            ms.zipWithNext().forEach { (a, b) ->
+                val gap = b.deliverAt - a.deliverAt
+                if (gap <= idleMinutes * 60_000L) minutes += gap
+            }
+            if (ms.isNotEmpty()) minutes += 60_000L
+            return DaySummary(d, ms.count { it.role == Role.USER }, ms.count { it.role == Role.COMPANION },
+                (minutes / 60_000L).toInt(), ms.count { it.role == Role.USER && clock.zoned(it.deliverAt).hour < 5 })
+        }
+        val days = (6 downTo 0).map { day(today.minusDays(it.toLong())) }
+        val prev = (13 downTo 7).sumOf { day(today.minusDays(it.toLong())).minutes }
+        val cost = store.costSince(clock.at(today.minusDays(6), java.time.LocalTime.MIDNIGHT))
+        return WeekSummary(days, prev, cost)
+    }
+}
+
+/** Deletes parts of what's kept on the phone. */
+object DataWiper {
+    const val CHAT = "chat"
+    const val MEMORY = "memory"
+    const val LIFE = "life"
+    const val COSTS = "costs"
+
+    val LIFE_KINDS = listOf(LifeRecords.K_ROUTINE, LifeRecords.K_PLAN, LifeRecords.K_EVENTS, LifeRecords.K_ILLNESS, LifeRecords.K_CAST,
+        LifeRecords.K_STORY, LifeRecords.K_PLACE, LifeRecords.K_DIARY, LifeRecords.K_CLIMATE, LifeRecords.K_WEATHER,
+        LifeRecords.K_FESTIVALS, LifeRecords.K_STATE, Evolution.K_SHARED, Evolution.K_PROPOSAL, Evolution.K_CHANGE, Evolution.K_DRAFT,
+        Scout.K_FIND, Outreach.K_THREAD, Outreach.K_OPENING, ShapingEvents.KIND)
+
+    fun wipe(store: Store, part: String) {
+        when (part) {
+            CHAT -> {
+                store.wipe("messages")
+                listOf("exchange.", "image.", "link.", "recall.").forEach { store.deleteKvPrefix(it) }
+            }
+            MEMORY -> { store.wipe("memory"); store.deleteKvPrefix("memory.") }
+            LIFE -> {
+                listOf("life.", "evolution.", "scout.", "outreach.", "shaping.").forEach { store.deleteKvPrefix(it) }
+                store.put(Loops.KEY_STORIES, null)
+                // Story loops carry life text too; keep loops from chat.
+                store.records(Loops.KIND).forEach { (key, json) ->
+                    val loop = runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull()
+                    if (loop != null && loop.storyId.isNotBlank()) store.putRecord(Loops.KIND, key, null)
+                }
+                // Its life's records only; behaviour releases, test runs and link previews stay.
+                LIFE_KINDS.forEach { k -> store.records(k).forEach { (key, _) -> store.putRecord(k, key, null) } }
+            }
+            COSTS -> store.wipe("costs")
+        }
+    }
+}
+
