@@ -607,20 +607,48 @@ class MemoryKeeper(
     }
 
     /** Deletes a memory and everything derived from it, and remembers never to learn them again. */
-    fun delete(id: Long): Int {
+    fun delete(id: Long): Int = holdForget(id)?.memories?.size ?: 0
+
+    /**
+     * Deletes a memory and everything derived from it, and remembers never to learn them again, returning
+     * what went so the same forget can be put back with [undoForget] while the Undo message is up.
+     */
+    @Synchronized
+    fun holdForget(id: Long): Forgotten? {
         val gone = withDerived(id)
-        if (gone.isEmpty()) return 0
+        if (gone.isEmpty()) return null
         val now = clock.now()
-        gone.forEach { store.addTombstone(Tombstone(text = it.text, about = it.about, deletedAt = now, embedding = it.embedding, embedModel = it.embedModel)) }
+        val tombstoneIds = gone.map { store.addTombstone(Tombstone(text = it.text, about = it.about, deletedAt = now, embedding = it.embedding, embedModel = it.embedModel)) }
         store.deleteMemories(gone.map { it.id })
+        val flagged = mutableListOf<Long>()
         for (s in store.summaries()) {
+            if (s.needsRewrite) continue
             val hit = gone.any { m ->
                 summaryMentions(s.text, m.text) || namedIn(s.text, m.about) ||
                     (s.embedding != null && m.embedding != null && s.embedModel == m.embedModel && Vectors.cosine(s.embedding, m.embedding) >= 0.8)
             }
-            if (hit && !s.needsRewrite) store.updateSummary(s.copy(needsRewrite = true))
+            if (hit) {
+                store.updateSummary(s.copy(needsRewrite = true))
+                flagged += s.id
+            }
         }
-        return gone.size
+        return Forgotten(gone, tombstoneIds, flagged)
+    }
+
+    /** Puts back everything [holdForget] removed, exactly as it was; false once it is already back. */
+    @Synchronized
+    fun undoForget(forgotten: Forgotten): Boolean {
+        val present = store.memoriesIncludingPending().map { it.id }.toSet()
+        val absent = forgotten.memories.filter { it.id !in present }
+        if (absent.isEmpty()) return false
+        absent.forEach { store.restoreMemory(it) }
+        forgotten.tombstoneIds.forEach { store.deleteTombstone(it) }
+        val flagged = forgotten.summariesFlagged.toSet()
+        if (flagged.isNotEmpty()) {
+            store.summaries().filter { it.id in flagged && it.needsRewrite }
+                .forEach { store.updateSummary(it.copy(needsRewrite = false)) }
+        }
+        return true
     }
 
     private fun summaryMentions(summary: String, fact: String): Boolean {

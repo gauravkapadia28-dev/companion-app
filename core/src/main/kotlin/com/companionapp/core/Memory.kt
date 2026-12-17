@@ -80,6 +80,13 @@ data class Tombstone(
     val embedModel: String? = null,
 )
 
+/** A memory forget that can still be undone: what went, the tombstones it left, and the summaries it flagged. */
+data class Forgotten(
+    val memories: List<Memory>,
+    val tombstoneIds: List<Long>,
+    val summariesFlagged: List<Long>,
+)
+
 /** How sure it is of a memory at the moment of a reply. */
 enum class Recollection { SURE, HEDGE, ASK_AGAIN }
 
