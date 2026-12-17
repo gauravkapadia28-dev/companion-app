@@ -75,6 +75,17 @@ sealed class HoursResult {
     data class Clash(val what: String) : HoursResult()
 }
 
+/** The routine and seed after a tag pick moves the usual hours, and the lines Check what this changes shows. */
+data class TagRoutinePlan(
+    /** The routine record to write, or null when the routine stays as it is (no routine yet, or nothing moved). */
+    val routine: Routine?,
+    /** The schedule seed after the change; unchanged when a clash stopped it. */
+    val seed: SimpleSchedule,
+    val lines: List<String>,
+    /** Named when a shift would run into another block; nothing about the hours changes then. */
+    val clash: String? = null,
+)
+
 /** A block of one day's plan, in epoch ms. [note] is the texture the nightly plan or an event gives it. */
 @Serializable
 data class PlanBlock(
