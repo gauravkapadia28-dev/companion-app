@@ -43,7 +43,12 @@ object Screens {
     const val SEASONS = "seasons"
     const val FOLLOW_UPS = "follow_ups"
     const val PHONE = "phone"
-    const val GROWING = "growing"
+    const val DESCRIBE_CHANGE = "describe_change"
+    const val CHECK = "check_draft"
+    const val TRY_MESSAGE = "try_message"
+    const val BIG_CHANGES = "big_changes"
+    const val TOGETHER = "together"
+    const val HISTORY = "history"
     const val DATA = "data"
     const val TESTING = "testing"
     const val SHARE = "share"
@@ -57,10 +62,7 @@ object Screens {
     const val PICTURES = "pictures"
 }
 
-/**
- * Where a row on their page opens. The Shape and grow screens are replaced by their own screens in step 23;
- * until then those rows open Shape and grow at its tab.
- */
+/** Where a row on their page opens. */
 private fun pageRoute(target: PageTarget): Route = when (target) {
     PageTarget.TODAY -> Route(Screens.TODAY)
     PageTarget.ROUTINE_HOURS -> Route(Screens.ROUTINE_HOURS)
@@ -72,11 +74,12 @@ private fun pageRoute(target: PageTarget): Route = when (target) {
     PageTarget.SEASONS -> Route(Screens.SEASONS)
     PageTarget.FOLLOW_UPS -> Route(Screens.FOLLOW_UPS)
     PageTarget.MEMORY -> Route(Screens.MEMORY)
-    PageTarget.BIG_CHANGES -> Route(Screens.GROWING, arg = 2)
-    PageTarget.YOURS_TOGETHER -> Route(Screens.GROWING, arg = 4)
-    PageTarget.DESCRIBE_CHANGE -> Route(Screens.GROWING, arg = 0)
-    PageTarget.TRY_MESSAGE -> Route(Screens.GROWING, arg = 1)
-    PageTarget.HISTORY -> Route(Screens.GROWING, arg = 6)
+    PageTarget.BIG_CHANGES -> Route(Screens.BIG_CHANGES)
+    PageTarget.YOURS_TOGETHER -> Route(Screens.TOGETHER)
+    PageTarget.DESCRIBE_CHANGE -> Route(Screens.DESCRIBE_CHANGE)
+    PageTarget.CHECK -> Route(Screens.CHECK)
+    PageTarget.TRY_MESSAGE -> Route(Screens.TRY_MESSAGE)
+    PageTarget.HISTORY -> Route(Screens.HISTORY)
     PageTarget.CLOSENESS -> Route(Screens.CLOSENESS)
     PageTarget.WHO -> Route(Screens.WHO_ARE)
     PageTarget.PROFILE -> Route(Screens.PROFILE)
@@ -117,6 +120,11 @@ fun Root(app: CompanionApp) {
     fun push(route: Route) { stack.add(route) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun reset(route: Route) { stack.clear(); stack.add(route) }
+    // After a draft is applied or dropped: back to their page, wherever Check was opened from.
+    fun popToPage() {
+        val idx = stack.indexOfLast { it.screen == Screens.THEIR_PAGE }
+        if (idx >= 0) while (stack.size > idx + 1) stack.removeAt(stack.lastIndex) else pop()
+    }
     val current = stack.last()
     // Back (the gesture and every screen's arrow) goes up exactly one screen; on the chat it leaves the app.
     BackHandler(enabled = stack.size > 1) { pop() }
@@ -128,17 +136,24 @@ fun Root(app: CompanionApp) {
                         reset(if (app.engine.hasCharacter()) Route(Screens.CHAT) else Route(Screens.STUDIO))
                     }
                     Screens.STUDIO -> StudioScreen(app, onDone = { if (stack.size > 1) pop() else reset(Route(Screens.CHAT)) },
-                        onGrowing = { push(Route(Screens.GROWING)) })
+                        onCheck = { push(Route(Screens.CHECK)) })
                     Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) })
                     Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
-                        onCheck = { push(Route(Screens.GROWING, arg = 0)) }, onHistory = { push(Route(Screens.GROWING, arg = 6)) })
-                    Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.GROWING, arg = 0)) })
+                        onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })
+                    Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.CHECK)) })
                     Screens.HOW_THEY_TEXT -> HowTheyTextScreen(app, onBack = { pop() },
-                        onCheck = { push(Route(Screens.GROWING, arg = 0)) }, onHistory = { push(Route(Screens.GROWING, arg = 6)) })
+                        onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })
                     Screens.FEELINGS -> FeelingsScreen(app, onBack = { pop() })
                     Screens.CLOSENESS -> ClosenessScreen(app, onBack = { pop() })
                     Screens.PICTURES -> PicturesScreen(app, onBack = { pop() })
-                    Screens.GROWING -> GrowingScreen(app, onBack = { pop() }, initialTab = (current.arg ?: 0L).toInt())
+                    Screens.DESCRIBE_CHANGE -> DescribeChangeScreen(app, onBack = { pop() },
+                        onCheck = { push(Route(Screens.CHECK)) })
+                    Screens.CHECK -> CheckDraftScreen(app, onBack = { pop() },
+                        onHistory = { push(Route(Screens.HISTORY)) }, onApplied = { popToPage() })
+                    Screens.TRY_MESSAGE -> TryMessageScreen(app, onBack = { pop() })
+                    Screens.BIG_CHANGES -> BigChangesScreen(app, onBack = { pop() })
+                    Screens.TOGETHER -> YoursTogetherScreen(app, onBack = { pop() })
+                    Screens.HISTORY -> HistoryScreen(app, onBack = { pop() })
                     Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() }, onPhone = { push(Route(Screens.PHONE)) },
                         onData = { push(Route(Screens.DATA)) }, onTesting = { push(Route(Screens.TESTING)) },
                         onShare = { push(Route(Screens.SHARE)) }, focus = current.text)

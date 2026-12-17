@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
+import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.EditStyle
 import com.companionapp.core.Tag
@@ -151,7 +154,65 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                     FilterChip(selected = teach == strength, onClick = { teach = strength }, label = { Text(strength.label) })
                 }
             }
+            MonthlyCheck(app, version)
         }
+    }
+}
+
+/**
+ * Does it still sound like them? (step 23, flow F21), the monthly check moved from Shape and grow: the
+ * three scores with a plain sentence each, the examples, and Check now.
+ */
+@Composable
+private fun MonthlyCheck(app: CompanionApp, version: Long) {
+    val ev = app.engine.evolution
+    val r = remember(version) { ev.lastConsistency() }
+    val c = app.engine.behaviour().evolution
+    var running by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<String?>(null) }
+    Section("Does it still sound like them?")
+    Note("Once a month their recent messages are compared with who they are, to catch them going bland or drifting into agreeing with you. It runs by itself; Check now runs it early.")
+    if (r == null) Note("Not checked yet. It needs a few weeks of chat first.")
+    r?.let {
+        Text(if (it.worrying(c)) "Worth a look" else "Sounds like them", style = MaterialTheme.typography.titleSmall)
+        Note("Checked " + whenText(it.at))
+        CheckScore("Sounds like the character", it.voice, "How much their recent messages sound like them.")
+        CheckScore("Gone bland", it.flattened, "How much they've gone flat and generic.")
+        CheckScore("Agreeing with you too much", it.agreeing, "How much they've drifted into just agreeing with you.")
+        if (it.notes.isNotBlank()) Text(it.notes, modifier = Modifier.padding(top = 6.dp))
+        if (it.examples.isNotEmpty()) {
+            Note("Examples")
+            it.examples.forEach { ex -> Note("\u201c$ex\u201d") }
+        }
+        if (it.worrying(c)) Note("Adding more sample messages, especially ones where they disagree or tease, usually helps.")
+    }
+    OutlinedButton(enabled = !running, modifier = Modifier.padding(top = 8.dp), onClick = {
+        running = true
+        outcome = null
+        app.scope.launch {
+            outcome = try {
+                if (ev.checkConsistency() == null) "Not enough of their messages yet." else "Checked."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: CapReachedException) {
+                "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
+            } catch (_: Exception) {
+                "Couldn't check right now. Try again."
+            } finally {
+                running = false
+            }
+        }
+    }) { Text(if (running) "Reading recent messages…" else "Check now") }
+    outcome?.let { Note(it) }
+}
+
+@Composable
+private fun CheckScore(label: String, value: Double, meaning: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text("$label: ${(value * 100).toInt()} of 100", style = MaterialTheme.typography.labelLarge)
+        LinearProgressIndicator(progress = { value.toFloat().coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        Note(meaning)
     }
 }
 

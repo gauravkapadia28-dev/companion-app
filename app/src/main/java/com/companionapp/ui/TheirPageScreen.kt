@@ -39,7 +39,7 @@ import kotlinx.coroutines.delay
 enum class PageTarget {
     TODAY, ROUTINE_HOURS, PEOPLE, PLACES, STORYLINES, THEIR_PAST, DIARY, SEASONS,
     MEMORY, FOLLOW_UPS, CLOSENESS, YOURS_TOGETHER, BIG_CHANGES,
-    WHO, DESCRIBE_CHANGE, PICTURES, PROFILE, HOW_THEY_TEXT, FEELINGS, TRY_MESSAGE, HISTORY,
+    WHO, DESCRIBE_CHANGE, CHECK, PICTURES, PROFILE, HOW_THEY_TEXT, FEELINGS, TRY_MESSAGE, HISTORY,
 }
 
 /**
@@ -157,7 +157,7 @@ private fun Waiting(bigWaiting: Int, friction: String?, ready: Boolean, engine: 
         }
     }
     if (ready) {
-        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { onOpen(PageTarget.DESCRIBE_CHANGE) }) {
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { onOpen(PageTarget.CHECK) }) {
             Text("A change is ready to apply", modifier = Modifier.padding(12.dp))
         }
     }

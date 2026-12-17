@@ -76,7 +76,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = {}) {
+fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onCheck: () -> Unit = {}) {
     val existing = remember { app.engine.hasCharacter() }
     val history = remember { app.engine.evolution.fieldHistoryAll() }
     val version by app.store.changes.collectAsState()
@@ -107,7 +107,7 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
         app.scope.launch {
             val r = runCatching { app.engine.evolution.draftFromEdits(bible) }
             saving = null
-            r.onSuccess { d -> if (d == null) onDone() else onGrowing() }
+            r.onSuccess { d -> if (d == null) onDone() else onCheck() }
                 .onFailure { saving = "Couldn't work out the knock-on effects (${it.message}). Nothing about who they are changed yet." }
         }
     }
@@ -119,9 +119,6 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
         onSave = ::save,
         saveEnabled = c.name.isNotBlank() && saving == null,
         saving = saving != null,
-        actions = {
-            if (existing) TextButton(onClick = onGrowing) { Text("Shape and grow") }
-        },
     ) {
         if (c.name.isNotBlank() && c.profileText.isNotBlank()) {
             Column(Modifier.padding(horizontal = 16.dp)) { Note(c.profileText.take(200)) }
@@ -192,7 +189,7 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
                 }
             }
             Note("Early is friendly but careful; middle teases and has opinions; close is shorthand, comfortable silence, bluntness. " +
-                "This is where it starts; closeness then grows from your conversations (see Shape and grow). Changing it here starts again from the stage you pick.")
+                "This is where it starts; closeness then grows from your conversations (see Closeness). Changing it here starts again from the stage you pick.")
 
             Section("How they text")
             Row {

@@ -1,0 +1,278 @@
+package com.companionapp.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import com.companionapp.core.CapReachedException
+import com.companionapp.core.ChangeSet
+import com.companionapp.core.HistoryText
+import com.companionapp.core.ModelNames
+import com.companionapp.core.Proposal
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/**
+ * Try a message (step 23, flow F16), merged with the old Compare replies: say how they would answer,
+ * without anything being sent or remembered. A waiting change shows a second answer, "After the waiting
+ * change"; Compare models adds one answer per trial model, labelled with its friendly name.
+ */
+@Composable
+fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Boolean = false) {
+    val version by app.store.changes.collectAsState()
+    val ev = app.engine.evolution
+    val open = remember(version) { ev.drafts().firstOrNull { it.status == "open" && it.edits.isNotEmpty() } }
+    val trial = remember { app.behaviour.models.replyTrialModels }
+    val model = app.engine.settings().replyModel ?: app.behaviour.models.jobs["compose"]?.model ?: "z-ai/glm-5.3-flash"
+    var text by remember { mutableStateOf("") }
+    var compare by remember { mutableStateOf(compareInitially) }
+    var running by remember { mutableStateOf(false) }
+    var answer by remember { mutableStateOf<String?>(null) }
+    var after by remember { mutableStateOf<String?>(null) }
+    var compared by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Try a message", onBack = onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            Note("Nothing here is sent or remembered." +
+                if (open != null) " Because a change is waiting in Describe a change, you'll also see how they would answer after it." else "")
+            Field("Your message", text, { text = it }, minLines = 2)
+            SwitchRow("Compare models", compare) { compare = it }
+            if (compare) Note("One answer from each trial model: " + trial.joinToString(", ") { ModelNames.friendly(it) } + ".")
+            Button(enabled = text.isNotBlank() && !running, modifier = Modifier.padding(top = 8.dp), onClick = {
+                val t = text
+                running = true
+                answer = null; after = null; compared = emptyList()
+                app.scope.launch {
+                    suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): String =
+                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse { "Couldn't get an answer (${it.message})." }
+                    try {
+                        answer = ask(model)
+                        if (open != null) after = ask(model, ev.cardWith(open.edits))
+                        if (compare) compared = trial.map { m -> m to ask(m) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } finally {
+                        running = false
+                    }
+                }
+            }) { Text(if (running) "Writing…" else "Try it") }
+            answer?.let { Section(if (compared.isEmpty()) "As it is now" else "As it is now, on " + ModelNames.friendly(model)); Text(it) }
+            after?.let { Section("After the waiting change"); Text(it) }
+            compared.forEach { (m, got) ->
+                Section(ModelNames.friendly(m))
+                Text(got)
+            }
+        }
+    }
+}
+
+/**
+ * Big changes (step 23, flow F17): each proposal waiting for your yes with what would change, why and the
+ * lead-up, and Yes or No that act at once and show the outcome with Undo; then Coming up, Review now, and
+ * the settings for how their life can change, which save at once.
+ */
+@Composable
+fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    val ev = app.engine.evolution
+    val choices = rememberChoices(app)
+    val messages = LocalBottomMessages.current
+    val s = remember(version) { app.settings() }
+    val all = remember(version) { ev.proposals() }
+    val pending = all.filter { it.status == "pending" }
+    val approved = all.filter { it.status == "approved" }
+    var reviewing by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+
+    fun decide(p: Proposal, yes: Boolean) {
+        if (yes) ev.approve(p.id) else ev.decline(p.id)
+        val now = ev.proposals().firstOrNull { it.id == p.id }
+        val outcome = when {
+            !yes -> "No: ${p.title}"
+            now?.changeId != null -> "Yes, and it's done: ${p.title}"
+            else -> "Yes: ${p.title}" + (p.startsOn?.let { " starts on $it" } ?: "")
+        }
+        messages.show(outcome, "Undo") { ev.undoDecision(p.id) }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Big changes", onBack = onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            Section("Waiting for you")
+            if (pending.isEmpty()) Note("Nothing waiting. The weekly review may suggest changes in their life.")
+            pending.forEach { p ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(p.title, style = MaterialTheme.typography.titleSmall)
+                        Note((if (p.size == "small") "Small" else "Big") + " · ${p.category}" + (p.startsOn?.let { " · from $it" } ?: ""))
+                        if (p.why.isNotBlank()) Text(p.why)
+                        p.edits.forEach { (k, v) -> Note(HistoryText.fieldLabel(k) + " becomes: $v") }
+                        p.place?.let { Note("Stays in ${it.place} from ${it.start} to ${it.end}") }
+                        p.story?.let { Note("Lead-up: $it") }
+                        Row(Modifier.padding(top = 4.dp)) {
+                            Button(onClick = { decide(p, true) }) { Text("Yes") }
+                            TextButton(onClick = { decide(p, false) }) { Text("No") }
+                        }
+                    }
+                }
+            }
+
+            Section("Coming up")
+            if (approved.isEmpty()) Note("Nothing coming up yet.")
+            approved.forEach { Note("${it.title}, from ${it.startsOn}") }
+
+            Section("Review now")
+            Note("The weekly review runs by itself once a week. Running it now uses the model and counts against today's cap.")
+            OutlinedButton(enabled = !reviewing, onClick = {
+                reviewing = true
+                problem = null
+                app.scope.launch {
+                    problem = try {
+                        ev.review()
+                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: CapReachedException) {
+                        "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
+                    } catch (_: Exception) {
+                        "Couldn't run the review this time. Try again."
+                    } finally {
+                        reviewing = false
+                    }
+                }
+            }) { Text(if (reviewing) "Reviewing…" else "Review now") }
+            problem?.let { Note(it) }
+
+            Section("How their life can change")
+            SwitchRow("Let them change over time", s.evolution) { v -> choices.saveSettings { it.copy(evolution = v) } }
+            Note("Closeness, shared history, the weekly review and the monthly check.")
+            SwitchRow("Apply small changes by themselves", s.autoApplySmall) { v -> choices.saveSettings { it.copy(autoApplySmall = v) } }
+            Note("Small drifts apply at once, each one undoable in History. Off makes them wait for your yes too.")
+            SwitchRow("Allow a breakup of their own relationship", s.allowBreakup) { v -> choices.saveSettings { it.copy(allowBreakup = v) } }
+            SwitchRow("Allow a permanent move to another city", s.allowMove) { v -> choices.saveSettings { it.copy(allowMove = v) } }
+            ChoiceNumberField("Big changes per year", (s.bigChangesPerYear ?: app.behaviour.evolution.bigPerYear).toString()) { t ->
+                t.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.let { v ->
+                    choices.saveSettings { it.copy(bigChangesPerYear = v.coerceIn(0.0, 12.0)) }
+                }
+            }
+            Note("Roughly how many big changes of their own life a year. 0 means none.")
+        }
+    }
+}
+
+/** Yours together (step 23): inside jokes, rituals and firsts they noticed, each with Forget and Undo. */
+@Composable
+fun YoursTogetherScreen(app: CompanionApp, onBack: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    val ev = app.engine.evolution
+    val messages = LocalBottomMessages.current
+    val items = remember(version) { ev.sharedThings() }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Yours together", onBack = onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            Note("Inside jokes, rituals and firsts they noticed in your chats. They bring one back only when it fits. Forget any that don't feel right.")
+            if (items.isEmpty()) Note("Nothing yet. These are picked up from your chats each night.")
+            items.forEach { s ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(s.text)
+                        Note(listOfNotNull(
+                            s.type,
+                            s.cue.takeIf { it.isNotBlank() }?.let { "\"$it\"" },
+                            s.whenText.takeIf { it.isNotBlank() },
+                            "since ${s.firstOn}",
+                            if (s.times > 1) "${s.times} times" else null,
+                        ).joinToString(" · "))
+                        TextButton(onClick = {
+                            ev.deleteShared(s.id)
+                            messages.show("Forgotten", "Undo") { ev.saveShared(s) }
+                        }) { Text("Forget") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * History (step 23, flow F18): every change newest first, saying what changed, when, and where it came
+ * from; Undo asks only when it would roll back a later change too, naming them, and otherwise undoes at
+ * once and shows Undone (with what it kept, where a field had changed shape since).
+ */
+@Composable
+fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    val ev = app.engine.evolution
+    val messages = LocalBottomMessages.current
+    val list = remember(version) { ev.history() }
+    var asking by remember { mutableStateOf<Pair<ChangeSet, List<ChangeSet>>?>(null) }
+
+    fun doUndo(cs: ChangeSet) {
+        val r = ev.undoWithResult(cs.id)
+        val kept = HistoryText.skippedNote(r.skippedFields)
+        when {
+            !r.undone -> messages.show("Couldn't undo that one.")
+            kept != null -> messages.show("Undone. $kept")
+            else -> messages.show("Undone")
+        }
+    }
+
+    fun undo(cs: ChangeSet) {
+        val also = ev.undoAlsoUndoes(cs.id)
+        if (also.isNotEmpty()) asking = cs to also else doUndo(cs)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar("History", onBack = onBack)
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            if (list.isEmpty()) item {
+                Note("No changes yet. Changes from you, Describe a change and the weekly review appear here.")
+            }
+            items(list, key = { it.id }) { cs ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(cs.title, style = MaterialTheme.typography.titleSmall)
+                        Note(whenText(cs.at) + " · " + HistoryText.sourceLabel(cs.source) + if (cs.undone) " · undone" else "")
+                        cs.lines.take(8).forEach { Note(HistoryText.line(it)) }
+                        if (cs.lines.size > 8) Note("and ${cs.lines.size - 8} more")
+                        if (!cs.undone) TextButton(onClick = { undo(cs) }) { Text("Undo") }
+                    }
+                }
+            }
+        }
+    }
+    asking?.let { (cs, also) ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("Undo this change?") },
+            text = {
+                Text("Undoing \"${cs.title}\" also undoes later changes that depend on it: " +
+                    also.joinToString("; ") { it.title } + ".")
+            },
+            confirmButton = { TextButton(onClick = { asking = null; doUndo(cs) }) { Text("Undo") } },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Keep them") } },
+        )
+    }
+}

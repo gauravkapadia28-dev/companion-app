@@ -276,7 +276,7 @@ private fun <T> FeelingChoices(label: String, options: List<T>, selected: T, wor
 
 /** A text field on a Choices screen: it saves when the person leaves it, and shows a small Saved under it. */
 @Composable
-private fun ChoiceNumberField(label: String, initial: String, onCommit: (String) -> Unit) {
+internal fun ChoiceNumberField(label: String, initial: String, onCommit: (String) -> Unit) {
     var text by remember(initial) { mutableStateOf(initial) }
     var saved by remember(initial) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
