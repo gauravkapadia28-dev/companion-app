@@ -268,3 +268,7 @@ Each finding was checked against the code before fixing. All fixes are in commit
 - **Passed items:** read all 76 passed items against the code they cite. Nothing was waved through. Two are known and left as they are (both already noted under Review 3): the notification's Mark as read does nothing after the process restarts (J-4), and `.github/scripts/sign.sh` still holds the old sideload keystore's password (L-7, unchanged here, signing files not touched).
 
 Tests: full `:core:test` passes on Linux, 461 tests (the 3 `UpdateServerTest` failures on Windows are the known Linux-tools ones).
+
+## Step 28 (release step, with Gaurav's yes on Dec 17)
+
+`behaviour/VERSION` raised from 22 to 23, `behaviour/MIN_APP_BUILD` set to 149 (the build this push makes), and `BehaviourVersionPinnedTest` moved to 23 in the same commit. Phones on build 148 or older keep their own behaviour copy; build 149 and later carry version 23 themselves. The sync tests in `FinishTest` and `UpdateServerTest` assumed the app carries 22; they now number their releases from the bundled version, and the update server tests leave out the repo's own `MIN_APP_BUILD`. CI tags `behaviour-v23` from this branch when the build passes. Not merged into `main`.
