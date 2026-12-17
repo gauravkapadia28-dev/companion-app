@@ -243,7 +243,7 @@ On-device end test (backup first):
 1. In the current app, make a backup from Your data and copy it off the phone.
 2. Install the APK from the latest `build-N` release over the current app (do not uninstall).
 3. The chat should open at the bottom with your companion as before, with no first run and no Unread divider over old messages.
-4. Open their page and Who they are: name, voice, routine and memories should all be there; History should show the move.
+4. Open their page and Who they are: name, voice, routine and memories should all be there; nothing should be blank or missing.
 5. React to a message with ❤️ and with another emoji: some get a reply, some don't, and none answers a deleted message.
 6. Delete a message, then Undo; delete another and let it go.
 7. Long press a reply, Retry with a note: the reply and anything after it are replaced straight away; leaving the chat mid-retry should not lose it.
