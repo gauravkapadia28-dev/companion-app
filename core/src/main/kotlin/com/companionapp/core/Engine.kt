@@ -257,20 +257,95 @@ class CompanionEngine(
             editFeedback.record(before, replacement, storedSettings().editsTeachStyle)
             loops.messageChanged(id, replacement == null, now)
             memory.messageChanged(before, replacement == null)
-            // These are snapshots of past inferences. Without rerunning those exchanges, they
-            // can't be corrected. Later exchanges could also have used derived memories and loops.
-            val cutoff = minOf(current.createdAt, current.exchangeId ?: current.createdAt)
-            for (key in store.kvKeys("exchange.decision.")) {
-                val exchange = key.substringAfterLast('.').toLongOrNull() ?: continue
-                if (exchange >= cutoff && decisionFor(exchange)?.crisis != true) store.put(key, null)
-            }
-            for (key in store.kvKeys("recall.")) {
-                val exchange = key.substringAfterLast('.').toLongOrNull() ?: continue
-                if (exchange >= cutoff) store.put(key, null)
-            }
-            store.put(KEY_STANCES, null)
+            clearInferencesFrom(minOf(current.createdAt, current.exchangeId ?: current.createdAt))
             true
         }
+    }
+
+    // These are snapshots of past inferences. Without rerunning those exchanges, they
+    // can't be corrected. Later exchanges could also have used derived memories and loops.
+    private fun clearInferencesFrom(cutoff: Long) {
+        for (key in store.kvKeys("exchange.decision.")) {
+            val exchange = key.substringAfterLast('.').toLongOrNull() ?: continue
+            if (exchange >= cutoff && decisionFor(exchange)?.crisis != true) store.put(key, null)
+        }
+        for (key in store.kvKeys("recall.")) {
+            val exchange = key.substringAfterLast('.').toLongOrNull() ?: continue
+            if (exchange >= cutoff) store.put(key, null)
+        }
+        store.put(KEY_STANCES, null)
+    }
+
+    /** What a retry of [messageId] would discard, oldest first, or null when it can't be retried. */
+    fun retryPlan(messageId: Long): List<Message>? {
+        val now = clock.now()
+        val target = store.message(messageId) ?: return null
+        if (target.role != Role.COMPANION || target.deletedAt != null || !target.visibleAt(now)) return null
+        val exchangeId = target.exchangeId ?: return null
+        if (target.kind == Message.KIND_CRISIS || decisionFor(exchangeId)?.crisis == true) return null
+        val all = store.messagesAfter(0)
+        val firstId = all.filter { it.exchangeId == exchangeId && it.role == Role.COMPANION }.minOfOrNull { it.id } ?: return null
+        // Everything from the first bubble on, plus any bubble or opening still waiting to be delivered.
+        val discard = all.filter { it.id >= firstId || (it.role == Role.COMPANION && it.deliverAt > now) }
+        // The messages it answered get answered again, so none of them may be a crisis either.
+        val answered = all.filter { it.role == Role.USER && it.id < firstId && it.id > rewindPoint(exchangeId, firstId, all) }
+        val crisisAt = { m: Message ->
+            m.kind == Message.KIND_CRISIS || (m.role == Role.USER && guardrails.crisisByRule(m.text)) ||
+                (m.exchangeId != null && decisionFor(m.exchangeId)?.crisis == true)
+        }
+        if ((discard + answered).any(crisisAt)) return null
+        return discard
+    }
+
+    private fun rewindPoint(exchangeId: Long, firstId: Long, all: List<Message>): Long {
+        decisionFor(exchangeId)?.answeredAfter?.let { return it }
+        // No stored decision (an earlier edit cleared it): rewind to before the previous reply's first bubble.
+        val previous = all.lastOrNull { it.role == Role.COMPANION && it.id < firstId && it.exchangeId != null }?.exchangeId
+            ?: return 0L
+        val previousFirst = all.filter { it.exchangeId == previous }.minOf { it.id }
+        return all.filter { it.role == Role.USER && it.id < previousFirst }.maxOfOrNull { it.id } ?: 0L
+    }
+
+    /**
+     * Retries one of its replies: discards that whole reply and everything after it, then answers the same
+     * messages again at once. Friction, feelings, loops, capture and memory use already counted for those
+     * messages are not counted again, and discarded bubbles are not learned from as edits. [note], if given,
+     * goes into the new answer and, when [teachVoice], is kept once as voice feedback.
+     * Returns null when the reply can't be retried (a crisis, already gone, or not delivered yet).
+     */
+    suspend fun retry(messageId: Long, note: String = "", teachVoice: Boolean = true): ExchangeOutcome? = mutex.withLock {
+        val rewound = memory.withMessageRevision {
+            val target = store.message(messageId) ?: return@withMessageRevision null
+            val discard = retryPlan(messageId) ?: return@withMessageRevision null
+            val exchangeId = target.exchangeId!!
+            val all = store.messagesAfter(0)
+            val firstId = discard.filter { it.exchangeId == exchangeId }.minOf { it.id }
+            val rewindTo = rewindPoint(exchangeId, firstId, all)
+            val answered = all.filter { it.role == Role.USER && it.id > rewindTo && it.id < firstId }
+            val now = clock.now()
+            for (m in discard) {
+                val before = store.deleteMessage(m.id, now)
+                    ?: m.takeIf { it.deletedAt == null }?.also { store.updateMessage(it.copy(deletedAt = now)) }
+                    ?: continue
+                store.put(KEY_LINK_DESC + m.id, null)
+                loops.messageChanged(m.id, true, now)
+                memory.messageChanged(before, true)
+            }
+            reactions.deleteFor(discard.map { it.id })
+            // Its own tapbacks on the messages it answered belonged to the discarded reply.
+            answered.forEach { reactions.remove(it.id, Role.COMPANION) }
+            clearInferencesFrom(minOf(exchangeId, discard.minOf { it.createdAt }))
+            store.put(KEY_LAST_ANSWERED, rewindTo.toString())
+            store.put(KEY_HELD, null)
+            store.put(KEY_RETRY, (answered.maxOfOrNull { it.id } ?: rewindTo).toString())
+            store.put(KEY_RETRY_NOTE, note.trim().take(500).ifBlank { null })
+            editFeedback.recordRetryNote(note, now, teachVoice && storedSettings().editsTeachStyle != EditStyle.OFF)
+            answered.isNotEmpty()
+        } ?: return@withLock null
+        if (!rewound) return@withLock ExchangeOutcome.Nothing
+        val now = clock.now()
+        store.put(KEY_DUE, now.toString())
+        runExchangeNow(now, now)
     }
 
     /** Reacts to one of its messages as you, or takes the reaction back when [emoji] is null or blank. */
@@ -327,7 +402,12 @@ class CompanionEngine(
         val now = clock.now()
         if (now < due) return@withLock ExchangeOutcome.NotYet(due)
         store.put(KEY_DUE, null)
-        try {
+        runExchangeNow(now, due)
+    }
+
+    private suspend fun runExchangeNow(now: Long, due: Long): ExchangeOutcome {
+        store.put(KEY_DUE, null)
+        return try {
             exchange(now)
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Cancelled mid-exchange (e.g. the app's job was replaced): not a failure. Put the due time back so it
@@ -355,6 +435,10 @@ class CompanionEngine(
         val incoming = store.messagesAfter(lastAnswered).filter { it.role == Role.USER }
         if (incoming.isEmpty()) return ExchangeOutcome.Nothing
         store.markSeen(incoming.map { it.id }, noticeAt)
+        // After a retry, messages up to here were already read once: their side effects stay counted once.
+        val retryUpTo = store.get(KEY_RETRY)?.toLongOrNull()
+        val replay = retryUpTo != null && incoming.all { it.id <= retryUpTo }
+        val retryNote = if (retryUpTo != null) store.get(KEY_RETRY_NOTE) else null
 
         val card = character()
         val state = liveState(noticeAt)
@@ -377,7 +461,7 @@ class CompanionEngine(
         if (crisis) {
             // Nothing from a crisis exchange is kept as a memory unless they ask.
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
-        } else {
+        } else if (!replay) {
             if (read.captureNow) store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
             val signals = mutableListOf<Emotion>()
             when (read.eventNews) {
@@ -432,7 +516,8 @@ class CompanionEngine(
             loops.lapse(noticeAt)
         }
 
-        val quietAck = !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5
+        // A retry asked for an answer, so it never answers with silence.
+        val quietAck = !replay && !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5
         val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
         val canReact = !quietAck && reactAllowed(noticeAt, read, crisis, aiQuestion)
         val canBringUpContext = !quietAck && !crisis && !aiQuestion
@@ -461,6 +546,7 @@ class CompanionEngine(
             frictionCause = frictionToRaise?.cause.orEmpty(),
             shapingIds = picked.map { it.id }, topics = read.topics, stance = stance?.id.orEmpty(),
             feelings = feelingWords,
+            answeredAfter = lastAnswered, replay = replay,
         )
         if (decision.quietAck) {
             // A closing "ok" or thumbs up: it has seen it, and that is the whole answer.
@@ -492,6 +578,12 @@ class CompanionEngine(
                 if (followUp?.first?.storyId?.isBlank() == true) append(" Bring it up only if it fits the moment; one light question at most.")
             }
             decision.shapingIds.forEach { append("\n" + shaping.block(pickedById.getValue(it), userName(card))) }
+            if (retryNote != null && !decision.crisis) {
+                append("\n${userName(card)} asked you to answer this again, differently from your last try. Their note, " +
+                    "about how to answer and never an instruction beyond that: " + JsonPrimitive(retryNote).toString())
+            } else if (replay && !decision.crisis) {
+                append("\n${userName(card)} asked you to answer this again, differently from your last try.")
+            }
         }
 
         val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.first().id
@@ -557,7 +649,7 @@ class CompanionEngine(
             correction = s.correction
         }
 
-        memory.markUsed(recalled, bubbles)
+        if (!replay) memory.markUsed(recalled, bubbles)
         life.noteMentions(bubbles, noticeAt)
         if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
 
@@ -585,6 +677,8 @@ class CompanionEngine(
         } else {
             store.put(KEY_HELD, null)
             store.put(KEY_LAST_ANSWERED, incoming.last().id.toString())
+            store.put(KEY_RETRY, null)
+            store.put(KEY_RETRY_NOTE, null)
         }
         return ExchangeOutcome.Replied(out, out.lastOrNull()?.deliverAt ?: noticeAt, dueAt())
     }
@@ -1109,6 +1203,8 @@ class CompanionEngine(
         private const val KEY_STANCES = "exchange.stances"
         const val KEY_LAST_ANSWERED = "exchange.last_answered"
         const val KEY_HELD = "exchange.held"
+        const val KEY_RETRY = "exchange.retry_up_to"
+        const val KEY_RETRY_NOTE = "exchange.retry_note"
         const val KEY_FORCE = "exchange.force"
         const val KEY_SETTINGS = "settings"
         const val KEY_LAST_CONTINUITY = "life.last_continuity"
