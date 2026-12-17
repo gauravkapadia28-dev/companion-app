@@ -150,6 +150,30 @@ class ChatEngineTest {
             "the retried reply arrives without a wait: ${out.messages.map { it.deliverAt - at }} ms after the tap")
     }
 
+    @Test fun aReplyToAReactedMessageCarriesItsQuote() = runTest {
+        val prompts = mutableListOf<String>()
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else {
+                val user = msgs.last().content
+                prompts += user
+                // Numbered chat: #1 is their message, #2 is the bubble they reacted to; the reply is about #2.
+                """{"move":"reply","bubbles":["haha fair"],"reply_to":2}"""
+            }
+        }
+        val clock = startClock()
+        val e = engine(client, clock)
+        val target = firstExchange(e, clock)
+        e.reactAsUser(target.id, "😂")
+        assertTrue(prompts.isNotEmpty())
+        clock.time = maxOf(clock.time, e.dueAt() ?: clock.time)
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        val reply = out.messages.first()
+        assertTrue(prompts.any { "reacted 😂" in it }, "the reaction cue reached the model")
+        assertEquals(target.id, e.reactions.replyTo(reply.id), "the reply quotes the message they reacted to")
+        assertEquals(2, e.decisionFor(reply.exchangeId!!)?.replyTo)
+    }
+
     @Test fun aReplyAboutAnOlderMessageCarriesTheRightReplyTo() = runTest {
         val client = FakeClient { _, msgs ->
             val sys = msgs.first().content

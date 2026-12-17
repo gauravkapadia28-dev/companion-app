@@ -446,7 +446,7 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quot
     val quoteTarget = remember(m.id, now / 1000, version) { app.engine.reactions.replyTo(m.id) }
     val quote = remember(quoteTarget, now / 1000, version) {
         quoteTarget?.let { id ->
-            quoteOf(id) ?: app.store.message(id)?.takeIf { it.deletedAt != null }?.let { "(message deleted)" }
+            quoteOf(id) ?: app.store.message(id)?.let { if (it.deletedAt != null) "(message deleted)" else it.text }
         }
     }
     val reactions = remember(m.id, now / 1000, version) { app.engine.reactions.on(m.id, now) }
