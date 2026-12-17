@@ -435,7 +435,8 @@ private fun ProfileSection(app: CompanionApp, c: CharacterCard, onChange: (Chara
                 } else {
                     val latest = currentCard
                     previous = latest.profileText
-                    updateCard(latest.copy(profileText = result))
+                    // Remember the fields this draft was written from, so Profile can say when it goes stale.
+                    updateCard(latest.copy(profileText = result, profileSource = app.engine.profileDraft.sourceHash(c)))
                 }
             } catch (e: CancellationException) {
                 throw e
