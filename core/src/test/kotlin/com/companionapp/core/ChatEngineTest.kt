@@ -129,6 +129,27 @@ class ChatEngineTest {
         assertTrue(replied in 6..15, "about half of $total reactions got a reply: $replied")
     }
 
+    @Test fun aRetriedReplyArrivesStraightAwayWithoutATypingDelay() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["here's the warmer one"]}"""
+        }
+        val store = InMemoryStore()
+        val b = repoBehaviour()
+        // Pacing on, as in the app: a normal reply waits to be read and typed, a retry does not.
+        val settings = UserSettings(pacing = true, slipOneIn = 0.0, outreach = false, web = false)
+        val clock = startClock()
+        val e = CompanionEngine(store, Router(client, store, { b }, { settings }, clock), { b }, { settings }, clock, Random(7))
+            .also { it.saveCharacter(CharacterCard(name = "Asha", userName = "G", city = "Pune")) }
+        val msg = firstExchange(e, clock)
+        clock.time = msg.deliverAt + 60_000
+        val at = clock.now()
+        val out = e.retry(msg.id, note = "warmer", teachVoice = true) as ExchangeOutcome.Replied
+        assertEquals(listOf("here's the warmer one"), out.messages.map { it.text })
+        assertTrue(out.messages.all { it.deliverAt <= at + 1_000L },
+            "the retried reply arrives without a wait: ${out.messages.map { it.deliverAt - at }} ms after the tap")
+    }
+
     @Test fun aReplyAboutAnOlderMessageCarriesTheRightReplyTo() = runTest {
         val client = FakeClient { _, msgs ->
             val sys = msgs.first().content

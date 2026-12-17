@@ -763,7 +763,7 @@ class CompanionEngine(
         val isHolding = composed.move == "holding" && decision.busy && !decision.held &&
             !decision.crisis && !decision.forced && state.until != null
         val scheduled = schedule(noticeAt, incoming, bubbles, correction, composed, decision.crisis,
-            isHolding, decision.forced, exchangeMap, decision.canReact)
+            isHolding, decision.forced, exchangeMap, decision.canReact, decision.replay)
         val out = scheduled.messages
         decision = decision.copy(move = composed.move, holding = isHolding, replyTo = scheduled.replyTo, reacted = scheduled.reacted)
         saveDecision(decision)
@@ -801,13 +801,14 @@ class CompanionEngine(
     private fun schedule(
         noticeAt: Long, incoming: List<Message>, bubbles: List<String>, correction: String?,
         composed: ComposeResult, crisis: Boolean, holding: Boolean, forced: Boolean = false,
-        exchangeMap: Map<Int, Long> = emptyMap(), canReact: Boolean = false,
+        exchangeMap: Map<Int, Long> = emptyMap(), canReact: Boolean = false, immediate: Boolean = false,
     ): ScheduledReply {
         val now = clock.now()
-        val paced = settings().pacing && !crisis
+        // A retry (immediate) answers straight away, with no read-and-think wait and no typing delay.
+        val paced = settings().pacing && !crisis && !immediate
         val wpm = settings().wordsPerMinute
         val chars = incoming.sumOf { it.text.length }
-        var t = if (forced) noticeAt
+        var t = if (forced || immediate) noticeAt
                 else if (paced) maxOf(now, noticeAt + timing.readAndThinkMs(chars, heavy = false))
                 else now
         val exchangeId = noticeAt
@@ -815,6 +816,7 @@ class CompanionEngine(
         fun add(text: String, kind: String) {
             val typing = when {
                 crisis -> (behaviour().timing.crisisTypingSeconds * 1000).toLong()
+                immediate -> 0L
                 !paced -> 300L
                 kind == Message.KIND_REACTION -> 600L
                 else -> timing.typingMs(text, wpm)
