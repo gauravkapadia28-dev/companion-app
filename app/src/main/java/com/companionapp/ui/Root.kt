@@ -39,6 +39,10 @@ object Screens {
     const val THEIR_PAGE = "their_page"
     const val WHO_ARE = "who_are"
     const val PROFILE = "profile"
+    const val HOW_THEY_TEXT = "how_they_text"
+    const val FEELINGS = "feelings"
+    const val CLOSENESS = "closeness"
+    const val PICTURES = "pictures"
 }
 
 /**
@@ -57,15 +61,16 @@ private fun pageRoute(target: PageTarget): Route = when (target) {
     PageTarget.SEASONS -> Route(Screens.LIFE, arg = 8)
     PageTarget.MEMORY -> Route(Screens.MEMORY)
     PageTarget.BIG_CHANGES -> Route(Screens.GROWING, arg = 2)
-    PageTarget.CLOSENESS -> Route(Screens.GROWING, arg = 3)
     PageTarget.YOURS_TOGETHER -> Route(Screens.GROWING, arg = 4)
     PageTarget.DESCRIBE_CHANGE -> Route(Screens.GROWING, arg = 0)
     PageTarget.TRY_MESSAGE -> Route(Screens.GROWING, arg = 1)
     PageTarget.HISTORY -> Route(Screens.GROWING, arg = 6)
+    PageTarget.CLOSENESS -> Route(Screens.CLOSENESS)
     PageTarget.WHO -> Route(Screens.WHO_ARE)
     PageTarget.PROFILE -> Route(Screens.PROFILE)
-    // Until part 2 of step 20 ships these three still open the Studio.
-    PageTarget.PICTURES, PageTarget.HOW_THEY_TEXT, PageTarget.FEELINGS -> Route(Screens.STUDIO)
+    PageTarget.PICTURES -> Route(Screens.PICTURES)
+    PageTarget.HOW_THEY_TEXT -> Route(Screens.HOW_THEY_TEXT)
+    PageTarget.FEELINGS -> Route(Screens.FEELINGS)
 }
 
 /** One place on the back stack: a screen, and optionally the message or memory it is about. */
@@ -116,6 +121,11 @@ fun Root(app: CompanionApp) {
                     Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.GROWING, arg = 0)) }, onHistory = { push(Route(Screens.GROWING, arg = 6)) })
                     Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.GROWING, arg = 0)) })
+                    Screens.HOW_THEY_TEXT -> HowTheyTextScreen(app, onBack = { pop() },
+                        onCheck = { push(Route(Screens.GROWING, arg = 0)) }, onHistory = { push(Route(Screens.GROWING, arg = 6)) })
+                    Screens.FEELINGS -> FeelingsScreen(app, onBack = { pop() })
+                    Screens.CLOSENESS -> ClosenessScreen(app, onBack = { pop() })
+                    Screens.PICTURES -> PicturesScreen(app, onBack = { pop() })
                     Screens.GROWING -> GrowingScreen(app, onBack = { pop() }, initialTab = (current.arg ?: 0L).toInt())
                     Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() }, onPhone = { push(Route(Screens.PHONE)) },
                         onData = { push(Route(Screens.DATA)) }, onTesting = { push(Route(Screens.TESTING)) },

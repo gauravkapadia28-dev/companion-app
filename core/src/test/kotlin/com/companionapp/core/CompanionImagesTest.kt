@@ -183,4 +183,35 @@ class CompanionImagesTest {
         assertEquals(card, e.character())
         assertEquals(card, CardExport.fromV2(CardExport.toV2(card)))
     }
+
+    @Test fun aHeldPictureCanBePutBackAndItsFileGoesOnlyAfterTheHold() {
+        val clock = FixedClock(0)
+        val e = engine(clock = clock)
+        val images = e.companionImages
+        val first = assertNotNull(images.add("companion_first.jpg"))
+        clock.advance(1)
+        val second = assertNotNull(images.add("companion_second.jpg"))
+        images.setMain(second.id)
+        val deleted = mutableListOf<String>()
+        e.deleteImageFile = { deleted += it }
+
+        // Hold the main picture: it leaves the list, the other becomes main, the file stays for now.
+        val held = assertNotNull(images.holdRemove(second.id))
+        assertEquals(listOf(first.id), images.all().map { it.id })
+        assertEquals(first.id, images.all().single { it.isMain }.id)
+        assertTrue(deleted.isEmpty(), "the file stays while Undo is possible")
+
+        // Undo puts it back as it was.
+        images.restore(held)
+        assertEquals(setOf(first.id, second.id), images.all().map { it.id }.toSet())
+        assertEquals(second.id, images.all().single { it.isMain }.id)
+        images.commitRemove(held)
+        assertTrue(deleted.isEmpty(), "a picture that was put back is never deleted")
+
+        // Held again, no Undo: the commit deletes the file.
+        val again = assertNotNull(images.holdRemove(second.id))
+        images.commitRemove(again)
+        assertEquals(listOf(held.path), deleted)
+        assertEquals(listOf(first.id), images.all().map { it.id })
+    }
 }

@@ -34,7 +34,9 @@ import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.FieldValue
 import com.companionapp.core.SuggestFields
+import com.companionapp.core.TagText
 import com.companionapp.core.fillRest
+import com.companionapp.core.planTagPick
 import com.companionapp.core.suggestField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -101,29 +103,40 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     fun save() {
         if (saving != null || !dirty) return
         val before = saved
-        val after = c
         val ev = engine.evolution
+        // Tag picks go through applyTagSets: the values they set and the hours they move ride with the save.
+        val beforeTags = engine.tagVocab.parse(before.tags)
+        val afterTags = engine.tagVocab.parse(c.tags)
+        val added = afterTags.filter { t -> beforeTags.none { it.equals(t, true) } }
+        val removed = beforeTags.filter { t -> afterTags.none { it.equals(t, true) } }
+        val plan = engine.planTagPick(before, c, added, removed)
+        val after = plan.card
+        val line = plan.lines.joinToString("; ")
         val edits = ev.bibleEdits(before, after)
         if (edits.isEmpty()) {
-            val id = ev.saveStudioEdit(after)
+            val cs = runCatching { ev.saveCardAndRoutine(after, plan.routine, line, "Who they are") }.getOrNull()
             c = engine.character()
-            messages.show(if (id == null) "Nothing to save." else "Saved", if (id == null) null else "See history") { onHistory() }
+            messages.show(if (cs == null) "Nothing to save." else "Saved", if (cs == null) null else "See history") { onHistory() }
             return
         }
         saving = "Working out what else this touches…"
         app.scope.launch {
-            val draft = runCatching { ev.draftFromEdits(edits, "Edited in Who they are") }.getOrNull()
+            val draft = runCatching {
+                ev.draftFromEdits(edits, "Edited in Who they are", cardAfter = after, routineAfter = plan.routine,
+                    extraLines = plan.lines)
+            }.getOrNull()
             saving = null
             when {
                 draft == null -> {
-                    val id = runCatching { ev.saveStudioEdit(after) }.getOrNull()
-                    if (id == null) messages.show("Couldn't save that. Try again.")
+                    val cs = runCatching { ev.saveCardAndRoutine(after, plan.routine, line, "Who they are") }.getOrNull()
+                    if (cs == null) messages.show("Couldn't save that. Try again.")
                     else {
                         c = engine.character()
                         messages.show("Saved", "See history") { onHistory() }
                     }
                 }
-                draft.effects.isNotEmpty() -> onCheck()
+                // Check what this changes shows the effects, the values a tag set and the hours it moves.
+                draft.effects.isNotEmpty() || plan.hasImplied -> onCheck()
                 else -> {
                     val cs = runCatching { ev.applyDraft(draft.id) }.getOrNull()
                     if (cs == null) messages.show("Couldn't save that. Try again.")
@@ -248,6 +261,8 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
         suggest = suggest("personality"))
     FieldHistory(history["personality"].orEmpty()) { set(latest.copy(personality = it)) }
     PersonalityTags(app, card) { update -> set(latest.copy(tags = update(latest.tags))) }
+    // A tag that sets a value says what it sets, under the picker.
+    TagText.pickedLines(card, app.engine.behaviour().tags.tags).forEach { Note(it) }
     SuggestField("Values", card.values, { set(latest.copy(values = it)) }, minLines = 2, scope = scope, suggest = suggest("values"))
     FieldHistory(history["values"].orEmpty()) { set(latest.copy(values = it)) }
     SuggestField("Interests", card.interests, { set(latest.copy(interests = it)) }, minLines = 2, scope = scope,
