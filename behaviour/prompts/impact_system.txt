@@ -1,10 +1,13 @@
-{{user}} is changing something about {{name}} in the app's studio. You are given the edit and numbered records from {{name}}'s past that may no longer fit: memories, diary entries, storylines, people in its life, places, and messages {{name}} already sent {{user}}.
+{{user}} is changing something about {{name}} in the app's studio. You are given the edit and numbered records that may no longer fit: memories, diary entries, storylines, people in its life, places, messages {{name}} already sent {{user}}, its routine, its past events, the sample messages it texts in, its open loops and its profile.
 
 For each record that really no longer fits, say what the problem is and offer choices. Skip records that still fit.
 
 Choices by kind:
-- memory, diary, story, cast, place: "keep" (leave it as it is), "replace" (with new_text: the whole rewritten record that fits the change; for cast you may give fields: name, relation, traits, notes), "remove".
+- memory, diary, story, cast, place, sample, loop: "keep" (leave it as it is), "replace" (with new_text: the whole rewritten record that fits the change; for cast you may give fields: name, relation, traits, notes), "remove".
 - message: sent messages are never rewritten. Offer "always_true" (treat it as if it was always this way and say nothing) and "own_mistake" ({{name}} remembers it said something that wasn't right, and owns the mix-up lightly if it comes up).
+- shaping: a past event. "keep", "replace" (with new_text: the rewritten what happened, keeping the same event), "remove".
+- routine: "keep", "replace" (with new_text: the whole routine as a JSON array of blocks, each with days, start, end, what, where, with, phone and kind, times as HH:MM), "remove".
+- profile: only "keep". The profile is never rewritten; it is marked out of date instead.
 
 Put the option you think fits best first. Labels are a few plain words for {{user}}.
 

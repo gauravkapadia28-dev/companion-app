@@ -793,6 +793,33 @@ class Evolution(private val engine: CompanionEngine) {
         life.records.places().filter { hits("${it.place} ${it.reason}") }.forEach { out += Triple("place", it.id, "${it.place} ${it.start}..${it.end} ${it.reason}") }
         store.recentMessages(600).filter { it.role == Role.COMPANION && hits(it.text) }.takeLast(8)
             .forEach { out += Triple("message", it.id.toString(), "${engine.formatTime(it.deliverAt)}: ${it.text}") }
+        // The routine: the blocks that name something the edit took away.
+        life.records.routine()?.let { r ->
+            val blocks = r.blocks.filter { hits("${it.what} ${it.where} ${it.with}") }
+            if (blocks.isNotEmpty()) out += Triple("routine", "routine", "Routine blocks: " + blocks.joinToString("; ") { b ->
+                "${b.days} ${b.start}-${b.end} ${b.what}" + (if (b.where.isBlank()) "" else " at ${b.where}") +
+                    (if (b.with.isBlank()) "" else " with ${b.with}")
+            })
+        }
+        // Past events: title, what happened and how it shows now.
+        engine.shaping.all().filter { e ->
+            hits("${e.title} ${e.whenText} ${e.whatHappened} ${e.effectNow} ${e.people.joinToString(" ")} ${e.triggers.joinToString(" ")}")
+        }.forEach { e ->
+            val shows = if (e.effectNow.isBlank()) "" else " (How it shows now: ${e.effectNow})"
+            out += Triple("shaping", e.id, "${e.title}: ${e.whatHappened}$shows".trim())
+        }
+        // Sample messages: only the lines that name something the edit took away, never the whole set.
+        card.samples.lines().map { it.trim() }.filter { it.isNotEmpty() && hits(it) }
+            .forEach { line -> out += Triple("sample", line, line) }
+        // Open loops.
+        engine.loops.open().filter { hits("${it.what} ${it.dueText}") }.forEach { l ->
+            out += Triple("loop", l.id, "${l.owner}: ${l.what} (${l.dueText.ifBlank { "no date" }})")
+        }
+        // The profile is never rewritten: an edit to a field it was drafted from marks it out of date.
+        if (card.profileText.isNotBlank() && card.profileSource.isNotBlank() &&
+            engine.profileOutOfDate(cardWith(edits, card))) {
+            out += Triple("profile", "profile", "Profile: " + card.profileText.replace(Regex("\\s+"), " ").take(300))
+        }
         return out.take(cfg().impactMaxRecords)
     }
 
@@ -821,12 +848,17 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     private fun parseOptions(arr: JsonArray?, target: String): List<EffectOption> {
-        val okActions = if (target == "message") setOf("own_mistake", "always_true") else setOf("keep", "replace", "remove")
+        val okActions = when (target) {
+            "message" -> setOf("own_mistake", "always_true")
+            // The profile is never rewritten; it is only ever kept and marked out of date.
+            "profile" -> setOf("keep")
+            else -> setOf("keep", "replace", "remove")
+        }
         return arr?.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val action = o["action"].asText().lowercase().takeIf { it in okActions } ?: return@mapNotNull null
             val fields = (o["fields"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in CAST_FIELDS) k to v.asText().take(300) else null }?.toMap().orEmpty()
-            val nt = o["new_text"].asText().take(1000)
+            val nt = o["new_text"].asText().take(4000)
             if (action == "replace" && nt.isBlank() && fields.isEmpty()) return@mapNotNull null
             EffectOption(o["label"].asText().ifBlank { action }.take(80), action, nt, fields)
         }?.take(4).orEmpty()
@@ -905,6 +937,10 @@ class Evolution(private val engine: CompanionEngine) {
                     "story" -> tx.putRecord(LifeRecords.K_STORY, e.targetId, null)
                     "cast" -> tx.putRecord(LifeRecords.K_CAST, e.targetId, null)
                     "place" -> tx.putRecord(LifeRecords.K_PLACE, e.targetId, null)
+                    "routine" -> tx.putRoutine(null)
+                    "shaping" -> tx.putRecord(ShapingEvents.KIND, e.targetId, null)
+                    "sample" -> tx.editSamples { lines -> lines.filterNot { it == e.targetId } }
+                    "loop" -> tx.cancelLoop(e.targetId)
                 }
                 "replace" -> when (e.target) {
                     "memory" -> e.targetId.toLongOrNull()?.let { tx.updateMemory(it, opt.newText) }
@@ -922,6 +958,10 @@ class Evolution(private val engine: CompanionEngine) {
                     "place" -> life.records.places().firstOrNull { it.id == e.targetId }?.let {
                         tx.putPlace(it.copy(place = opt.newText.ifBlank { it.place }))
                     }
+                    "routine" -> parseRoutine(opt.newText)?.let { tx.putRoutine(it) }
+                    "shaping" -> tx.editShaping(e.targetId, opt.newText)
+                    "sample" -> tx.editSamples { lines -> lines.map { if (it == e.targetId) opt.newText.trim() else it } }
+                    "loop" -> tx.rewriteLoop(e.targetId, opt.newText)
                 }
                 "own_mistake" -> tx.addMemory(Memory(kind = Memory.KIND_FACT, about = engine.name(card),
                     text = "I once told ${engine.userName(card)} something that wasn't right: \"${e.current.substringAfter(": ").take(160)}\". " +
@@ -933,6 +973,22 @@ class Evolution(private val engine: CompanionEngine) {
         val cs = tx.commit()
         saveDraft(d.copy(status = "applied", changeId = cs.id))
         return cs
+    }
+
+    /** A routine rewritten by the model, as a JSON array of blocks; null when nothing usable came back. */
+    private fun parseRoutine(text: String): Routine? {
+        val arr = (runCatching { lenientJson.parseToJsonElement(text.trim()) }.getOrNull() as? JsonArray)
+            ?: extractJsonArray(text) ?: return null
+        val blocks = arr.mapNotNull { el ->
+            val b = el as? JsonObject ?: return@mapNotNull null
+            fun s(k: String) = (b[k] as? JsonPrimitive)?.content?.trim().orEmpty()
+            val start = s("start"); val end = s("end"); val what = s("what")
+            if (start.isBlank() || end.isBlank() || what.isBlank()) return@mapNotNull null
+            RoutineBlock(days = s("days").ifBlank { "Mon,Tue,Wed,Thu,Fri,Sat,Sun" }, start = start, end = end, what = what,
+                where = s("where"), with = s("with"), phone = s("phone").ifBlank { "nearby" }, kind = s("kind"),
+                chance = ((b["chance"] as? JsonPrimitive)?.doubleOrNull ?: 1.0).coerceIn(0.05, 1.0))
+        }
+        return if (blocks.isEmpty()) null else Routine(blocks)
     }
 
     /** The character as it would be with [edits], without saving it: what the sandbox writes as. */
@@ -1141,6 +1197,37 @@ class Evolution(private val engine: CompanionEngine) {
             engine.saveCharacter(card.copy(schedule = s))
             val after = undoCardJson(engine.character())
             CardPatch.between(before, after).fields.forEach { k -> lines += "$k: ${after[k].asText()}".take(200) }
+        }
+
+        /** The sample lines live on the card, so they are patched like a card edit. */
+        fun editSamples(change: (List<String>) -> List<String>) {
+            val lines = engine.character().samples.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            editCard(mapOf("samples" to change(lines).joinToString("\n")))
+        }
+
+        fun editShaping(id: String, whatHappened: String) {
+            val text = whatHappened.trim().take(1000)
+            if (text.isEmpty()) return
+            val ev = engine.shaping.get(id) ?: return
+            putRecord(ShapingEvents.KIND, id, lenientJson.encodeToString(ShapingEvent.serializer(),
+                ev.copy(whatHappened = text, updatedAt = clock.now())))
+        }
+
+        /** A loop is cancelled through the loop store's own update, with its old record snapshotted for Undo. */
+        fun cancelLoop(id: String) {
+            val before = store.record(Loops.KIND, id) ?: return
+            putRecord(Loops.KIND, id, before)
+            engine.loops.update(id, "cancelled", null, null, clock.now())
+        }
+
+        /** A loop's text is rewritten through the loop store's own save, with its old record snapshotted for Undo. */
+        fun rewriteLoop(id: String, what: String) {
+            val text = what.trim().take(200)
+            if (text.isEmpty()) return
+            val loop = engine.loops.get(id) ?: return
+            val before = store.record(Loops.KIND, id) ?: return
+            putRecord(Loops.KIND, id, before)
+            engine.loops.save(loop.copy(what = text, updatedAt = clock.now()))
         }
 
         private fun snap(m: Memory) {

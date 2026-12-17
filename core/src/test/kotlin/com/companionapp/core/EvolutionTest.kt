@@ -413,4 +413,112 @@ class EvolutionTest {
         e.evolution.undo(cs.id)
         assertEquals("Pune", e.character().city)
     }
+
+    @Test fun aCityMoveReachesRoutinePastSamplesLoopsAndProfileAndUndoesTogether() = runTest {
+        val moved = """[{"days":"Mon,Tue,Wed,Thu,Fri","start":"09:00","end":"18:00","what":"at the studio","where":"Studio Kiln, Mumbai","phone":"nearby","kind":"work"},{"days":"Mon,Tue,Wed,Thu,Fri,Sat,Sun","start":"23:00","end":"07:00","what":"asleep","phone":"asleep","kind":"sleep"}]"""
+        val movedEscaped = moved.replace("\"", "\\\"")
+        val client = FakeClient(replies { sys, user ->
+            if (!sys.contains("may no longer fit")) null
+            else {
+                val effects = Regex("""(\d+)\. \[(\w+)]""").findAll(user).joinToString(",") { m ->
+                    val n = m.groupValues[1]; val kind = m.groupValues[2]
+                    when (kind) {
+                        "profile" -> """{"n":$n,"what":"It was written about Pune","options":[{"label":"Leave it; it will show Out of date","action":"keep"}]}"""
+                        "routine" -> """{"n":$n,"what":"The routine is set in Pune","options":[{"label":"Move it to Mumbai","action":"replace","new_text":"$movedEscaped"},{"label":"Keep","action":"keep"}]}"""
+                        "shaping" -> """{"n":$n,"what":"The past event is about Pune","options":[{"label":"Rewrite it","action":"replace","new_text":"Moved to Mumbai for college"},{"label":"Keep","action":"keep"}]}"""
+                        "sample" -> """{"n":$n,"what":"A sample line mentions Pune","options":[{"label":"Rewrite the line","action":"replace","new_text":"mumbai traffic is the worst"},{"label":"Keep","action":"keep"}]}"""
+                        "loop" -> """{"n":$n,"what":"The loop is about a Pune flat","options":[{"label":"Rewrite it","action":"replace","new_text":"pay the Mumbai flat deposit"},{"label":"Keep","action":"keep"}]}"""
+                        else -> """{"n":$n,"what":"It mentions Pune","options":[{"label":"Keep","action":"keep"}]}"""
+                    }
+                }
+                """{"effects":[$effects]}"""
+            }
+        })
+        val (e, clock) = engine(client)
+        // Everything it has says Pune: a routine block, a past event, a sample line, a loop and a drafted profile.
+        e.life.records.saveRoutine(Routine(listOf(
+            RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "09:00", end = "18:00", what = "at the studio",
+                where = "Studio Kiln, Pune", phone = "nearby", kind = "work"),
+            RoutineBlock(start = "23:00", end = "07:00", what = "asleep", phone = "asleep", kind = "sleep"))))
+        e.shaping.save(ShapingEvent("se1", title = "The college move", whatHappened = "Moved to Pune for college",
+            effectNow = "Keeps old friends close"))
+        val base = e.character()
+        e.saveCharacter(base.copy(samples = "[banter] lol no\npune traffic is the worst", profileText = "Riya is a designer in Pune.",
+            profileSource = e.profileDraft.sourceHash(base)))
+        val loop = e.loops.add("user", "pay the Pune flat deposit", "event", "tomorrow", now = clock.now())
+        assertFalse(e.profileOutOfDate(e.character()), "a fresh draft is up to date")
+
+        val edits = mapOf("city" to "Mumbai")
+        val found = e.evolution.affected(e.character(), edits)
+        assertEquals(setOf("routine", "shaping", "sample", "loop", "profile"), found.map { it.first }.toSet())
+        val draft = assertNotNull(e.evolution.draftFromEdits(edits))
+        assertEquals(setOf("routine", "shaping", "sample", "loop", "profile"), draft.effects.map { it.target }.toSet())
+        draft.effects.forEach { e.evolution.choose(draft.id, it.id, 0) }
+        val change = assertNotNull(e.evolution.applyDraft(draft.id))
+
+        assertEquals("Mumbai", e.character().city)
+        assertEquals("Studio Kiln, Mumbai", e.life.records.routine()!!.blocks.single { it.kind == "work" }.where)
+        assertEquals("Moved to Mumbai for college", e.shaping.get("se1")!!.whatHappened)
+        assertEquals("Keeps old friends close", e.shaping.get("se1")!!.effectNow, "the rest of the event is kept")
+        assertEquals("[banter] lol no\nmumbai traffic is the worst", e.character().samples)
+        assertEquals("pay the Mumbai flat deposit", e.loops.get(loop.id)!!.what)
+        assertEquals("Riya is a designer in Pune.", e.character().profileText, "the profile is never rewritten")
+        assertTrue(e.profileOutOfDate(e.character()), "the edit marks the profile out of date")
+
+        assertTrue(e.evolution.undo(change.id))
+        assertEquals("Pune", e.character().city)
+        assertEquals("Studio Kiln, Pune", e.life.records.routine()!!.blocks.single { it.kind == "work" }.where)
+        assertEquals("Moved to Pune for college", e.shaping.get("se1")!!.whatHappened)
+        assertEquals("[banter] lol no\npune traffic is the worst", e.character().samples)
+        assertEquals("pay the Pune flat deposit", e.loops.get(loop.id)!!.what)
+        assertFalse(e.profileOutOfDate(e.character()), "undo makes the profile up to date again")
+    }
+
+    @Test fun removingAnEffectCancelsTheLoopThroughItsOwnUpdateAndUndoReopensIt() = runTest {
+        val client = FakeClient(replies { sys, user ->
+            if (!sys.contains("may no longer fit")) null
+            else {
+                val effects = Regex("""(\d+)\. \[(\w+)]""").findAll(user).joinToString(",") { m ->
+                    val n = m.groupValues[1]; val kind = m.groupValues[2]
+                    when (kind) {
+                        "loop" -> """{"n":$n,"what":"The loop is about a Pune flat","options":[{"label":"Drop the loop","action":"remove"},{"label":"Keep","action":"keep"}]}"""
+                        "sample" -> """{"n":$n,"what":"A sample line mentions Pune","options":[{"label":"Drop the line","action":"remove"},{"label":"Keep","action":"keep"}]}"""
+                        else -> """{"n":$n,"what":"It mentions Pune","options":[{"label":"Keep","action":"keep"}]}"""
+                    }
+                }
+                """{"effects":[$effects]}"""
+            }
+        })
+        val (e, clock) = engine(client)
+        e.saveCharacter(e.character().copy(samples = "[banter] lol no\npune traffic is the worst"))
+        val loop = e.loops.add("user", "pay the Pune flat deposit", "event", "tomorrow", now = clock.now())
+        val draft = assertNotNull(e.evolution.draftFromEdits(mapOf("city" to "Mumbai")))
+        assertEquals(setOf("sample", "loop"), draft.effects.map { it.target }.toSet())
+        draft.effects.forEach { e.evolution.choose(draft.id, it.id, 0) }
+        val change = assertNotNull(e.evolution.applyDraft(draft.id))
+
+        assertEquals("cancelled", e.loops.get(loop.id)!!.state)
+        assertEquals("[banter] lol no", e.character().samples)
+
+        assertTrue(e.evolution.undo(change.id))
+        assertEquals("open", e.loops.get(loop.id)!!.state)
+        assertEquals("[banter] lol no\npune traffic is the worst", e.character().samples)
+    }
+
+    @Test fun aCityMoveLeavesTheOldFestivalListAndTheNextFetchIsForTheNewCity() = runTest {
+        val client = FakeClient(replies { sys, _ ->
+            if (sys.contains("List the festivals")) """[{"date":"2026-11-08","name":"Diwali","note":"lamps at home"}]""" else null
+        })
+        val (e, _) = engine(client)
+        e.life.records.saveFestivals("Pune", 2026, listOf(Festival("2026-11-08", "Diwali", "lamps on FC Road")))
+        val draft = assertNotNull(e.evolution.draftFromEdits(mapOf("city" to "Mumbai")))
+        assertTrue(draft.effects.isEmpty(), "festivals are keyed by city and are not an effect to confirm")
+        assertNotNull(e.evolution.applyDraft(draft.id))
+
+        assertEquals("Mumbai", e.character().city)
+        assertNotNull(e.life.records.festivals("Pune", 2026), "the old city's festival list stays in place")
+        assertNull(e.life.festivals(2026), "the new city has none yet, so the nightly check fetches it")
+        assertTrue(e.life.writeFestivals(2026))
+        assertEquals("lamps at home", e.life.festivals(2026)!!.single().note, "fetched for the city it lives in now")
+    }
 }
