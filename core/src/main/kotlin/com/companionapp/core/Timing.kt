@@ -72,14 +72,18 @@ class TimingModel(private val cfg: () -> TimingConfig, private val rnd: Random) 
 
     private fun uniform(range: List<Double>) = range[0] + rnd.nextDouble() * (range.getOrElse(1) { range[0] } - range[0])
 
-    fun noticeDelayMs(state: LiveState, now: Long): Long {
+    /**
+     * When it notices a message in [state]. [pace] is the card's reply pace (quick, steady, slow or patchy):
+     * it scales only the notice and glance parts, never the wait until it wakes or a block's end.
+     */
+    fun noticeDelayMs(state: LiveState, now: Long, pace: String = "steady"): Long {
         val c = cfg()
         val seconds: Double = when (state.availability) {
-            Availability.IN_CONVERSATION -> c.inConversationNotice.let { skewed(it[0], it[1], it[2]) }
-            Availability.FREE -> c.freeNotice.let { skewed(it[0], it[1], it[2]) }
-            Availability.BUSY_NEARBY -> nextGlance(c.busyNearbyGlanceMinutes, state, now)
-            Availability.WITH_PEOPLE -> nextGlance(c.withPeopleGlanceMinutes, state, now)
-            Availability.BUSY_AWAY -> nextGlance(c.busyAwayGlanceMinutes, state, now)
+            Availability.IN_CONVERSATION -> c.inConversationNotice.let { skewed(it[0], it[1], it[2]) * paceFactor(pace) }
+            Availability.FREE -> c.freeNotice.let { skewed(it[0], it[1], it[2]) * paceFactor(pace) }
+            Availability.BUSY_NEARBY -> nextGlance(c.busyNearbyGlanceMinutes, state, now, paceFactor(pace))
+            Availability.WITH_PEOPLE -> nextGlance(c.withPeopleGlanceMinutes, state, now, paceFactor(pace))
+            Availability.BUSY_AWAY -> nextGlance(c.busyAwayGlanceMinutes, state, now, paceFactor(pace))
             Availability.ASLEEP -> {
                 val wake = state.until ?: (now + 8 * 3600_000L)
                 (wake - now) / 1000.0 + uniform(c.wakeNoticeMinutes) * 60
@@ -88,10 +92,18 @@ class TimingModel(private val cfg: () -> TimingConfig, private val rnd: Random) 
         return (seconds * 1000).toLong().coerceAtLeast(500)
     }
 
+    /** How the reply pace scales a notice or a glance: quick half, slow double, patchy a fresh draw (0.4 to 3, around 1). */
+    private fun paceFactor(pace: String): Double = when (pace.trim().lowercase()) {
+        "quick" -> 0.5
+        "slow" -> 2.0
+        "patchy" -> skewed(0.4, 1.0, 3.0)
+        else -> 1.0
+    }
+
     /** Time until its next glance at the phone, or the end of the block if that comes sooner. */
-    private fun nextGlance(intervalMinutes: List<Double>, state: LiveState, now: Long): Double {
+    private fun nextGlance(intervalMinutes: List<Double>, state: LiveState, now: Long, factor: Double): Double {
         val interval = uniform(intervalMinutes) * 60
-        val glance = rnd.nextDouble() * interval
+        val glance = rnd.nextDouble() * interval * factor
         val untilEnd = state.until?.let { (it - now) / 1000.0 + 30 + rnd.nextDouble() * 240 }
         return if (untilEnd != null && untilEnd < glance) untilEnd else glance
     }

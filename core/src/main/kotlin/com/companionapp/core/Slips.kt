@@ -23,7 +23,7 @@ class Slips(private val cfg: () -> SlipConfig, private val rnd: Random) {
         return p.coerceIn(0.0, 0.9)
     }
 
-    fun apply(bubbles: List<String>, chance: Double): SlipResult {
+    fun apply(bubbles: List<String>, chance: Double, corrections: Boolean = true): SlipResult {
         if (bubbles.isEmpty() || rnd.nextDouble() >= chance) return SlipResult(bubbles, false, null)
         val idx = rnd.nextInt(bubbles.size)
         val c = cfg()
@@ -42,7 +42,7 @@ class Slips(private val cfg: () -> SlipConfig, private val rnd: Random) {
                     val intended = core(w)
                     val wrong = c.confusions.getValue(intended.lowercase()).let { matchCase(intended, it) }
                     words[known] = w.replace(intended, wrong)
-                    if (rnd.nextDouble() < c.correctMeaningChangeChance) correction = "*$intended"
+                    if (corrections && rnd.nextDouble() < c.correctMeaningChangeChance) correction = "*$intended"
                 } else {
                     val i = candidates.filter { core(words[it]).length >= 4 }.randomOrNull(rnd) ?: return SlipResult(bubbles, false, null)
                     words[i] = neighbourSwap(words[i])

@@ -91,6 +91,12 @@ data class OutreachConfig(
     val catchUpLateMinutes: Int = 30,
     val weights: OutreachWeights = OutreachWeights(),
     val minScore: Double = 0.42,
+    /** A rarely card plans openings on about this share of days, drawn once per day. */
+    val rareDayChance: Double = 0.4,
+    /** A rarely card only plans things this much stronger than the usual bar. */
+    val rarelyRaiseMinScore: Double = 0.15,
+    /** An often card plans things this much weaker than the usual bar. */
+    val oftenLowerMinScore: Double = 0.1,
     val ideasMax: Int = 8,
     val freshnessDays: Int = 3,
     val middayAt: String = "13:00",
@@ -186,6 +192,31 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
 
     private fun perDay() = engine.settings().openingsPerDay ?: cfg().perDay
 
+    /** How often it texts first: rarely, sometimes or often. */
+    private fun textsFirst() = engine.character().textsFirst.trim().lowercase()
+
+    /** The bar a scored idea has to clear: rarely raises it, often lowers it, sometimes leaves it as it is. */
+    private fun minScore(): Double {
+        val c = cfg()
+        return when (textsFirst()) {
+            "rarely" -> c.minScore + c.rarelyRaiseMinScore
+            "often" -> c.minScore - c.oftenLowerMinScore
+            else -> c.minScore
+        }
+    }
+
+    /**
+     * Whether a rarely card plans anything today: about two days in five, drawn once and kept by date so a
+     * midday replan gets the same answer.
+     */
+    private fun rarelyDayAllowed(d: LocalDate): Boolean {
+        val key = d.toString()
+        store.record(K_RARE_DAY, key)?.let { return it == "1" }
+        val ok = rnd.nextDouble() < cfg().rareDayChance
+        store.putRecord(K_RARE_DAY, key, if (ok) "1" else "0")
+        return ok
+    }
+
     private fun sentOn(d: LocalDate) = openings().filter { it.status == "sent" && it.sentAt != null && life.dateOf(it.sentAt) == d }
 
     private fun lastUserMessageAt(since: Long): Long? = store.messagesBetween(since, Long.MAX_VALUE).asSequence()
@@ -246,11 +277,18 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (!s.outreach) return@withLock complete(0, "writing first is off")
         if (!engine.hasCharacter()) return@withLock complete(0, "no character yet")
         if (paused()) return@withLock complete(0, "waiting for you to reply to its last two")
-        val left = perDay() - sentOn(d).size - kept.size
+        val planned = sentOn(d).size + kept.size
+        val left = perDay() - planned
         if (left <= 0) return@withLock complete(0, "already has today's planned")
+        // A rarely card plans at most one opening, and only on about two days in five.
+        val slots = if (textsFirst() == "rarely") {
+            if (!rarelyDayAllowed(d)) return@withLock complete(0, "not a day it texts first")
+            (1 - planned).coerceAtLeast(0)
+        } else left
+        if (slots <= 0) return@withLock complete(0, "already has today's planned")
 
         val (ideas, threads, checks) = collectIdeas(now, d)
-        val chosen = choose(ideas, now, d, left, kept)
+        val chosen = choose(ideas, now, d, slots, kept)
         if (chosen.isEmpty()) {
             applyThreads(threads, d, now)
             return@withLock complete(0, "nothing worth saying first today")
@@ -419,6 +457,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val dayStart = max(now + 10 * 60_000L, clock.at(d, hm(c.earliest) ?: LocalTime.of(8, 0)))
         val dayEnd = clock.at(d, hm(c.latest) ?: LocalTime.of(22, 45))
         val taken = (sentToday.mapNotNull { it.sentAt } + existing.filter { life.dateOf(it.sendAt) == d }.map { it.sendAt }).toMutableList()
+        val min = minScore()
         val chosen = mutableListOf<Choice>()
         val pool = ideas.filter { idea ->
             // Something already said first today comes back once at most, and only when it's meant as a lighter second try.
@@ -445,7 +484,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             }.sortedByDescending { it.second }
             val (best, score) = scored.first()
             pool.remove(best)
-            if (score < c.minScore) break
+            if (score < min) break
             val stale = timeOn(d, best.staleAfter) ?: (dayEnd + 60 * 60_000L)
             if (stale <= now) continue
             val want = (timeOn(d, best.bestAt) ?: dayStart).coerceAtLeast(dayStart)
@@ -616,6 +655,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         const val KEY_PLANNED_AT = "outreach.planned_at"
         const val KEY_WHY = "opening.why."
         const val KEY_LAST = "outreach.last"
+        const val K_RARE_DAY = "outreach.rare_day"
         const val KEY_MIGRATED = "loops.migrated"
     }
 }

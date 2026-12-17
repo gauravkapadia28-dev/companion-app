@@ -55,7 +55,18 @@ data class UsualHours(
     val workEnd: String = "",
     /** nearby or away: whether its phone is at hand while working. */
     val workPhone: String = "",
-)
+) {
+    /** The same group with its sleep and wake moved [minutes] later (+ moves it later, - earlier). */
+    fun shifted(minutes: Int): UsualHours = copy(wake = shiftClock(wake, minutes), sleep = shiftClock(sleep, minutes))
+}
+
+/** "HH:mm" moved by [minutes] around the clock; anything unreadable comes back as it was. */
+internal fun shiftClock(hhmm: String, minutes: Int): String {
+    val m = runCatching { java.time.LocalTime.parse(hhmm.trim().padStart(5, '0')) }.getOrNull()?.let { it.hour * 60 + it.minute }
+        ?: return hhmm
+    val t = (((m + minutes) % 1440) + 1440) % 1440
+    return "%02d:%02d".format(t / 60, t % 60)
+}
 
 /** What happened when the usual hours were written: saved, or a clash with another block (nothing changed). */
 sealed class HoursResult {

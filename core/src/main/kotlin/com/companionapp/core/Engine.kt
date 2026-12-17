@@ -97,7 +97,7 @@ class CompanionEngine(
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
     val feelings = InnerLife(life.records, clock, ::feelingsConfig,
-        { at -> life.frictionNow(at) != null }, { behaviour().voice.pressurePatterns })
+        { at -> life.frictionNow(at) != null }, { behaviour().voice.pressurePatterns }, { character().usualMood })
     val reactions = Reactions(store)
     val loops = Loops(store, clock, { behaviour().loops }, rnd)
     val shaping = ShapingEvents(store) { behaviour().shaping }
@@ -387,7 +387,7 @@ class CompanionEngine(
         val crisis = guardrails.crisisByRule(text)
         val computed = when {
             crisis || !settings().pacing -> now
-            else -> now + timing.noticeDelayMs(liveState(now), now)
+            else -> now + timing.noticeDelayMs(liveState(now), now, character().replyPace)
         }
         val existing = dueAt()
         val due = if (existing != null && existing < computed) existing else computed
@@ -645,7 +645,7 @@ class CompanionEngine(
         if (!decision.crisis && !decision.aiQuestion && composed.move == "reply") {
             val chance = slips.chance(settings().slipOneIn, isTired(card, noticeAt), rushed = decision.busy,
                 serious = read.tone == "serious" || read.tone == "heavy")
-            val s = slips.apply(bubbles, chance)
+            val s = slips.apply(bubbles, chance, corrections = card.fixTypos.trim().lowercase() != "off")
             bubbles = s.bubbles
             correction = s.correction
         }
@@ -1042,7 +1042,8 @@ class CompanionEngine(
         val tired = isTired(card, at)
         val out = polisher.polish(bubbles, card, tired)
         if (out.isEmpty()) return out
-        val s = slips.apply(out, slips.chance(settings().slipOneIn, tired, rushed = false, serious = false))
+        val s = slips.apply(out, slips.chance(settings().slipOneIn, tired, rushed = false, serious = false),
+            corrections = card.fixTypos.trim().lowercase() != "off")
         return s.bubbles + listOfNotNull(s.correction)
     }
 
