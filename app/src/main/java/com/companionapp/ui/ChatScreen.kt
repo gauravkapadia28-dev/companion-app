@@ -50,11 +50,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -92,8 +96,8 @@ import java.util.Locale
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
-fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit, onLife: () -> Unit,
-               onPhone: () -> Unit, onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings) {
+fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
+               onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -200,25 +204,30 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (avatarPath != null) {
-                key(avatarPath) {
-                    val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
-                        value = Images.local(avatarPath, 128, app)
-                    }
-                    bitmap?.let {
-                        Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.padding(end = 8.dp).size(36.dp).clip(CircleShape))
+            // The picture, name and status line are one tap target that opens their page (step 19).
+            Row(
+                Modifier.weight(1f).clickable(onClick = onTheirPage).padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (avatarPath != null) {
+                    key(avatarPath) {
+                        val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
+                            value = Images.local(avatarPath, 128, app)
+                        }
+                        bitmap?.let {
+                            Image(it.asImageBitmap(), contentDescription = "Open their page", contentScale = ContentScale.Crop,
+                                modifier = Modifier.padding(end = 8.dp).size(36.dp).clip(CircleShape))
+                        }
                     }
                 }
+                Column(Modifier.weight(1f)) {
+                    Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
+                    Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Column(Modifier.weight(1f)) {
-                Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
-                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings")
             }
-            TextButton(onClick = onLife) { Text("Life") }
-            TextButton(onClick = onMemory) { Text("Memory") }
-            TextButton(onClick = onStudio) { Text("Studio") }
-            TextButton(onClick = onSettings) { Text("Settings") }
         }
         HorizontalDivider()
         val needsSetup = remember(version, stateBucket) {

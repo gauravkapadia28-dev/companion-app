@@ -36,6 +36,32 @@ object Screens {
     const val TESTING = "testing"
     const val SHARE = "share"
     const val WHY = "why"
+    const val THEIR_PAGE = "their_page"
+}
+
+/**
+ * Where a row on their page opens for now. The new screens replace these as they ship (steps 20 and 21);
+ * until then the life rows open the Life screen at their tab, the old Shape and grow tabs and the Studio.
+ */
+private fun pageRoute(target: PageTarget): Route = when (target) {
+    PageTarget.TODAY -> Route(Screens.LIFE, arg = 0)
+    PageTarget.ROUTINE_HOURS -> Route(Screens.LIFE, arg = 1)
+    PageTarget.PEOPLE -> Route(Screens.LIFE, arg = 2)
+    PageTarget.THEIR_PAST -> Route(Screens.LIFE, arg = 3)
+    PageTarget.STORYLINES -> Route(Screens.LIFE, arg = 4)
+    PageTarget.FOLLOW_UPS -> Route(Screens.LIFE, arg = 5)
+    PageTarget.PLACES -> Route(Screens.LIFE, arg = 6)
+    PageTarget.DIARY -> Route(Screens.LIFE, arg = 7)
+    PageTarget.SEASONS -> Route(Screens.LIFE, arg = 8)
+    PageTarget.MEMORY -> Route(Screens.MEMORY)
+    PageTarget.BIG_CHANGES -> Route(Screens.GROWING, arg = 2)
+    PageTarget.CLOSENESS -> Route(Screens.GROWING, arg = 3)
+    PageTarget.YOURS_TOGETHER -> Route(Screens.GROWING, arg = 4)
+    PageTarget.DESCRIBE_CHANGE -> Route(Screens.GROWING, arg = 0)
+    PageTarget.TRY_MESSAGE -> Route(Screens.GROWING, arg = 1)
+    PageTarget.HISTORY -> Route(Screens.GROWING, arg = 6)
+    PageTarget.WHO, PageTarget.PICTURES, PageTarget.PROFILE, PageTarget.HOW_THEY_TEXT, PageTarget.FEELINGS ->
+        Route(Screens.STUDIO)
 }
 
 /** One place on the back stack: a screen, and optionally the message or memory it is about. */
@@ -80,8 +106,10 @@ fun Root(app: CompanionApp) {
                     Screens.SETUP -> SetupScreen(app) {
                         reset(if (app.engine.hasCharacter()) Route(Screens.CHAT) else Route(Screens.STUDIO))
                     }
-                    Screens.STUDIO -> StudioScreen(app, onDone = { reset(Route(Screens.CHAT)) }, onGrowing = { push(Route(Screens.GROWING)) })
-                    Screens.GROWING -> GrowingScreen(app, onBack = { pop() })
+                    Screens.STUDIO -> StudioScreen(app, onDone = { if (stack.size > 1) pop() else reset(Route(Screens.CHAT)) },
+                        onGrowing = { push(Route(Screens.GROWING)) })
+                    Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) })
+                    Screens.GROWING -> GrowingScreen(app, onBack = { pop() }, initialTab = (current.arg ?: 0L).toInt())
                     Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() }, onPhone = { push(Route(Screens.PHONE)) },
                         onData = { push(Route(Screens.DATA)) }, onTesting = { push(Route(Screens.TESTING)) },
                         onShare = { push(Route(Screens.SHARE)) }, focus = current.text)
@@ -90,14 +118,14 @@ fun Root(app: CompanionApp) {
                     Screens.TESTING -> TestingScreen(app, onBack = { pop() })
                     Screens.PHONE -> PhoneSetupScreen(app, onBack = { pop() })
                     Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = current.text)
-                    Screens.LIFE -> LifeScreen(app, onBack = { pop() })
+                    Screens.LIFE -> LifeScreen(app, onBack = { pop() }, initialTab = (current.arg ?: 0L).toInt())
                     Screens.WHY -> current.arg?.let { id ->
                         WhyScreen(app, messageId = id, onBack = { pop() },
                             onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })
                     }
-                    else -> ChatScreen(app, onStudio = { push(Route(Screens.STUDIO)) }, onSettings = { push(Route(Screens.SETTINGS)) },
-                        onMemory = { push(Route(Screens.MEMORY)) }, onLife = { push(Route(Screens.LIFE)) },
-                        onPhone = { push(Route(Screens.PHONE)) }, onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
+                    else -> ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
+                        onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
+                        onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
                         onCap = { push(Route(Screens.SETTINGS, text = "cap")) })
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))

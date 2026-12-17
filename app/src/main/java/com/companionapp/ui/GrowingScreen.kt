@@ -39,10 +39,10 @@ import java.util.Locale
 
 /** How it changes: shape it by describing a change, try a message in the sandbox, answer big changes, see closeness, shared history, the monthly check, and undo anything. */
 @Composable
-fun GrowingScreen(app: CompanionApp, onBack: () -> Unit) {
+fun GrowingScreen(app: CompanionApp, onBack: () -> Unit, initialTab: Int = 0) {
     val version by app.store.changes.collectAsState()
     val ev = app.engine.evolution
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(initialTab) }
     var busy by remember { mutableStateOf<String?>(null) }
     fun runBusy(label: String, block: suspend () -> String) {
         busy = label
