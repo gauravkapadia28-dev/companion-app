@@ -78,17 +78,27 @@ import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
 import com.companionapp.ExchangeScheduler
 import com.companionapp.core.Availability
+import com.companionapp.core.ChatText
 import com.companionapp.core.Message
 import com.companionapp.core.NoticeKind
 import com.companionapp.core.Notices
 import com.companionapp.core.Role
+import com.companionapp.core.TheirPage
 import com.companionapp.core.canTryAgain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
+
+/** One row of the chat list: a message, a date divider, or the Unread messages divider. */
+private sealed interface ChatRow {
+    data class Msg(val m: Message) : ChatRow
+    data class Day(val date: LocalDate, val label: String) : ChatRow
+    object Unread : ChatRow
+}
 
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
@@ -130,20 +140,64 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     // "More than a screen from the bottom" with the list laid out newest-first (reverseLayout).
     val far by remember { derivedStateOf { listState.firstVisibleItemIndex > listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1) } }
     var unseen by remember { mutableIntStateOf(0) }
+    var firstUnseenId by remember { mutableStateOf<Long?>(null) }
     var lastNewest by remember { mutableStateOf<Long?>(null) }
     val newestId = visible.lastOrNull()?.id
+    // Date dividers (Today, Yesterday, then the date) and, opening with unread messages, the Unread divider above the first one.
+    val today = remember(now / 60_000) { app.engine.life.dateOf(now) }
+    val openUnreadId = remember { app.engine.firstUnreadFromThem(now) }
+    val rows = remember(version, pendingDeleteId, openUnreadId, today, visible.size) {
+        buildList {
+            var day: LocalDate? = null
+            var unreadPlaced = false
+            visible.forEach { m ->
+                val d = app.engine.life.dateOf(if (m.role == Role.COMPANION) m.deliverAt else m.createdAt)
+                if (d != day) {
+                    add(ChatRow.Day(d, ChatText.dayDivider(d, today)))
+                    day = d
+                }
+                if (!unreadPlaced && openUnreadId != null && m.id == openUnreadId) {
+                    add(ChatRow.Unread)
+                    unreadPlaced = true
+                }
+                add(ChatRow.Msg(m))
+            }
+        }
+    }
+    val unreadIndex = remember(rows) { rows.reversed().indexOfFirst { it is ChatRow.Unread } }
+    var firstRun by remember { mutableStateOf(true) }
     LaunchedEffect(newestId, typing) {
         if (newestId == null) return@LaunchedEffect
         val prev = lastNewest
         if (newestId != prev) {
             val added = if (prev == null) 0 else visible.count { it.id > prev }
             lastNewest = newestId
-            if (far) unseen += added else unseen = 0
+            if (far) {
+                if (added > 0 && firstUnseenId == null) firstUnseenId = visible.firstOrNull { it.id > (prev ?: 0L) }?.id
+                unseen += added
+            } else {
+                unseen = 0
+                firstUnseenId = null
+            }
+        }
+        if (firstRun) {
+            firstRun = false
+            // Opening with unread messages starts at the first unread, not at the bottom.
+            if (unreadIndex > 0) return@LaunchedEffect
         }
         if (!far) listState.animateScrollToItem(0)
     }
     // Once the person is back within a screen of the bottom, there is nothing new to announce.
-    LaunchedEffect(far) { if (!far) unseen = 0 }
+    LaunchedEffect(far) { if (!far) { unseen = 0; firstUnseenId = null } }
+    LaunchedEffect(Unit) { if (unreadIndex > 0) listState.scrollToItem(unreadIndex) }
+    // With the chat in front of them and near the bottom, their messages count as read.
+    LaunchedEffect(version, far, visible.size) {
+        if (far) return@LaunchedEffect
+        val fresh = app.store.recentMessages(400)
+            .filter { it.visibleAt(app.clock.now()) && it.role == Role.COMPANION && it.seenAt == null }
+            .map { it.id }
+        if (fresh.isNotEmpty()) app.engine.markSeenByUser(fresh)
+    }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             runCatching { Images.save(app, uri) }
@@ -193,7 +247,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
         }
     }
     fun jumpToMessage(id: Long) {
-        val idx = visible.reversed().indexOfFirst { it.id == id }
+        val idx = rows.reversed().indexOfFirst { it is ChatRow.Msg && it.m.id == id }
         if (idx >= 0) {
             scope.launch { listState.animateScrollToItem(idx) }
             flashId = id
@@ -204,22 +258,41 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     // A message opened from elsewhere (a memory's Where it came from): straight to it, flashed like a quote tap.
     LaunchedEffect(focusMessage) { if (focusMessage != null) jumpToMessage(focusMessage) }
 
+    val needsSetup = remember(version, stateBucket) {
+        settings.outreach && app.store.get(KEY_PHONE_SETUP_DONE) == null &&
+            app.store.get(KEY_PHONE_NOT_NOW) == null && !phoneReady(app)
+    }
+    // The waiting dot on their picture (F2 step 4): something waits and their page hasn't been opened since.
+    var waitingDot by remember { mutableStateOf(false) }
+    LaunchedEffect(version, stateBucket) { waitingDot = TheirPage.showsWaitingDot(app.engine, now, needsSetup) }
+
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // The picture, name and status line are one tap target that opens their page (step 19).
             Row(
-                Modifier.weight(1f).clickable(onClick = onTheirPage).padding(vertical = 2.dp),
+                Modifier.weight(1f).clickable {
+                    // Opening their page clears the waiting dot, whatever is waiting.
+                    TheirPage.markWaitingSeen(app.engine, app.clock.now(), needsSetup)
+                    waitingDot = false
+                    onTheirPage()
+                }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (avatarPath != null) {
-                    key(avatarPath) {
-                        val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
-                            value = Images.local(avatarPath, 128, app)
+                Box(Modifier.padding(end = 8.dp)) {
+                    if (avatarPath != null) {
+                        key(avatarPath) {
+                            val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
+                                value = Images.local(avatarPath, 128, app)
+                            }
+                            bitmap?.let {
+                                Image(it.asImageBitmap(), contentDescription = "Open their page", contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(36.dp).clip(CircleShape))
+                            }
                         }
-                        bitmap?.let {
-                            Image(it.asImageBitmap(), contentDescription = "Open their page", contentScale = ContentScale.Crop,
-                                modifier = Modifier.padding(end = 8.dp).size(36.dp).clip(CircleShape))
-                        }
+                    }
+                    if (waitingDot) {
+                        Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error))
                     }
                 }
                 Column(Modifier.weight(1f)) {
@@ -232,14 +305,12 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             }
         }
         HorizontalDivider()
-        val needsSetup = remember(version, stateBucket) {
-            settings.outreach && app.store.get(KEY_PHONE_SETUP_DONE) == null && !phoneReady(app)
-        }
         if (needsSetup) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("So it can text you first on time, the phone needs a one-time setup.",
+                Text("So they can text you first on time, the phone needs a one-time setup.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = onPhone) { Text("Set up") }
+                TextButton(onClick = { app.store.put(KEY_PHONE_NOT_NOW, "1") }) { Text("Not now") }
             }
             HorizontalDivider()
         }
@@ -272,17 +343,30 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (typing) item(key = "typing") { TypingBubble() }
-                items(visible.reversed(), key = { it.id }) { m ->
-                    Column {
-                        Bubble(app, m, now = now, version = version, quoteOf = quoteOf, flashed = flashId == m.id,
-                            outlined = m.id in retryOutline,
-                            onLongPress = { acting = m }, onShowOriginal = { showingOriginal = m },
-                            onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m }, onDoubleTap = { heart(m) },
-                            tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
-                        if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
-                            Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = TextAlign.End)
+                items(rows.reversed(), key = { row ->
+                    when (row) {
+                        is ChatRow.Msg -> "m-${row.m.id}"
+                        is ChatRow.Day -> "d-${row.date}"
+                        ChatRow.Unread -> "unread"
+                    }
+                }) { row ->
+                    when (row) {
+                        is ChatRow.Day -> DayDivider(row.label)
+                        ChatRow.Unread -> UnreadDivider()
+                        is ChatRow.Msg -> {
+                            val m = row.m
+                            Column {
+                                Bubble(app, m, now = now, version = version, quoteOf = quoteOf, flashed = flashId == m.id,
+                                    outlined = m.id in retryOutline,
+                                    onLongPress = { acting = m }, onShowOriginal = { showingOriginal = m },
+                                    onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m }, onDoubleTap = { heart(m) },
+                                    tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
+                                if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
+                                    Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = TextAlign.End)
+                                }
+                            }
                         }
                     }
                 }
@@ -301,11 +385,11 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                     tonalElevation = 4.dp,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
                         .clickable {
-                            scope.launch {
-                                val target = if (unseen > 1) unseen - 1 else 0
-                                listState.animateScrollToItem(target.coerceIn(0, visible.size.coerceAtLeast(0)))
-                                unseen = 0
-                            }
+                            val targetId = firstUnseenId
+                            val target = if (targetId != null) rows.reversed().indexOfFirst { it is ChatRow.Msg && it.m.id == targetId } else 0
+                            scope.launch { listState.animateScrollToItem(target.coerceAtLeast(0)) }
+                            unseen = 0
+                            firstUnseenId = null
                         },
                 ) {
                     Text(
@@ -627,5 +711,26 @@ private fun LinkCard(app: CompanionApp, url: String, mine: Boolean) {
             color = if (mine) colors.onPrimaryContainer else colors.onSurface)
         Text(p.site.ifBlank { LinkPreviewer.host(p.url) }, style = MaterialTheme.typography.labelSmall,
             color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant)
+    }
+}
+
+/** Today, Yesterday or the date, between the bubbles of two days. */
+@Composable
+private fun DayDivider(label: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+                .padding(horizontal = 10.dp, vertical = 3.dp))
+    }
+}
+
+/** The thin Unread messages divider above the first message you haven't read. */
+@Composable
+private fun UnreadDivider() {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+        Text(ChatText.UNREAD, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 8.dp))
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
     }
 }
