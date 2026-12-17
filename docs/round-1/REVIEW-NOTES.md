@@ -25,7 +25,7 @@ Open questions:
 
 Tests: `:core:test` — 364 tests, 359 passed, 1 skipped, 5 failed (the five machine-only failures above). New tests all pass: `UsualHoursTest` 8, `TagEffectsTest` 9, `SimulationHarnessTest.tagEffectsOverAWeek`.
 
-CI: run 105, commit 981cc52 (step 4), `result: success`. The push of this note is the next CI run.
+CI: run 105, commit 981cc52 (step 4), `result: success`; run 106, commit 8460059 (step 5 and this note), `result: success`.
 
 ## Review 2 (after step 11)
 
