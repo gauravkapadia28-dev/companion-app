@@ -47,6 +47,7 @@ The online build (GitHub Actions, `.github/workflows/build.yml`) runs on every p
 
 Additions for the audit pass (do not loosen anything above):
 
+- The branch `claude/round-1-audit` already exists with this checklist on it. For the audit pass, do not run the `git checkout -b` line above (it would start a fresh branch without this file). Instead run `git fetch origin claude/round-1-audit` and `git checkout -B claude/round-1-audit origin/claude/round-1-audit`, and confirm `docs/round-1/audit-checklist.md` is present.
 - Before item L-1, record `git rev-parse HEAD` — that is the "commit audited" line of the findings.
 - On Windows the app-module command needs the SDK, e.g. `$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"; .\gradlew.bat -PwithApp=true :app:assembleDebug` (the local SDK has platform 35). If you have no SDK, say so in the findings and rely on the CI run.
 - Never run tests that need a real API key (`LiveProbeTest` cases that call out need a key; if the suite has a guard, fine — if a test would call the network, skip it and note that in the findings).
