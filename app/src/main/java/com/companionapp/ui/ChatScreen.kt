@@ -171,6 +171,14 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             }
         }
     }
+    // Double-tap for a heart: the same path as picking ❤️ in the sheet, so a second quick double-tap undoes it
+    // and cancels the reaction's reply. Crisis and reaction bubbles don't take one.
+    fun heart(m: Message) {
+        if (crisisMessage(app, m) || m.kind == Message.KIND_REACTION) return
+        val existing = app.engine.reactions.on(m.id, now).firstOrNull { it.role == "user" }?.emoji
+        app.engine.reactAsUser(m.id, if (existing == "❤️") null else "❤️")
+        app.engine.dueAt()?.let { app.scheduler.schedule(it) }
+    }
     // While the Retry sheet is open, the bubbles it will remove are outlined behind it.
     val retryOutline = remember(retrying?.id, version) {
         retrying?.let { target -> app.engine.retryPlan(target.id)?.map { it.id }?.toSet() }.orEmpty()
@@ -269,7 +277,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                         Bubble(app, m, now = now, version = version, quoteOf = quoteOf, flashed = flashId == m.id,
                             outlined = m.id in retryOutline,
                             onLongPress = { acting = m }, onShowOriginal = { showingOriginal = m },
-                            onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m },
+                            onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m }, onDoubleTap = { heart(m) },
                             tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
                         if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                             Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
@@ -436,7 +444,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
 @Composable
 private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quoteOf: (Long) -> String?, flashed: Boolean,
                    outlined: Boolean, onLongPress: () -> Unit, onShowOriginal: () -> Unit, onQuoteTap: (Long) -> Unit,
-                   onReply: () -> Unit, tryingNotice: Boolean = false, onTryAgain: () -> Unit = {}, onChangeCap: () -> Unit = {}) {
+                   onReply: () -> Unit, onDoubleTap: () -> Unit, tryingNotice: Boolean = false,
+                   onTryAgain: () -> Unit = {}, onChangeCap: () -> Unit = {}) {
     if (m.role == Role.SYSTEM) {
         if (m.kind == Message.KIND_NOTICE) NoticeLine(app, m, version, tryingNotice, onTryAgain, onChangeCap)
         else Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
@@ -502,7 +511,7 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quot
                 Box(
                     Modifier
                         .widthIn(max = 300.dp)
-                        .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                        .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onDoubleTap)
                         .then(if (outlined) Modifier.border(1.dp, colors.primary, bubbleShape) else Modifier)
                         .then(if (background != null) Modifier.background(background, bubbleShape) else Modifier)
                         .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)

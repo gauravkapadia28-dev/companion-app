@@ -35,6 +35,7 @@
         </activity>
 
         <receiver android:name=".OutreachReceiver" android:exported="false" />
+        <receiver android:name=".NotifierReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

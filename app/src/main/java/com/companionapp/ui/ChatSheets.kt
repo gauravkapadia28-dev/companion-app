@@ -84,7 +84,7 @@ internal fun MessageSheet(
     onDelete: (() -> Unit)?,
     onRetry: (() -> Unit)?,
     onWhy: (() -> Unit)?,
-    whyLabel: String = "How did this land?",
+    whyLabel: String = "Why they said this",
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val crisis = crisisMessage(app, m)
