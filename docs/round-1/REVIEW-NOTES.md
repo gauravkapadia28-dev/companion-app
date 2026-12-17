@@ -213,3 +213,41 @@ Tests: `:core:test` — 454 tests, 450 passed, 1 skipped, 3 failed. The 3 failur
 CI: run 136, commit 7586ed3 (steps 26 and 27 and these notes), `result: success`.
 
 ## Review 3 (after step 27)
+
+### Review 3 outcome (reviewer)
+
+Verdict: steps 12 to 27 match the change plan, the UI plan and the spec, and steps 1 to 27 hold together as one build. With the fixes below, the branch is ready for the on-device end test. Step 28 (raising the behaviour version) is not done and waits for Gaurav's yes.
+
+Checked across the whole branch:
+- Protected code is unchanged since the risky steps: `CardMigration`, the save guard against a blank card, the retry lines in `exchange()`, `CardMigrationTest`, `RetryTest`, `BehaviourVersionPinnedTest`, `EditStyleFeedback`, `Decision`, and `.github/`. The one change near retry is step 15's `immediate` flag on `schedule()`, which only changes timing (the crisis branch still runs first). `behaviour/VERSION` is still 22.
+- Review 2's fixes are still in place (a held delete is committed before every read; a held reaction keeps its cue).
+- Screens change the card only through `saveStudioEdit`, `recordStudioEdit`, `saveCardAndRoutine`, `setUsualHours`, `FirstRun.finish` and the backup import, so every change lands in History. A night-owl pick goes through the same check as any other tag.
+- Every setting in `UserSettings` has a place in the UI, and only the Share screen writes the module switch.
+- Notification actions: the receiver is not exported; Reply uses a mutable intent (needed for typed text), Mark as read an immutable one.
+- No stray build files are tracked (no `bin/`, `build/`, `.idea/`, class files, APKs or keystores).
+
+Fixed on this branch (commits c43573d and d0b2665):
+- **First run could rebuild an existing companion.** The app opens first run when the key or the companion is missing. With a restored companion but no key (a new phone, or a cleared key), first run went from the key step on to Basics, and Finish would have written a new card over the existing one. `FirstRun.resumeStep` now picks the step from what exists: with a companion, first run only asks for the key and then leaves; with both, it leaves at once (or finishes phone setup if that was where it stopped). New test `FirstRunTest.anExistingCompanionIsNeverBuiltAgainInFirstRun`.
+- **After the update, the chat would open at the oldest message.** Step 27's unread divider reads `seenAt` on their messages, which every older message lacks, so the first open would have marked the whole history unread and scrolled to the top. The first open after the update now marks every older message as read once (`chat.read_tracked_since`). New test `ChatEngineTest.theFirstOpenAfterTheUpdateCountsOlderMessagesAsRead`.
+- **A reaction on a message that has since gone could still be answered.** A reaction cue whose message was deleted or removed by a retry is now dropped. New test `ChatEngineTest.aReactionOnAMessageThatHasGoneSinceIsNotAnswered`.
+- **Leaving the chat during a retry could cut the retry off** after the old messages were already removed. Retry and Try again now run on the app's own scope and the screen only waits for the result.
+- The backup import's message pointed to an old screen name; it now says the old card can be put back from History.
+
+Left as they are (small, noted for later):
+- Who they are applies its draft from a snapshot taken when the draft was made, so a card change made in another screen between drafting and applying would be replaced. It needs two screens open in a few seconds to happen.
+- The notification's Reply and Mark as read act on the in-memory list of the notification showing; if the app process was killed, they still open the app and mark nothing.
+
+Tests: full `:core:test` passes on Linux. CI: run 139, commit d0b2665, `result: success` (run 138 for c43573d was cancelled by the newer push, as the workflow does).
+
+On-device end test (backup first):
+1. In the current app, make a backup from Your data and copy it off the phone.
+2. Install the APK from the latest `build-N` release over the current app (do not uninstall).
+3. The chat should open at the bottom with your companion as before, with no first run and no Unread divider over old messages.
+4. Open their page and Who they are: name, voice, routine and memories should all be there; History should show the move.
+5. React to a message with ❤️ and with another emoji: some get a reply, some don't, and none answers a deleted message.
+6. Delete a message, then Undo; delete another and let it go.
+7. Long press a reply, Retry with a note: the reply and anything after it are replaced straight away; leaving the chat mid-retry should not lose it.
+8. Swipe right to reply to a message; the quote taps through.
+9. Walk Settings top to bottom: every row opens, the reply model chooser shows all models on their own lines, Developer is last.
+10. Let a notification arrive and use Reply and Mark as read.
+If anything is wrong, restore the backup from Your data.
