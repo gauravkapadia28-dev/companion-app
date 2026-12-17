@@ -88,8 +88,10 @@ class GroundworkTest {
         assertFilled("outreach voice prompt", e.voiceSystem(e.character()))
         // Helpers that build their own prompts: run each and check everything that went out.
         ProfileDraft(e).draft(e.character(), ProfileLength.values().first(), ProfileVoice.values().first())
-        TagAssist(e).suggest("", listOf("banter"))
+        TagAssist(e).suggest(e.character(), "", listOf("banter"))
         e.shapingAssist.suggest(e.shaping.get("se1")!!, "effectNow")
+        e.suggestField(e.character(), "personality")
+        e.fillRest(e.character().copy(interests = "", values = ""))
         assertTrue(client.sent.isNotEmpty())
         client.sent.forEach { (_, msgs) -> msgs.forEach { assertFilled("helper prompt", it.content) } }
         // Every other listed prompt: filled with the names its call sites give it.

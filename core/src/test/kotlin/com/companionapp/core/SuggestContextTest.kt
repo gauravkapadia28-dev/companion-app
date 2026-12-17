@@ -1,0 +1,184 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Step 9: one context block for every suggestion, and the two helpers that suggest a field or fill the rest. */
+class SuggestContextTest {
+    private fun engine(
+        client: OpenRouterClient, saved: CharacterCard = CharacterCard(name = "Asha", userName = "G", city = "Pune"),
+        clock: FixedClock = FixedClock(0), store: InMemoryStore = InMemoryStore(), settings: UserSettings = UserSettings(),
+    ): CompanionEngine {
+        val b = repoBehaviour()
+        return CompanionEngine(store, Router(client, store, { b }, { settings }, clock), { b }, { settings }, clock, Random(7))
+            .also { it.saveCharacter(saved) }
+    }
+
+    @Test fun theContextCarriesEveryPartInOneBlock() {
+        val e = engine(FakeClient { _, _ -> "{}" })
+        e.life.records.saveCast(CastMember("c1", "Maya", "sister"))
+        e.shaping.save(ShapingEvent("se1", title = "Losing the studio job", effectNow = "Saves more than she needs to."))
+        val card = CharacterCard(
+            name = "Asha", age = "29", pronouns = "she/her", relationship = "best friend", relationshipKind = "partner", stage = "close",
+            userName = "G", city = "Pune", work = "Designer", home = "A flat in Baner", family = "Parents in Nashik",
+            friends = "Arjun from school", personality = "Warm, teasing", tags = "quick responder", values = "Loyalty",
+            interests = "Bouldering", biography = "Grew up in Nashik.",
+            voice = VoiceProfile(usualWordsMin = 2, usualWordsMax = 14, maxBubbles = 3, casing = "lowercase", laugh = "hahaha",
+                emoji = "😭", emojiRate = 0.1, endsWithFullStop = false),
+            replyPace = "quick", textsFirst = "rarely", fixTypos = "off", usualMood = "bright")
+        val ctx = e.suggestContext(card)
+        for (part in listOf(
+            "Name: Asha", "Home: A flat in Baner", "Family: Parents in Nashik", "Friends: Arjun from school",
+            "What they are to you: best friend", "Talks like: partner, close stage",
+            "How they text: 2 to 14 words a message, up to 3 bubbles; all lowercase",
+            "Personality tags: quick responder (sets ", "replyPace quick",
+            "Their people: Maya (sister)",
+            "- Losing the studio job: How it shows now: Saves more than she needs to.",
+        )) assertTrue(part in ctx, "missing '$part' in:\n$ctx")
+        assertFalse("Empty fields" in ctx, "every field is filled on this card")
+        // The fields still empty are named last.
+        val partly = CharacterCard(name = "Asha")
+        val ctx2 = e.suggestContext(partly)
+        assertTrue(ctx2.endsWith("Empty fields: " + SuggestFields.empty(partly).joinToString(", ")), ctx2)
+    }
+
+    @Test fun theContextIsCappedAndPastEventsGiveWayFirst() {
+        val e = engine(FakeClient { _, _ -> "{}" })
+        val long = "It shows up whenever something reminds her of that year. ".repeat(2)
+        repeat(40) { i -> e.shaping.save(ShapingEvent("se$i", title = "Event $i", effectNow = long)) }
+        val ctx = e.suggestContext(CharacterCard(name = "Asha", personality = "Warm"))
+        assertTrue(ctx.length <= 900 * 4, "the context is capped: ${ctx.length} chars")
+        assertTrue("- Event 0: How it shows now:" in ctx, "the first past events stay")
+        assertFalse("Event 39" in ctx, "the last past events are dropped first")
+        assertTrue("Personality: Warm" in ctx, "the card's own fields stay")
+    }
+
+    @Test fun fillingFieldsInAnyOrderGivesTheSameContext() {
+        val e = engine(FakeClient { _, _ -> "{}" })
+        fun draft(order: List<Pair<String, String>>) = order.fold(CharacterCard()) { c, (k, v) ->
+            when (k) {
+                "personality" -> c.copy(personality = v); "interests" -> c.copy(interests = v)
+                "city" -> c.copy(city = v); "home" -> c.copy(home = v); else -> c
+            }
+        }
+        val fields = listOf("personality" to "Warm and wry", "interests" to "Baking", "city" to "Pune", "home" to "A flat in Baner")
+        assertEquals(e.suggestContext(draft(fields)), e.suggestContext(draft(fields.reversed())))
+    }
+
+    @Test fun tagSuggestionsSeeTheDraftTheScreenHasNotTheSavedCard() = runTest {
+        val client = FakeClient { _, _ -> """{"tags":["fond of maps"]}""" }
+        val e = engine(client, saved = CharacterCard(name = "Asha", personality = "Saved personality"))
+        val draft = CharacterCard(name = "Asha", personality = "Wry and quietly kind, just typed")
+        val out = e.tagAssist.suggest(draft, "", listOf("banter"))
+        assertEquals(listOf("fond of maps"), out)
+        val prompt = client.calls.single().second.last().content
+        assertTrue("Personality: Wry and quietly kind, just typed" in prompt, prompt)
+        assertTrue("TAGS PICKED: banter" in prompt)
+        assertFalse("Saved personality" in prompt, "the saved card must not leak into a draft's suggestions")
+    }
+
+    @Test fun theNightlyPlanPromptOnlySeesTheSavedCardEvenWhenAScreenHasADraft() = runTest {
+        val draft = CharacterCard(name = "Draft Name", personality = "Drafted personality")
+        val client = FakeClient { _, msgs ->
+            val sys = msgs.first().content
+            when {
+                sys.contains("You plan one day in the life of") -> """{"plan":[
+                    {"start":"07:20","end":"08:10","what":"getting ready","phone":"nearby","kind":"morning","note":""},
+                    {"start":"09:00","end":"18:00","what":"at the studio","phone":"nearby","kind":"work","note":""},
+                    {"start":"18:30","end":"22:30","what":"home","phone":"free","kind":"home","note":""}],
+                  "steps":[{"id":"s1","stage":1,"text":"a step on"}],"new_story":{"title":"Learning sourdough","who":"self","kind":"hobby","text":"Bought a starter"},"new_people":[]}"""
+                else -> """{"ok":true}"""
+            }
+        }
+        val day = LocalDate.of(2027, 1, 4)
+        val clock = FixedClock(FixedClock(0).at(day, LocalTime.of(21, 0)))
+        val e = engine(client, saved = CharacterCard(name = "Asha", userName = "G", city = "Pune", personality = "Saved and steady"), clock = clock)
+        e.life.ensureDay(day)
+        // A screen is showing a draft that was never saved: the screen helpers use it, the nightly plan must not.
+        e.suggestField(draft, "interests")
+        e.fillRest(draft)
+        assertTrue(e.life.planDay(day), "the night plan ran")
+        val prompts = client.calls.map { it.second.last().content }
+        assertEquals(2, prompts.count { "THE CARD\nName: Draft Name" in it }, "the two screen helpers saw the draft")
+        val planPrompt = prompts.single { "TODAY'S PLAN FROM ITS ROUTINE" in it }
+        assertTrue("Name: Asha" in planPrompt && "Personality: Saved and steady" in planPrompt, planPrompt.take(400))
+        assertFalse("Draft Name" in planPrompt, "the nightly plan must use the saved card only")
+        assertFalse("Drafted personality" in planPrompt)
+    }
+
+    @Test fun suggestFieldSendsTheDraftAndTakesThreeOptions() = runTest {
+        val client = FakeClient { _, _ -> """{"options":["Wry and warm","Quietly kind","Sharp but fair","a fourth"]}""" }
+        val e = engine(client, saved = CharacterCard(name = "Saved name", personality = "Saved personality"))
+        val draft = CharacterCard(name = "Draft name", personality = "Draft personality")
+        val out = e.suggestField(draft, "personality")
+        assertEquals(listOf("Wry and warm", "Quietly kind", "Sharp but fair"), out)
+        val user = client.calls.single().second.last().content
+        assertTrue("Personality: Draft personality" in user, user.take(300))
+        assertTrue("FIELD: personality" in user)
+        assertFalse("Saved personality" in user)
+        assertEquals("field_suggest", e.store.recentCosts(10).single().job)
+    }
+
+    @Test fun fillRestDraftsOnlyTheEmptyFieldsKeyedByFieldName() = runTest {
+        val client = FakeClient { _, _ ->
+            """{"interests":"Baking and long walks","home":"A flat above a bakery","personality":"Should be ignored","oops":"not a field"}"""
+        }
+        val e = engine(client)
+        val draft = CharacterCard(name = "Riya", personality = "Chosen already")
+        val out = e.fillRest(draft)
+        assertEquals(setOf("interests", "home"), out.keys, "only empty fields, keyed by field name")
+        assertEquals("Baking and long walks", out["interests"])
+        assertEquals("A flat above a bakery", out["home"])
+        val user = client.calls.single().second.last().content
+        assertTrue("EMPTY FIELDS TO DRAFT: " + SuggestFields.empty(draft).joinToString(", ") in user, user.takeLast(300))
+        assertEquals("fill_rest", e.store.recentCosts(10).single().job)
+        val full = CharacterCard(name = "Riya", age = "29", pronouns = "she/her", relationship = "friend", userName = "G",
+            city = "Pune", work = "Designer", personality = "Warm", values = "Loyalty", interests = "Baking",
+            biography = "Grew up in Pune.", home = "A flat", family = "Parents", friends = "Arjun")
+        assertTrue(e.fillRest(full).isEmpty(), "nothing is asked when nothing is empty")
+    }
+
+    @Test fun badJsonGivesNothingNeverAnErrorStringInAField() = runTest {
+        val e = engine(FakeClient { _, _ -> "I'm sorry, I can't help with that." })
+        assertTrue(e.suggestField(CharacterCard(name = "Riya"), "personality").isEmpty())
+        assertTrue(e.fillRest(CharacterCard(name = "Riya")).isEmpty())
+    }
+
+    @Test fun aCapReachedIsThrownNotSwallowed() = runTest {
+        val store = InMemoryStore()
+        val clock = FixedClock(FixedClock(0).at(LocalDate.of(2027, 1, 4), LocalTime.of(10, 0)))
+        val e = engine(FakeClient { _, _ -> "{}" }, clock = clock, store = store, settings = UserSettings(dailyCapUsd = 0.01))
+        store.addCost(CostEntry(at = clock.now(), job = "compose", model = "m", provider = null, promptTokens = 0,
+            completionTokens = 0, cachedTokens = 0, costUsd = 0.02, latencyMs = 1, ok = true))
+        assertFailsWith<CapReachedException> { e.suggestField(CharacterCard(name = "Riya"), "interests") }
+        assertFailsWith<CapReachedException> { e.fillRest(CharacterCard(name = "Riya")) }
+    }
+
+    @Test fun aReleaseMissingEitherNewJobIsRefused() {
+        val dir = listOf(File("../behaviour"), File("behaviour")).first { it.exists() }
+        val files = dir.walkTopDown().filter { it.isFile }
+            .associate { it.relativeTo(dir).path.replace(File.separatorChar, '/') to it.readText() }
+        val sync = BehaviourSync(InMemoryStore(), { files[it] }, FixedClock(0)) { null }
+        val tag = "behaviour-v" + files.getValue("VERSION").trim()
+        assertNull(sync.validate(files, tag), "the repo's own behaviour is valid")
+        val root = lenientJson.parseToJsonElement(files.getValue("settings/models.json")).jsonObject
+        for (job in listOf("field_suggest", "fill_rest")) {
+            val jobs = root.getValue("jobs").jsonObject.filterKeys { it != job }
+            val edited = JsonObject(root + ("jobs" to JsonObject(jobs)))
+            val without = files + ("settings/models.json" to lenientJson.encodeToString(JsonObject.serializer(), edited))
+            val why = sync.validate(without, tag)
+            assertTrue(why != null && "no model for" in why && job in why, "a release without $job must be refused: $why")
+        }
+    }
+}

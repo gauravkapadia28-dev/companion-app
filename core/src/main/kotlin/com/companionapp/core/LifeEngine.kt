@@ -884,15 +884,9 @@ class LifeEngine(
         LifeReport(steps, errors)
     }
 
-    private fun cardBrief(): String {
-        val c = character()
-        return buildString {
-            fun line(l: String, v: String) { if (v.isNotBlank()) appendLine("$l: ${v.trim()}") }
-            line("Name", c.name); line("Age", c.age); line("Lives in", c.city); line("Home", c.home); line("Work", c.work)
-            line("Family", c.family); line("Friends", c.friends); line("Personality", c.personality)
-            line("Interests", c.interests); line("Life so far", c.biography)
-        }.trim()
-    }
+    /** The one context block the life prompts read; the nightly jobs always see the saved card. */
+    private fun cardBrief(): String = suggestContext(
+        character(), behaviour().tags.tags, records.cast(), ShapingEvents(store) { behaviour().shaping }.all())
 
     private suspend fun ask(job: String, prompt: String, user: String): String {
         val c = character()
@@ -986,6 +980,9 @@ class LifeEngine(
         val chat = store.summaries().firstOrNull { it.period == "day" && dateOf(it.start) == d }?.text
         val evening = plan.blocks.lastOrNull { it.kind != "sleep" }?.let { it.end - 60_000 } ?: clock.at(d, LocalTime.of(21, 0))
         val user = buildString {
+            // Who it is, in the same context block as the other helpers: its personality and how it texts.
+            appendLine(cardBrief())
+            appendLine()
             appendLine("Date: ${d.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH))}" +
                 placeOn(d).let { if (it.isNotBlank()) ", in $it" else "" })
             weather(d)?.let { appendLine("Weather: ${it.conditions}, ${it.lowC.toInt()} to ${it.highC.toInt()}°C") }

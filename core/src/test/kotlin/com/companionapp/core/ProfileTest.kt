@@ -31,7 +31,7 @@ class ProfileTest {
         assertTrue("Riya" in system && "Arjun" in system)
         val user = messages.last().content
         assertTrue("Personality: ${card.personality}" in user)
-        assertTrue("\nTAGS: night owl\n" in user)
+        assertTrue("Personality tags: night owl" in user)
         assertTrue(effect in user)
         assertTrue("\nLENGTH: 1 paragraph(s), 90 to 140 words in all\n" in user)
         assertTrue("\nVOICE: first person, as Riya describing themselves\n" in user)

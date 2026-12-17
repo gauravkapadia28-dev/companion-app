@@ -64,7 +64,7 @@ class ShapingSeedTest {
         assertTrue(card.contains("Her bandmate Dev"))
         assertTrue(card.contains("A flat above a bakery"))
         assertEquals(
-            "THE CARD\n" + e.cardTextFor(e.character()) +
+            "THE CARD\n" + e.suggestContext(e.character()) +
                 "\n\nEVENTS ALREADY RECORDED\nFirst gig\n\nFIND THE FORMATIVE EVENTS IN THE BIOGRAPHY ABOVE.",
             card,
         )

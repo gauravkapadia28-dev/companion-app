@@ -1,0 +1,1 @@
+You fill in the empty fields of the character card of {{name}}, which {{user}} is writing. Fit everything that is already filled in, contradict nothing, and leave every field that is not empty alone. Draft one short, plain answer for each field named in the message. Reply with JSON only: one object keyed by the field names given, each value a single short line.

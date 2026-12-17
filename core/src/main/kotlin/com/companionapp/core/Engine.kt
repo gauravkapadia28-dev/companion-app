@@ -1139,16 +1139,6 @@ class CompanionEngine(
         return lines
     }
 
-    /** [line] cut to about [keep] characters at a word boundary, ending in an ellipsis; blank if too short to keep. */
-    private fun shortenLine(line: String, keep: Int): String {
-        if (keep >= line.length) return line
-        if (keep < 12) return ""
-        val head = line.take(keep)
-        val cut = if (line.getOrNull(keep)?.isLetterOrDigit() == true) head.substringBeforeLast(' ', "") else head
-        if (cut.isBlank()) return ""
-        return cut.trimEnd().trimEnd(',', ';', '-', ' ') + "…"
-    }
-
     /**
      * The two labelled lists under NEVER: the words to cut out of a reply, and the things it never does
      * (guidance only). Each value carries its own leading newlines (the prompt puts the two placeholders
@@ -1335,4 +1325,14 @@ class CompanionEngine(
             "close" to "You're very close: comfortable with silence, you use shorthand and pet names if that suits you, you can be blunt with them, and you don't need to fill every gap.",
         )
     }
+}
+
+/** [line] cut to about [keep] characters at a word boundary, ending in an ellipsis; blank if too short to keep. */
+internal fun shortenLine(line: String, keep: Int): String {
+    if (keep >= line.length) return line
+    if (keep < 12) return ""
+    val head = line.take(keep)
+    val cut = if (line.getOrNull(keep)?.isLetterOrDigit() == true) head.substringBeforeLast(' ', "") else head
+    if (cut.isBlank()) return ""
+    return cut.trimEnd().trimEnd(',', ';', '-', ' ') + "…"
 }

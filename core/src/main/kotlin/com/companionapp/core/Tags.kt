@@ -206,8 +206,8 @@ class TagVocab(private val cfg: () -> TagsConfig) {
 
 /** Suggests personality tags for a card with the model, mapped back onto the vocabulary where it can. */
 class TagAssist(private val engine: CompanionEngine) {
-    suspend fun suggest(query: String, picked: List<String>): List<String> {
-        val card = engine.character()
+    /** [card] is the card as the screen has it, saved or not; the saved card is never read. */
+    suspend fun suggest(card: CharacterCard, query: String, picked: List<String>): List<String> {
         val system = fill(engine.behaviour().prompt("tag_suggest_system"),
             mapOf("name" to engine.name(card), "user" to engine.userName(card)))
         val pickedText = picked.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ").ifBlank { "(none)" }
@@ -215,7 +215,7 @@ class TagAssist(private val engine: CompanionEngine) {
                   else "SUGGEST TAGS FOR: ${query.trim()}"
         val user = buildString {
             appendLine("THE CARD")
-            appendLine(engine.cardTextFor(card))
+            appendLine(engine.suggestContext(card))
             appendLine()
             appendLine("TAGS PICKED: $pickedText")
             appendLine()

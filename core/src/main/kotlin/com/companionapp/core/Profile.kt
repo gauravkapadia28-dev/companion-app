@@ -34,10 +34,7 @@ class ProfileDraft(private val engine: CompanionEngine) {
     }
 
     /** The card part of the profile prompt: what the draft reads, and what [sourceOf] hashes. */
-    private fun cardBody(card: CharacterCard): String {
-        val tags = engine.tagVocab.format(engine.tagVocab.parse(card.tags)).ifBlank { "(none)" }
-        return "THE CARD\n" + engine.cardTextFor(card.copy(profileText = "")) + "\n\nTAGS: $tags"
-    }
+    private fun cardBody(card: CharacterCard): String = "THE CARD\n" + engine.suggestContext(card)
 
     /** Every field the profile prompt reads (the card text, the tags and the two names) as one string. */
     fun sourceOf(card: CharacterCard): String =
