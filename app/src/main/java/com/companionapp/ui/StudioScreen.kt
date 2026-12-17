@@ -135,7 +135,7 @@ fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = 
             FieldHistory(history["work"].orEmpty()) { c = c.copy(work = it) }
             Field("Personality", c.personality, { c = c.copy(personality = it) }, minLines = 3)
             FieldHistory(history["personality"].orEmpty()) { c = c.copy(personality = it) }
-            PersonalityTags(app, c.tags) { update -> c = c.copy(tags = update(c.tags)) }
+            PersonalityTags(app, c) { update -> c = c.copy(tags = update(c.tags)) }
             Field("Values", c.values, { c = c.copy(values = it) }, minLines = 2)
             FieldHistory(history["values"].orEmpty()) { c = c.copy(values = it) }
             Field("Interests", c.interests, { c = c.copy(interests = it) }, minLines = 2)
@@ -635,8 +635,9 @@ private fun CompanionImagesSection(app: CompanionApp, c: CharacterCard, onChange
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PersonalityTags(app: CompanionApp, tags: String, onTagsChange: ((String) -> String) -> Unit) {
+private fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChange: ((String) -> String) -> Unit) {
     val vocab = app.engine.tagVocab
+    val tags = card.tags
     val picked = vocab.parse(tags)
     var query by remember { mutableStateOf("") }
     var showAll by remember { mutableStateOf(false) }
@@ -665,7 +666,7 @@ private fun PersonalityTags(app: CompanionApp, tags: String, onTagsChange: ((Str
         suggested = emptyList()
         app.scope.launch(Dispatchers.Main) {
             try {
-                suggested = app.engine.tagAssist.suggest(ask, picked)
+                suggested = app.engine.tagAssist.suggest(card, ask, picked)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
