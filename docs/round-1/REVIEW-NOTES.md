@@ -210,6 +210,6 @@ Open questions:
 
 Tests: `:core:test` — 454 tests, 450 passed, 1 skipped, 3 failed. The 3 failures are the Windows-only `UpdateServerTest` (needs `bash` and `openssl`), the same as at the base commit. New tests all pass: `ChatEngineTest` +2 (one per step), `ChatTextTest` 1, `TheirPageTest` +1. `:app:assembleDebug` compiles after every step.
 
-CI: the result for these steps is added after the push.
+CI: run 136, commit 7586ed3 (steps 26 and 27 and these notes), `result: success`.
 
 ## Review 3 (after step 27)
