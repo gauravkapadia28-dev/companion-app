@@ -138,10 +138,9 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             Section("Reply model")
             Note("Try both for a while, then keep the voice you like. Every call asks for zero-retention providers only. " +
                 "A new reply model only takes over after it passes the test conversations under Testing.")
-            Row {
+            ChipGroup {
                 trial.forEach { m ->
-                    FilterChip(selected = replyModel == m, onClick = { replyModel = m }, label = { Text(m.substringAfter('/')) },
-                        modifier = Modifier.padding(end = 8.dp))
+                    FilterChip(selected = replyModel == m, onClick = { replyModel = m }, label = { Text(m.substringAfter('/')) })
                 }
             }
             Field("Reply model (OpenRouter id)", replyModel, { replyModel = it })

@@ -32,22 +32,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,15 +112,29 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     var draft by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var photoError by remember { mutableStateOf<String?>(null) }
+    var pendingPhoto by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    // "More than a screen from the bottom" with the list laid out newest-first (reverseLayout).
+    val far by remember { derivedStateOf { listState.firstVisibleItemIndex > listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1) } }
+    var unseen by remember { mutableIntStateOf(0) }
+    var lastNewest by remember { mutableStateOf<Long?>(null) }
+    val newestId = visible.lastOrNull()?.id
+    LaunchedEffect(newestId, typing) {
+        if (newestId == null) return@LaunchedEffect
+        val prev = lastNewest
+        if (newestId != prev) {
+            val added = if (prev == null) 0 else visible.count { it.id > prev }
+            lastNewest = newestId
+            if (far) unseen += added else unseen = 0
+        }
+        if (!far) listState.animateScrollToItem(0)
+    }
+    // Once the person is back within a screen of the bottom, there is nothing new to announce.
+    LaunchedEffect(far) { if (!far) unseen = 0 }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             runCatching { Images.save(app, uri) }
-                .onSuccess { path ->
-                    val due = app.engine.receiveUserImage(path, draft)
-                    draft = ""
-                    app.scheduler.schedule(due)
-                    photoError = null
-                }
+                .onSuccess { path -> pendingPhoto = path; photoError = null }
                 .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
         }
     }
@@ -161,25 +180,72 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             }
             HorizontalDivider()
         }
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp),
-            reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (typing) item(key = "typing") { TypingBubble() }
-            items(visible.reversed(), key = { it.id }) { m ->
-                Column {
-                    Bubble(app, m, now = now, quoteOf = quoteOf, onLongPress = { acting = m },
-                        onShowOriginal = { showingOriginal = m })
-                    if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
-                        Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = TextAlign.End)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (typing) item(key = "typing") { TypingBubble() }
+                items(visible.reversed(), key = { it.id }) { m ->
+                    Column {
+                        Bubble(app, m, now = now, quoteOf = quoteOf, onLongPress = { acting = m },
+                            onShowOriginal = { showingOriginal = m })
+                        if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
+                            Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = TextAlign.End)
+                        }
                     }
+                }
+            }
+            val due = app.engine.dueAt()
+            if (due != null && due > now && !typing) {
+                AssistChip(
+                    onClick = { app.engine.replyNow()?.let { app.scheduler.schedule(it) } },
+                    label = { Text(if (state.availability == Availability.ASLEEP) "Wake them" else "Get reply now") },
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                )
+            }
+            if (far || unseen > 0) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .clickable {
+                            scope.launch {
+                                val target = if (unseen > 1) unseen - 1 else 0
+                                listState.animateScrollToItem(target.coerceIn(0, visible.size.coerceAtLeast(0)))
+                                unseen = 0
+                            }
+                        },
+                ) {
+                    Text(
+                        when {
+                            unseen > 1 -> "$unseen new messages ↓"
+                            unseen == 1 -> "New message ↓"
+                            else -> "↓"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
         photoError?.let { Note(it) }
+        pendingPhoto?.let { path ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = Images.local(path, 240, app) }
+                bmp?.let {
+                    Image(it.asImageBitmap(), contentDescription = "Photo to send", contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)))
+                }
+                Text("Photo ready to send", style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp))
+                TextButton(onClick = { pendingPhoto = null; Images.delete(app, path) }) { Text("✕") }
+            }
+        }
         replyingTo?.let { r ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Replying to: " + r.text.take(60), style = MaterialTheme.typography.bodySmall,
@@ -196,17 +262,17 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 placeholder = { Text("Message") },
                 modifier = Modifier.weight(1f), maxLines = 5,
             )
-            val due = app.engine.dueAt()
-            if (due != null && due > now && !typing) {
-                TextButton(onClick = { app.engine.replyNow()?.let { app.scheduler.schedule(it) } }) {
-                    Text(if (state.availability == Availability.ASLEEP) "Wake them" else "Get reply")
-                }
-            }
             Button(
-                enabled = draft.isNotBlank(),
+                enabled = draft.isNotBlank() || pendingPhoto != null,
                 onClick = {
-                    val due = app.engine.receiveUserMessage(draft, replyingTo?.id)
+                    val photo = pendingPhoto
+                    val due = if (photo != null) {
+                        app.engine.receiveUserImage(photo, draft)
+                    } else {
+                        app.engine.receiveUserMessage(draft, replyingTo?.id)
+                    }
                     draft = ""
+                    pendingPhoto = null
                     replyingTo = null
                     app.scheduler.schedule(due)
                 },

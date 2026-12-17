@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -264,13 +263,12 @@ fun SummaryRow(title: String, summary: String, onClick: () -> Unit, enabled: Boo
 /** Chips always wrap onto more lines; nothing in a group squeezes or scrolls sideways. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChipGroup(content: @Composable FlowRowScope.() -> Unit) {
+fun ChipGroup(content: @Composable () -> Unit) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
-        content = content,
-    )
+    ) { content() }
 }
 
 /** Saves half a second after [key] stops changing, for sliders and other quick drags. */
