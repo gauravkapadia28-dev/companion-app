@@ -74,11 +74,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
+import com.companionapp.ExchangeScheduler
 import com.companionapp.Notifier
 import com.companionapp.core.Availability
 import com.companionapp.core.Message
+import com.companionapp.core.NoticeKind
+import com.companionapp.core.Notices
 import com.companionapp.core.Role
+import com.companionapp.core.canTryAgain
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,7 +93,7 @@ private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
 fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit, onLife: () -> Unit,
-               onPhone: () -> Unit, onWhy: (Long) -> Unit) {
+               onPhone: () -> Unit, onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -155,6 +161,20 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     var retrying by remember { mutableStateOf<Message?>(null) }
     var showingOriginal by remember { mutableStateOf<Message?>(null) }
     var flashId by remember { mutableStateOf<Long?>(null) }
+    // The failed-reply notice whose Try again is running, so it can't be tapped twice.
+    var tryingNotice by remember { mutableStateOf<Long?>(null) }
+    fun tryAgain(m: Message) {
+        if (tryingNotice != null) return
+        tryingNotice = m.id
+        scope.launch {
+            try {
+                // The same exchange runs again; the engine keeps its retry marker, so nothing double-counts.
+                withContext(Dispatchers.Default) { ExchangeScheduler.runAgain(app) }
+            } finally {
+                tryingNotice = null
+            }
+        }
+    }
     // While the Retry sheet is open, the bubbles it will remove are outlined behind it.
     val retryOutline = remember(retrying?.id, version) {
         retrying?.let { target -> app.engine.retryPlan(target.id)?.map { it.id }?.toSet() }.orEmpty()
@@ -225,7 +245,8 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                         Bubble(app, m, now = now, version = version, quoteOf = quoteOf, flashed = flashId == m.id,
                             outlined = m.id in retryOutline,
                             onLongPress = { acting = m }, onShowOriginal = { showingOriginal = m },
-                            onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m })
+                            onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m },
+                            tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
                         if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                             Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -391,9 +412,10 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
 @Composable
 private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quoteOf: (Long) -> String?, flashed: Boolean,
                    outlined: Boolean, onLongPress: () -> Unit, onShowOriginal: () -> Unit, onQuoteTap: (Long) -> Unit,
-                   onReply: () -> Unit) {
+                   onReply: () -> Unit, tryingNotice: Boolean = false, onTryAgain: () -> Unit = {}, onChangeCap: () -> Unit = {}) {
     if (m.role == Role.SYSTEM) {
-        Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+        if (m.kind == Message.KIND_NOTICE) NoticeLine(app, m, version, tryingNotice, onTryAgain, onChangeCap)
+        else Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp))
         return
@@ -501,6 +523,38 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quot
                         .background(colors.surfaceVariant, RoundedCornerShape(10.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp))
             }
+        }
+    }
+}
+
+/**
+ * A small grey notice line (flow F9). A failed reply reads "Couldn't get a reply." with Try again, and
+ * today's cap reads in plain words with Change cap; the technical reason only shows when the line is tapped.
+ */
+@Composable
+private fun NoticeLine(app: CompanionApp, m: Message, version: Long, trying: Boolean, onTryAgain: () -> Unit, onChangeCap: () -> Unit) {
+    val kind = Notices.kind(m)
+    val detail = Notices.detail(m)
+    var open by remember(m.id) { mutableStateOf(false) }
+    val canTry = remember(m.id, version) { kind == NoticeKind.FAILED_REPLY && app.engine.canTryAgain(m) }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            Notices.title(m), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            modifier = Modifier.clickable(enabled = detail.isNotBlank()) { open = !open },
+        )
+        if (open && detail.isNotBlank()) {
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
+        }
+        when {
+            canTry -> TextButton(enabled = !trying, onClick = onTryAgain) {
+                Text(if (trying) "Trying…" else Notices.TRY_AGAIN)
+            }
+            kind == NoticeKind.CAP_REACHED -> TextButton(onClick = onChangeCap) { Text(Notices.CHANGE_CAP) }
         }
     }
 }

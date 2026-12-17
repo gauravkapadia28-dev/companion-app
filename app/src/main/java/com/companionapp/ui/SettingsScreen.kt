@@ -1,11 +1,14 @@
 package com.companionapp.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -13,8 +16,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,12 +27,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.EditStyle
 import com.companionapp.core.ShareContract
+import com.companionapp.core.wakeAfterCapRaise
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -35,11 +44,24 @@ import java.util.Locale
 
 private val stamp = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, onData: () -> Unit = {}, onTesting: () -> Unit = {}, onShare: () -> Unit = {}) {
+fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, onData: () -> Unit = {}, onTesting: () -> Unit = {}, onShare: () -> Unit = {},
+                   focus: String? = null) {
     val version by app.store.changes.collectAsState()
     val scope = rememberCoroutineScope()
     val messages = LocalBottomMessages.current
+    val scroll = rememberScrollState()
+    val capFocus = remember { FocusRequester() }
+    val capView = remember { BringIntoViewRequester() }
+    // Opened from the cap notice (F9): the daily cap field is brought into view and focused.
+    LaunchedEffect(focus) {
+        if (focus == "cap") {
+            delay(250)
+            runCatching { capView.bringIntoView() }
+            runCatching { capFocus.requestFocus() }
+        }
+    }
     var s by remember { mutableStateOf(app.settings()) }
     val defaults = app.behaviour.models
     val trial = defaults.replyTrialModels
@@ -105,6 +127,8 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
                     frictionAfterglowHours = afterglowHours.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.0, 12.0),
                 )
                 app.saveSettings(s)
+                // Raising the cap lets a reply the cap held back go out now, without waiting for midnight.
+                app.engine.wakeAfterCapRaise(s.dailyCapUsd ?: defaults.dailyCapUsd)?.let { app.scheduler.schedule(it) }
                 com.companionapp.OutreachAlarm.schedule(app)
                 if (newKey.length > 10) { app.vault.set(newKey); newKey = "" }
                 if (newWebKey.length > 10) { app.webVault.set(newWebKey); newWebKey = "" }
@@ -112,7 +136,7 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
                 saved = if (tested) "Saved" else "Saved, but the reply model stays $pinnedReply until $wanted passes the test conversations (Testing)."
             }) { Text("Save") }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+        Column(Modifier.verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             saved?.let { Note(it) }
             Row {
                 OutlinedButton(onClick = onData, modifier = Modifier.padding(end = 8.dp)) { Text("You and your data") }
@@ -333,7 +357,14 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             Section("Spending")
             val spent = remember(version) { app.router.spentToday() }
             Note("Today: $" + "%.4f".format(spent) + " of a $" + cap + " cap. When it reaches the cap, it stops calling models until midnight.")
-            Field("Daily cap in dollars", cap, { cap = it })
+            Column(Modifier.bringIntoViewRequester(capView)) {
+                OutlinedTextField(
+                    value = cap, onValueChange = { cap = it },
+                    label = { Text("Daily cap in dollars") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).focusRequester(capFocus),
+                )
+            }
             val costs = remember(version) { app.store.recentCosts(40) }
             costs.forEach { c ->
                 Note("${stamp.format(Date(c.at))}  ${c.job}  ${c.model.substringAfter('/')}  ${c.provider ?: ""}  " +

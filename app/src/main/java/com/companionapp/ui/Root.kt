@@ -84,7 +84,7 @@ fun Root(app: CompanionApp) {
                     Screens.GROWING -> GrowingScreen(app, onBack = { pop() })
                     Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() }, onPhone = { push(Route(Screens.PHONE)) },
                         onData = { push(Route(Screens.DATA)) }, onTesting = { push(Route(Screens.TESTING)) },
-                        onShare = { push(Route(Screens.SHARE)) })
+                        onShare = { push(Route(Screens.SHARE)) }, focus = current.text)
                     Screens.SHARE -> ShareScreen(app, onBack = { pop() })
                     Screens.DATA -> DataScreen(app, onBack = { pop() })
                     Screens.TESTING -> TestingScreen(app, onBack = { pop() })
@@ -97,7 +97,8 @@ fun Root(app: CompanionApp) {
                     }
                     else -> ChatScreen(app, onStudio = { push(Route(Screens.STUDIO)) }, onSettings = { push(Route(Screens.SETTINGS)) },
                         onMemory = { push(Route(Screens.MEMORY)) }, onLife = { push(Route(Screens.LIFE)) },
-                        onPhone = { push(Route(Screens.PHONE)) }, onWhy = { id -> push(Route(Screens.WHY, arg = id)) })
+                        onPhone = { push(Route(Screens.PHONE)) }, onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
+                        onCap = { push(Route(Screens.SETTINGS, text = "cap")) })
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }
