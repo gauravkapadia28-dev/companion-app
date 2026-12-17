@@ -1,0 +1,63 @@
+package com.companionapp.core
+
+/**
+ * Plain words for History and for the message after an Undo: field names as the screens call them (old
+ * entries that name the former never list show under Things they don't do), where a change came from, and
+ * what Undo left alone.
+ */
+object HistoryText {
+    private val labels = mapOf(
+        "name" to "Name", "age" to "Age", "pronouns" to "Pronouns", "relationship" to "In your own words",
+        "relationshipKind" to "Talks like", "userName" to "What they call you", "city" to "City", "work" to "Work",
+        "home" to "Home", "family" to "Family", "friends" to "Friends", "personality" to "Personality",
+        "values" to "Values", "interests" to "Interests", "biography" to "Life so far", "samples" to "Sample messages",
+        "neverWords" to "Words they never use", "neverDo" to "Things they don't do", "neverList" to "Things they don't do",
+        "profileInReplies" to "Use in replies", "profileText" to "Profile", "profileSource" to "Profile",
+        "tags" to "Personality tags", "stage" to "Stage", "schedule" to "Usual hours",
+    )
+
+    /** The screen name of a card field; an unknown key comes back as it is. */
+    fun fieldLabel(key: String): String = labels[key] ?: key
+
+    /** A History line with its field name in plain words and any line breaks flattened. */
+    fun line(text: String): String {
+        val studio = text.removeSuffix(" changed")
+        if (studio != text && studio in labels) return fieldLabel(studio) + " changed"
+        val separator = text.indexOf(": ")
+        if (separator > 0) {
+            val key = text.substring(0, separator)
+            if (key in labels) return fieldLabel(key) + ": " + text.substring(separator + 2).replace('\n', ' ').replace("  ", " ")
+        }
+        return text
+    }
+
+    /** What kind of thing a knock-on effect touches. */
+    fun effectTarget(target: String): String = when (target) {
+        "memory" -> "Something they remember"
+        "diary" -> "Their diary"
+        "story" -> "A storyline"
+        "cast" -> "Someone in their life"
+        "place" -> "A trip or stay"
+        "message" -> "A message they already sent you"
+        "routine" -> "Their routine"
+        "shaping" -> "Something in their past"
+        "sample" -> "A sample message"
+        "loop" -> "Something to follow up"
+        "profile" -> "Their profile"
+        else -> target
+    }
+
+    /** Where a change came from: you, Describe a change, or the weekly review. */
+    fun sourceLabel(source: String): String = when (source) {
+        "shaping" -> "Describe a change"
+        "evolution" -> "the weekly review"
+        else -> "you"
+    }
+
+    /** What Undo left alone because a later change set that field again. */
+    fun skippedNote(fields: Set<String>): String? {
+        if (fields.isEmpty()) return null
+        val names = fields.sorted().joinToString(", ") { fieldLabel(it) }
+        return "Kept $names, because " + (if (fields.size == 1) "this field has" else "these fields have") + " changed shape."
+    }
+}

@@ -152,6 +152,48 @@ class EvolutionTest {
         assertEquals("undone", ev.proposals().first { it.id == big.single().id }.status)
     }
 
+    @Test fun aYesOrNoCanBeTakenBackWhileItsMessageIsUp() = runTest {
+        val (e, clock) = engine(FakeClient(replies()), UserSettings(slipOneIn = 0.0, pacing = false, outreach = false, web = false, bigChangesPerYear = 365.0))
+        val ev = e.evolution
+        ev.review()
+        val big = ev.pendingBig().single()
+        ev.decline(big.id)
+        assertEquals("declined", ev.proposals().first { it.id == big.id }.status)
+        assertTrue(ev.undoDecision(big.id))
+        assertEquals("pending", ev.proposals().first { it.id == big.id }.status)
+        assertNull(ev.proposals().first { it.id == big.id }.decidedAt)
+
+        ev.approve(big.id)
+        assertTrue(e.life.records.storylines().any { it.title == big.story }, "the lead-up starts on Yes")
+        assertTrue(ev.undoDecision(big.id))
+        assertEquals("pending", ev.proposals().first { it.id == big.id }.status)
+        assertFalse(e.life.records.storylines().any { it.title == big.story }, "the lead-up story goes with the Yes")
+
+        // Once the day comes and it applies, taking back the Yes undoes the applied change too.
+        ev.approve(big.id)
+        clock.time = at(day.plusDays(21), 9)
+        assertEquals(1, ev.applyDue())
+        assertTrue(ev.undoDecision(big.id))
+        assertEquals("designer at Studio Kiln", e.character().work)
+        assertFalse(ev.undoDecision(big.id), "a decision is taken back once")
+        assertFalse(ev.undoDecision("nothing here"))
+    }
+
+    @Test fun undoKnowsWhichLaterChangesItWouldRollBackToo() {
+        val (e, clock) = engine(FakeClient(replies()))
+        val ev = e.evolution
+        ev.writeUsualHours(Routine(), SimpleSchedule(wake = "07:00"), "wakes 07:00")
+        clock.time += 1000
+        ev.writeUsualHours(Routine(), SimpleSchedule(wake = "08:00"), "wakes 08:00")
+        val changes = ev.history().filter { it.title == "Usual hours" }.sortedBy { it.at }
+        assertEquals(2, changes.size)
+        val (first, second) = changes
+        assertEquals(listOf(second.id), ev.undoAlsoUndoes(first.id).map { it.id }, "both wrote the routine record, so undoing the first rolls the second back too")
+        assertTrue(ev.undoAlsoUndoes(second.id).isEmpty())
+        val studioId = assertNotNull(ev.saveStudioEdit(e.character().copy(interests = "pottery")))
+        assertTrue(ev.undoAlsoUndoes(studioId).isEmpty(), "a card-only change rolls back nothing later")
+    }
+
     @Test fun bigChangesFollowABaseRateNotTheModelsAppetite() = runTest {
         // The fake model proposes a big change every single week; over three years only about three get through.
         val (e, clock) = engine(FakeClient(replies()))

@@ -612,6 +612,29 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
+    /**
+     * Takes back a Yes or No while its message is up: the proposal waits for your answer again, the lead-up
+     * story a Yes started goes, and a change it already applied is undone.
+     */
+    fun undoDecision(id: String): Boolean {
+        val p = get(K_PROPOSAL, id, Proposal.serializer()) ?: return false
+        if (p.status != "approved" && p.status != "declined" && p.status != "applied") return false
+        p.changeId?.let { return undoWithResult(it).undone }
+        if (p.status == "applied") return false
+        val done = store.transaction {
+            val cur = get(K_PROPOSAL, id, Proposal.serializer()) ?: return@transaction false
+            if (cur.status != "approved" && cur.status != "declined") return@transaction false
+            saveProposal(cur.copy(status = "pending", decidedAt = null))
+            if (cur.status == "approved" && cur.size == "big" && cur.story != null) {
+                life.records.storylines().filter { it.who == "self" && it.title == cur.story && it.kind == cur.category && it.stage == 0 }
+                    .forEach { life.records.deleteStory(it.id) }
+            }
+            true
+        }
+        if (done) life.replanFrom(today())
+        return done
+    }
+
     /** Applies approved changes whose day has come, counting only committed changes. */
     fun applyDue(): Int {
         val day = today()
@@ -1080,6 +1103,23 @@ class Evolution(private val engine: CompanionEngine) {
         val result = store.transaction { undoInTransaction(changeId) }
         if (result.undone) life.replanFrom(today())
         return result
+    }
+
+    /**
+     * Later changes that undoing [changeId] would roll back too, because they wrote the same record or
+     * memory. Card fields changed again since are left alone by Undo (reported in [UndoResult.skippedFields]).
+     */
+    fun undoAlsoUndoes(changeId: String): List<ChangeSet> {
+        val all = history()
+        val cs = all.firstOrNull { it.id == changeId && !it.undone } ?: return emptyList()
+        val records = cs.records.map { it.kind to it.key }.toSet()
+        val memories = (cs.memoriesBefore.map { it.id } + cs.memoriesAdded).toSet()
+        if (records.isEmpty() && memories.isEmpty()) return emptyList()
+        return all.filter { it.id != cs.id && !it.undone && it.at >= cs.at }
+            .filter { later ->
+                later.records.any { rec -> (rec.kind to rec.key) in records } ||
+                    (later.memoriesBefore.map { it.id } + later.memoriesAdded).any { it in memories }
+            }
     }
 
     private fun legacyCardBefore(cs: ChangeSet): CharacterCard? = cs.cardBefore?.let {
