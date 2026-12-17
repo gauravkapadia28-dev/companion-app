@@ -1,0 +1,70 @@
+package com.companionapp.core
+
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class FirstRunTest {
+    private val clock = FixedClock(0).at(LocalDate.of(2026, 12, 14), LocalTime.of(10, 0))
+
+    private fun engine(store: InMemoryStore): CompanionEngine {
+        val b = repoBehaviour()
+        val router = Router(FakeClient { _, _ -> "" }, store, { b }, { UserSettings() }, FixedClock(clock))
+        return CompanionEngine(store, router, { b }, { UserSettings() }, FixedClock(clock), Random(1))
+    }
+
+    @Test fun stepsGoForwardAndBackAndSkipPhoneSetupWhenTextingFirstIsOff() {
+        assertEquals(1, FirstRun.characterStepNumber(FirstRun.STEP_BASICS))
+        assertEquals(4, FirstRun.characterStepNumber(FirstRun.STEP_HOURS))
+        assertEquals(0, FirstRun.characterStepNumber(FirstRun.STEP_KEY))
+        assertFalse(FirstRun.canGoNext(FirstRun.STEP_BASICS, CharacterCard()))
+        assertTrue(FirstRun.canGoNext(FirstRun.STEP_BASICS, CharacterCard(name = "Asha")))
+        assertTrue(FirstRun.canGoNext(FirstRun.STEP_PERSONALITY, CharacterCard()))
+        assertEquals(FirstRun.STEP_PHONE, FirstRun.next(FirstRun.STEP_HOW_TEXT, outreachOn = true))
+        assertEquals(FirstRun.STEP_HOW_TEXT, FirstRun.next(FirstRun.STEP_HOW_TEXT, outreachOn = false))
+        assertEquals(FirstRun.STEP_HOW_TEXT, FirstRun.back(FirstRun.STEP_PHONE, outreachOn = false))
+        assertEquals(FirstRun.STEP_HOW_TEXT, FirstRun.back(FirstRun.STEP_PHONE, outreachOn = true))
+        assertEquals(FirstRun.STEP_HOURS, FirstRun.back(FirstRun.STEP_HOW_TEXT, outreachOn = true))
+    }
+
+    @Test fun leavingAndComingBackResumesTheSameStepWithWhatWasTyped() {
+        val store = InMemoryStore()
+        FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_STORY, card = FirstRun.State().card.copy(name = "Asha", city = "Pune")))
+        val back = FirstRun.read(store)
+        assertEquals(FirstRun.STEP_STORY, back.step)
+        assertEquals("Asha", back.card.name)
+        assertEquals("Pune", back.card.city)
+        assertEquals("", back.card.relationship, "a fresh card keeps its own words empty")
+        assertEquals("close friend", back.card.relationshipKind)
+    }
+
+    @Test fun aNewCardCarriesTheCurrentDataVersionFromTheStartAndLifeSetupIsNotNeeded() {
+        val store = InMemoryStore()
+        val e = engine(store)
+        val draft = CharacterCard(name = "Asha", city = "Pune", relationship = "", relationshipKind = "partner")
+        FirstRun.finish(store, { e.saveCharacter(it) }, draft)
+        assertEquals(CardMigration.VERSION.toString(), store.get(CardMigration.KEY_DATA_VERSION))
+        assertEquals("Asha", e.character().name)
+        assertEquals("partner", e.character().relationshipKind)
+        assertFalse(e.migrateData(), "the one-time data move never runs on a card made from scratch")
+        assertEquals(CharacterCard(relationship = "", relationshipKind = "close friend"), FirstRun.read(store).card)
+    }
+
+    @Test fun aNightOwlTagShiftsTheSeedHoursInFirstRun() {
+        val store = InMemoryStore()
+        val e = engine(store)
+        val before = CharacterCard(relationship = "", relationshipKind = "close friend")
+        val after = before.copy(tags = "night owl")
+        val picked = FirstRun.pickTags(e, before, after, added = listOf("night owl"), removed = emptyList())
+        assertNotNull(picked)
+        fun minutes(t: String) = t.split(":").let { it[0].toInt() * 60 + it[1].toInt() }
+        val shift = (minutes(picked.schedule.sleep) - minutes(before.schedule.sleep) + 1440) % 1440
+        assertTrue(shift in 1..300, "night owl moves the usual hours later by $shift minutes")
+        assertEquals("night owl", picked.tags)
+    }
+}
