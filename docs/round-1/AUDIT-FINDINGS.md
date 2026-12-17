@@ -6,7 +6,7 @@ Test summary (`.\gradlew.bat :core:test --max-workers=1` on this commit): 457 te
 Failed (the three known Windows-only `UpdateServerTest` cases, which need `bash` and `openssl`): `UpdateServerTest.takesASignedReleaseAndRefusesTampering`, `UpdateServerTest.refusesOddBundlesAndPlainHttp`, `UpdateServerTest.waitsForANewerAppAndFollowsWithdrawals`. No other test failed.
 Skipped: `LiveProbeTest.probes` (needs a real API key; its guard skips it and no test called the network).
 Online build for the audited commit: run 144, `result: success` (from `git fetch origin ci-logs`, `build-summary.txt`: `commit: 54701d4f89b1…`, `run: 144`, `result: success`).
-Online build for this findings commit: run @RUN2@, `result: @RESULT2@`.
+Online build for the findings commit `209d08d4b7d4eccd386e1ce7f47add53d9585bfeeda9cac23af214a220a6d9a4` ("Round 1 audit: findings"): run 145, `result: success`.
 App compile (L-2): `.\gradlew.bat -PwithApp=true :app:assembleDebug` — BUILD SUCCESSFUL in 1m 23s (`:app:compileDebugKotlin` ran).
 Findings by severity: **Critical 2, High 0, Medium 1, Low 1, Question 1** (5 entries).
 
