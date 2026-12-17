@@ -122,7 +122,7 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
             Note("Minutes count back-and-forth with gaps under ten minutes. This stays on the phone and nothing about it is sent anywhere.")
 
             Section("Backup and restore")
-            Note("One file with the chat, memory, its life, the character, settings and the photos you sent. Keys aren't in it: " +
+            Note("One file with the chat, memory, their life, the character, settings and the photos you sent. Keys aren't in it: " +
                 "Android keeps them locked to this phone, so add them again after restoring somewhere else.")
             OutlinedButton(onClick = { backup.launch("companion-backup-$today.zip") }) { Text("Back up now") }
             Note(SettingsText.yourData(lastBackup))

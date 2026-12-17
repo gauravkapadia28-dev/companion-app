@@ -165,7 +165,7 @@ fun LookingThingsUpScreen(app: CompanionApp, onBack: () -> Unit) {
             }
 
             Section("DeepSeek key")
-            Note("For Looking things up only: it finds pages about their own interests and checks one per search.")
+            Note("For Looking things up only: the key finds pages about their own interests and checks one per search.")
             if (hasKey && !replacing) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Saved, ends in \u2026" + (app.webVault.get()?.takeLast(4) ?: ""), modifier = Modifier.weight(1f))

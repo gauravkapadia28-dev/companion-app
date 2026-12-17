@@ -106,7 +106,7 @@ fun ShareScreen(app: CompanionApp, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Share with ${ShareContract.APP_NAME}", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Note("Hands ${ShareContract.APP_NAME} your companion's persona, the relationship, its 40 most important memories " +
+            Note("Hands ${ShareContract.APP_NAME} your companion's persona, the relationship, their 40 most important memories " +
                 "and your last 20 messages. Nothing comes back, and nothing is sent unless you tap.")
             SwitchRow("Share my companion with ${ShareContract.APP_NAME}", on) { v ->
                 val before = app.settings()

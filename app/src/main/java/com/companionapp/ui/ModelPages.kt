@@ -293,7 +293,7 @@ fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
         TopBar("Keys", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Section("OpenRouter key")
-            Note("Used for every call: replies, memory, its life and pictures. It stays on this phone, locked by Android.")
+            Note("Used for every call: replies, memory, their life and pictures. It stays on this phone, locked by Android.")
             if (hasOr && !orReplacing) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Saved, ends in \u2026" + (app.vault.get()?.takeLast(4) ?: ""), modifier = Modifier.weight(1f))

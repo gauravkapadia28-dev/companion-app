@@ -56,7 +56,7 @@ fun ClosenessScreen(app: CompanionApp, onBack: () -> Unit) {
             }
 
             Section("Start over from a stage")
-            Note("Closeness restarts from the stage you pick, and it asks first. The studio's stage is where they started from.")
+            Note("Closeness restarts from the stage you pick, and it asks first.")
             ChipGroup {
                 listOf("early", "middle", "close").forEach { st ->
                     FilterChip(selected = card.stage.ifBlank { "middle" } == st, onClick = { asking = st }, label = { Text(st) })

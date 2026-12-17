@@ -62,8 +62,6 @@ fun DeveloperScreen(app: CompanionApp, onBack: () -> Unit) {
             PeekGroup(app, version)
             ModelsGroup(app, version, choices, s)
             BehaviourGroup(app, version, choices, s)
-            Section("About")
-            Note("Behaviour version ${app.behaviour.version}. App build ${com.companionapp.BuildConfig.VERSION_NAME}.")
         }
     }
 }
@@ -124,7 +122,7 @@ private fun TestingGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy
 
     Note("A simulated week: a copy of them lives a week in a few minutes on ${ModelNames.friendly(cfg.simModel)}, with a stand-in " +
         "texting ${cfg.simSessions.size} times a day, then a reviewer reads the week. Your chat, memory and life are not touched. " +
-        "It spends at most $" + "%.2f".format(cfg.simBudgetUsd) + ", which counts against today's cap.")
+        "The run spends at most $" + "%.2f".format(cfg.simBudgetUsd) + ", which counts against today's cap.")
     OutlinedButton(enabled = !busy, onClick = {
         onBusy(true)
         status = "Starting\u2026"

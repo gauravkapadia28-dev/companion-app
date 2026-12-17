@@ -92,7 +92,7 @@ fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
         app.scope.launch {
             val draft = runCatching {
                 app.engine.evolution.shape("Their profile now says: " + newText +
-                    ". Update whatever in the character no longer fits it.")
+                    ". Update whatever in Who they are no longer fits it.")
             }.getOrNull()
             working = null
             if (draft == null) messages.show("Couldn't work that out. The profile was saved; try Describe a change instead.")
@@ -139,7 +139,7 @@ fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
             if (outOfDate) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Out of date: a field it was drafted from changed", style = MaterialTheme.typography.labelLarge)
+                        Text("Out of date: a field in Who they are changed", style = MaterialTheme.typography.labelLarge)
                         TextButton(onClick = { redraftOpen = true }) { Text("Redraft") }
                     }
                 }

@@ -136,11 +136,11 @@ fun TodayScreen(app: CompanionApp, onBack: () -> Unit) {
                 w?.let { "${it.conditions}, ${it.lowC.toInt()} to ${it.highC.toInt()}°C" + if (it.rain) ", rain" else "" },
                 life.illnessOn(day)?.let { "under the weather: ${it.what}" },
                 life.festivalsNear(day).filter { it.second == 0L }.joinToString { it.first.name }.ifBlank { null },
-            ).joinToString(" · ").ifBlank { "No weather yet; it's guessed once the climate for its city is written." })
+            ).joinToString(" · ").ifBlank { "No weather yet; it's guessed once the climate for their city is written." })
             Note(when (plan.source) {
-                "nightly" -> "Planned by its overnight update."
+                "nightly" -> "Planned by their overnight update."
                 "you" -> "Edited by you."
-                else -> "Worked out from its routine."
+                else -> "Worked out from their routine."
             })
             plan.blocks.forEachIndexed { i, b ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = i }) {
@@ -240,8 +240,8 @@ fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit) {
                 }
             }
             Section("Weekly routine")
-            Note(if (own) "Its own weekly routine. Each night its day is worked out from this, with small variations and whatever comes up."
-                 else "For now its days come from the usual hours above. Draft a fuller routine, or add blocks yourself.")
+            Note(if (own) "Their own weekly routine. Each night their day is worked out from this, with small variations and whatever comes up."
+                 else "For now their days come from the usual hours above. Draft a fuller routine, or add blocks yourself.")
             OutlinedButton(onClick = { editing = -1 }) { Text("Add a block") }
             DayOfWeek.values().forEach { dow ->
                 val name = dow.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
@@ -249,7 +249,7 @@ fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit) {
                     .sortedBy { normTime(it.value.start) }
                 Text(dow.getDisplayName(TextStyle.FULL, Locale.getDefault()), style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(top = 10.dp))
-                if (blocks.isEmpty()) Note("Nothing set; it's free.")
+                if (blocks.isEmpty()) Note("Nothing set; they're free.")
                 blocks.forEach { (i, b) ->
                     Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = i }) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -364,7 +364,7 @@ private fun BlockSheet(app: CompanionApp, routine: Routine, index: Int, messages
         onSave = {
             when {
                 !okTime(start) || !okTime(end) -> error = "Times need to look like 07:30."
-                what.isBlank() -> error = "Say what it's doing."
+                what.isBlank() -> error = "Say what they're doing."
                 else -> {
                     val nb = RoutineBlock(days = days.ifBlank { b.days }, start = normTime(start), end = normTime(end), what = what.trim(),
                         where = where, with = with, phone = phone.lowercase().takeIf { it in LifeEngine.PHONES } ?: "nearby",
@@ -774,6 +774,7 @@ fun TheirPastScreen(app: CompanionApp, onBack: () -> Unit) {
             }
             Note("Things that happened to them before you met, and how each still shows in the way they act. The 'how it shows now' line is always part of who they are; the full story only comes up when a conversation touches it, and they decide whether to tell it.")
             OutlinedButton(onClick = { editing = ShapingEvent(id = "") }) { Text("Add an event") }
+            if (events.isEmpty() && seedDrafts.isEmpty()) Note("Nothing yet. Add one above, or find events in their story.")
             events.forEach { e ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = e }) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -851,7 +852,7 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
         listOf(ev.title, ev.whenText, ev.whatHappened, ev.people.joinToString(", "), ev.processed, ev.processedNotes,
             ev.effectNow, ev.triggers.joinToString(", "), ev.showsUp)
     EditSheet(
-        title = if (ev.id.isBlank()) "Add an event" else "What shaped them",
+        title = if (ev.id.isBlank()) "Add an event" else "Their past",
         onDismiss = onDismiss, dirty = dirty,
         onDelete = if (ev.id.isNotBlank()) ({
             engine.evolution.deleteShapingEvent(ev.id)
@@ -992,7 +993,7 @@ fun FollowUpsScreen(app: CompanionApp, onBack: () -> Unit) {
         val closed = mine.filter { it.state == "done" || it.state == "cancelled" || it.state == "lapsed" }
             .sortedByDescending { it.closedAt ?: it.updatedAt }
         Section(title)
-        if (active.isEmpty()) Note("Nothing open.")
+        if (active.isEmpty()) Note("Nothing open. Add one, or wait for one to come up in your chats.")
         active.forEach { l ->
             Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = l }) {
                 Column(Modifier.padding(10.dp)) {

@@ -172,7 +172,7 @@ private fun MonthlyCheck(app: CompanionApp, version: Long) {
     var outcome by remember { mutableStateOf<String?>(null) }
     Section("Does it still sound like them?")
     Note("Once a month their recent messages are compared with who they are, to catch them going bland or drifting into agreeing with you. It runs by itself; Check now runs it early.")
-    if (r == null) Note("Not checked yet. It needs a few weeks of chat first.")
+    if (r == null) Note("Not checked yet. This needs a few weeks of chat first.")
     r?.let {
         Text(if (it.worrying(c)) "Worth a look" else "Sounds like them", style = MaterialTheme.typography.titleSmall)
         Note("Checked " + whenText(it.at))
