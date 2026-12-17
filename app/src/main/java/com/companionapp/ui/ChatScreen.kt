@@ -97,7 +97,7 @@ private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
 fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
-               onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings) {
+               onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, focusMessage: Long? = null) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -201,6 +201,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             messages.show(if (app.store.message(id)?.deletedAt != null) "That message was deleted." else "That message isn't here anymore.")
         }
     }
+    // A message opened from elsewhere (a memory's Where it came from): straight to it, flashed like a quote tap.
+    LaunchedEffect(focusMessage) { if (focusMessage != null) jumpToMessage(focusMessage) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

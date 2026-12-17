@@ -146,6 +146,22 @@ fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -> Unit
     }
 }
 
+/** A top-bar overflow: an icon that opens a menu of actions, each a label and what it does. */
+@Composable
+fun OverflowMenu(items: List<Pair<String, () -> Unit>>, enabled: Boolean = true) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, enabled = enabled) {
+            Icon(Icons.Default.MoreVert, contentDescription = "More")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items.forEach { (label, action) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
+            }
+        }
+    }
+}
+
 /** A short message shown at the bottom of the screen, optionally with one action such as Undo. */
 data class BottomMessage(val id: Int, val text: String, val actionLabel: String?, val action: (() -> Unit)?)
 

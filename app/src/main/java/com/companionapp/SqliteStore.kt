@@ -466,6 +466,10 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         writableDatabase.update("memories", m.values(), "id = ?", arrayOf(m.id.toString())); changed()
     }
 
+    override fun restoreMemory(m: Memory) {
+        writableDatabase.insertWithOnConflict("memories", null, m.values().apply { put("id", m.id) }, SQLiteDatabase.CONFLICT_REPLACE); changed()
+    }
+
     override fun memory(id: Long): Memory? =
         readableDatabase.rawQuery("SELECT * FROM memories WHERE id = ? AND $ACTIVE_MEMORY", arrayOf(id.toString()))
             .use { if (it.moveToFirst()) it.toMemory() else null }

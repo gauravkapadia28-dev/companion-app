@@ -29,6 +29,10 @@ object Screens {
     const val STUDIO = "studio"
     const val SETTINGS = "settings"
     const val MEMORY = "memory"
+    const val MEMORY_ITEM = "memory_item"
+    const val MEMORY_SUMMARIES = "memory_summaries"
+    const val MEMORY_FORGOTTEN = "memory_forgotten"
+    const val MEMORY_HOW = "memory_how"
     const val TODAY = "today"
     const val ROUTINE_HOURS = "routine_hours"
     const val PEOPLE = "people"
@@ -142,7 +146,18 @@ fun Root(app: CompanionApp) {
                     Screens.DATA -> DataScreen(app, onBack = { pop() })
                     Screens.TESTING -> TestingScreen(app, onBack = { pop() })
                     Screens.PHONE -> PhoneSetupScreen(app, onBack = { pop() })
-                    Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = current.text)
+                    Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = current.text,
+                        onOpen = { id -> push(Route(Screens.MEMORY_ITEM, arg = id)) },
+                        onSummaries = { push(Route(Screens.MEMORY_SUMMARIES)) },
+                        onForgotten = { push(Route(Screens.MEMORY_FORGOTTEN)) },
+                        onHow = { push(Route(Screens.MEMORY_HOW)) })
+                    Screens.MEMORY_ITEM -> current.arg?.let { id ->
+                        MemoryItemScreen(app, memoryId = id, onBack = { pop() },
+                            onMessage = { msgId -> reset(Route(Screens.CHAT, arg = msgId)) })
+                    }
+                    Screens.MEMORY_SUMMARIES -> MemorySummariesScreen(app, onBack = { pop() })
+                    Screens.MEMORY_FORGOTTEN -> MemoryForgottenScreen(app, onBack = { pop() })
+                    Screens.MEMORY_HOW -> HowTheyRememberScreen(app, onBack = { pop() })
                     Screens.TODAY -> TodayScreen(app, onBack = { pop() })
                     Screens.ROUTINE_HOURS -> RoutineHoursScreen(app, onBack = { pop() })
                     Screens.PEOPLE -> PeopleScreen(app, onBack = { pop() })
@@ -159,7 +174,8 @@ fun Root(app: CompanionApp) {
                     else -> ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
                         onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
                         onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
-                        onCap = { push(Route(Screens.SETTINGS, text = "cap")) })
+                        onCap = { push(Route(Screens.SETTINGS, text = "cap")) },
+                        focusMessage = current.arg)
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }
