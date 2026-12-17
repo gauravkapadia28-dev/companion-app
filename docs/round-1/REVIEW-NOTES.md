@@ -251,3 +251,20 @@ On-device end test (backup first):
 9. Walk Settings top to bottom: every row opens, the reply model chooser shows all models on their own lines, Developer is last.
 10. Let a notification arrive and use Reply and Mark as read.
 If anything is wrong, restore the backup from Your data.
+
+## Audit (after step 27)
+
+Plan: `docs/round-1/audit-plan.md`. Checklist (81 items, expanded by MiMo) and DeepSeek's findings are on `claude/round-1-audit` (`audit-checklist.md`, `AUDIT-FINDINGS.md` at f3b83e0).
+
+### Audit outcome (reviewer)
+
+Each finding was checked against the code before fixing. All fixes are in commit af8e231 on this branch.
+
+- **A-4 (Critical) held up.** Undo of a change that touched the card restored it onto `character()`, which hands out a blank when the stored card can't be read, so undo could write a near-blank card over the real one (the step 1 guard only covered `saveCharacter`). Undo now leaves an unreadable card alone and reports the change's fields as kept. New test `EvolutionUndoTest.undoNeverWritesOverACardThatCantBeRead`; new `Engine.storedCardUnreadable()`.
+- **C-9 (Critical) held up.** After a failed retry, a new message sent before the retry ran made the next exchange treat every message since the retry point as new, so friction, loops, feelings and memory capture counted the earlier messages a second time. The read for side effects now covers only the messages after the retry point, with the earlier ones as context, and a mixed exchange never sends the quiet acknowledgement. This touches the retry lines in `exchange()` that step 2 protects; it was changed at Gaurav's request ("can you fix both?") and `RetryTest` is unchanged and passes. New test `RetryNewMessageTest.aNewMessageAfterAFailedRetryCountsOnlyTheNewMessage`, which fails without the fix.
+- **B-5 (Medium) held up**, from before round 1: the `vision` job had no backup model. It now uses the same fallback as `companion_image_read`. Behaviour files changed, the version stays 22 until step 28.
+- **D-8 (Low) held up:** keycap and text-symbol emoji (1️⃣, ©️, ↔️) were refused as a single emoji. They now count. Asserts added to `ReactionsTest`.
+- **B-7 (Question).** Answer: yes, a release whose prompt asks for a `{{field}}` the installed app doesn't fill would have reached the model with the braces in it, unless that release also set `MIN_APP_BUILD`. `Sync.validate` now refuses such a release (the app keeps its own copy and tries again later), so this no longer depends on remembering `MIN_APP_BUILD`. Step 28 still sets `MIN_APP_BUILD` as planned. New test `ReleasePlaceholderTest`.
+- **Passed items:** read all 76 passed items against the code they cite. Nothing was waved through. Two are known and left as they are (both already noted under Review 3): the notification's Mark as read does nothing after the process restarts (J-4), and `.github/scripts/sign.sh` still holds the old sideload keystore's password (L-7, unchanged here, signing files not touched).
+
+Tests: full `:core:test` passes on Linux, 461 tests (the 3 `UpdateServerTest` failures on Windows are the known Linux-tools ones).
