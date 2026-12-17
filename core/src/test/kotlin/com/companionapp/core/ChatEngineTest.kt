@@ -298,4 +298,39 @@ class ChatEngineTest {
         assertNull(e.pendingDelete())
         assertFalse(e.undoDelete(secret.id), "too late to take it back once the reply has been written")
     }
+
+    @Test fun theFirstOpenAfterTheUpdateCountsOlderMessagesAsRead() = runTest {
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["made it"]}"""
+        }
+        val clock = startClock()
+        val e = engine(client, clock)
+        // Messages from before this version: nothing recorded whether they were read.
+        firstExchange(e, clock)
+        assertNull(e.firstUnreadFromThem(), "the first open after the update starts at the bottom")
+        assertTrue(e.store.recentMessages(10).filter { it.role == Role.COMPANION }.all { it.seenAt != null })
+        // From then on, a new message of theirs is unread until you read it.
+        clock.time = maxOf(clock.time, e.receiveUserMessage("you there?"))
+        val out = e.runDueExchange() as ExchangeOutcome.Replied
+        clock.time = maxOf(clock.time, out.lastDeliverAt)
+        assertEquals(out.messages.first().id, e.firstUnreadFromThem())
+    }
+
+    @Test fun aReactionOnAMessageThatHasGoneSinceIsNotAnswered() = runTest {
+        val prompts = mutableListOf<String>()
+        val client = FakeClient { _, msgs ->
+            prompts += msgs.joinToString("\n") { it.content }
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["aw"]}"""
+        }
+        val clock = startClock()
+        val e = engine(client, clock)
+        val target = firstExchange(e, clock)
+        e.reactAsUser(target.id, "❤")
+        e.deleteMessage(target.id)
+        prompts.clear()
+        assertTrue(e.runDueExchange() is ExchangeOutcome.Nothing, "nothing is left to answer")
+        assertTrue(prompts.none { "reacted" in it })
+    }
 }

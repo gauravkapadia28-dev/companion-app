@@ -67,4 +67,20 @@ class FirstRunTest {
         assertTrue(shift in 1..300, "night owl moves the usual hours later by $shift minutes")
         assertEquals("night owl", picked.tags)
     }
+
+    @Test fun anExistingCompanionIsNeverBuiltAgainInFirstRun() {
+        val fresh = FirstRun.State()
+        val atBasics = FirstRun.State(step = FirstRun.STEP_BASICS)
+        val atPhone = FirstRun.State(step = FirstRun.STEP_PHONE)
+        // A new install: the steps in order, skipping the key once one is saved.
+        assertEquals(FirstRun.STEP_WELCOME, FirstRun.resumeStep(fresh, hasKey = false, hasCharacter = false))
+        assertEquals(FirstRun.STEP_BASICS, FirstRun.resumeStep(fresh, hasKey = true, hasCharacter = false))
+        assertEquals(FirstRun.STEP_BASICS, FirstRun.resumeStep(atBasics, hasKey = true, hasCharacter = false))
+        // A companion exists but the key is missing (restored on a new phone): only the key is asked.
+        assertEquals(FirstRun.STEP_KEY, FirstRun.resumeStep(fresh, hasKey = false, hasCharacter = true))
+        assertEquals(FirstRun.STEP_KEY, FirstRun.resumeStep(atBasics, hasKey = false, hasCharacter = true))
+        // Both there: first run is over, except the phone step after a new companion is saved.
+        assertEquals(null, FirstRun.resumeStep(atBasics, hasKey = true, hasCharacter = true))
+        assertEquals(FirstRun.STEP_PHONE, FirstRun.resumeStep(atPhone, hasKey = true, hasCharacter = true))
+    }
 }

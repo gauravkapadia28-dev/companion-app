@@ -33,6 +33,19 @@ object FirstRun {
 
     fun clear(store: Store) = store.put(KEY, null)
 
+    /**
+     * Where first run picks up, or null when it is over. A companion that already exists is never built
+     * again here: with the key missing (a restore on a new phone, say) only the key step is asked, and once
+     * a key is saved first run ends, so a new card can't overwrite the existing one. The phone step is the
+     * one step that still runs after the companion is saved.
+     */
+    fun resumeStep(saved: State, hasKey: Boolean, hasCharacter: Boolean): Int? = when {
+        hasCharacter && hasKey -> if (saved.step == STEP_PHONE) STEP_PHONE else null
+        hasCharacter -> STEP_KEY
+        hasKey && saved.step <= STEP_KEY -> STEP_BASICS
+        else -> saved.step
+    }
+
     /** Which of the four character steps this screen is, 1 to 4; 0 when it isn't one of them. */
     fun characterStepNumber(step: Int): Int =
         if (step in STEP_BASICS..STEP_HOURS) step - STEP_BASICS + 1 else 0

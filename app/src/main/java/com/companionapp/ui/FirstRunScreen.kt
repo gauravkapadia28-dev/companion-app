@@ -58,11 +58,19 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     val messages = LocalBottomMessages.current
     val scope = rememberCoroutineScope()
     // Where the person was, unless the key is already saved (then the key step is behind them).
-    var state by remember {
-        mutableStateOf(FirstRun.read(app.store).let { st ->
-            if (app.vault.hasKey() && st.step <= FirstRun.STEP_KEY) st.copy(step = FirstRun.STEP_BASICS) else st
-        })
+    // A companion that already exists is never built again here (see FirstRun.resumeStep).
+    val resume = remember {
+        FirstRun.read(app.store).let { st ->
+            FirstRun.resumeStep(st, app.vault.hasKey(), app.engine.hasCharacter())?.let { st.copy(step = it) }
+        }
     }
+    if (resume == null) {
+        LaunchedEffect(Unit) { FirstRun.clear(app.store); onDone() }
+        return
+    }
+    var state by remember { mutableStateOf(resume) }
+    fun leave() { FirstRun.clear(app.store); onDone() }
+
     val outreach = remember(version) { app.settings().outreach }
     fun update(new: FirstRun.State) {
         state = new
@@ -86,7 +94,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     when (state.step) {
         FirstRun.STEP_WELCOME -> WelcomeStep(onStart = { update(state.copy(step = FirstRun.STEP_KEY)) })
         FirstRun.STEP_KEY -> KeyStep(app = app, messages = messages,
-            onDone = { update(state.copy(step = FirstRun.STEP_BASICS)) })
+            onDone = { if (app.engine.hasCharacter()) leave() else update(state.copy(step = FirstRun.STEP_BASICS)) })
         FirstRun.STEP_BASICS -> BasicsStep(app, scope, state.card, outreach, onBack = ::back,
             onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_PERSONALITY)) })
         FirstRun.STEP_PERSONALITY -> PersonalityStep(app, scope, state.card, outreach, onBack = ::back,
@@ -97,7 +105,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_HOW_TEXT)) })
         FirstRun.STEP_HOW_TEXT -> HowTheyTextStep(state.card, outreach, onBack = ::back,
             onCard = ::setCard, onFinish = ::finishCharacter)
-        else -> PhoneFirstRunStep(app = app, onBack = ::back, onDone = onDone)
+        else -> PhoneFirstRunStep(app = app, onBack = ::back, onDone = ::leave)
     }
 }
 

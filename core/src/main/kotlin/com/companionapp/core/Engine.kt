@@ -432,8 +432,17 @@ class CompanionEngine(
      * The oldest delivered message of theirs the person hasn't read yet, if any: the chat opens at it with
      * the Unread messages divider above it.
      */
-    fun firstUnreadFromThem(now: Long = clock.now()): Long? =
-        store.recentMessages(400).firstOrNull { it.role == Role.COMPANION && it.seenAt == null && it.visibleAt(now) }?.id
+    fun firstUnreadFromThem(now: Long = clock.now()): Long? {
+        val delivered = store.recentMessages(400).filter { it.role == Role.COMPANION && it.seenAt == null && it.visibleAt(now) }
+        if (store.get(KEY_READ_TRACKED) == null) {
+            // Before this version nothing recorded what you read, so everything already delivered counts as read:
+            // the first open after the update starts at the bottom, not at the oldest message with an Unread divider.
+            if (delivered.isNotEmpty()) store.markSeen(delivered.map { it.id }, now)
+            store.put(KEY_READ_TRACKED, now.toString())
+            return null
+        }
+        return delivered.firstOrNull()?.id
+    }
 
     /** The reaction waiting to be answered: the message it was on and the emoji. */
     private fun pendingReaction(): Pair<Long, String>? {
@@ -536,8 +545,10 @@ class CompanionEngine(
         val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
         val incoming = store.messagesAfter(lastAnswered).filter { it.role == Role.USER }
         // A reaction alone is something to answer too; it is taken as a one-shot cue, never as a message.
-        val reactionCue = pendingReaction()
-        if (reactionCue != null) store.put(KEY_REACTION_CUE, null)
+        val pendingCue = pendingReaction()
+        if (pendingCue != null) store.put(KEY_REACTION_CUE, null)
+        // A cue on a message that has gone since (deleted, or discarded by a retry) has nothing left to answer.
+        val reactionCue = pendingCue?.takeIf { (id, _) -> store.message(id)?.let { it.deletedAt == null } == true }
         if (incoming.isEmpty() && reactionCue == null) return ExchangeOutcome.Nothing
         store.markSeen(incoming.map { it.id }, noticeAt)
         // After a retry, messages up to here were already read once: their side effects stay counted once.
@@ -1423,6 +1434,8 @@ class CompanionEngine(
         const val KEY_FORCE = "exchange.force"
         /** The reaction waiting to be answered, as "messageId|emoji"; a one-shot cue, never a message. */
         const val KEY_REACTION_CUE = "exchange.reaction_cue"
+        /** When the app started recording which of their messages you have read. */
+        const val KEY_READ_TRACKED = "chat.read_tracked_since"
         /** The message held for deletion, as "messageId|deadline". */
         const val KEY_PENDING_DELETE = "exchange.delete_pending"
         /** How long a delete is held so it can be taken back, in milliseconds. */

@@ -196,7 +196,7 @@ object Backup {
         val before = runCatching { app.engine.character() }.getOrNull()
         app.engine.saveCharacter(card)
         if (before != null) app.engine.evolution.recordStudioEdit(before, card)
-        "Loaded ${card.name} into the studio. The old card can be put back under Shape and grow, Changes."
+        "Loaded ${card.name}. The old card can be put back from History."
     }
 
     suspend fun exportChat(app: CompanionApp, uri: Uri): String = withContext(Dispatchers.IO) {
