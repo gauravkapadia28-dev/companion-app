@@ -158,6 +158,6 @@ Open questions:
 
 Tests: `:core:test` — 450 tests, 446 passed, 1 skipped, 3 failed. The 3 failures are the Windows-only `UpdateServerTest` (needs `bash` and `openssl`), the same as at the base commit. New tests all pass: `MemoryTest` +1, `MemoryTextTest` 1, `EvolutionTest` +2, `HistoryTextTest` 5, `ModelNamesTest` 2, `SettingsTextTest` 2, `FirstRunTest` 4. `:app:assembleDebug` compiles after every step.
 
-CI: run 130, commit a084f75 (step 24), `result: success`. The step 25 push (9768785) and these notes are checked next.
+CI: run 130, commit a084f75 (step 24), `result: success`; run 132, commit 3646a2c (steps 22 to 25 and these notes), `result: success`. Run 131 (for the step 25 push 9768785) was cancelled by the workflow's `cancel-in-progress` when these notes were pushed on top of it, and run 132 built the branch with them.
 
 ## Review 3 (after step 27)
