@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import com.companionapp.Images
 import com.companionapp.core.LinkPreview
 import com.companionapp.core.LinkPreviewer
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -87,7 +88,6 @@ import com.companionapp.core.TheirPage
 import com.companionapp.core.canTryAgain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -219,7 +219,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
         scope.launch {
             try {
                 // The same exchange runs again; the engine keeps its retry marker, so nothing double-counts.
-                withContext(Dispatchers.Default) { ExchangeScheduler.runAgain(app) }
+                app.scope.async(Dispatchers.Default) { ExchangeScheduler.runAgain(app) }.await()
             } finally {
                 tryingNotice = null
             }

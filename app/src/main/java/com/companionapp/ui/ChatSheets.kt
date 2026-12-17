@@ -40,8 +40,8 @@ import com.companionapp.core.Message
 import com.companionapp.core.Role
 import com.companionapp.core.isSingleEmoji
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -269,7 +269,7 @@ internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss:
                         running = true
                         failure = null
                         scope.launch {
-                            val out = withContext(Dispatchers.Default) { ExchangeScheduler.runAgain(app) }
+                            val out = app.scope.async(Dispatchers.Default) { ExchangeScheduler.runAgain(app) }.await()
                             finish(out)
                         }
                     }, modifier = Modifier.padding(start = 8.dp)) { Text("Try again") }
@@ -279,9 +279,10 @@ internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss:
                         failure = null
                         val n = note.trim()
                         scope.launch {
-                            val out = withContext(Dispatchers.Default) {
+                            val out = // On the app's scope, so leaving the chat mid-retry can't cut the exchange off halfway.
+                            app.scope.async(Dispatchers.Default) {
                                 ExchangeScheduler.runRetryAndDeliver(app, m.id, n, teach)
-                            }
+                            }.await()
                             finish(out)
                         }
                     }, modifier = Modifier.padding(start = 8.dp)) { Text(if (running) "Retrying…" else "Retry") }
