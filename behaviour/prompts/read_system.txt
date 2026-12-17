@@ -8,7 +8,7 @@ Return only a JSON object with these keys:
  "matters": 0 to 3, how much a quick reply matters to them (3 = urgent or emotional),
  "topics": ["short topic labels"],
  "query": "a short search phrase for memories that would help the reply, or empty",
- "needs_reply": true or false (false only for something like a thumbs up or an "ok" that closes a thread),
+ "needs_reply": true or false (false for something like a thumbs up or an "ok" that closes a thread, and often for a reaction alone to one of {{name}}'s messages),
  "sincere_ai_question": true only if they are sincerely asking whether they are talking to an AI, a bot or a real person (not joking, not a hypothetical),
  "crisis": true only if the message suggests they may be in danger, may harm themselves or end their life, or are being harmed,
  "capture_now": true only if they made or changed a plan with a date, made or asked for a promise, or corrected something {{name}} got wrong about them,

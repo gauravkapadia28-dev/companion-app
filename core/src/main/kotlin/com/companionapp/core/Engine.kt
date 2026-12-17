@@ -246,21 +246,61 @@ class CompanionEngine(
 
     suspend fun deleteMessage(id: Long): Boolean = changeMessage(id, null)
 
+    /** The message waiting to be deleted and when its hold ends, or null. */
+    fun pendingDelete(): Pair<Long, Long>? {
+        val raw = store.get(KEY_PENDING_DELETE) ?: return null
+        val id = raw.substringBefore('|').toLongOrNull() ?: return null
+        val deadline = raw.substringAfter('|', "").toLongOrNull() ?: return null
+        return id to deadline
+    }
+
+    /**
+     * Holds a delete for about five seconds. The message stays for now (the chat hides it while held) and
+     * [commitDueDeletes] deletes it once the deadline passes. Returns the deadline, or 0 when the message
+     * may not be deleted at all (a crisis message, say).
+     */
+    fun holdDelete(id: Long): Long {
+        store.message(id)?.takeIf(::canChangeMessage) ?: return 0L
+        val deadline = clock.now() + DELETE_HOLD_MS
+        store.put(KEY_PENDING_DELETE, "$id|$deadline")
+        return deadline
+    }
+
+    /** Takes back a held delete before its deadline. True when [id] was the one being held. */
+    fun undoDelete(id: Long): Boolean {
+        if (pendingDelete()?.first != id) return false
+        store.put(KEY_PENDING_DELETE, null)
+        return true
+    }
+
+    /** Runs the held delete once its deadline has passed: from the scheduler, and before an exchange runs. */
+    suspend fun commitDueDeletes(): Boolean = mutex.withLock { commitDueDeleteLocked() }
+
+    private suspend fun commitDueDeleteLocked(): Boolean {
+        val pending = pendingDelete() ?: return false
+        if (pending.second > clock.now()) return false
+        store.put(KEY_PENDING_DELETE, null)
+        return changeMessageLocked(pending.first, null)
+    }
+
     private suspend fun changeMessage(id: Long, replacement: String?): Boolean = mutex.withLock {
-        memory.withMessageRevision {
-            val current = store.message(id)?.takeIf(::canChangeMessage) ?: return@withMessageRevision false
-            val now = clock.now()
-            val before = if (replacement == null) store.deleteMessage(id, now)
-                else store.editMessage(id, replacement, now)
-            if (before == null) return@withMessageRevision false
-            store.put(KEY_LINK_DESC + id, null)
-            if (replacement == null) reactions.deleteFor(listOf(id))
-            editFeedback.record(before, replacement, storedSettings().editsTeachStyle)
-            loops.messageChanged(id, replacement == null, now)
-            memory.messageChanged(before, replacement == null)
-            clearInferencesFrom(minOf(current.createdAt, current.exchangeId ?: current.createdAt))
-            true
-        }
+        changeMessageLocked(id, replacement)
+    }
+
+    private suspend fun changeMessageLocked(id: Long, replacement: String?): Boolean = memory.withMessageRevision {
+        val current = store.message(id)?.takeIf(::canChangeMessage) ?: return@withMessageRevision false
+        if (pendingDelete()?.first == id) store.put(KEY_PENDING_DELETE, null)
+        val now = clock.now()
+        val before = if (replacement == null) store.deleteMessage(id, now)
+            else store.editMessage(id, replacement, now)
+        if (before == null) return@withMessageRevision false
+        store.put(KEY_LINK_DESC + id, null)
+        if (replacement == null) reactions.deleteFor(listOf(id))
+        editFeedback.record(before, replacement, storedSettings().editsTeachStyle)
+        loops.messageChanged(id, replacement == null, now)
+        memory.messageChanged(before, replacement == null)
+        clearInferencesFrom(minOf(current.createdAt, current.exchangeId ?: current.createdAt))
+        true
     }
 
     // These are snapshots of past inferences. Without rerunning those exchanges, they
@@ -349,10 +389,51 @@ class CompanionEngine(
         runExchangeNow(now, now)
     }
 
-    /** Reacts to one of its messages as you, or takes the reaction back when [emoji] is null or blank. */
+    /**
+     * Reacts to one of its messages as you, or takes the reaction back when [emoji] is null or blank.
+     * A reaction on a delivered message schedules an exchange with the notice timing of a message, and is
+     * passed to that exchange as a cue, never stored as a message. A second reaction before the exchange
+     * runs replaces the first; taking it back before then cancels it when nothing else is waiting.
+     * Reacting to a message that isn't delivered does nothing more than show the reaction.
+     */
     fun reactAsUser(messageId: Long, emoji: String?) {
-        if (emoji.isNullOrBlank()) reactions.remove(messageId, Role.USER)
-        else reactions.set(messageId, Role.USER, emoji, clock.now())
+        val now = clock.now()
+        if (emoji.isNullOrBlank()) {
+            reactions.remove(messageId, Role.USER)
+            if (pendingReaction()?.first == messageId) {
+                store.put(KEY_REACTION_CUE, null)
+                val waiting = store.get(KEY_HELD) == "1" ||
+                    store.messagesAfter(store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L).any { it.role == Role.USER }
+                if (!waiting) store.put(KEY_DUE, null)
+            }
+            return
+        }
+        reactions.set(messageId, Role.USER, emoji, now)
+        val target = store.message(messageId)
+        val delivered = target != null && target.role == Role.COMPANION && target.deletedAt == null && target.visibleAt(now)
+        if (!delivered) return
+        store.put(KEY_REACTION_CUE, "$messageId|$emoji")
+        val computed = if (!settings().pacing) now else now + timing.noticeDelayMs(liveState(now), now, character().replyPace)
+        val existing = dueAt()
+        store.put(KEY_DUE, (if (existing != null && existing < computed) existing else computed).toString())
+    }
+
+    /** The reaction waiting to be answered: the message it was on and the emoji. */
+    private fun pendingReaction(): Pair<Long, String>? {
+        val raw = store.get(KEY_REACTION_CUE) ?: return null
+        val id = raw.substringBefore('|').toLongOrNull() ?: return null
+        val emoji = raw.substringAfter('|', "")
+        return if (emoji.isBlank()) null else id to emoji
+    }
+
+    /**
+     * How a reaction alone reads to the model: which message it was on (the same #n the transcript and
+     * compose use), and that a reaction often needs no reply.
+     */
+    private fun reactionLine(history: List<Message>, card: CharacterCard, messageId: Long, emoji: String): String {
+        val n = history.takeLast(18).filter { it.role != Role.SYSTEM }.indexOfFirst { it.id == messageId } + 1
+        val where = if (n > 0) "your message #$n" else "one of your messages"
+        return "${userName(card)} reacted $emoji to $where and wrote nothing. A reaction alone often needs no reply."
     }
 
     /** Stores a photo you sent (already saved on the phone at [path]) with an optional caption. */
@@ -430,11 +511,16 @@ class CompanionEngine(
     }
 
     private suspend fun exchange(noticeAt: Long): ExchangeOutcome {
+        // A held delete that has run out of time goes through before anything is read, so it never leaks into a reply.
+        commitDueDeleteLocked()
         val forced = store.get(KEY_FORCE) == "1"
         store.put(KEY_FORCE, null)
         val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
         val incoming = store.messagesAfter(lastAnswered).filter { it.role == Role.USER }
-        if (incoming.isEmpty()) return ExchangeOutcome.Nothing
+        // A reaction alone is something to answer too; it is taken as a one-shot cue, never as a message.
+        val reactionCue = pendingReaction()
+        if (reactionCue != null) store.put(KEY_REACTION_CUE, null)
+        if (incoming.isEmpty() && reactionCue == null) return ExchangeOutcome.Nothing
         store.markSeen(incoming.map { it.id }, noticeAt)
         // After a retry, messages up to here were already read once: their side effects stay counted once.
         val retryUpTo = store.get(KEY_RETRY)?.toLongOrNull()
@@ -455,7 +541,8 @@ class CompanionEngine(
         }.joinToString("\n")
         val ruleCrisis = incoming.any { it.kind == Message.KIND_CRISIS || guardrails.crisisByRule(it.text) }
         val rereads = if (ruleCrisis) emptyList() else loops.needingReread().take(4)
-        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads)
+        val cueLine = reactionCue?.let { reactionLine(history, card, it.first, it.second) }.orEmpty()
+        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine)
         val crisis = read.crisis || ruleCrisis
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
 
@@ -511,7 +598,7 @@ class CompanionEngine(
             }
             val afterUpdate = loops.open().map { it.id }.toSet()
             if (closing.any { it in afterAdd && it !in afterUpdate }) signals += Emotion.CONTENT
-            if (!aiQuestion) feelings.read(noticeAt, incoming.last().id, signals)
+            if (!aiQuestion) feelings.read(noticeAt, incoming.lastOrNull()?.id ?: reactionCue?.first ?: 0L, signals)
             // Read the story snapshot under the same lock that applies it.
             synchronized(loops) { loops.syncStories(life.records.storylines(), noticeAt) }
             loops.lapse(noticeAt)
@@ -551,7 +638,7 @@ class CompanionEngine(
         )
         if (decision.quietAck) {
             // A closing "ok" or thumbs up: it has seen it, and that is the whole answer.
-            store.put(KEY_LAST_ANSWERED, incoming.last().id.toString())
+            incoming.lastOrNull()?.let { store.put(KEY_LAST_ANSWERED, it.id.toString()) }
             store.put(KEY_HELD, null)
             saveDecision(decision)
             return ExchangeOutcome.Replied(emptyList(), noticeAt, null)
@@ -585,9 +672,10 @@ class CompanionEngine(
             } else if (replay && !decision.crisis) {
                 append("\n${userName(card)} asked you to answer this again, differently from your last try.")
             }
+            if (cueLine.isNotBlank()) append("\n" + cueLine)
         }
 
-        val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.first().id
+        val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.firstOrNull()?.id ?: reactionCue?.first ?: 0L
         val query = listOf(read.query, decision.topics.joinToString(" "), incoming.joinToString(" ") { shownText(it) })
             .filter { it.isNotBlank() }.joinToString(". ")
         val recalled = if (decision.crisis) emptyList() else try {
@@ -694,7 +782,7 @@ class CompanionEngine(
             store.put(KEY_DUE, minOf(followUp, dueAt() ?: Long.MAX_VALUE).toString())
         } else {
             store.put(KEY_HELD, null)
-            store.put(KEY_LAST_ANSWERED, incoming.last().id.toString())
+            incoming.lastOrNull()?.let { store.put(KEY_LAST_ANSWERED, it.id.toString()) }
             store.put(KEY_RETRY, null)
             store.put(KEY_RETRY_NOTE, null)
         }
@@ -837,7 +925,7 @@ class CompanionEngine(
 
     private suspend fun readMessage(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>, at: Long,
-        loopLines: String, rereads: List<OpenLoop>,
+        loopLines: String, rereads: List<OpenLoop>, cue: String = "",
     ): ReadResult {
         val revisedSources = rereads.mapIndexedNotNull { index, loop ->
             val sources = loop.sourceIds.mapNotNull { store.message(it) }.filter { it.isCaptureCandidate() && it.visibleAt(at) }
@@ -852,6 +940,7 @@ class CompanionEngine(
             appendLine()
             appendLine("New from ${userName(card)}:")
             incoming.forEach { appendLine(shownText(it)) }
+            if (cue.isNotBlank()) appendLine(cue)
             if (loopLines.isNotBlank()) {
                 appendLine()
                 appendLine("THINGS STILL OPEN")
@@ -1308,6 +1397,12 @@ class CompanionEngine(
         const val KEY_RETRY = "exchange.retry_up_to"
         const val KEY_RETRY_NOTE = "exchange.retry_note"
         const val KEY_FORCE = "exchange.force"
+        /** The reaction waiting to be answered, as "messageId|emoji"; a one-shot cue, never a message. */
+        const val KEY_REACTION_CUE = "exchange.reaction_cue"
+        /** The message held for deletion, as "messageId|deadline". */
+        const val KEY_PENDING_DELETE = "exchange.delete_pending"
+        /** How long a delete is held so it can be taken back, in milliseconds. */
+        const val DELETE_HOLD_MS = 5_000L
         const val KEY_SETTINGS = "settings"
         const val KEY_LAST_CONTINUITY = "life.last_continuity"
         const val KEY_IMAGE_PATH = "image.path."
