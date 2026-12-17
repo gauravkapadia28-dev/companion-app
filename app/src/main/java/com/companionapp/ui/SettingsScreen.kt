@@ -39,6 +39,7 @@ private val stamp = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, onData: () -> Unit = {}, onTesting: () -> Unit = {}, onShare: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val scope = rememberCoroutineScope()
+    val messages = LocalBottomMessages.current
     var s by remember { mutableStateOf(app.settings()) }
     val defaults = app.behaviour.models
     val trial = defaults.replyTrialModels
@@ -119,8 +120,13 @@ fun SettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: () -> Unit, o
             }
             // Takes effect at once, without Save, so turning sharing off can't wait on the rest of the form.
             SwitchRow("Share my companion with ${ShareContract.APP_NAME}", s.intimacyModule) { on ->
+                val before = app.settings()
                 s = s.copy(intimacyModule = on)
-                app.saveSettings(app.settings().copy(intimacyModule = on))
+                app.saveSettings(before.copy(intimacyModule = on))
+                messages.show("Saved", "Undo") {
+                    app.saveSettings(before)
+                    s = before
+                }
             }
             if (s.intimacyModule) {
                 OutlinedButton(onClick = onShare, modifier = Modifier.padding(end = 8.dp)) { Text("Send or update in ${ShareContract.APP_NAME}") }

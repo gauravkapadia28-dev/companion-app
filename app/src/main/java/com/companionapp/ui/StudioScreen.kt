@@ -79,38 +79,56 @@ import java.util.Locale
 fun StudioScreen(app: CompanionApp, onDone: () -> Unit, onGrowing: () -> Unit = {}) {
     val existing = remember { app.engine.hasCharacter() }
     val history = remember { app.engine.evolution.fieldHistoryAll() }
+    val version by app.store.changes.collectAsState()
+    val messages = LocalBottomMessages.current
     var c by remember { mutableStateOf(app.engine.character()) }
     var cardGeneration by remember { mutableStateOf(0) }
     var v by remember { mutableStateOf(c.voice) }
     var s by remember { mutableStateOf(c.schedule) }
     var saving by remember { mutableStateOf<String?>(null) }
+    val savedCard = remember(version) { app.engine.character() }
+    val dirty = c.copy(voice = v, schedule = s) != savedCard
 
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Studio", onBack = if (existing) onDone else null) {
-            if (existing) TextButton(onClick = onGrowing) { Text("Shape and grow") }
-            Button(enabled = c.name.isNotBlank() && saving == null, onClick = {
-                val before = app.engine.character()
-                val after = c.copy(voice = v, schedule = s)
-                if (!existing) { app.engine.saveCharacter(after); onDone(); return@Button }
-                // Its voice and routine save at once; edits to who it is go through the knock-on list first.
-                val bible = app.engine.evolution.bibleEdits(before, after)
-                val rest = app.engine.evolution.withBible(after, before)
-                if (rest != before) { app.engine.saveCharacter(rest); app.engine.evolution.recordStudioEdit(before, rest) }
-                if (bible.isEmpty()) { onDone(); return@Button }
-                saving = "Working out what else this touches…"
-                app.scope.launch {
-                    val r = runCatching { app.engine.evolution.draftFromEdits(bible) }
-                    saving = null
-                    r.onSuccess { d -> if (d == null) onDone() else onGrowing() }
-                        .onFailure { saving = "Couldn't work out the knock-on effects (${it.message}). Nothing about who they are changed yet." }
-                }
-            }) { Text("Save") }
+    fun save() {
+        val before = app.engine.character()
+        val after = c.copy(voice = v, schedule = s)
+        if (!existing) { app.engine.saveCharacter(after); onDone(); return }
+        // Its voice and routine save at once, with Undo; edits to who it is go through the knock-on list first.
+        val bible = app.engine.evolution.bibleEdits(before, after)
+        val rest = app.engine.evolution.withBible(after, before)
+        val restId = if (rest != before && app.engine.saveCharacter(rest)) {
+            app.engine.evolution.recordStudioEdit(before, rest)
+        } else null
+        if (bible.isEmpty()) {
+            if (restId != null) messages.show("Saved", "Undo") { app.engine.evolution.undo(restId) }
+            onDone()
+            return
         }
+        saving = "Working out what else this touches…"
+        app.scope.launch {
+            val r = runCatching { app.engine.evolution.draftFromEdits(bible) }
+            saving = null
+            r.onSuccess { d -> if (d == null) onDone() else onGrowing() }
+                .onFailure { saving = "Couldn't work out the knock-on effects (${it.message}). Nothing about who they are changed yet." }
+        }
+    }
+
+    FormScreen(
+        title = "Studio",
+        onBack = if (existing) onDone else null,
+        dirty = dirty,
+        onSave = ::save,
+        saveEnabled = c.name.isNotBlank() && saving == null,
+        saving = saving != null,
+        actions = {
+            if (existing) TextButton(onClick = onGrowing) { Text("Shape and grow") }
+        },
+    ) {
         if (c.name.isNotBlank() && c.profileText.isNotBlank()) {
             Column(Modifier.padding(horizontal = 16.dp)) { Note(c.profileText.take(200)) }
         }
         saving?.let { Note(it) }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             if (!existing && c.name.isBlank()) {
                 Note("Describe who you'll be texting. You can change any of this later. To see how the form works, start from an example and rewrite it.")
                 OutlinedButton(onClick = {

@@ -9,10 +9,17 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.companionapp.CompanionApp
 
@@ -30,37 +37,64 @@ object Screens {
     const val SHARE = "share"
 }
 
+/** One place on the back stack: a screen, and optionally the message or memory it is about. */
+data class Route(val screen: String, val arg: Long? = null, val text: String? = null) {
+    fun encode(): String = listOf(screen, arg?.toString().orEmpty(), text?.let(::packText).orEmpty()).joinToString("|")
+
+    companion object {
+        fun decode(raw: String): Route {
+            val parts = raw.split('|')
+            return Route(parts.getOrElse(0) { Screens.CHAT }, parts.getOrNull(1)?.toLongOrNull(),
+                parts.getOrNull(2)?.let(::unpackText))
+        }
+
+        private fun packText(s: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(s.toByteArray())
+        private fun unpackText(s: String): String? = if (s.isBlank()) null
+            else runCatching { String(java.util.Base64.getUrlDecoder().decode(s)) }.getOrNull()
+    }
+}
+
 @Composable
 fun Root(app: CompanionApp) {
     val first = when {
-        !app.vault.hasKey() -> Screens.SETUP
-        !app.engine.hasCharacter() -> Screens.STUDIO
-        else -> Screens.CHAT
+        !app.vault.hasKey() -> Route(Screens.SETUP)
+        !app.engine.hasCharacter() -> Route(Screens.STUDIO)
+        else -> Route(Screens.CHAT)
     }
-    var screen by rememberSaveable { mutableStateOf(first) }
-    BackHandler(enabled = screen != Screens.CHAT && app.vault.hasKey() && app.engine.hasCharacter()) {
-        screen = Screens.CHAT
-    }
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            when (screen) {
-                Screens.SETUP -> SetupScreen(app) {
-                    screen = if (app.engine.hasCharacter()) Screens.CHAT else Screens.STUDIO
+    val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Route>, String>(
+        save = { list -> list.map { it.encode() } },
+        restore = { saved -> saved.map { Route.decode(it) }.toMutableStateList() },
+    )) { mutableStateListOf(first) }
+    val messages = remember { BottomMessages() }
+    fun push(route: Route) { stack.add(route) }
+    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun reset(route: Route) { stack.clear(); stack.add(route) }
+    val current = stack.last()
+    // Back (the gesture and every screen's arrow) goes up exactly one screen; on the chat it leaves the app.
+    BackHandler(enabled = stack.size > 1) { pop() }
+    CompositionLocalProvider(LocalBottomMessages provides messages) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                when (current.screen) {
+                    Screens.SETUP -> SetupScreen(app) {
+                        reset(if (app.engine.hasCharacter()) Route(Screens.CHAT) else Route(Screens.STUDIO))
+                    }
+                    Screens.STUDIO -> StudioScreen(app, onDone = { reset(Route(Screens.CHAT)) }, onGrowing = { push(Route(Screens.GROWING)) })
+                    Screens.GROWING -> GrowingScreen(app, onBack = { pop() })
+                    Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() }, onPhone = { push(Route(Screens.PHONE)) },
+                        onData = { push(Route(Screens.DATA)) }, onTesting = { push(Route(Screens.TESTING)) },
+                        onShare = { push(Route(Screens.SHARE)) })
+                    Screens.SHARE -> ShareScreen(app, onBack = { pop() })
+                    Screens.DATA -> DataScreen(app, onBack = { pop() })
+                    Screens.TESTING -> TestingScreen(app, onBack = { pop() })
+                    Screens.PHONE -> PhoneSetupScreen(app, onBack = { pop() })
+                    Screens.MEMORY -> MemoryScreen(app, onBack = { pop() })
+                    Screens.LIFE -> LifeScreen(app, onBack = { pop() })
+                    else -> ChatScreen(app, onStudio = { push(Route(Screens.STUDIO)) }, onSettings = { push(Route(Screens.SETTINGS)) },
+                        onMemory = { push(Route(Screens.MEMORY)) }, onLife = { push(Route(Screens.LIFE)) },
+                        onPhone = { push(Route(Screens.PHONE)) })
                 }
-                Screens.STUDIO -> StudioScreen(app, onDone = { screen = Screens.CHAT }, onGrowing = { screen = Screens.GROWING })
-                Screens.GROWING -> GrowingScreen(app, onBack = { screen = Screens.STUDIO })
-                Screens.SETTINGS -> SettingsScreen(app, onBack = { screen = Screens.CHAT }, onPhone = { screen = Screens.PHONE },
-                    onData = { screen = Screens.DATA }, onTesting = { screen = Screens.TESTING },
-                    onShare = { screen = Screens.SHARE })
-                Screens.SHARE -> ShareScreen(app, onBack = { screen = Screens.SETTINGS })
-                Screens.DATA -> DataScreen(app, onBack = { screen = Screens.SETTINGS })
-                Screens.TESTING -> TestingScreen(app, onBack = { screen = Screens.SETTINGS })
-                Screens.PHONE -> PhoneSetupScreen(app, onBack = { screen = Screens.CHAT })
-                Screens.MEMORY -> MemoryScreen(app, onBack = { screen = Screens.CHAT })
-                Screens.LIFE -> LifeScreen(app, onBack = { screen = Screens.CHAT })
-                else -> ChatScreen(app, onStudio = { screen = Screens.STUDIO }, onSettings = { screen = Screens.SETTINGS },
-                    onMemory = { screen = Screens.MEMORY }, onLife = { screen = Screens.LIFE },
-                    onPhone = { screen = Screens.PHONE })
+                BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }
         }
     }

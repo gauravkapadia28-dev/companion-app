@@ -1,28 +1,49 @@
 package com.companionapp.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import com.companionapp.core.CharacterCard
+import com.companionapp.core.UserSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -105,5 +126,159 @@ fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -> Unit
         if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp))
         actions()
+    }
+}
+
+/** A short message shown at the bottom of the screen, optionally with one action such as Undo. */
+data class BottomMessage(val id: Int, val text: String, val actionLabel: String?, val action: (() -> Unit)?)
+
+/** One host for every screen's Saved, Undo and Copied message, kept at the root so it outlives a screen. */
+class BottomMessages {
+    var current by mutableStateOf<BottomMessage?>(null)
+        private set
+    private var next = 0
+
+    fun show(text: String, actionLabel: String? = null, action: (() -> Unit)? = null) {
+        current = BottomMessage(next++, text, if (action != null) actionLabel else null, action)
+    }
+
+    fun dismiss(id: Int? = null) {
+        if (id == null || current?.id == id) current = null
+    }
+}
+
+val LocalBottomMessages = staticCompositionLocalOf { BottomMessages() }
+
+/** The shared bottom message: a plain confirmation, or one with an Undo-style action, gone after five seconds. */
+@Composable
+fun BottomMessageHost(messages: BottomMessages, modifier: Modifier = Modifier) {
+    val m = messages.current ?: return
+    LaunchedEffect(m.id) {
+        delay(5_500)
+        messages.dismiss(m.id)
+    }
+    Surface(modifier = modifier.padding(12.dp), shape = RoundedCornerShape(12.dp), tonalElevation = 6.dp) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(m.text, modifier = Modifier.weight(1f, fill = false))
+            if (m.actionLabel != null && m.action != null) {
+                TextButton(onClick = {
+                    messages.dismiss(m.id)
+                    m.action.invoke()
+                }) { Text(m.actionLabel) }
+            }
+        }
+    }
+}
+
+/**
+ * Helpers for a Choices screen: every change saves at once and offers Undo in the bottom message, so the
+ * Undo still works after the screen closes. Settings changes put the old settings back; card changes go
+ * through the recorded History entry, never a bare write.
+ */
+class Choices(val app: CompanionApp, val messages: BottomMessages) {
+    fun saveSettings(change: (UserSettings) -> UserSettings): Boolean {
+        val before = app.settings()
+        val after = change(before)
+        if (after == before) return false
+        app.saveSettings(after)
+        messages.show("Saved", "Undo") { app.saveSettings(before) }
+        return true
+    }
+
+    fun saveCard(change: (CharacterCard) -> CharacterCard): String? {
+        val id = app.engine.evolution.saveStudioEdit(change(app.engine.character()))
+        if (id != null) messages.show("Saved", "Undo") { app.engine.evolution.undo(id) }
+        return id
+    }
+}
+
+@Composable
+fun rememberChoices(app: CompanionApp): Choices {
+    val messages = LocalBottomMessages.current
+    return remember(app, messages) { Choices(app, messages) }
+}
+
+/** A screen of choices: no Save button, takes effect the moment something changes. */
+@Composable
+fun ChoicesScreen(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
+                  content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title, onBack = onBack, actions = actions)
+        content()
+    }
+}
+
+/**
+ * A screen where you write: Save in the top bar, changes kept until then, and Back (arrow or system
+ * gesture) asks before discarding unsaved changes.
+ */
+@Composable
+fun FormScreen(
+    title: String,
+    onBack: (() -> Unit)?,
+    dirty: Boolean,
+    onSave: (() -> Unit)?,
+    saveEnabled: Boolean = true,
+    saving: Boolean = false,
+    actions: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var asking by remember { mutableStateOf(false) }
+    BackHandler(enabled = dirty && onBack != null) { asking = true }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title, onBack = onBack?.let { back -> { if (dirty) asking = true else back() } }) {
+            actions()
+            if (onSave != null) Button(enabled = dirty && saveEnabled && !saving, onClick = onSave) { Text("Save") }
+        }
+        content()
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Discard your changes?") },
+            text = { Text("What you changed here hasn't been saved.") },
+            confirmButton = { TextButton(onClick = { asking = false; onBack?.invoke() }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
+        )
+    }
+}
+
+/** A tappable row that opens a screen: a title, a one-line live summary under it, and a chevron. */
+@Composable
+fun SummaryRow(title: String, summary: String, onClick: () -> Unit, enabled: Boolean = true) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp)
+            .defaultMinSize(minHeight = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** Chips always wrap onto more lines; nothing in a group squeezes or scrolls sideways. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChipGroup(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
+}
+
+/** Saves half a second after [key] stops changing, for sliders and other quick drags. */
+@Composable
+fun DebouncedSave(key: Any?, delayMs: Long = 500, block: () -> Unit) {
+    val latest by rememberUpdatedState(block)
+    LaunchedEffect(key) {
+        delay(delayMs)
+        latest()
     }
 }

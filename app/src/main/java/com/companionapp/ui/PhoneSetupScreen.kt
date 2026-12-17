@@ -106,15 +106,14 @@ fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
     val notify = remember(tick) { Notifier.canNotify(context) }
     val maker = remember { makerSteps(Build.MANUFACTURER ?: "your phone") }
 
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Phone setup", onBack = onBack) {
-            Button(onClick = {
-                app.store.put(KEY_PHONE_SETUP_DONE, "1")
-                OutreachAlarm.schedule(app)
-                onBack()
-            }) { Text("Done") }
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+    ChoicesScreen("Phone setup", onBack = onBack, actions = {
+        Button(onClick = {
+            app.store.put(KEY_PHONE_SETUP_DONE, "1")
+            OutreachAlarm.schedule(app)
+            onBack()
+        }) { Text("Done") }
+    }) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note("When it texts you first, the message is written ahead and arrives by a timer on this phone. " +
                 "Android and ${maker.name}'s battery saver can hold that timer back, so these switches let it arrive on time with the app closed.")
 
