@@ -399,5 +399,20 @@
         "vision": true
       }
     ]
+  },
+  "images": {
+    "enabled": false,
+    "models": [
+      "meta/muse-image-2",
+      "black-forest-labs/flux-3-1-image"
+    ],
+    "resolution": "1K",
+    "quality": "low",
+    "maxUsdPerImage": 0.05,
+    "perDayMin": 2,
+    "perDayMax": 4,
+    "takes": 2,
+    "askAfterPerDay": 10,
+    "priceHours": 24
   }
 }

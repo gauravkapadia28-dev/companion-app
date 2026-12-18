@@ -25,6 +25,16 @@ import java.util.concurrent.TimeUnit
 /** One message to the model. [imageDataUrl] adds a picture (a data: URL) for models that read images. */
 data class ChatMessage(val role: String, val content: String, val imageDataUrl: String? = null)
 
+/** One generated picture. [costUsd] is OpenRouter's usage.cost, or null when the reply didn't carry it. */
+class ImageResult(
+    val bytes: ByteArray,
+    val model: String,
+    val provider: String?,
+    val costUsd: Double?,
+    val generationId: String?,
+    val latencyMs: Long,
+)
+
 data class LlmResult(
     val text: String,
     val model: String,
@@ -267,9 +277,88 @@ open class OpenRouterClient(
                     outUsdPerM = perM("completion"),
                     status = (e["status"] as? JsonPrimitive)?.intOrNull,
                     uptime1d = (e["uptime_last_1d"] as? JsonPrimitive)?.doubleOrNull,
+                    // Picture models list a price per image (not per token); which key carries it is checked live.
+                    perImageUsd = listOf("image_output", "image").firstNotNullOfOrNull { k ->
+                        pricing?.get(k).asText().toDoubleOrNull()?.takeIf { it > 0 }
+                    },
                 )
             }
         }
+    }
+
+    /**
+     * One picture from OpenRouter's Images API (POST /images), as bytes. Picture jobs are the one place zero retention
+     * isn't asked for (round 2 item 6: he accepted that; the prompt carries looks and a scene only, never chat).
+     * [maxUsdPerImage] goes as max_price.image, so a provider above it is never used.
+     */
+    open suspend fun generateImage(
+        model: String,
+        prompt: String,
+        references: List<String> = emptyList(),
+        resolution: String? = null,
+        quality: String? = null,
+        maxUsdPerImage: Double? = null,
+    ): ImageResult = withContext(Dispatchers.IO) {
+        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val body = buildJsonObject {
+            put("model", model)
+            put("prompt", prompt)
+            put("n", 1)
+            put("response_format", "b64_json")
+            resolution?.let { put("resolution", it) }
+            quality?.let { put("quality", it) }
+            if (references.isNotEmpty()) put("images", buildJsonArray { references.take(4).forEach { add(JsonPrimitive(it)) } })
+            put("provider", buildJsonObject {
+                put("data_collection", "deny")
+                maxUsdPerImage?.let { put("max_price", buildJsonObject { put("image", it) }) }
+            })
+        }
+        val req = Request.Builder()
+            .url("$baseUrl/images")
+            .header("Authorization", "Bearer $key")
+            .header("X-Title", "Companion")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        val started = System.currentTimeMillis()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, model), resp.code, text)
+            val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
+                .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
+            json["error"]?.let { if (it !is JsonNull) throw LlmException(errorMessage(resp.code, text, model), resp.code, text) }
+            val first = (json["data"] as? JsonArray)?.firstOrNull() as? JsonObject
+                ?: throw LlmException("$model returned no picture", resp.code, text)
+            val b64 = first["b64_json"].asText()
+            if (b64.isBlank()) throw LlmException("$model returned no picture", resp.code, text)
+            val bytes = runCatching { java.util.Base64.getDecoder().decode(b64.substringAfter("base64,")) }
+                .getOrElse { throw LlmException("$model returned an unreadable picture", resp.code, null) }
+            val usage = json["usage"] as? JsonObject
+            ImageResult(
+                bytes = bytes,
+                model = json["model"].asText().ifEmpty { model },
+                provider = json["provider"].asText().ifEmpty { null },
+                costUsd = (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull,
+                generationId = json["id"].asText().ifEmpty { null },
+                latencyMs = System.currentTimeMillis() - started,
+            )
+        }
+    }
+
+    /** What OpenRouter charged for one generation (GET /generation), or null when it can't say yet. */
+    open suspend fun generationCost(id: String): Double? = withContext(Dispatchers.IO) {
+        val key = apiKey() ?: return@withContext null
+        val req = Request.Builder()
+            .url("$baseUrl/generation?id=" + java.net.URLEncoder.encode(id, "UTF-8"))
+            .header("Authorization", "Bearer $key")
+            .get()
+            .build()
+        runCatching {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val d = lenientJson.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject["data"] as? JsonObject
+                (d?.get("total_cost") as? JsonPrimitive)?.doubleOrNull
+            }
+        }.getOrNull()
     }
 
     companion object {
@@ -576,6 +665,35 @@ class Router(
         }
         throw last ?: LlmException("No embedding model configured")
     }
+
+    /**
+     * One picture through [model], counted against the day's cap like any call and logged as "image_gen" with its
+     * cost (or, when OpenRouter didn't say, the per-image limit, so the cap never undercounts). The hard stop on price
+     * is ImageMaker's job; this only makes and logs the call.
+     */
+    suspend fun generateImage(model: String, prompt: String, references: List<String>, cfg: ImageGenConfig): ImageResult {
+        val started = clock.now()
+        return try {
+            budget.charge<ImageResult>(cfg.maxUsdPerImage, entry = { r ->
+                CostEntry(at = started, job = "image_gen", model = r.model, provider = r.provider, promptTokens = 0,
+                    completionTokens = 0, cachedTokens = 0, costUsd = r.costUsd ?: cfg.maxUsdPerImage, latencyMs = r.latencyMs,
+                    ok = true)
+            }) {
+                client.generateImage(model, prompt, references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
+            }
+        } catch (e: LlmException) {
+            store.addCost(CostEntry(at = started, job = "image_gen", model = model, provider = null, promptTokens = 0,
+                completionTokens = 0, cachedTokens = 0, costUsd = 0.0, latencyMs = clock.now() - started, ok = false,
+                error = e.message))
+            throw e
+        }
+    }
+
+    /** What OpenRouter charged for a generation, when the picture's own reply didn't say. */
+    suspend fun generationCost(id: String): Double? = client.generationCost(id)
+
+    /** A model's listed endpoints (prices included), for the picture price check. */
+    suspend fun endpointsOf(model: String): List<EndpointInfo> = client.endpoints(model)
 
     /**
      * The reply job's settings for a one-word check: reasoning off (as the reply job sends it, or off when it sends

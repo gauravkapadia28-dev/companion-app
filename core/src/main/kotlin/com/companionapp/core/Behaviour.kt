@@ -46,6 +46,8 @@ data class ModelsConfig(
     val defaultCycle: Map<String, List<String>> = emptyMap(),
     /** The rotating pool of interchangeable models (see ModelPool.kt). Off when missing, so older releases route as before. */
     val pool: ModelPool = ModelPool(),
+    /** Generated pictures (round 2, item 6). Off when missing. */
+    val images: ImageGenConfig = ImageGenConfig(),
 )
 
 /** Delays in seconds unless named otherwise. */

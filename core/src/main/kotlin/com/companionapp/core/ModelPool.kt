@@ -82,6 +82,8 @@ data class EndpointInfo(
     /** 0 is up; negative values are OpenRouter's degraded or down states. */
     val status: Int?,
     val uptime1d: Double?,
+    /** For picture models: the listed price of one generated image, in US dollars, when the list gives one. */
+    val perImageUsd: Double? = null,
 )
 
 /** The order the pool's models are tried in. Pure, so the rotation can be tested without a network. */
