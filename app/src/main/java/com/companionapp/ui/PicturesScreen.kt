@@ -76,7 +76,8 @@ private class KeepingAsk(val id: String, val takes: List<StoredTake>) {
 /**
  * Pictures (step 20, flow F22), a Choices screen for rotation and actions for the rest: a grid of up to
  * ten (the main one marked), a tap to open one large with Make main, Describe again, its description and
- * Remove (held, so Undo puts it back), then Add, Change the main picture and Image prompt.
+ * Remove (held, so Undo puts it back), then Make their pictures (round 2: four pictures, two takes each,
+ * keeping one take of each), Add, Change the main picture and Image prompt.
  */
 @Composable
 fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {

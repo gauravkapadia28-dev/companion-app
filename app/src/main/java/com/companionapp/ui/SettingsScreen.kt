@@ -45,9 +45,9 @@ fun phoneSetupStepsLeft(app: CompanionApp): Int {
 }
 
 /**
- * Settings (step 24, flows F24 to F31): a plain list of six rows, each opening its own page, with a
- * warning row at the top only when something needs attention, and the behaviour version and app build
- * at the bottom.
+ * Settings (step 24, flows F24 to F31): a plain list of seven rows (Chat, Messages they start, Looking things
+ * up, Pictures, Models and spending, Your data, Developer), each opening its own page, with a warning row at
+ * the top only when something needs attention, and the behaviour version and app build at the bottom.
  */
 @Composable
 fun SettingsScreen(

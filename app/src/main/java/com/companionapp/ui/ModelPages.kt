@@ -57,7 +57,7 @@ private val callFmt = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 /**
  * Models and spending (step 24, flows F24 to F26), Choices: the warning line when needed, today's spend
  * bar and the week's cost, the daily cap, Recent calls, the reply model chooser, Try models on a message,
- * Keys, and under Advanced the model that reads your messages.
+ * Keys, and under Advanced the Model pool row (round 2) and the model that reads your messages.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
