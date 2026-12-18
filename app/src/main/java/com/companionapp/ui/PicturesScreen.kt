@@ -54,6 +54,7 @@ import com.companionapp.core.AppearanceSheet
 import com.companionapp.core.AvatarCycle
 import com.companionapp.core.CompanionImage
 import com.companionapp.core.CompanionImages
+import com.companionapp.core.ImageMaker
 import com.companionapp.core.ImageSanitiser
 import com.companionapp.core.ModelNames
 import com.companionapp.core.PictureSettings
@@ -277,8 +278,10 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 }
             }
             Section("Make their pictures")
-            Note("Four pictures: a main portrait and three more. Two takes each, so about $0.04 at today's prices, from today's cap. You keep one take from each.")
-            val picturesOn = PictureSettings.config(app.settings(), app.behaviour.models.images).enabled
+            val cfg = PictureSettings.config(app.settings(), app.behaviour.models.images)
+            val prices = cfg.models.map { app.store.get(ImageMaker.KEY_PRICE + it)?.split('|')?.getOrNull(1)?.toDoubleOrNull() }
+            Note("Four pictures: a main portrait and three more. Two takes each, so ${PictureSettings.estimateSetUsd(cfg, ProfilePictures.SCENES.size, prices)} at today's prices, from today's cap. You keep one take from each.")
+            val picturesOn = cfg.enabled
             val stopText = remember(version) { app.engine.imageMaker.stop()?.let { app.engine.imageMaker.stopNotice(it) } }
             val fullSet = pictures.size >= CompanionImages.MAX
             val cannotMake = when {

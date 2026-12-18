@@ -19,4 +19,22 @@ object PictureSettings {
     /** "Off", or "On · 2 today · $0.02". */
     fun summary(on: Boolean, picturesToday: Int, costTodayUsd: Double): String =
         if (!on) "Off" else "On · $picturesToday today · $" + "%.2f".format(costTodayUsd)
+
+    /** "about $0.08" or "up to $0.40" for a set of [pictures] pictures: pictures x takes x per-image price, never over the limit. */
+    fun estimateSetUsd(cfg: ImageGenConfig, pictures: Int, listedUsd: List<Double?>): String {
+        var allKnown = true
+        var perPicture = 0.0
+        for (i in cfg.models.indices) {
+            val listed = listedUsd.getOrNull(i)
+            if (listed != null) {
+                perPicture += minOf(listed, cfg.maxUsdPerImage)
+            } else {
+                allKnown = false
+                perPicture += cfg.maxUsdPerImage
+            }
+        }
+        val total = pictures * perPicture
+        val figure = String.format(java.util.Locale.US, "%.2f", total)
+        return if (allKnown) "about $$figure" else "up to $$figure"
+    }
 }

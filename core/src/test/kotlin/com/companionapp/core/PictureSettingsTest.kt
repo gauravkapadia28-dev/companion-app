@@ -33,6 +33,15 @@ class PictureSettingsTest {
         assertEquals(base.askAfterPerDay, c.askAfterPerDay)
     }
 
+    @Test fun theSetCostEstimateUsesTakesPricesAndTheLimit() {
+        val cfg = ImageGenConfig(takes = 2, maxUsdPerImage = 0.05)
+        assertEquals("about $0.08", PictureSettings.estimateSetUsd(cfg, 4, listOf(0.01, 0.01)))
+        assertEquals("up to $0.24", PictureSettings.estimateSetUsd(cfg, 4, listOf(0.01, null)))
+        assertEquals("up to $0.40", PictureSettings.estimateSetUsd(cfg, 4, listOf(null, null)))
+        assertEquals("about $0.24", PictureSettings.estimateSetUsd(cfg, 4, listOf(0.10, 0.01)),
+            "a listed price over the limit is capped at the limit")
+    }
+
     @Test fun summarySaysOffOrOnWithTodaysNumbers() {
         assertEquals("Off", PictureSettings.summary(false, 3, 0.06))
         assertEquals("Off", PictureSettings.summary(false, 0, 0.0))
