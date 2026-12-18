@@ -146,4 +146,17 @@ class RetryTest {
         assertNull(e.store.get("image.request"), "a retry of the same message never asks for a second picture")
         assertTrue(script.prompts.none { "A picture of you is going out" in it }, "and the new reply never promises one")
     }
+
+    @Test fun aCrisisReplyNeverAsksForAPictureAndEndsAPendingAsk() = runTest {
+        val script = Script()
+        script.crisis = true
+        script.picture = true
+        script.imagesOn = true
+        val (e, clock, _) = setup(script)
+        e.store.put("image.ask_pending", e.life.dateOf(clock.now()).toString())
+        exchange(e, clock, "ok i can't do this anymore")
+        assertNull(e.store.get("image.request"), "a crisis reply never asks for a picture")
+        assertNull(e.store.get("image.ask_pending"), "a pending ask ends in a crisis")
+        assertTrue(script.prompts.none { "A picture of you is going out" in it }, "and the reply never promises one")
+    }
 }

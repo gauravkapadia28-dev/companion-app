@@ -120,6 +120,17 @@ class PictureMomentsTest {
         assertNull(m.replyLine(PictureMoments.Plan.NONE))
     }
 
+    @Test fun aCrisisExchangeNeverPlansAPicture() {
+        val m = moments()
+        // Even a pending ask answered "ok", or a read that flagged a picture, plans nothing in a crisis.
+        assertEquals(PictureMoments.Plan.NONE, m.plan(enabled = true, stopped = false, askedToday = 3, askAfter = 10,
+            pendingAsk = true, requested = true, userMessage = "ok", crisis = true))
+        assertEquals(PictureMoments.Plan.NONE, m.plan(enabled = true, stopped = false, askedToday = 10, askAfter = 10,
+            pendingAsk = false, requested = true, userMessage = "send one", crisis = true))
+        assertNull(m.replyLine(m.plan(enabled = true, stopped = false, askedToday = 3, askAfter = 10,
+            pendingAsk = true, requested = true, userMessage = "please", crisis = true)))
+    }
+
     @Test fun aFailedMakeLeavesANoticeAndNoPictureMessage() = runTest {
         val store = InMemoryStore()
         val failing = ImageMaker(store, clock, { cfg }, { _, _, _ -> throw LlmException("no picture today", 500) },

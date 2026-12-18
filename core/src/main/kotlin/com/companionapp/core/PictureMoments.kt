@@ -53,9 +53,10 @@ class PictureMoments(
         return false
     }
 
-    /** What will happen to a picture in play, decided before the reply is written. */
+    /** What will happen to a picture in play, decided before the reply is written. Never a picture in a crisis. */
     fun plan(enabled: Boolean, stopped: Boolean, askedToday: Int, askAfter: Int,
-             pendingAsk: Boolean, requested: Boolean, userMessage: String): Plan {
+             pendingAsk: Boolean, requested: Boolean, userMessage: String, crisis: Boolean = false): Plan {
+        if (crisis) return Plan.NONE
         if (!requested && !pendingAsk) return Plan.NONE
         if (!enabled) return Plan.OFF
         if (stopped) return Plan.STOPPED

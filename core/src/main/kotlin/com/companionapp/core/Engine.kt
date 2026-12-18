@@ -598,16 +598,19 @@ class CompanionEngine(
         val rereads = if (ruleCrisis) emptyList() else loops.needingReread().take(4)
         val cueLine = reactionCue?.let { reactionLine(history, card, it.first, it.second) }.orEmpty()
         val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine)
-        // A retry answers the same messages again; a picture those messages already had is never asked for twice.
-        if (read.picture && !replay) store.put("image.request", clock.now().toString())
         val crisis = read.crisis || ruleCrisis
+        // A retry answers the same messages again, so a picture they already had is never asked for twice, and
+        // a crisis reply is never followed by a picture at all.
+        if (read.picture && !replay && !crisis) store.put("image.request", clock.now().toString())
         val effects = if (counted.isEmpty() || crisis) read
             else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads)
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
 
         if (crisis) {
-            // Nothing from a crisis exchange is kept as a memory unless they ask.
+            // Nothing from a crisis exchange is kept as a memory unless they ask, and no picture follows one.
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
+            store.put("image.request", null)
+            store.put("image.ask_pending", null)
         } else if (!replay) {
             if (effects.captureNow) store.put(MemoryKeeper.KEY_CAPTURE_NOW, "1")
             val signals = mutableListOf<Emotion>()

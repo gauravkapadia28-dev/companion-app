@@ -91,7 +91,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
          * A picture the owner asked for (round 2, step B8): runs after a reply is delivered, reading the engine's
          * image.request marker (cleared when set) or a pending question from the day's ten. Makes the picture from
          * its current life and adds it right after the reply; after the day's ten asked pictures it offers one first
-         * and waits for a clear yes.
+         * and waits for a clear yes. A crisis reply is never followed by a picture.
          */
         suspend fun askedPicture(app: CompanionApp, out: ExchangeOutcome.Replied) {
             val engine = app.engine
@@ -105,6 +105,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
             val userText = store.recentMessages(40).lastOrNull { it.role == Role.USER }?.text.orEmpty()
             val cfg = PictureSettings.config(app.settings(), app.behaviour.models.images)
             val maker = engine.imageMaker
+            // A crisis reply is never followed by a picture, whatever the read or a pending ask says.
+            val crisis = out.messages.firstOrNull()?.exchangeId?.let { engine.decisionFor(it)?.crisis } == true
             val plan = engine.pictureMoments.plan(
                 enabled = cfg.enabled,
                 stopped = maker.stop() != null,
@@ -113,6 +115,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
                 pendingAsk = pendingAsk,
                 requested = requested,
                 userMessage = userText,
+                crisis = crisis,
             )
             when (plan) {
                 PictureMoments.Plan.MAKE -> {
