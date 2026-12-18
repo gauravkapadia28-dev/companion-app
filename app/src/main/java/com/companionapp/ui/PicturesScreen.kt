@@ -155,8 +155,8 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                         makeNotes = makeNotes + capLine
                         return
                     }
-                    if (picture.stopNotice != null) {
-                        makeNotes = makeNotes + picture.stopNotice
+                    picture.stopNotice?.let {
+                        makeNotes = makeNotes + it
                         return
                     }
                     if (maker.stop() != null) {
