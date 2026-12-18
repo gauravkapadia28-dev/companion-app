@@ -419,4 +419,18 @@ The review 1 and review 2 lists still stand; repeated here in short:
 
 **Stopped at review point 3. Nothing further is started until the owner says so.**
 
+## Fixes (phase 1)
+
+All seven fixes from the checklist are on `claude/round-2-cline`; `behaviour/VERSION` is still 23, and `.github/`, signing and keys were untouched.
+
+- **R3** (`79e5920`, CI run 173 `success`): `pendingAskToday` clears any stored value that is not today's date and returns false, the least reading of "an ask from an earlier day ends" (it also ends a value from a later date if the clock moved back).
+- **R2** (`db70951`, CI run 174 `success`): the picture-plan line is appended in `Engine.exchange()`'s `extra` builder after the cue line; no prompt file changed.
+- **R1** (`90598ed`, CI run 175 `success`): `DataWiper.wipe` has no engine reference, so it gained optional `deleteFile: (String) -> Unit = {}` and `keepPaths: () -> Set<String> = { emptySet() }` parameters (existing callers still compile), and the single app call site in `DataScreen.kt` passes `app.engine.deleteImageFile` and `app.engine.companionImages.all()` paths so "Delete the chat" really deletes unkept take files while keeping any path still in the ten.
+- **S1** (`b1f37bf`, CI run 176 `success`): one `sceneFor` rule for asked, outreach and profile pictures; the People list names join the sanitiser's names.
+- **S2** (`80b49d3`, CI run 177 `success`): `estimateSetUsd` reads listed prices from `ImageMaker.KEY_PRICE`'s one-day cache; `ImageGen.kt` untouched.
+- **S3** (`33e921b`, CI run 178 `success`): `ImageMaker.make` gained `counted: Boolean = true`; only the two `count` calls changed.
+- **S4** (`334d9c9`, run 179 `failure` on `:app:compileReleaseKotlin`, then `8d97fd1`, CI run 180 `success`): the checklist's hook passed the `add` lambda as a trailing lambda, which Kotlin binds to the last parameter (`days`), so the hook now passes `add = {...}` explicitly. The `tidyOldTakes` signature and all core tests are unchanged.
+- **S5** (`6fe9cea`, CI run 181 `success`): two text-only replacements in `outreach_plan_system.txt`, no em dash remains.
+- **S6** (`42be868`, CI run 182 `success`): `OptionPicker` remembers which parts reported nothing unseen and clears that on a chip toggle or Clear; `SuggestField` tracks which of its two buttons is running so only the pressed one reads "Thinking…".
+
 
