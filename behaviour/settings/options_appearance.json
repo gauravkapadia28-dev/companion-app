@@ -307,7 +307,7 @@
 {"id": "appearance_style_shirt_trousers", "part": "style", "label": "Office shirt and trousers", "text": "Office shirt and pressed trousers."},
 {"id": "appearance_style_hoodie_jeans", "part": "style", "label": "Hoodie and jeans", "text": "A hoodie and the same jeans."},
 {"id": "appearance_style_flowy_dresses", "part": "style", "label": "Flowy dresses", "text": "Flowy dresses bought on holiday."},
-{"id": "appearance_style_ethnic_festivals", "part": "style", "label": "Ethnic on festivals", "text": "They dress traditional for festivals."},
+{"id": "appearance_style_ethnic_festivals", "part": "style", "label": "Traditional dress on festivals", "text": "They dress traditionally for festivals."},
 {"id": "appearance_style_trackpants", "part": "style", "label": "Trackpants", "text": "Trackpants and a T-shirt, always."},
 {"id": "appearance_style_handloom", "part": "style", "label": "Handloom", "text": "Handloom cotton, loose and cool."},
 {"id": "appearance_style_printed_tees", "part": "style", "label": "Printed tees", "text": "Funny printed tees, rotated weekly."},
