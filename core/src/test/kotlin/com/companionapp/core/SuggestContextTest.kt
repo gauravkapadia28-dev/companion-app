@@ -117,17 +117,62 @@ class SuggestContextTest {
         assertFalse("Drafted personality" in planPrompt)
     }
 
-    @Test fun suggestFieldSendsTheDraftAndTakesThreeOptions() = runTest {
-        val client = FakeClient { _, _ -> """{"options":["Wry and warm","Quietly kind","Sharp but fair","a fourth"]}""" }
+    @Test fun suggestFieldSendsTheDraftAndTakesSixOptions() = runTest {
+        val client = FakeClient { _, _ ->
+            """{"options":["Wry and warm","Quietly kind","Sharp but fair","a fourth","a fifth","a sixth","a seventh"]}"""
+        }
         val e = engine(client, saved = CharacterCard(name = "Saved name", personality = "Saved personality"))
         val draft = CharacterCard(name = "Draft name", personality = "Draft personality")
         val out = e.suggestField(draft, "personality")
-        assertEquals(listOf("Wry and warm", "Quietly kind", "Sharp but fair"), out)
+        assertEquals(listOf("Wry and warm", "Quietly kind", "Sharp but fair", "a fourth", "a fifth", "a sixth"), out)
         val user = client.calls.single().second.last().content
         assertTrue("Personality: Draft personality" in user, user.take(300))
         assertTrue("FIELD: personality" in user)
         assertFalse("Saved personality" in user)
+        assertFalse("ALREADY SUGGESTED" in user, "nothing was shown yet, so the block is left out")
         assertEquals("field_suggest", e.store.recentCosts(10).single().job)
+    }
+
+    @Test fun sixIdeasComeBackDifferentFromTheSeedsAndShown() = runTest {
+        val client = FakeClient { _, _ ->
+            """{"options":["Warm and steady","Quietly funny","Sharp-eyed","Late-night cook","Old-film fan","Reads comics","Sits quietly","Drops by"]}"""
+        }
+        val e = engine(client)
+        val draft = CharacterCard(name = "Asha", userName = "G", age = "29", relationshipKind = "close friend",
+            picks = mapOf("work" to listOf("work_baker")))
+        val seeds = e.optionSeeds(draft, "personality")
+        assertEquals(12, seeds.size, "twelve seed lines come from the personality catalogue")
+        val out = e.suggestField(draft, "personality", shown = listOf("Warm and steady", "Something else"), seeds = seeds)
+        assertEquals(listOf("Quietly funny", "Sharp-eyed", "Late-night cook", "Old-film fan", "Reads comics", "Sits quietly"), out,
+            "the repeated idea is dropped and six come back")
+        val user = client.calls.single().second.last().content
+        assertTrue("OPTIONS ALREADY ON THE PICKER (for inspiration, suggest different things):" in user)
+        seeds.forEach { assertTrue(it in user, "seed line missing from the prompt: $it") }
+        assertTrue("ALREADY SUGGESTED (do not repeat):" in user)
+        assertTrue("- Warm and steady" in user)
+        assertTrue("- Something else" in user)
+    }
+
+    @Test fun seedsSpreadAcrossPartsAndRespectTheFilter() {
+        val file = OptionFile("work", parts = listOf(OptionPart("a", "A"), OptionPart("b", "B")),
+            options = listOf(
+                OptionItem("w_a1", "a", "Alpha one", "A one."),
+                OptionItem("w_a2", "a", "Alpha two", "A two."),
+                OptionItem("w_a3", "a", "Alpha three", "A three."),
+                OptionItem("w_a4", "a", "Alpha four", "A four."),
+                OptionItem("w_b1", "b", "Beta one", "B one."),
+                OptionItem("w_b2", "b", "Beta two", "B two."),
+                OptionItem("w_b3", "b", "Beta three", "B three."),
+                OptionItem("w_blocked", "a", "Blocked", "Hidden.", far = listOf("w_b1")),
+            ))
+        val lines = seedOptions(mapOf("work" to file), "work", setOf("w_b1"), 30, "close friend")
+        assertEquals(6, lines.size)
+        assertTrue(lines.none { "Hidden" in it }, "the option contradicted by a pick is never a seed: $lines")
+        assertTrue(lines.none { "B one." in it }, "the picked option itself is never a seed: $lines")
+        val parts = lines.map { l -> file.options.first { l.contains(it.label) }.part }
+        assertEquals(setOf("a", "b"), parts.take(2).toSet(), "every part is taken from before any part repeats: $parts")
+        assertEquals(parts[0], parts[2], "round-robin: one per part before a second from any part: $parts")
+        assertEquals(parts[1], parts[3], "round-robin: one per part before a second from any part: $parts")
     }
 
     @Test fun fillRestDraftsOnlyTheEmptyFieldsKeyedByFieldName() = runTest {
