@@ -1,6 +1,6 @@
 {
   "field": "work",
-  "status": "seed",
+  "status": "complete",
   "parts": [
     {"id": "job", "label": "What they do", "min": 1, "max": 1},
     {"id": "field", "label": "Field or industry", "min": 0, "max": 1},
