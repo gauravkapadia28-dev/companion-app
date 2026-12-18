@@ -23,6 +23,10 @@ object SettingsText {
         else -> "On"
     }
 
+    /** "Off", or "On · 2 pictures today · $0.02". */
+    fun pictures(on: Boolean, today: Int, costUsd: Double): String =
+        if (!on) "Off" else "On · $today pictures today · $" + "%.2f".format(costUsd)
+
     /** The current reply model under its friendly name. */
     fun models(s: UserSettings, defaultModel: String): String = ModelNames.friendly(s.replyModel ?: defaultModel)
 

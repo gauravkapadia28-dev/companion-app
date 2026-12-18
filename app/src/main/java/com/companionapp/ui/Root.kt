@@ -67,6 +67,7 @@ object Screens {
     const val FEELINGS = "feelings"
     const val CLOSENESS = "closeness"
     const val PICTURES = "pictures"
+    const val PICTURE_SETTINGS = "picture_settings"
 }
 
 /** Where a row on their page opens. */
@@ -160,6 +161,7 @@ fun Root(app: CompanionApp) {
                         onChat = { push(Route(Screens.CHAT_SETTINGS)) },
                         onMessages = { push(Route(Screens.MESSAGES_SETTINGS)) },
                         onLooking = { push(Route(Screens.LOOKING_SETTINGS)) },
+                        onPictures = { push(Route(Screens.PICTURE_SETTINGS)) },
                         onModels = { push(Route(Screens.MODELS)) },
                         onData = { push(Route(Screens.DATA)) },
                         onDeveloper = { push(Route(Screens.DEVELOPER)) })
@@ -167,6 +169,7 @@ fun Root(app: CompanionApp) {
                     Screens.MESSAGES_SETTINGS -> MessagesStartSettingsScreen(app, onBack = { pop() },
                         onPhone = { push(Route(Screens.PHONE)) })
                     Screens.LOOKING_SETTINGS -> LookingThingsUpScreen(app, onBack = { pop() })
+                    Screens.PICTURE_SETTINGS -> PictureSettingsScreen(app, onBack = { pop() })
                     Screens.MODELS -> ModelsSpendingScreen(app, onBack = { pop() },
                         onReplyModel = { push(Route(Screens.REPLY_MODEL)) },
                         onReadModel = { push(Route(Screens.READ_MODEL)) },

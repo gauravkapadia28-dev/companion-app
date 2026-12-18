@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.OutreachAlarm
+import com.companionapp.core.ModelNames
+import com.companionapp.core.PictureSettings
 import com.companionapp.core.SettingsText
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -34,6 +38,67 @@ import java.util.Date
 import java.util.Locale
 
 private val stampFmt = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
+
+/**
+ * Settings > Pictures (round 2, step B6): the one switch that turns picture making on, what pictures cost
+ * and how they are made, the stop notice with Turn back on, and today's count. Nothing is generated here.
+ */
+@Composable
+fun PictureSettingsScreen(app: CompanionApp, onBack: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    val choices = rememberChoices(app)
+    val messages = LocalBottomMessages.current
+    val s = remember(version) { app.settings() }
+    val base = app.behaviour.models.images
+    val cfg = remember(version) { PictureSettings.config(s, base) }
+    val on = cfg.enabled
+    val maker = app.engine.imageMaker
+    val stop = remember(version) { maker.stop() }
+    val today = remember(version) { maker.sentToday(true) + maker.sentToday(false) }
+    val costToday = remember(version) {
+        val since = app.clock.startOfToday()
+        app.store.recentCosts(200).filter { it.job == "image_gen" && it.at >= since }.sumOf { it.costUsd }
+    }
+    ChoicesScreen("Pictures", onBack = onBack) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            // The stop outlives the switch: it shows even while pictures are off.
+            if (stop != null) {
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(maker.stopNotice(stop) ?: "", color = MaterialTheme.colorScheme.error)
+                        Button(onClick = {
+                            maker.resume()
+                            messages.show("Picture making is back on.")
+                        }) { Text("Turn back on") }
+                    }
+                }
+            }
+            SwitchRow("Make pictures of their day", on) { v ->
+                choices.saveSettings { it.copy(imagesEnabled = v) }
+            }
+            if (on) {
+                Note("They can send 2 to 4 pictures a day, and you can ask for one in the chat. Each picture is made twice and you keep one take; about $0.02 a picture.")
+            } else {
+                Note("Off for now. Turn it on and they can send a couple of pictures a day, and you can ask for one in the chat.")
+            }
+            Section("How they're made")
+            Note("Two takes each: " + cfg.models.filter { it.isNotBlank() }.joinToString(", then ") { ModelNames.friendly(it) } + ". You keep one.")
+            Note("Size ${cfg.resolution ?: "default"}, quality ${cfg.quality ?: "default"}.")
+            Note("${cfg.perDayMin} to ${cfg.perDayMax} pictures a day, picked each morning.")
+            Section("Spending")
+            ChoiceNumberField("Per-picture limit in dollars (0.05 or less)",
+                PictureSettings.config(s, base).maxUsdPerImage.toString()) { t ->
+                t.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.let { v ->
+                    choices.saveSettings { it.copy(imagesMaxUsdPerImage = v.coerceIn(0.005, 0.05)) }
+                }
+            }
+            Note("The hard limit is $0.05 a picture; this can only make it lower.")
+            Text("Today: $today pictures · $" + "%.2f".format(costToday), style = MaterialTheme.typography.titleMedium)
+            if (today == 0) Note("No pictures made today.")
+            Note("Each picture counts towards today's cap like any other call.")
+        }
+    }
+}
 
 /** Chat (step 24, F24 to F31 pages), a Choices screen: Show Seen, pace replies like a person, typing slips and speed. */
 @Composable

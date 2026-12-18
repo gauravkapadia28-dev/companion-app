@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.Notifier
 import com.companionapp.OutreachAlarm
+import com.companionapp.core.PictureSettings
 import com.companionapp.core.SettingsText
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -51,7 +52,7 @@ fun phoneSetupStepsLeft(app: CompanionApp): Int {
 @Composable
 fun SettingsScreen(
     app: CompanionApp, onBack: () -> Unit, onChat: () -> Unit, onMessages: () -> Unit,
-    onLooking: () -> Unit, onModels: () -> Unit, onData: () -> Unit, onDeveloper: () -> Unit,
+    onLooking: () -> Unit, onPictures: () -> Unit, onModels: () -> Unit, onData: () -> Unit, onDeveloper: () -> Unit,
 ) {
     val version by app.store.changes.collectAsState()
     val s = remember(version) { app.settings() }
@@ -65,6 +66,14 @@ fun SettingsScreen(
     val setupIncomplete = s.outreach && stepsLeft > 0 && app.store.get(KEY_PHONE_SETUP_DONE) == null
     val warnings = SettingsText.warnings(noZero, spent >= cap, setupIncomplete)
     val sharedOn = s.intimacyModule
+    val picturesOn = remember(version) { PictureSettings.config(s, defaults.images).enabled }
+    val picturesToday = remember(version, tick) {
+        runCatching { app.engine.imageMaker.sentToday(true) + app.engine.imageMaker.sentToday(false) }.getOrDefault(0)
+    }
+    val picturesCost = remember(version, tick) {
+        val since = app.clock.startOfToday()
+        app.store.recentCosts(200).filter { it.job == "image_gen" && it.at >= since }.sumOf { it.costUsd }
+    }
     val lastShared = remember(version) { app.store.get(KEY_LAST_SHARED)?.toLongOrNull()?.let { SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(it)) } }
 
     Column(Modifier.fillMaxSize()) {
@@ -83,6 +92,7 @@ fun SettingsScreen(
             SummaryRow("Chat", SettingsText.chat(s), onClick = onChat)
             SummaryRow("Messages they start", SettingsText.messages(s, stepsLeft), onClick = onMessages)
             SummaryRow("Looking things up", SettingsText.looking(s, app.webVault.hasKey()), onClick = onLooking)
+            SummaryRow("Pictures", SettingsText.pictures(picturesOn, picturesToday, picturesCost), onClick = onPictures)
             SummaryRow("Models and spending",
                 SettingsText.models(s, defaults.jobs["compose"]?.model.orEmpty()) + " · " + SettingsText.dailySpend(spent, cap),
                 onClick = onModels)

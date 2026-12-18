@@ -108,6 +108,12 @@ class CompanionEngine(
     val tagAssist by lazy { TagAssist(this) }
     val profileDraft by lazy { ProfileDraft(this) }
     val companionImages by lazy { CompanionImages(this) }
+    /** The one picture maker the app uses (round 2): the behaviour's images block with the phone's settings over it. */
+    val imageMaker by lazy {
+        ImageMaker(store, clock, { PictureSettings.config(settings(), behaviour().models.images) },
+            { m, p, r -> router.generateImage(m, p, r, PictureSettings.config(settings(), behaviour().models.images)) },
+            { router.generationCost(it) }, { router.endpointsOf(it) })
+    }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
     var web: () -> WebSearch? = { null }
