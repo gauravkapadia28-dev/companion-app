@@ -598,7 +598,8 @@ class CompanionEngine(
         val rereads = if (ruleCrisis) emptyList() else loops.needingReread().take(4)
         val cueLine = reactionCue?.let { reactionLine(history, card, it.first, it.second) }.orEmpty()
         val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine)
-        if (read.picture) store.put("image.request", clock.now().toString())
+        // A retry answers the same messages again; a picture those messages already had is never asked for twice.
+        if (read.picture && !replay) store.put("image.request", clock.now().toString())
         val crisis = read.crisis || ruleCrisis
         val effects = if (counted.isEmpty() || crisis) read
             else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads)
@@ -738,7 +739,8 @@ class CompanionEngine(
                     askedToday = imageMaker.sentToday(true),
                     askAfter = PictureSettings.config(settings(), behaviour().models.images).askAfterPerDay,
                     pendingAsk = pictureMoments.pendingAskToday(life.dateOf(noticeAt).toString()),
-                    requested = read.picture,
+                    // A retry makes no picture, so the reply never promises one.
+                    requested = read.picture && !replay,
                     userMessage = incoming.lastOrNull()?.text.orEmpty(),
                 )
                 pictureMoments.replyLine(picPlan)?.let { append("\n" + it) }

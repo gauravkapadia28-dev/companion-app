@@ -22,20 +22,30 @@ class RetryTest {
     private class Script {
         var reply = """{"move":"reply","bubbles":["one","two","three"]}"""
         var crisis = false
+        var picture = false
+        /** Turns picture making on in the phone's settings, as the person would in Settings > Pictures. */
+        var imagesOn = false
         var loop = "job interview"
+        /** Every reply prompt sent to the model, in order, for the tests that check what the reply was told. */
+        val prompts = mutableListOf<String>()
     }
 
     private fun setup(script: Script): Triple<CompanionEngine, FixedClock, FakeClient> {
         val client = FakeClient { _, msgs ->
             if (msgs.first().content.contains("You read the newest")) {
-                val read = readJson.replace("job interview", script.loop)
-                if (script.crisis) read.replace("\"crisis\":false", "\"crisis\":true") else read
-            } else script.reply
+                var read = readJson.replace("job interview", script.loop)
+                if (script.crisis) read = read.replace("\"crisis\":false", "\"crisis\":true")
+                if (script.picture) read = read.replace("\"crisis\":", "\"picture\":true,\"crisis\":")
+                read
+            } else {
+                script.prompts += msgs.joinToString("\n") { it.content }
+                script.reply
+            }
         }
         val store = InMemoryStore()
         val clock = FixedClock(at(20))
         val b = repoBehaviour()
-        val settings = UserSettings(slipOneIn = 0.0)
+        val settings = UserSettings(slipOneIn = 0.0, imagesEnabled = if (script.imagesOn) true else null)
         val e = CompanionEngine(store, Router(client, store, { b }, { settings }, clock), { b }, { settings }, clock, Random(7))
         e.saveCharacter(CharacterCard(name = "Asha", userName = "G", city = "Pune", stage = "middle"))
         return Triple(e, clock, client)
@@ -116,5 +126,24 @@ class RetryTest {
         e.retry(reply.messages[0].id, note = "shorter", teachVoice = false)
         assertNull(e.store.get("voice.retry_notes"))
         assertTrue(e.reactions.on(userId, clock.now()).none { it.role == "companion" })
+    }
+
+    @Test fun aRetriedPictureReplyNeverAsksForAnotherPicture() = runTest {
+        val script = Script()
+        script.picture = true
+        script.imagesOn = true
+        val (e, clock, _) = setup(script)
+        val first = exchange(e, clock, "send me a picture")
+        assertNotNull(e.store.get("image.request"), "the first reply asks for its picture")
+        assertTrue(script.prompts.any { "A picture of you is going out just after this reply" in it },
+            "and its reply was told a picture is coming")
+        // The app's askedPicture has taken the marker; the picture has gone out and been paid for once.
+        e.store.put("image.request", null)
+        script.prompts.clear()
+
+        val again = e.retry(first.messages[0].id, note = "again", teachVoice = false) as ExchangeOutcome.Replied
+        assertTrue(again.messages.isNotEmpty(), "the reply is answered again")
+        assertNull(e.store.get("image.request"), "a retry of the same message never asks for a second picture")
+        assertTrue(script.prompts.none { "A picture of you is going out" in it }, "and the new reply never promises one")
     }
 }
