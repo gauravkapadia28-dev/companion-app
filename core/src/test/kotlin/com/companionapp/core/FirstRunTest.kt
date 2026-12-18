@@ -20,7 +20,7 @@ class FirstRunTest {
 
     @Test fun stepsGoForwardAndBackAndSkipPhoneSetupWhenTextingFirstIsOff() {
         assertEquals(1, FirstRun.characterStepNumber(FirstRun.STEP_BASICS))
-        assertEquals(4, FirstRun.characterStepNumber(FirstRun.STEP_HOURS))
+        assertEquals(5, FirstRun.characterStepNumber(FirstRun.STEP_HOURS))
         assertEquals(0, FirstRun.characterStepNumber(FirstRun.STEP_KEY))
         assertFalse(FirstRun.canGoNext(FirstRun.STEP_BASICS, CharacterCard()))
         assertTrue(FirstRun.canGoNext(FirstRun.STEP_BASICS, CharacterCard(name = "Asha")))
@@ -66,6 +66,20 @@ class FirstRunTest {
         val shift = (minutes(picked.schedule.sleep) - minutes(before.schedule.sleep) + 1440) % 1440
         assertTrue(shift in 1..300, "night owl moves the usual hours later by $shift minutes")
         assertEquals("night owl", picked.tags)
+    }
+
+    @Test fun looksStepSitsBetweenBasicsAndPersonality() {
+        assertEquals(FirstRun.STEP_LOOKS, FirstRun.next(FirstRun.STEP_BASICS, true))
+        assertEquals(2, FirstRun.characterStepNumber(FirstRun.STEP_LOOKS))
+        assertEquals(FirstRun.STEP_LOOKS, FirstRun.back(FirstRun.STEP_PERSONALITY, true))
+        // The chain of five character steps ends at Their hours as "5 of 5".
+        var step = FirstRun.STEP_BASICS
+        assertEquals(listOf(1, 2, 3, 4, 5), (0..4).map { i ->
+            if (i > 0) step = FirstRun.next(step, true)
+            FirstRun.characterStepNumber(step)
+        })
+        assertEquals(FirstRun.STEP_HOURS, step)
+        assertEquals("5 of 5", "${FirstRun.characterStepNumber(step)} of ${FirstRun.CHARACTER_STEPS}")
     }
 
     @Test fun anExistingCompanionIsNeverBuiltAgainInFirstRun() {

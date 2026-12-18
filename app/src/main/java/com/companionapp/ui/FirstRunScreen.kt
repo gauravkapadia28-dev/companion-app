@@ -48,8 +48,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * First run (step 25, flow F1): Welcome, Your key, the four character steps (The basics, Their
- * personality, Their story, Their hours), How they text and So they can text you first. Back works on
+ * First run (step 25, flow F1): Welcome, Your key, the five character steps (The basics, How they look,
+ * Their personality, Their story, Their hours), How they text and So they can text you first. Back works on
  * every step and keeps what was typed; leaving the app comes back to the same step. Finish creates the
  * companion and drafts its first routine from the hours given; Set up notifications is asked in the last
  * step only.
@@ -98,6 +98,8 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
         FirstRun.STEP_KEY -> KeyStep(app = app, messages = messages,
             onDone = { if (app.engine.hasCharacter()) leave() else update(state.copy(step = FirstRun.STEP_BASICS)) })
         FirstRun.STEP_BASICS -> BasicsStep(app, scope, state.card, outreach, onBack = ::back,
+            onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_LOOKS)) })
+        FirstRun.STEP_LOOKS -> LooksStep(app, scope, state.card, onBack = ::back,
             onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_PERSONALITY)) })
         FirstRun.STEP_PERSONALITY -> PersonalityStep(app, scope, state.card, outreach, onBack = ::back,
             onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_STORY)) })
@@ -182,7 +184,7 @@ private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> U
     }
 }
 
-/** Step 1 of 4, The basics: Name, Age, Pronouns, What they are to you, What they call you, City, Work, each with Suggest. */
+/** Step 1 of 5, The basics: Name, Age, Pronouns, What they are to you, What they call you, City, Work, each with Suggest. */
 @Composable
 private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard, outreachOn: Boolean,
                        onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
@@ -191,7 +193,7 @@ private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSco
     fun set(updated: CharacterCard) = onCard(updated)
     fun suggest(field: String): suspend (List<String>) -> List<String> =
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
-    StepScaffold(title = "The basics", count = "1 of 4", onBack = onBack, nextLabel = "Next",
+    StepScaffold(title = "The basics", count = "1 of 5", onBack = onBack, nextLabel = "Next",
         nextEnabled = FirstRun.canGoNext(FirstRun.STEP_BASICS, card), onNext = onNext) {
         TextButton(onClick = {
             // Every step is filled with a sample character to rewrite.
@@ -208,7 +210,28 @@ private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSco
     }
 }
 
-/** Step 2 of 4, Their personality: Personality, the tag picker (a tag says what it sets), Values and Interests. */
+/**
+ * Step 2 of 5, How they look: a line or two on how they look, with Suggest, the appearance option picker
+ * and Write it from my picks. It grounds their pictures later, and Skip for now is fine.
+ */
+@Composable
+private fun LooksStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                      onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
+    val engine = app.engine
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    StepScaffold(title = "How they look", count = "2 of 5", onBack = onBack, nextLabel = "Next", onNext = onNext) {
+        Note("A line or two on how they look. It grounds their pictures later. You can skip this and fill it in from their page.")
+        SuggestField("How they look", card.appearance, { set(latest.copy(appearance = it)) }, minLines = 2, scope = scope,
+            suggest = suggest("appearance"))
+        PickedField("appearance", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+        TextButton(onClick = onNext) { Text("Skip for now") }
+    }
+}
+
+/** Step 3 of 5, Their personality: Personality, the tag picker (a tag says what it sets), Values and Interests. */
 @Composable
 private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard, outreachOn: Boolean,
                             onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
@@ -217,7 +240,7 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
     fun set(updated: CharacterCard) = onCard(updated)
     fun suggest(field: String): suspend (List<String>) -> List<String> =
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
-    StepScaffold(title = "Their personality", count = "2 of 4", onBack = onBack, nextLabel = "Next", onNext = onNext) {
+    StepScaffold(title = "Their personality", count = "3 of 5", onBack = onBack, nextLabel = "Next", onNext = onNext) {
         SuggestField("Personality", card.personality, { set(latest.copy(personality = it)) }, minLines = 3, scope = scope,
             suggest = suggest("personality"))
         PickedField("personality", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
@@ -241,7 +264,7 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
     }
 }
 
-/** Step 3 of 4, Their story: Life so far, Home, Family, Friends; Skip for now; Fill the rest, each draft Accept or Skip. */
+/** Step 4 of 5, Their story: Life so far, Home, Family, Friends; Skip for now; Fill the rest, each draft Accept or Skip. */
 @Composable
 private fun StoryStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard, outreachOn: Boolean,
                       onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
@@ -273,7 +296,7 @@ private fun StoryStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
             else if (restNote == null) restNote = if (SuggestFields.empty(latest).isEmpty()) "Every field is filled in already." else "Couldn't draft the empty fields this time."
         }
     }
-    StepScaffold(title = "Their story", count = "3 of 4", onBack = onBack, nextLabel = "Next", onNext = onNext, extra = {
+    StepScaffold(title = "Their story", count = "4 of 5", onBack = onBack, nextLabel = "Next", onNext = onNext, extra = {
         TextButton(enabled = !restBusy, onClick = { fillRest() }) { Text(if (restBusy) "Filling\u2026" else "Fill the rest") }
     }) {
         Note("This step can wait: these can be filled in later from their page.")
@@ -314,12 +337,12 @@ private fun StoryStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
     }
 }
 
-/** Step 4 of 4, Their hours: time pickers for waking, sleeping and work, work days and the phone, seeding the routine. */
+/** Step 5 of 5, Their hours: time pickers for waking, sleeping and work, work days and the phone, seeding the routine. */
 @Composable
 private fun HoursStep(card: CharacterCard, outreachOn: Boolean, onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
     val s = card.schedule
     fun setSchedule(updated: com.companionapp.core.SimpleSchedule) = onCard(card.copy(schedule = updated))
-    StepScaffold(title = "Their hours", count = "4 of 4", onBack = onBack, nextLabel = "Next", onNext = onNext) {
+    StepScaffold(title = "Their hours", count = "5 of 5", onBack = onBack, nextLabel = "Next", onNext = onNext) {
         Note("These become their routine, which can be changed later in Routine and hours. A night owl or early bird tag has already moved them.")
         TimeField("Wakes at", s.wake) { setSchedule(s.copy(wake = it)) }
         TimeField("Sleeps at", s.sleep) { setSchedule(s.copy(sleep = it)) }

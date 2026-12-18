@@ -10,12 +10,13 @@ object FirstRun {
     const val STEP_WELCOME = 0
     const val STEP_KEY = 1
     const val STEP_BASICS = 2
-    const val STEP_PERSONALITY = 3
-    const val STEP_STORY = 4
-    const val STEP_HOURS = 5
-    const val STEP_HOW_TEXT = 6
-    const val STEP_PHONE = 7
-    const val CHARACTER_STEPS = 4
+    const val STEP_LOOKS = 3
+    const val STEP_PERSONALITY = 4
+    const val STEP_STORY = 5
+    const val STEP_HOURS = 6
+    const val STEP_HOW_TEXT = 7
+    const val STEP_PHONE = 8
+    const val CHARACTER_STEPS = 5
     const val KEY = "firstrun.state"
 
     /** Where first run is: its step and the card being built (typed in so far, nothing saved yet). */
@@ -46,7 +47,7 @@ object FirstRun {
         else -> saved.step
     }
 
-    /** Which of the four character steps this screen is, 1 to 4; 0 when it isn't one of them. */
+    /** Which of the five character steps this screen is, 1 to 5; 0 when it isn't one of them. */
     fun characterStepNumber(step: Int): Int =
         if (step in STEP_BASICS..STEP_HOURS) step - STEP_BASICS + 1 else 0
 
