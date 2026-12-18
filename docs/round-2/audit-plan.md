@@ -84,7 +84,7 @@ Wanted: when an ask is pending, the next message from the person is checked for 
 - **S6.** The builder's open questions that are small: `OptionPicker`'s More does nothing when a list runs out (show a short note instead), and both of `SuggestField`'s buttons (in `app/.../ui/Common.kt`) show "Thinking…" when only one was pressed.
 - **Left as they are, and to be noted, not changed:** the appearance option ids keep their `look_` prefix, and the height part's build-like labels (Fine-boned, Willowy) stay in place, because test builds may already have saved picks by those ids. The audit records them as Low.
 
-**STOP 1** comes after the last fix (see the prompt for the exact rule).
+**STOP 1** comes after the last fix: report, then wait for the owner to say continue.
 
 ## 5. Areas to audit (phase 2)
 
@@ -184,11 +184,11 @@ Check beyond round 2: the exchange and memory schedulers (no double runs, no los
 
 Failure: any failing test other than the known Windows three; a crash on a normal action; work that runs twice or silently never runs; a tracked build file or secret.
 
-**STOP 2** comes after the findings are written.
+**STOP 2** comes after the findings are written: report, then wait for the owner.
 
-## 6. Phase 3 (only when the owner names findings)
+## 6. Phase 3 (only when the owner says which findings to fix)
 
-After STOP 2, fix only the findings the owner lists by number, one commit each (`Audit fix X-n: ...`), with a test where the code is core logic, a push and a green online build each time. Add a line under each fixed finding in `AUDIT-FINDINGS.md` saying what was changed and in which commit. Do not fix anything else, even if it looks easy. Stop when the listed findings are done (STOP 3).
+After STOP 2, fix only the findings the owner names, one commit each (`Audit fix X-n: ...`), with a test where the code is core logic, a push and a green online build each time. Add a line under each fixed finding in `AUDIT-FINDINGS.md` saying what was changed and in which commit. Do not fix anything else, even if it looks easy. Stop when the listed findings are done (STOP 3).
 
 ## 7. Severity
 
