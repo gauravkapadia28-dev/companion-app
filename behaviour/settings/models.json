@@ -1,8 +1,8 @@
 {
   "jobs": {
     "read": {
-      "model": "tencent/hy4-flash",
-      "fallback": "z-ai/glm-5.3-flash",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 350,
       "temperature": 0.2,
       "reasoning": {
@@ -10,8 +10,8 @@
       }
     },
     "compose": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 500,
       "temperature": 0.9,
       "reasoning": {
@@ -19,8 +19,8 @@
       }
     },
     "capture": {
-      "model": "tencent/hy4-flash",
-      "fallback": "z-ai/glm-5.3-flash",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 900,
       "temperature": 0.2,
       "reasoning": {
@@ -28,8 +28,8 @@
       }
     },
     "curate": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1200,
       "temperature": 0.2,
       "reasoning": {
@@ -37,8 +37,8 @@
       }
     },
     "summary": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 400,
       "temperature": 0.4,
       "reasoning": {
@@ -52,8 +52,8 @@
       "temperature": 0.0
     },
     "life_setup": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1500,
       "temperature": 0.7,
       "reasoning": {
@@ -61,8 +61,8 @@
       }
     },
     "climate": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 900,
       "temperature": 0.2,
       "reasoning": {
@@ -70,8 +70,8 @@
       }
     },
     "festivals": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1400,
       "temperature": 0.2,
       "reasoning": {
@@ -79,8 +79,8 @@
       }
     },
     "life_night": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1500,
       "temperature": 0.8,
       "reasoning": {
@@ -88,8 +88,8 @@
       }
     },
     "diary": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 350,
       "temperature": 0.7,
       "reasoning": {
@@ -97,8 +97,8 @@
       }
     },
     "continuity": {
-      "model": "tencent/hy4-flash",
-      "fallback": "z-ai/glm-5.3-flash",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 120,
       "temperature": 0.0,
       "reasoning": {
@@ -106,8 +106,8 @@
       }
     },
     "outreach_plan": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1400,
       "temperature": 0.5,
       "reasoning": {
@@ -115,8 +115,8 @@
       }
     },
     "outreach_write": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 700,
       "temperature": 0.9,
       "reasoning": {
@@ -124,8 +124,8 @@
       }
     },
     "scout_queries": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 300,
       "temperature": 0.8,
       "reasoning": {
@@ -133,8 +133,8 @@
       }
     },
     "scout_digest": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 900,
       "temperature": 0.4,
       "reasoning": {
@@ -142,8 +142,8 @@
       }
     },
     "festival_check": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 900,
       "temperature": 0.1,
       "reasoning": {
@@ -152,7 +152,7 @@
     },
     "vision": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
-      "fallback": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4-flash-vision-exp",
       "maxTokens": 250,
       "temperature": 0.2,
       "reasoning": {
@@ -161,7 +161,7 @@
     },
     "companion_image_read": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
-      "fallback": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4-flash-vision-exp",
       "maxTokens": 300,
       "temperature": 0.2,
       "reasoning": {
@@ -170,7 +170,7 @@
     },
     "image_prompt": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
-      "fallback": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 400,
       "temperature": 0.4,
       "reasoning": {
@@ -178,8 +178,8 @@
       }
     },
     "shared_history": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 700,
       "temperature": 0.2,
       "reasoning": {
@@ -187,8 +187,8 @@
       }
     },
     "evolution": {
-      "model": "deepseek/deepseek-v4-pro-0813",
-      "fallback": "z-ai/glm-5.3",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1600,
       "temperature": 0.7,
       "reasoning": {
@@ -196,8 +196,8 @@
       }
     },
     "consistency": {
-      "model": "deepseek/deepseek-v4-pro-0813",
-      "fallback": "z-ai/glm-5.3",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 700,
       "temperature": 0.2,
       "reasoning": {
@@ -205,8 +205,8 @@
       }
     },
     "shaping": {
-      "model": "z-ai/glm-5.3",
-      "fallback": "z-ai/glm-5.3-flash",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1500,
       "temperature": 0.3,
       "reasoning": {
@@ -214,8 +214,8 @@
       }
     },
     "impact": {
-      "model": "z-ai/glm-5.3",
-      "fallback": "z-ai/glm-5.3-flash",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 2500,
       "temperature": 0.3,
       "reasoning": {
@@ -223,8 +223,8 @@
       }
     },
     "replay_review": {
-      "model": "z-ai/glm-5.3",
-      "fallback": "z-ai/glm-5.3-flash",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1200,
       "temperature": 0.2,
       "reasoning": {
@@ -232,8 +232,8 @@
       }
     },
     "sim_user": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 200,
       "temperature": 1.0,
       "reasoning": {
@@ -241,8 +241,8 @@
       }
     },
     "sim_review": {
-      "model": "z-ai/glm-5.3",
-      "fallback": "z-ai/glm-5.3-flash",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1800,
       "temperature": 0.2,
       "reasoning": {
@@ -250,8 +250,8 @@
       }
     },
     "shaping_event_assist": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 700,
       "temperature": 0.8,
       "reasoning": {
@@ -259,8 +259,8 @@
       }
     },
     "shaping_seed": {
-      "model": "z-ai/glm-5.3",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 1600,
       "temperature": 0.4,
       "reasoning": {
@@ -268,8 +268,8 @@
       }
     },
     "tag_suggest": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 300,
       "temperature": 0.7,
       "reasoning": {
@@ -277,8 +277,8 @@
       }
     },
     "field_suggest": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 300,
       "temperature": 0.7,
       "reasoning": {
@@ -286,8 +286,8 @@
       }
     },
     "fill_rest": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 900,
       "temperature": 0.7,
       "reasoning": {
@@ -296,7 +296,7 @@
     },
     "profile_draft": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
-      "fallback": "z-ai/glm-5.3-flash",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 900,
       "temperature": 0.7,
       "reasoning": {
@@ -304,8 +304,8 @@
       }
     },
     "people_suggest": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 400,
       "temperature": 0.7,
       "reasoning": {
@@ -313,8 +313,8 @@
       }
     },
     "storyline_suggest": {
-      "model": "z-ai/glm-5.3-flash",
-      "fallback": "deepseek/deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 400,
       "temperature": 0.7,
       "reasoning": {
@@ -323,9 +323,10 @@
     }
   },
   "replyTrialModels": [
-    "z-ai/glm-5.3-flash",
     "deepseek/deepseek-v4.1-flash-1214",
-    "deepseek/deepseek-v4-pro-0813"
+    "deepseek/deepseek-v4.1-flash-1017",
+    "minimax/minimax-m3.1-flash",
+    "thinkingmachines/inkling-2-small"
   ],
   "provider": {
     "zdr": true,
@@ -333,10 +334,70 @@
     "allowFallbacks": true
   },
   "dailyCapUsd": 0.5,
-  "defaultCycle": {
-    "compose": [
-      "z-ai/glm-5.3-flash",
-      "deepseek/deepseek-v4.1-flash-1214"
+  "defaultCycle": {},
+  "pool": {
+    "enabled": true,
+    "maxInputUsdPerM": 0.15,
+    "maxOutputUsdPerM": 0.6,
+    "recheckHours": 24,
+    "tries": 3,
+    "excludeJobs": [
+      "embed"
+    ],
+    "visionJobs": [
+      "vision",
+      "companion_image_read"
+    ],
+    "closeWeight": 0.5,
+    "models": [
+      {
+        "id": "deepseek/deepseek-v4.1-flash-1214",
+        "score": 40.6,
+        "tier": "main",
+        "vision": true
+      },
+      {
+        "id": "deepseek/deepseek-v4.1-flash",
+        "score": 40.6,
+        "tier": "main"
+      },
+      {
+        "id": "deepseek/deepseek-v4.1-flash-1017",
+        "score": 32.0,
+        "tier": "main"
+      },
+      {
+        "id": "deepseek/deepseek-v4-flash-0731",
+        "score": 30.0,
+        "tier": "main"
+      },
+      {
+        "id": "deepseek/deepseek-v4-flash",
+        "score": 30.0,
+        "tier": "main"
+      },
+      {
+        "id": "thinkingmachines/inkling-2-small",
+        "score": 30.7,
+        "tier": "close"
+      },
+      {
+        "id": "minimax/minimax-m3.1-flash",
+        "score": 29.1,
+        "tier": "close"
+      },
+      {
+        "id": "deepseek/deepseek-v4-flash-vision-exp",
+        "score": 30.0,
+        "tier": "vision",
+        "vision": true
+      },
+      {
+        "id": "nvidia/nemotron-3.5-super-vl",
+        "score": 25.0,
+        "tier": "vision",
+        "vision": true
+      }
     ]
   }
 }

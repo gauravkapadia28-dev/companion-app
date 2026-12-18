@@ -5,6 +5,11 @@ object ModelNames {
     private val known = listOf(
         "deepseek/deepseek-v4.1-flash" to "DeepSeek V4.1 Flash",
         "deepseek/deepseek-v4-pro" to "DeepSeek V4 Pro",
+        "deepseek/deepseek-v4-flash-vision" to "DeepSeek V4 Flash Vision",
+        "deepseek/deepseek-v4-flash" to "DeepSeek V4 Flash",
+        "minimax/minimax-m3.1-flash" to "MiniMax M3.1 Flash",
+        "thinkingmachines/inkling-2-small" to "Inkling 2 Small",
+        "nvidia/nemotron-3.5-super-vl" to "Nemotron 3.5 Super VL",
         "deepseek/deepseek-v3" to "DeepSeek V3",
         "z-ai/glm-5.3-flash" to "GLM 5.3 Flash",
         "z-ai/glm-5.3" to "GLM 5.3",

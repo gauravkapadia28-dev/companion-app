@@ -29,7 +29,12 @@ data class ProviderPolicy(
     val dataCollection: String = "deny",
     val allowFallbacks: Boolean = true,
     val sort: String? = null,
+    /** OpenRouter's `max_price`, in US dollars per million tokens; endpoints above it are skipped. Set per call by the pool. */
+    val maxPrice: MaxPrice? = null,
 )
+
+@Serializable
+data class MaxPrice(val prompt: Double, val completion: Double)
 
 @Serializable
 data class ModelsConfig(
@@ -39,6 +44,8 @@ data class ModelsConfig(
     val dailyCapUsd: Double = 0.5,
     /** Models to take turns on by job when the phone's settings have none for that job. */
     val defaultCycle: Map<String, List<String>> = emptyMap(),
+    /** The rotating pool of interchangeable models (see ModelPool.kt). Off when missing, so older releases route as before. */
+    val pool: ModelPool = ModelPool(),
 )
 
 /** Delays in seconds unless named otherwise. */

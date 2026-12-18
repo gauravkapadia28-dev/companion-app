@@ -43,9 +43,17 @@ class FakeClient(val replies: (String, List<ChatMessage>) -> String) : OpenRoute
     }
 }
 
-fun repoBehaviour(): Behaviour {
+/**
+ * The repo's behaviour folder. The model pool is switched off unless [pool] is true, so the many tests written
+ * around each job's own model and fallback keep testing that; PoolTest covers the pool with it on.
+ */
+fun repoBehaviour(pool: Boolean = false): Behaviour {
     val dir = listOf(File("../behaviour"), File("behaviour")).first { it.exists() }
-    return Behaviour.load { path -> File(dir, path).takeIf { it.exists() }?.readText() }
+    val b = Behaviour.load { path -> File(dir, path).takeIf { it.exists() }?.readText() }
+    if (pool) return b
+    return Behaviour(b.version, b.prompts, b.models.copy(pool = b.models.pool.copy(enabled = false)), b.timing, b.voice,
+        b.guardrails, b.memory, b.life, b.outreach, b.scout, b.evolution, b.testing, b.loops, b.shaping, b.tags, b.stance,
+        b.feelings)
 }
 
 class EngineTest {
@@ -68,7 +76,7 @@ class EngineTest {
 
     @Test fun behaviourLoads() {
         val b = repoBehaviour()
-        assertEquals("tencent/hy4-flash", b.models.jobs["read"]!!.model)
+        assertEquals("deepseek/deepseek-v4.1-flash-1214", b.models.jobs["read"]!!.model)
         assertTrue(b.guardrails.crisisPatterns.isNotEmpty())
         assertTrue(b.voice.slips.confusions.isNotEmpty())
     }

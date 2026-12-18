@@ -38,7 +38,7 @@ import com.companionapp.OutreachAlarm
 import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.FirstRun
-import com.companionapp.core.ModelNames
+import com.companionapp.core.KeyCheckText
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.fillRest
 import com.companionapp.core.suggestField
@@ -141,7 +141,7 @@ private fun WelcomeStep(onStart: () -> Unit) {
     }
 }
 
-/** Your key: Save and check pings the reply model and moves on by itself; a failure shows the error with Continue anyway. */
+/** Your key: Save and check asks OpenRouter about the key, then the reply model, and moves on by itself once the key works; a refusal shows why, with Continue anyway. */
 @Composable
 private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> Unit) {
     var key by remember { mutableStateOf("") }
@@ -154,17 +154,14 @@ private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> U
         checking = true
         problem = null
         app.vault.set(k)
-        val model = app.router.jobConfig("compose").model
         app.scope.launch {
-            val r = app.router.ping(model)
+            // Round 2 item 1: the key is checked on its own first (free), then the reply model with reasoning off.
+            val r = app.router.checkKey()
             checking = false
-            r.fold(
-                {
-                    messages.show("Saved. ${ModelNames.friendly(model)} answered via ${it.provider ?: "a provider that keeps no copy"}.")
-                    onDone()
-                },
-                { problem = "That key didn't go through: ${it.message}" },
-            )
+            if (KeyCheckText.accepted(r)) {
+                messages.show(KeyCheckText.summary(r))
+                onDone()
+            } else problem = KeyCheckText.summary(r)
         }
     }
 

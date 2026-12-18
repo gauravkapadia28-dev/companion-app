@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -45,6 +46,31 @@ data class EmbedResult(
 )
 
 class LlmException(message: String, val status: Int = 0, val body: String? = null) : IOException(message)
+
+/** What OpenRouter says about the key itself (GET /key). Amounts in US dollars; [limit] is null when the key has none. */
+data class KeyInfo(
+    val label: String?,
+    val limit: Double?,
+    val limitRemaining: Double?,
+    val usage: Double?,
+    val isFreeTier: Boolean,
+)
+
+/** What the key check found: the key first, then whether the reply model answered. */
+sealed class KeyCheck {
+    /** No key is saved. */
+    object NoKey : KeyCheck()
+    /** OpenRouter refused the key (401 or 403). */
+    data class BadKey(val message: String) : KeyCheck()
+    /** The key works but the account, or the key's own limit, has no credit left. */
+    data class NoCredit(val message: String) : KeyCheck()
+    /** OpenRouter couldn't be reached at all. */
+    data class Offline(val message: String) : KeyCheck()
+    /** OpenRouter answered, but neither the key nor a model could be confirmed (a server error, say). */
+    data class Unsure(val message: String) : KeyCheck()
+    /** The key works. [reply] is the reply model's answer, or null with [modelProblem] saying why it didn't come. */
+    data class KeyOk(val info: KeyInfo?, val reply: LlmResult?, val modelProblem: String?) : KeyCheck()
+}
 class CapReachedException(val spent: Double, val cap: Double) :
     IOException("Today's spending cap of $" + "%.2f".format(cap) + " is reached")
 
@@ -83,6 +109,10 @@ open class OpenRouterClient(
                 put("data_collection", "deny")
                 put("allow_fallbacks", policy.allowFallbacks)
                 policy.sort?.let { put("sort", it) }
+                // Dollars per million tokens: endpoints above it are skipped, and with none left the call fails.
+                policy.maxPrice?.let { mp ->
+                    put("max_price", buildJsonObject { put("prompt", mp.prompt); put("completion", mp.completion) })
+                }
             })
             if (reasoning != null) put("reasoning", reasoning)
         }
@@ -175,6 +205,70 @@ open class OpenRouterClient(
             val usage = json["usage"] as? JsonObject
             EmbedResult(byIndex, model, json["provider"].asText().ifEmpty { null },
                 usage?.get("prompt_tokens").asInt(), (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull ?: 0.0, latency)
+        }
+    }
+
+    /** Whether a key is saved at all; no network. */
+    open fun hasKey(): Boolean = !apiKey().isNullOrBlank()
+
+    /** The key's own record (GET /key): free, no model involved. Throws [LlmException] with the HTTP status on refusal. */
+    open suspend fun keyInfo(): KeyInfo = withContext(Dispatchers.IO) {
+        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val req = Request.Builder()
+            .url("$baseUrl/key")
+            .header("Authorization", "Bearer $key")
+            .header("X-Title", "Companion")
+            .get()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, "the key check"), resp.code, text)
+            val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
+                .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
+            val d = json["data"] as? JsonObject ?: json
+            fun num(k: String) = (d[k] as? JsonPrimitive)?.doubleOrNull
+            KeyInfo(
+                label = d["label"].asText().ifEmpty { null },
+                limit = num("limit"),
+                limitRemaining = num("limit_remaining"),
+                usage = num("usage"),
+                isFreeTier = (d["is_free_tier"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            )
+        }
+    }
+
+    /**
+     * Every listed endpoint of [model] (GET /models/{model}/endpoints), with prices per million tokens. The list
+     * doesn't say which endpoints keep no data; a zero-retention call settles that.
+     */
+    open suspend fun endpoints(model: String): List<EndpointInfo> = withContext(Dispatchers.IO) {
+        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val req = Request.Builder()
+            .url("$baseUrl/models/$model/endpoints")
+            .header("Authorization", "Bearer $key")
+            .header("X-Title", "Companion")
+            .get()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, model), resp.code, text)
+            val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
+                .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
+            val data = json["data"] as? JsonObject ?: throw LlmException("OpenRouter returned no endpoint list", resp.code, text)
+            val list = data["endpoints"] as? JsonArray ?: return@use emptyList()
+            list.mapNotNull { el ->
+                val e = el as? JsonObject ?: return@mapNotNull null
+                val pricing = e["pricing"] as? JsonObject
+                // Prices come per token, as strings.
+                fun perM(k: String) = pricing?.get(k).asText().toDoubleOrNull()?.takeIf { it >= 0 }?.times(1_000_000)
+                EndpointInfo(
+                    provider = e["provider_name"].asText().ifEmpty { e["name"].asText() },
+                    inUsdPerM = perM("prompt"),
+                    outUsdPerM = perM("completion"),
+                    status = (e["status"] as? JsonPrimitive)?.intOrNull,
+                    uptime1d = (e["uptime_last_1d"] as? JsonPrimitive)?.doubleOrNull,
+                )
+            }
         }
     }
 
@@ -282,17 +376,68 @@ class Router(
     }
 
     /** The models a call tries, in order: an override alone, else the turn-taking pick, the job's model and its fallbacks. */
-    fun chain(job: String, modelOverride: String? = null): List<String> {
-        if (modelOverride != null) return listOf(modelOverride)
+    fun chain(job: String, modelOverride: String? = null): List<String> = plan(job, modelOverride).map { it.model }
+
+    /** One model a call will try, and whether the pool chose it (pool tries go under the pool's price ceiling). */
+    data class Try(val model: String, val fromPool: Boolean)
+
+    /**
+     * The tries for [job], in order. An override goes alone. A model pinned in settings, or the phone's own turn-taking
+     * list, comes first as before. Otherwise, when the pool covers the job, up to [ModelPool.tries] pool models in
+     * rotation, then the job's own model and fallbacks as the last resort (without the ceiling, so replies never stop
+     * over price alone). Without the pool, the behaviour's default turn-taking applies as before.
+     */
+    fun plan(job: String, modelOverride: String? = null): List<Try> {
+        if (modelOverride != null) return listOf(Try(modelOverride, false))
         val cfg = jobConfig(job)
+        val s = settings()
         // A model pinned in settings wins over the default cycle; the cycle only applies when nothing is pinned.
         val pinned = when (job) {
-            "compose" -> settings().replyModel
-            "read" -> settings().readModel
-            else -> settings().jobModels[job]
+            "compose" -> s.replyModel
+            "read" -> s.readModel
+            else -> s.jobModels[job]
+        }
+        val own = (listOfNotNull(cfg.model, cfg.fallback) + cfg.fallbacks).filter { it.isNotBlank() }
+        val userCycle = s.cycleModels[job]?.any { it.isNotBlank() } == true
+        val pool = behaviour().models.pool
+        if (pinned.isNullOrBlank() && !userCycle && pool.appliesTo(job)) {
+            val picks = poolOrder(job, pool)
+            val tries = picks.map { Try(it, true) } + own.filter { it !in picks }.map { Try(it, false) } +
+                // A pool model tried under the ceiling may still serve as the last resort above it.
+                own.filter { it in picks }.map { Try(it, false) }
+            return tries.distinct()
         }
         val pick = if (pinned.isNullOrBlank()) cyclePick(job) else null
-        return (listOfNotNull(pick, cfg.model, cfg.fallback) + cfg.fallbacks).filter { it.isNotBlank() }.distinct()
+        return (listOfNotNull(pick) + own).filter { it.isNotBlank() }.distinct().map { Try(it, false) }
+    }
+
+    /** The pool models [job] tries, in today's rotation, leaving out any known to be out right now. */
+    private fun poolOrder(job: String, pool: ModelPool): List<String> {
+        val since = clock.now() - 86_400_000L
+        fun marked(prefix: String, id: String) = (store.get(prefix + id)?.toLongOrNull() ?: 0L) >= since
+        val blocked = pool.models.map { it.id }.filter { marked(KEY_NO_PRIVATE, it) || marked(KEY_OVER_PRICE, it) }.toSet()
+        val seed = if (settings().cycleEach == "call") {
+            val k = PoolKeeper.KEY_TURN + job
+            val c = (store.get(k)?.toLongOrNull() ?: -1L) + 1
+            store.put(k, c.toString())
+            c
+        } else clock.startOfToday() / 86_400_000L * 31 + job.hashCode()
+        return PoolPick.order(pool, job, poolKeeper.states(), blocked, seed)
+    }
+
+    /** Checks the pool's models once a day: providers, prices, and one tiny zero-retention call each. */
+    val poolKeeper = PoolKeeper(store, clock, { behaviour().models.pool }, { client.endpoints(it) }) { model ->
+        val cfg = checkConfig()
+        runChain("pool_check", cfg, listOf(Try(model, true)), CHECK_MESSAGES, cfg.maxTokens)
+    }
+
+    /** Runs the pool check if it is due; the nightly work calls this. Never throws. */
+    suspend fun refreshPoolIfDue(): List<PoolState> = try {
+        poolKeeper.refresh()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
     }
 
     /** With turn-taking on for [job], the model whose turn it is. */
@@ -312,7 +457,12 @@ class Router(
 
     private fun noPrivateProvider(e: LlmException): Boolean {
         val b = (e.body ?: e.message ?: "").lowercase()
-        return e.status == 404 && ("no endpoints" in b || "data policy" in b || "zdr" in b)
+        return e.status == 404 && ("no endpoints" in b || "data policy" in b || "zdr" in b) && !overPrice(e)
+    }
+
+    private fun overPrice(e: LlmException): Boolean {
+        val b = (e.body ?: e.message ?: "").lowercase()
+        return e.status in setOf(400, 404) && ("max_price" in b || "max price" in b || "price" in b && "endpoint" in b)
     }
 
     /** Models that recently had no provider left that keeps nothing, so you can pick another. */
@@ -341,22 +491,33 @@ class Router(
         maxTokensOverride: Int? = null,
     ): LlmResult {
         val cfg = jobConfig(job)
-        val models = chain(job, modelOverride)
+        return runChain(job, cfg, plan(job, modelOverride), messages, maxTokensOverride ?: cfg.maxTokens)
+    }
+
+    /** Tries each of [tries] in turn with [cfg], logging every attempt under [logJob]. */
+    private suspend fun runChain(logJob: String, cfg: JobConfig, tries: List<Try>, messages: List<ChatMessage>, maxTokens: Int): LlmResult {
         var last: Exception? = null
-        for (model in models) {
+        for (t in tries) {
+            val model = t.model
             try {
-                return attempt(job, model, messages, maxTokensOverride ?: cfg.maxTokens, cfg).also { store.put(KEY_NO_PRIVATE + model, null) }
+                return attempt(logJob, model, messages, maxTokens, cfg, t.fromPool).also {
+                    store.put(KEY_NO_PRIVATE + model, null)
+                    if (t.fromPool) store.put(KEY_OVER_PRICE + model, null)
+                }
             } catch (e: LlmException) {
                 last = e
                 if (e.status == 401 || e.status == 402) throw e
-                if (noPrivateProvider(e)) store.put(KEY_NO_PRIVATE + model, clock.now().toString())
+                if (t.fromPool && overPrice(e)) store.put(KEY_OVER_PRICE + model, clock.now().toString())
+                else if (noPrivateProvider(e)) store.put(KEY_NO_PRIVATE + model, clock.now().toString())
             }
         }
-        throw last ?: LlmException("No model to call for $job")
+        throw last ?: LlmException("No model to call for $logJob")
     }
 
-    private suspend fun attempt(job: String, model: String, messages: List<ChatMessage>, maxTokens: Int, cfg: JobConfig): LlmResult {
-        val policy = behaviour().models.provider
+    private suspend fun attempt(job: String, model: String, messages: List<ChatMessage>, maxTokens: Int, cfg: JobConfig,
+                                underCeiling: Boolean = false): LlmResult {
+        val base = behaviour().models.provider
+        val policy = if (underCeiling) base.copy(maxPrice = behaviour().models.pool.maxPrice()) else base
         val started = clock.now()
         val mandatory = store.get(KEY_REASONING_MANDATORY + model) != null
         val estimatedTokens = if (mandatory || cfg.reasoning != null) maxTokens + REASONING_ALLOWANCE else maxTokens
@@ -416,21 +577,85 @@ class Router(
         throw last ?: LlmException("No embedding model configured")
     }
 
+    /**
+     * The reply job's settings for a one-word check: reasoning off (as the reply job sends it, or off when it sends
+     * nothing), room for 64 tokens, and the usual memory of models that insist on reasoning. Round 2 item 1: the old
+     * check left reasoning on with 16 tokens, so a reasoning model used them all up and the check always failed.
+     */
+    private fun checkConfig(): JobConfig {
+        val c = jobConfig("compose")
+        return c.copy(maxTokens = CHECK_TOKENS, temperature = 0.0, reasoning = c.reasoning ?: REASONING_OFF)
+    }
+
+    /** A one-word zero-retention call through the reply job's models (or [model] alone), logged as "check". */
+    suspend fun checkReply(model: String? = null): LlmResult {
+        val cfg = checkConfig()
+        return runChain("check", cfg, plan("compose", model), CHECK_MESSAGES, cfg.maxTokens)
+    }
+
     /** A tiny zero-retention call to check that a model is reachable; returns the provider that served it. */
-    suspend fun ping(model: String): Result<LlmResult> = runCatching {
-        val started = clock.now()
-        val messages = listOf(ChatMessage("user", "Reply with the single word: ok"))
-        budget.charge<LlmResult>(chatEstimate(messages, 16), entry = { r ->
-            CostEntry(at = started, job = "check", model = r.model, provider = r.provider,
-                promptTokens = r.promptTokens, completionTokens = r.completionTokens, cachedTokens = r.cachedTokens,
-                costUsd = r.costUsd, latencyMs = r.latencyMs, ok = true)
-        }) {
-            client.chat(model, messages, 16, 0.0, behaviour().models.provider, null)
+    suspend fun ping(model: String): Result<LlmResult> = try {
+        Result.success(checkReply(model))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /**
+     * Checks the key first, with OpenRouter's own key endpoint (free, no model involved), then the reply model
+     * through the normal path. A model that doesn't answer never makes a good key look bad.
+     */
+    suspend fun checkKey(): KeyCheck {
+        if (!client.hasKey()) return KeyCheck.NoKey
+        var keyProblem: String? = null
+        val info = try {
+            client.keyInfo()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: LlmException) {
+            when (e.status) {
+                401, 403 -> return KeyCheck.BadKey("OpenRouter didn't accept this key. Check that all of it was copied.")
+                402 -> return KeyCheck.NoCredit("The key works, but the account has no credit left.")
+                0 -> return KeyCheck.NoKey
+                else -> { keyProblem = e.message; null }
+            }
+        } catch (_: IOException) {
+            return KeyCheck.Offline("Couldn't reach OpenRouter. Check the phone's connection.")
         }
+        if (info?.limitRemaining != null && info.limitRemaining <= 0.0)
+            return KeyCheck.NoCredit("The key works, but its own spending limit is used up.")
+        val reply = try {
+            Result.success(checkReply())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        val failure = reply.exceptionOrNull()
+        if (failure is LlmException && (failure.status == 401 || failure.status == 403))
+            return KeyCheck.BadKey("OpenRouter didn't accept this key. Check that all of it was copied.")
+        if (failure is LlmException && failure.status == 402)
+            return KeyCheck.NoCredit("The key works, but the account has no credit left.")
+        if (info == null && failure != null) {
+            return if (failure !is LlmException && failure is IOException) KeyCheck.Offline("Couldn't reach OpenRouter. Check the phone's connection.")
+            else KeyCheck.Unsure("OpenRouter didn't confirm the key just now (${keyProblem ?: failure.message ?: "no reason given"}).")
+        }
+        return KeyCheck.KeyOk(info, reply.getOrNull(), failure?.let { modelProblem(it) })
+    }
+
+    private fun modelProblem(e: Throwable): String = when (e) {
+        is CapReachedException -> "today's spending cap is reached, so the reply model wasn't tried"
+        else -> "the reply model didn't answer just now (${e.message ?: "no reason given"})"
     }
 
     companion object {
         const val KEY_NO_PRIVATE = "router.no_private."
+        /** Set when a pool model had no zero-retention endpoint under the price ceiling; cleared by its next success. */
+        const val KEY_OVER_PRICE = "router.over_price."
+        const val CHECK_TOKENS = 64
+        val CHECK_MESSAGES = listOf(ChatMessage("user", "Reply with the single word: ok"))
+        val REASONING_OFF: JsonObject = buildJsonObject { put("enabled", false) }
         const val KEY_REASONING_MANDATORY = "router.reasoning_mandatory."
         /** Extra output tokens a model that must reason gets for it, on top of the job's own limit. */
         const val REASONING_ALLOWANCE = 1200

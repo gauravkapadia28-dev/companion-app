@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CapReachedException
+import com.companionapp.core.KeyCheckText
 import com.companionapp.core.ModelNames
 import com.companionapp.core.ReplayRun
 import com.companionapp.core.ReplayRunner
@@ -271,7 +272,6 @@ fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
     var dsReplacing by remember { mutableStateOf(false) }
     val hasOr = remember(version) { app.vault.hasKey() }
     val hasDs = remember(version) { app.webVault.hasKey() }
-    val replyModel = app.settings().replyModel ?: app.behaviour.models.jobs["compose"]?.model.orEmpty()
     fun saveOrCheck() {
         val key = orKey.trim()
         if (key.length <= 10 || orBusy) return
@@ -279,12 +279,9 @@ fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
         orStatus = "Checking the key\u2026"
         app.scope.launch {
             app.vault.set(key)
-            val r = app.router.ping(replyModel)
+            val r = app.router.checkKey()
             orBusy = false
-            orStatus = r.fold(
-                { "Saved. ${ModelNames.friendly(replyModel)} answered via ${it.provider ?: "its provider"} in ${it.latencyMs} ms." },
-                { "Saved, but the check failed: ${it.message}" },
-            )
+            orStatus = KeyCheckText.summary(r)
             orKey = ""
             orReplacing = false
         }
