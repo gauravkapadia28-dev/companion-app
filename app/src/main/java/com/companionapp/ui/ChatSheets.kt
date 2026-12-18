@@ -88,6 +88,8 @@ internal fun MessageSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val crisis = crisisMessage(app, m)
+    // A picture bubble offers no actions at all: no react, reply, copy, edit, delete, retry or why.
+    val picture = m.kind == Message.KIND_PICTURE
     var customOpen by remember(m.id) { mutableStateOf(false) }
     var custom by remember(m.id) { mutableStateOf("") }
     val existing = remember(m.id, now / 500) { app.engine.reactions.on(m.id, now).firstOrNull { it.role == "user" }?.emoji }
@@ -98,7 +100,7 @@ internal fun MessageSheet(
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            if (!crisis) {
+            if (!crisis && !picture) {
                 ChipGroup {
                     listOf("❤️", "😂", "😮", "😢", "👍", "🙏").forEach { emoji ->
                         FilterChip(selected = existing == emoji, onClick = { react(if (existing == emoji) null else emoji) },
@@ -123,7 +125,7 @@ internal fun MessageSheet(
                 }
             }
             Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                listOfNotNull(
+                val actions = if (picture) emptyList() else listOfNotNull(
                     onReply?.let { "Reply" to it },
                     onCopy?.let { "Copy" to it },
                     onSavePhoto?.let { "Save to phone" to it },
@@ -131,7 +133,8 @@ internal fun MessageSheet(
                     onDelete?.let { "Delete" to it },
                     onRetry?.let { "Retry" to it },
                     onWhy?.let { whyLabel to it },
-                ).forEach { (label, action) ->
+                )
+                actions.forEach { (label, action) ->
                     TextButton(onClick = action, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth()) { Text(label) }
                     }

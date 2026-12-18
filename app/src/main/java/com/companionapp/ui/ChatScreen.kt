@@ -84,6 +84,8 @@ import com.companionapp.core.ChatText
 import com.companionapp.core.Message
 import com.companionapp.core.NoticeKind
 import com.companionapp.core.Notices
+import com.companionapp.core.PictureMoments
+import com.companionapp.core.PictureTakes
 import com.companionapp.core.Role
 import com.companionapp.core.TheirPage
 import com.companionapp.core.canTryAgain
@@ -229,7 +231,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     // Double-tap for a heart: the same path as picking ❤️ in the sheet, so a second quick double-tap undoes it
     // and cancels the reaction's reply. Crisis and reaction bubbles don't take one.
     fun heart(m: Message) {
-        if (crisisMessage(app, m) || m.kind == Message.KIND_REACTION) return
+        if (crisisMessage(app, m) || m.kind == Message.KIND_REACTION || m.kind == Message.KIND_PICTURE) return
         val existing = app.engine.reactions.on(m.id, now).firstOrNull { it.role == "user" }?.emoji
         app.engine.reactAsUser(m.id, if (existing == "❤️") null else "❤️")
         app.engine.dueAt()?.let { app.scheduler.schedule(it) }
@@ -370,7 +372,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                             Column {
                                 Bubble(app, m, now = now, version = version, quoteOf = quoteOf, flashed = flashId == m.id,
                                     outlined = m.id in retryOutline,
-                                    onLongPress = { acting = m }, onShowOriginal = { showingOriginal = m },
+                                    onLongPress = { if (m.kind != Message.KIND_PICTURE) acting = m },
+                                    onShowOriginal = { showingOriginal = m },
                                     onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m }, onDoubleTap = { heart(m) },
                                     tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
                                 if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
@@ -617,6 +620,9 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quot
                             Text("↪ " + quote.take(60), style = MaterialTheme.typography.labelSmall, maxLines = 1,
                                 color = content.copy(alpha = 0.7f), modifier = Modifier.clickable { onQuoteTap(quoteTarget) })
                         }
+                        if (m.kind == Message.KIND_PICTURE) {
+                            PictureBubbleContent(app, m, version)
+                        }
                         if (m.kind == Message.KIND_IMAGE) {
                             val path = remember(m.id) { app.engine.imagePath(m.id) }
                             val bmp by produceState<android.graphics.Bitmap?>(null, path) {
@@ -684,6 +690,54 @@ private fun NoticeLine(app: CompanionApp, m: Message, version: Long, trying: Boo
                 Text(if (trying) "Trying…" else Notices.TRY_AGAIN)
             }
             kind == NoticeKind.CAP_REACHED -> TextButton(onClick = onChangeCap) { Text(Notices.CHANGE_CAP) }
+        }
+    }
+}
+
+/**
+ * A picture they made (round 2, step B8): its takes side by side (about 140dp each) with "Tap one to keep it
+ * in their pictures." under two, then just the kept one. A full set keeps nothing and frees both files, leaving
+ * the plain note in their place. The caption is drawn by the bubble below, as for any message.
+ */
+@Composable
+private fun PictureBubbleContent(app: CompanionApp, m: Message, version: Long) {
+    val messages = LocalBottomMessages.current
+    val images = app.engine.companionImages
+    val takes = remember(m.id, version) { PictureTakes.load(app.store, m.id) }
+    var keptPath by remember(m.id) { mutableStateOf<String?>(null) }
+    var gone by remember(m.id) { mutableStateOf(false) }
+    val kept = keptPath
+    Column {
+        if (kept != null) {
+            val bmp by produceState<android.graphics.Bitmap?>(null, kept) { value = Images.local(kept, 480, app) }
+            bmp?.let {
+                Image(it.asImageBitmap(), contentDescription = "Their picture", contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(140.dp).clip(RoundedCornerShape(12.dp)))
+            }
+        } else if (gone) {
+            Note(PictureMoments.GONE)
+        } else if (takes.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                takes.forEachIndexed { index, take ->
+                    Column(Modifier.clickable {
+                        val result = app.engine.pictureMoments.keep(m.id, index, images::add)
+                        if (result == take.path) {
+                            keptPath = take.path
+                            messages.show("Kept in their pictures.")
+                        } else {
+                            gone = true
+                            messages.show(result ?: PictureMoments.GONE)
+                        }
+                    }) {
+                        val bmp by produceState<android.graphics.Bitmap?>(null, take.path) { value = Images.local(take.path, 480, app) }
+                        bmp?.let {
+                            Image(it.asImageBitmap(), contentDescription = "A take", contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(140.dp).clip(RoundedCornerShape(12.dp)))
+                        }
+                    }
+                }
+            }
+            if (takes.size >= 2) Note("Tap one to keep it in their pictures.")
         }
     }
 }

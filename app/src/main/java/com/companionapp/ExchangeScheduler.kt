@@ -11,6 +11,9 @@ import androidx.work.WorkerParameters
 import com.companionapp.core.CompanionEngine
 import com.companionapp.core.ExchangeOutcome
 import com.companionapp.core.Message
+import com.companionapp.core.PictureMoments
+import com.companionapp.core.PictureSettings
+import com.companionapp.core.PictureTakes
 import com.companionapp.core.Role
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -69,6 +72,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     app.noteReply(true)
                     out.nextDueAt?.let { app.scheduler.schedule(it) }
                     deliver(app, out.messages)
+                    // A picture the owner asked for follows the reply, on the app's scope like other follow-up work.
+                    app.scope.launch { askedPicture(app, out) }
                 }
                 is ExchangeOutcome.Failed -> {
                     if (out.byBehaviour) app.noteReply(false)
@@ -77,6 +82,66 @@ class ExchangeScheduler(private val app: CompanionApp) {
                 ExchangeOutcome.Nothing -> Unit
             }
             return out
+        }
+
+        /** What it says once the day's ten asked pictures are used up, before making one more. */
+        const val ASK_TEXT = "That's ten pictures already today. Want another one?"
+
+        /**
+         * A picture the owner asked for (round 2, step B8): runs after a reply is delivered, reading the engine's
+         * image.request marker (cleared either way). Makes the picture from its current life and adds it right
+         * after the reply; after the day's ten asked pictures it offers one first and waits for anything but a no.
+         */
+        suspend fun askedPicture(app: CompanionApp, out: ExchangeOutcome.Replied) {
+            val engine = app.engine
+            val store = app.store
+            if (store.get("image.request") == null) return
+            store.put("image.request", null)
+            val now = app.clock.now()
+            val today = engine.life.dateOf(now).toString()
+            val pendingAsk = store.get("image.ask_pending") == today
+            val userText = store.recentMessages(40).lastOrNull { it.role == Role.USER }?.text.orEmpty()
+            val cfg = PictureSettings.config(app.settings(), app.behaviour.models.images)
+            val maker = engine.imageMaker
+            when (engine.pictureMoments.decide(maker.sentToday(true), cfg.askAfterPerDay, pendingAsk, userText)) {
+                PictureMoments.Decision.Nothing -> store.put("image.ask_pending", null)
+                PictureMoments.Decision.AskFirst -> {
+                    val typing = engine.timing.typingMs(ASK_TEXT, app.settings().wordsPerMinute)
+                    val m = Message(role = Role.COMPANION, text = ASK_TEXT, createdAt = now, deliverAt = now + typing,
+                        typingMs = typing, kind = Message.KIND_TEXT)
+                    val saved = m.copy(id = store.addMessage(m))
+                    store.put("image.ask_pending", today)
+                    deliver(app, listOf(saved))
+                }
+                PictureMoments.Decision.Make -> {
+                    val reply = out.messages.lastOrNull()
+                    val workingId = "chat_" + (reply?.id ?: now)
+                    val picture = engine.pictureMoments.make(workingId, scene = askedScene(app, now), asked = true)
+                    val takes = PictureTakes.load(store, workingId)
+                    if (picture != null && picture.usable.isNotEmpty() && takes.isNotEmpty()) {
+                        // An empty caption: the picture is its own message, right after the reply.
+                        val sent = engine.sendPicture("", exchangeId = reply?.exchangeId)
+                        PictureTakes.save(store, sent.id.toString(), takes)
+                        PictureTakes.clear(store, workingId)
+                        store.put("image.ask_pending", null)
+                        deliver(app, listOf(sent))
+                    }
+                }
+            }
+        }
+
+        /** The scene for an asked-for picture: where it is and what it is doing now, never anything from the chat. */
+        private fun askedScene(app: CompanionApp, now: Long): String {
+            val st = runCatching { app.engine.life.liveState(now) }.getOrNull()
+            val what = st?.activity?.trim().orEmpty().ifBlank { "free time" }
+            val time = app.clock.zoned(now).toLocalTime()
+            val part = when {
+                time.hour < 12 -> "this morning"
+                time.hour < 17 -> "this afternoon"
+                time.hour < 21 -> "this evening"
+                else -> "tonight"
+            }
+            return "$part, $what".replace(Regex("\\s+"), " ")
         }
 
         /**
@@ -104,6 +169,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     app.noteReply(true)
                     out.nextDueAt?.let { app.scheduler.schedule(it) }
                     deliver(app, out.messages)
+                    app.scope.launch { askedPicture(app, out) }
                 }
                 is ExchangeOutcome.Failed -> {
                     if (out.byBehaviour) app.noteReply(false)
