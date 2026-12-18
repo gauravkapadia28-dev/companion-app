@@ -94,6 +94,7 @@ class GroundworkTest {
         e.fillRest(e.character().copy(interests = "", values = ""))
         e.suggestPeople()
         e.suggestStorylines()
+        e.writeFromPicks(e.character().copy(picks = mapOf("work" to listOf("work_baker"))), "work")
         assertTrue(client.sent.isNotEmpty())
         client.sent.forEach { (_, msgs) -> msgs.forEach { assertFilled("helper prompt", it.content) } }
         // Every other listed prompt: filled with the names its call sites give it.
