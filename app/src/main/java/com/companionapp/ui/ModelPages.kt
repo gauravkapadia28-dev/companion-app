@@ -385,6 +385,24 @@ fun PoolStatusScreen(app: CompanionApp, onBack: () -> Unit) {
         TopBar("Model pool", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note("This page only shows what the nightly check found. Nothing here changes which models are used; they rotate on their own. To pin one model, use Reply model.")
+            var checking by remember { mutableStateOf(false) }
+            var checkFailed by remember { mutableStateOf(false) }
+            Button(enabled = !checking, onClick = {
+                checking = true
+                checkFailed = false
+                app.scope.launch(Dispatchers.Main) {
+                    try {
+                        keeper.refresh(force = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        checkFailed = true
+                    } finally {
+                        checking = false
+                    }
+                }
+            }, modifier = Modifier.padding(vertical = 4.dp)) { Text(if (checking) "Checking…" else "Check now") }
+            if (checkFailed) Note("Couldn't check just now. The nightly check will try again.")
             if (!pool.enabled || pool.models.isEmpty()) {
                 Note("The model pool isn't on in this behaviour release.")
             } else {
