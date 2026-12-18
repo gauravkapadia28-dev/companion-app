@@ -166,6 +166,9 @@ class CompanionImages(private val engine: CompanionEngine) {
             if (descriptions.isEmpty()) return null
             val card = engine.character()
             val user = buildString {
+                appendLine("HOW THEY LOOK")
+                appendLine(AppearanceSheet.line(card, engine.behaviour().options))
+                appendLine("Start from HOW THEY LOOK; use the descriptions only for what they agree on.")
                 appendLine("IMAGE DESCRIPTIONS")
                 descriptions.forEachIndexed { i, text -> appendLine("${i + 1}. $text") }
                 if (card.age.isNotBlank()) appendLine("Age: ${card.age.trim().lines().joinToString(" ")}")

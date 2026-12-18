@@ -260,6 +260,12 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["work"].orEmpty()) { set(latest.copy(work = it)) }
 
+    Section("How they look")
+    SuggestField("How they look", card.appearance, { set(latest.copy(appearance = it)) }, minLines = 2, scope = scope,
+        suggest = suggest("appearance"))
+    PickedField("appearance", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    FieldHistory(history["appearance"].orEmpty()) { set(latest.copy(appearance = it)) }
+
     Section("Personality")
     SuggestField("Personality", card.personality, { set(latest.copy(personality = it)) }, minLines = 3, scope = scope,
         suggest = suggest("personality"))

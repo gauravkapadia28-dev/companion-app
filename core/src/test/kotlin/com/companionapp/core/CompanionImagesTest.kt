@@ -134,7 +134,8 @@ class CompanionImagesTest {
         assertEquals("Dark hair, round glasses.", images.buildPrompt())
         assertEquals("image_prompt", e.store.recentCosts(10).single().job)
         val user = client.calls.single().second.last().content
-        assertEquals("IMAGE DESCRIPTIONS\n1. Dark hair.\n2. Round glasses.\nAge: 29\nPronouns: they/them", user)
+        assertEquals("HOW THEY LOOK\nAn ordinary-looking adult.\nStart from HOW THEY LOOK; use the descriptions only for what they agree on.\n" +
+            "IMAGE DESCRIPTIONS\n1. Dark hair.\n2. Round glasses.\nAge: 29\nPronouns: they/them", user)
     }
 
     @Test fun removeAndDeleteAllDeleteFilesAndRecords() {
