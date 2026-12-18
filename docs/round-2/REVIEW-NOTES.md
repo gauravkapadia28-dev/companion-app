@@ -149,3 +149,150 @@ Commits (666aca1, 4ef2f8c, d370ffd).
 
 **Stopped at review point 1, waiting for the owner to say continue.**
 
+## Review 2 (after step B8: How they look and the picture steps)
+
+State at the start: review 1's last result (510 tests, CI run 160 success at 1c5c1a4). `behaviour/VERSION` is still 23,
+MIN_APP_BUILD is still 149, and `.github/`, signing and keys are untouched.
+
+### Step B5: How they look
+Commits (d4f03b2, 19f7a1c, 965e6dd).
+- `core/.../AppearanceSheet.kt`: `line(card, options)` flattens `card.appearance` to one line and folds in the
+  picked appearance options (`OptionFit.text` split at ". "), skipping any phrase already contained in the text
+  (case-insensitive, so a pick saying "Short dark hair." is not added twice). Joined with ". ", one trailing full
+  stop, capped at 300 characters at a word (trailing punctuation dropped before the stop is re-added), and the
+  image prompt's own fallback `"An ordinary-looking adult."` when everything is blank. Picks whose ids aren't in
+  the catalogue add nothing. It never parses or edits names — the sanitiser replaces those later, as before.
+  `AppearanceSheetTest` covers all of this (6 tests).
+- `FirstRun`: `STEP_LOOKS = 3` inserted between basics and personality, the later steps shift by one,
+  `CHARACTER_STEPS = 5`; `characterStepNumber` now runs 1 to 5. `FirstRunTest`'s old `STEP_HOURS` count moved from
+  4 to 5 (the renumbering, not a weakened assertion) and a new test walks the five steps in order.
+- `FirstRunScreen`: "How they look" is step 2 of 5 (counts on the other steps read 1 of 5, 3 of 5, 4 of 5,
+  5 of 5). It has the note, `SuggestField("How they look", appearance, minLines = 2)`, the appearance picker
+  with "Write it from my picks", and `TextButton("Skip for now")` that advances without filling anything.
+- `WhoTheyAreScreen`: a "How they look" section between Basics and Personality with the same Suggest, picker
+  and `FieldHistory`; `whoFieldLabels` and `SuggestFields.NAMES` are unchanged (`appearance` is not one of the
+  shaping fields).
+- `CompanionImages.buildPrompt`: before the descriptions it now starts with `HOW THEY LOOK`, the sheet line, and
+  `Start from HOW THEY LOOK; use the descriptions only for what they agree on.`. The one test that pinned the
+  old request text (`promptUsesTheDescriptionsAndOnlyTheAllowedCardFields`) now expects that header; nothing else
+  in the function moved.
+
+### Step B6: Pictures settings
+Commits (832e1a2, bfd8b9e, e5d54c7).
+- `UserSettings.imagesEnabled: Boolean? = null`, `imagesMaxUsdPerImage: Double? = null` (null = the behaviour's
+  block, so old saved settings load and pictures ship off).
+- `core/.../PictureSettings.kt`: `config(settings, base)` applies the two overrides, the limit being
+  `min(base, asked)` clamped to at least $0.005; `summary(on, today, cost)` gives `"Off"` or
+  `"On · 2 today · $0.02"`. `PictureSettingsTest` (3 tests) covers the switch, the limit only going down, and
+  the summary.
+- `Engine.imageMaker` is one lazy `ImageMaker`; it re-reads the settings on every call through the config thunk and
+  passes the same effective config to `router.generateImage`, so the switch and limit take effect at once.
+- `SettingsText.pictures` + the "Pictures" row on Settings (after Looking things up, before Models and spending),
+  with today's count from `sentToday(true) + sentToday(false)` and today's `image_gen` cost from the store's
+  recent calls.
+- Settings > Pictures (`Screens.PICTURE_SETTINGS = "picture_settings"`, wired in `Root.kt`): the stop notice
+  card first (even while pictures are off) with `Turn back on` calling `resume()` and showing "Picture making
+  is back on."; the switch "Make pictures of their day" saving `imagesEnabled`; a note for on and one for off;
+  "How they're made" with the two model names ("Two takes each: … then …. You keep one."), size and quality
+  (the behaviour's `"1K"`/`"low"`, `"default"` if ever blank) and the per-day allowance; "Spending" with the
+  per-picture limit field clamped 0.005..0.05, the hard-limit note, today's count in the spend line's style
+  (`Today: 2 pictures · $0.02`), "No pictures made today." when none, and the cap note. Nothing on the page makes
+  a call.
+- `ChatScreen`: the stop notice as a slim card under the header with the same `Turn back on`.
+
+### Step B7: the profile set and take records
+Commits (65b8fb1, 953bdab, c0854d4). The spec's last two commits were done as two with a cleaner boundary: the
+scenes in core, then the whole screen flow (making and keeping are one flow in the screen).
+- `core/.../PictureTakes.kt`: `StoredTake(model, path, costUsd, problem)` and `PictureTakes.save/load/clear` in
+  the store under `picture_takes.<id>`; absent or unreadable JSON reads as empty. `PictureTakesTest`.
+- `Images.saveGenerated(bytes, prefix = "gen_")`: writes the JPEG into the images folder the way `save` does and
+  returns the path, or null when there was nothing to write or the write failed; a name collision gets a counter.
+- `core/.../ProfilePictures.kt`: the four fixed scenes (main portrait, a different setting, a candid moment,
+  full-length) and `prompt(sheet, scene, age, names)` going through `ImagePrompt.build` then
+  `ImageSanitiser.clean`. `ProfilePicturesTest` (4 tests).
+- `PicturesScreen`: a "Make their pictures" section above Add with the cost note ("Four pictures… about $0.04…
+  You keep one take from each.") and the button, enabled only when pictures are on, not stopped and the set has
+  room; exactly one reason shows as a Note (off first, then the stop notice, then full). While a run is going the
+  button reads "Making the main picture…" then "Making picture 2 of 4…" and so on. On tap a suspend `makeThem()`
+  runs on `app.scope` (a remembered job; leaving the screen cancels it): each scene's prompt through
+  `ProfilePictures.prompt`, pictures 2–4 carrying one reference — the kept main as a base64 data URL through
+  `engine.imageBytes` — `imageMaker.make(prompt, references, asked = true)`, usable takes saved with
+  `Images.saveGenerated`, a take that failed listed as "Couldn't make a take with <friendly model>: <problem>",
+  "Couldn't make that picture." when none survived, and the run stops on a refusal, the hard stop (with
+  `stopNotice()` as a Note, after the current keep), a cap failure ("Today's cap of $x.xx is reached.", after any
+  current keep) or a full set. Take records are saved before the keep dialog, so closing the screen mid-keep
+  leaves the takes on disk with their record.
+- The keeping dialog ("Keep one of these", no cancel) shows each take at 120dp with its friendly model name; a
+  single take still asks. Keeping adds it to the ten (`images.add`), deletes the other file and clears the record,
+  with `messages.show("Kept in their pictures.")`; a full set shows "No room left in their ten pictures.", deletes
+  every take file and clears the record. The screen deletes take files through `Images.delete` directly.
+
+### Step B8: pictures in the chat
+Commits (7158ad0, fd2bc4a, d868319, 5d2db66), plus two small CI fixes (d0c96e3, 329b9dd, below).
+- `Message.KIND_PICTURE = "picture"` (not in `canEditOrDelete`). `ReadResult.picture`, parsed from `"picture"`,
+  and a line in `read_system.txt` asking for it when they ask for a picture, a selfie or to see them. In
+  `Engine.exchange()` exactly one new line after the read: `if (read.picture) store.put("image.request",
+  clock.now().toString())` (literal, not replay-guarded, as the spec words it). `Engine.sendPicture(caption,
+  exchangeId)` adds a KIND_PICTURE message. Two other Engine additions were needed for the shared instance:
+  `saveGeneratedImage` (the app sets `Images.saveGenerated(…, "gen_chat_")`) and the lazy `pictureMoments`.
+  `ChatEngineTest.aPictureRequestSetsTheRequestMarker` covers the marker and its absence.
+- `core/.../PictureMoments.kt`: `decide(askedToday, askAfter, pendingAsk, userMessage)` (Make under the limit,
+  AskFirst at it, and with a pending ask anything but a refusal — a fixed lower-case refusal list — is Make),
+  `promptFor(scene)` (appearance sheet + scene through the sanitiser, names replaced, no other card fields),
+  `make(id, scene, asked)` (never throws; null on refusal or `notTried`; usable takes saved and recorded under
+  `id`), and `keep(id, takeIndex, add)` returning the kept path or the plain reason (`FULL`, `GONE`), deleting
+  the other files and clearing the record. `PictureMomentsTest` (5 tests) covers all of it.
+- `Outreach`: `outreach_plan_system.txt` gains the `picture` idea kind, one sentence that a picture idea's topic
+  is a plain scene line, and `picture` in the output JSON's kind list. `plan()` passes the chosen ideas through
+  `capPictures(…, pictureSlotsLeft(d))`: pictures only when `imageMaker.maySendUnasked()`, capped at the day's
+  allowance counting non-dropped picture openings already planned; otherwise picture ideas are dropped entirely.
+  `deliverDue` (the `when` around `gate`'s answer became an if/else — no behavioural change) sends picture
+  openings through `deliverPicture`: `make("outreach_" + id, scene = topic, asked = false)`, and only with a
+  take: one KIND_PICTURE message whose caption is the opening's first bubble, takes moved to the message id,
+  `Opening.messageIds = [id]`, the why line saved; otherwise the opening is dropped with a plain reason.
+  Three new `OutreachTest` tests: the allowance cap (and pictures off dropping them all), the picture bubble,
+  and the drop with no takes.
+- `ExchangeScheduler.askedPicture(app, out)`, launched on `app.scope` after `deliver()` in both `Replied`
+  branches (due exchange and retry): reads and clears the marker; `decide(askedToday = sentToday(true),
+  askAfter = the effective askAfterPerDay, pendingAsk = "image.ask_pending" is today, last user text)`.
+  Nothing clears the pending ask; AskFirst adds the exact text "That's ten pictures already today. Want another
+  one?" as a KIND_TEXT bubble with typing and sets the pending ask; Make uses `"chat_" + last reply message id`,
+  a scene from `life.liveState(now)`'s activity and the time of day (never chat text), `asked = true`, and on
+  success `sendPicture("", exchangeId = the reply's)` with takes moved to the message id and delivered.
+- `ChatScreen`: a picture bubble draws its takes side by side at 140dp; under two takes, "Tap one to keep it in
+  their pictures."; tapping calls `pictureMoments.keep(m.id.toString(), index, images::add)`, shows
+  "Kept in their pictures." and the bubble then draws just the kept take. A full set shows its message and the
+  bubble shows `PictureMoments.GONE` in place of the takes. Picture bubbles take no long-press sheet and no heart
+  double-tap; `ChatSheets.MessageSheet` shows no reaction chips and no actions for a picture message.
+- **CI fixes.** Runs after c0854d4 and d868319 failed `:app:compileReleaseKotlin` on `PicturesScreen.kt` (the app
+  module cannot smart-cast a `:core` val property, `picture.stopNotice`; fixed in d0c96e3 with `let`). Run 167
+  failed on `ChatScreen.kt` (`PictureTakes.load/keep` take a String id; the message id is passed as a string
+  since 329b9dd). The core tests were green throughout; run 168 (329b9dd) is the green run for B5–B8.
+
+### Open questions for the owner or reviewer (review 2)
+1. A picture kept from the chat: the spec says `keep` clears the takes record, so after the app restarts the
+   kept picture's bubble shows only its caption (the picture itself is in their ten on the Pictures screen). The
+   bubble shows just the kept picture while the screen stays open. If it should always show its kept image, we
+   need a message-to-picture link or to keep the record after a keep.
+2. Engine gains two small additions beyond the spec's file list: `saveGeneratedImage` (the app's save hook,
+   beside `imageBytes`) and the lazy `pictureMoments` so outreach and the scheduler share one instance. Also
+   `CompanionApp` now wires `engine.deleteImageFile = Images.delete` (it was never wired in the app before) and
+   `engine.saveGeneratedImage`.
+3. The asked-picture scene: `LiveState` only carries availability, activity and until (no block or where), so the
+   scene is "<time of day>, <activity>" with "free time" as the fallback, still only from life, never chat.
+4. After a cap failure with no usable take, both "Couldn't make that picture." and "Today's cap of $x.xx is
+   reached." are noted, then the run stops.
+5. A full set on the Pictures screen mid-run stops the run after clearing the record; take records exist only
+   until the keep step (a closed screen keeps them on disk, as the spec asks).
+6. `PictureMoments.make` records only usable takes; a failed take's problem is shown on the screen or in the
+   dropped opening's note, never in the record.
+
+### Last results
+- `./gradlew :core:test --max-workers=1`: 535 tests completed, 3 failed (the three Windows-only
+  `UpdateServerTest` tests), 1 skipped.
+- CI: run 168, `commit: 329b9dd11084dbcf888488c96b39cd33a6a2bb1980788806ab5afc4f021d3f24`, `result: success`.
+  (Run 161 for 965e6dd was green; runs 162–167 had the two app-compile fixes above.)
+
+**Stopped at review point 2, waiting for the owner to say continue.**
+
+
