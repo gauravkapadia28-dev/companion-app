@@ -8,7 +8,7 @@ import kotlin.random.Random
  * Option catalogues (round 2, items 2, 3 and 7): hundreds of short picks for Work, Personality, Values, Interests,
  * Life so far, Home, Family, Friends and How they look, so a card can be built by choosing rather than typing.
  * Each field has one file, behaviour/settings/options_<field>.json, so catalogues ship with behaviour releases
- * (the update server only carries settings/*.json and prompts/*.txt). A missing or unreadable file is simply an
+ * (the update server only carries json files under settings and txt files under prompts). A missing or unreadable file is simply an
  * empty catalogue: older releases and broken files never stop the behaviour from loading.
  */
 
@@ -31,10 +31,10 @@ data class OptionItem(
     val part: String,
     /** What the chip says: at most 40 characters. */
     val label: String,
-    /** Other words for it, for search. */
-    val aka: List<String> = emptyList(),
     /** The sentence it adds to the field: at most 90 characters. */
     val text: String,
+    /** Other words for it, for search. */
+    val aka: List<String> = emptyList(),
     /** Option ids that go well with it; they are offered first once it is picked. */
     val near: List<String> = emptyList(),
     /** Option ids that contradict it; they are hidden once it is picked. */
