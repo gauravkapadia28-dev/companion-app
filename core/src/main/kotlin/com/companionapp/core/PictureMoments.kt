@@ -21,6 +21,8 @@ class PictureMoments(
 
     enum class Answer { YES, NO, OTHER }
 
+    enum class Plan { MAKE, ASK_FIRST, OFF, STOPPED, AT_LIMIT, NONE }
+
     /** Sorts a reply to the day's-ten question: a clear yes, a clear no, or anything else. */
     fun answerTo(userMessage: String): Answer {
         val normalised = userMessage.trim().lowercase()
@@ -50,6 +52,34 @@ class PictureMoments(
         return false
     }
 
+    /** What will happen to a picture in play, decided before the reply is written. */
+    fun plan(enabled: Boolean, stopped: Boolean, askedToday: Int, askAfter: Int,
+             pendingAsk: Boolean, requested: Boolean, userMessage: String): Plan {
+        if (!requested && !pendingAsk) return Plan.NONE
+        if (!enabled) return Plan.OFF
+        if (stopped) return Plan.STOPPED
+        if (pendingAsk) return if (answerTo(userMessage) == Answer.YES) Plan.MAKE else Plan.AT_LIMIT
+        return if (askedToday < askAfter) Plan.MAKE else Plan.ASK_FIRST
+    }
+
+    /** One plain line for the reply prompt so the companion's words match the picture, or none. */
+    fun replyLine(plan: Plan): String? = when (plan) {
+        Plan.NONE -> null
+        Plan.MAKE -> "A picture of you is going out just after this reply. You can mention it naturally, but don't promise anything else."
+        Plan.ASK_FIRST -> "You'll ask whether they want one more picture after this reply (that's ten today). Don't promise a picture yet."
+        Plan.OFF -> "No picture will follow: picture making is off. Don't promise one."
+        Plan.STOPPED -> "No picture will follow: picture making stopped over the cost limit. Don't promise one."
+        Plan.AT_LIMIT -> "No picture will follow: today's pictures are used up. Don't promise one."
+    }
+
+    /** The app notice under the reply when no picture came out, or null when there is one. */
+    fun failureNotice(picture: ImagePicture?): String? {
+        if (picture != null && picture.usable.isNotEmpty()) return null
+        picture?.notTried?.let { return it }
+        val problem = picture?.takes?.firstOrNull { it.problem != null }?.problem
+        return if (problem != null) "Couldn't make that picture: $problem" else "Couldn't make that picture."
+    }
+
     /** The scene + sanitised prompt for one picture, or why it was refused. */
     fun promptFor(scene: String): ImageSanitiser.Outcome {
         val c = card()
@@ -58,14 +88,14 @@ class PictureMoments(
     }
 
     /** Makes one picture (asked or not), saves its takes and records them under [id]. Never throws. */
-    suspend fun make(id: String, scene: String, asked: Boolean): ImagePicture? {
+    suspend fun make(id: String, scene: String, asked: Boolean): ImagePicture {
         return try {
             val prompt = when (val built = promptFor(scene)) {
-                is ImageSanitiser.Outcome.Refused -> return null
+                is ImageSanitiser.Outcome.Refused -> return ImagePicture(emptyList(), notTried = built.reason)
                 is ImageSanitiser.Outcome.Ok -> built.prompt
             }
             val picture = maker.make(prompt, emptyList(), asked)
-            if (picture.notTried != null) return null
+            if (picture.notTried != null) return picture
             val takes = mutableListOf<StoredTake>()
             for (t in picture.takes) {
                 val bytes = t.bytes ?: continue
@@ -76,8 +106,8 @@ class PictureMoments(
             picture
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            ImagePicture(emptyList(), notTried = e.message ?: "it didn't make a picture")
         }
     }
 

@@ -655,18 +655,6 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         return null
     }
 
-    /** Why a picture opening couldn't be delivered, in plain words for the opening's note. */
-    private fun pictureDropReason(scene: String): String {
-        val maker = engine.imageMaker
-        maker.stop()?.let { return maker.stopNotice(it) ?: "picture making is stopped" }
-        if (!PictureSettings.config(engine.settings(), engine.behaviour().models.images).enabled) return "picture making is off"
-        if (!maker.maySendUnasked()) return "no pictures left for today"
-        return when (val out = engine.pictureMoments.promptFor(scene)) {
-            is ImageSanitiser.Outcome.Refused -> out.reason
-            else -> "no picture could be made"
-        }
-    }
-
     /**
      * Delivers a picture opening (round 2, step B8): makes the picture with no reference, and only when a take
      * survived adds one KIND_PICTURE message whose caption is the opening's first line, with the takes recorded
@@ -676,8 +664,9 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val o = opening.copy(bubbles = engine.scout.guardLinks(opening.bubbles, now))
         val madeId = "outreach_" + o.id
         val picture = engine.pictureMoments.make(madeId, scene = o.topic, asked = false)
-        if (picture == null) return emptyList<Message>() to pictureDropReason(o.topic)
-        if (picture.usable.isEmpty()) return emptyList<Message>() to "no picture could be made"
+        if (picture.notTried != null || picture.usable.isEmpty()) {
+            return emptyList<Message>() to (picture.notTried ?: "no picture could be made")
+        }
         val takes = PictureTakes.load(store, madeId)
         if (takes.isEmpty()) return emptyList<Message>() to "no picture could be made"
         val exchangeId = now

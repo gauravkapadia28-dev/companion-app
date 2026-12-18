@@ -727,6 +727,18 @@ class CompanionEngine(
                 append("\n${userName(card)} asked you to answer this again, differently from your last try.")
             }
             if (cueLine.isNotBlank()) append("\n" + cueLine)
+            if (!decision.crisis) {
+                val picPlan = pictureMoments.plan(
+                    enabled = PictureSettings.config(settings(), behaviour().models.images).enabled,
+                    stopped = imageMaker.stop() != null,
+                    askedToday = imageMaker.sentToday(true),
+                    askAfter = PictureSettings.config(settings(), behaviour().models.images).askAfterPerDay,
+                    pendingAsk = pictureMoments.pendingAskToday(life.dateOf(noticeAt).toString()),
+                    requested = read.picture,
+                    userMessage = incoming.lastOrNull()?.text.orEmpty(),
+                )
+                pictureMoments.replyLine(picPlan)?.let { append("\n" + it) }
+            }
         }
 
         val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.firstOrNull()?.id ?: reactionCue?.first ?: 0L

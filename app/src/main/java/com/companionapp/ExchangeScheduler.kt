@@ -105,9 +105,36 @@ class ExchangeScheduler(private val app: CompanionApp) {
             val userText = store.recentMessages(40).lastOrNull { it.role == Role.USER }?.text.orEmpty()
             val cfg = PictureSettings.config(app.settings(), app.behaviour.models.images)
             val maker = engine.imageMaker
-            when (engine.pictureMoments.decide(maker.sentToday(true), cfg.askAfterPerDay, pendingAsk, userText)) {
-                PictureMoments.Decision.Nothing -> store.put("image.ask_pending", null)
-                PictureMoments.Decision.AskFirst -> {
+            val plan = engine.pictureMoments.plan(
+                enabled = cfg.enabled,
+                stopped = maker.stop() != null,
+                askedToday = maker.sentToday(true),
+                askAfter = cfg.askAfterPerDay,
+                pendingAsk = pendingAsk,
+                requested = requested,
+                userMessage = userText,
+            )
+            when (plan) {
+                PictureMoments.Plan.MAKE -> {
+                    val reply = out.messages.lastOrNull()
+                    val workingId = "chat_" + (reply?.id ?: now)
+                    val picture = engine.pictureMoments.make(workingId, scene = askedScene(app, now), asked = true)
+                    val takes = PictureTakes.load(store, workingId)
+                    if (picture.usable.isNotEmpty() && takes.isNotEmpty()) {
+                        // An empty caption: the picture is its own message, right after the reply.
+                        val sent = engine.sendPicture("", exchangeId = reply?.exchangeId)
+                        PictureTakes.save(store, sent.id.toString(), takes)
+                        PictureTakes.clear(store, workingId)
+                        deliver(app, listOf(sent))
+                    } else {
+                        engine.pictureMoments.failureNotice(picture)?.let { notice ->
+                            store.addMessage(Message(role = Role.SYSTEM, text = notice, createdAt = now,
+                                kind = Message.KIND_NOTICE))
+                        }
+                    }
+                    store.put("image.ask_pending", null)
+                }
+                PictureMoments.Plan.ASK_FIRST -> {
                     val typing = engine.timing.typingMs(ASK_TEXT, app.settings().wordsPerMinute)
                     val m = Message(role = Role.COMPANION, text = ASK_TEXT, createdAt = now, deliverAt = now + typing,
                         typingMs = typing, kind = Message.KIND_TEXT)
@@ -115,20 +142,9 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     store.put("image.ask_pending", today)
                     deliver(app, listOf(saved))
                 }
-                PictureMoments.Decision.Make -> {
-                    val reply = out.messages.lastOrNull()
-                    val workingId = "chat_" + (reply?.id ?: now)
-                    val picture = engine.pictureMoments.make(workingId, scene = askedScene(app, now), asked = true)
-                    val takes = PictureTakes.load(store, workingId)
-                    if (picture != null && picture.usable.isNotEmpty() && takes.isNotEmpty()) {
-                        // An empty caption: the picture is its own message, right after the reply.
-                        val sent = engine.sendPicture("", exchangeId = reply?.exchangeId)
-                        PictureTakes.save(store, sent.id.toString(), takes)
-                        PictureTakes.clear(store, workingId)
-                        deliver(app, listOf(sent))
-                    }
+                PictureMoments.Plan.OFF, PictureMoments.Plan.STOPPED,
+                PictureMoments.Plan.AT_LIMIT, PictureMoments.Plan.NONE ->
                     store.put("image.ask_pending", null)
-                }
             }
         }
 

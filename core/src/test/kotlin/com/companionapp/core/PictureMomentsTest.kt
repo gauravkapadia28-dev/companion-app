@@ -84,6 +84,68 @@ class PictureMomentsTest {
         assertEquals(today, store.get("image.ask_pending"), "today's ask stays")
     }
 
+    @Test fun theFivePictureOutcomesGiveTheRightLine() {
+        val m = moments()
+        val make = m.plan(enabled = true, stopped = false, askedToday = 3, askAfter = 10,
+            pendingAsk = false, requested = true, userMessage = "send one")
+        assertEquals(PictureMoments.Plan.MAKE, make)
+        assertEquals("A picture of you is going out just after this reply. You can mention it naturally, but don't promise anything else.",
+            m.replyLine(make))
+
+        val askFirst = m.plan(enabled = true, stopped = false, askedToday = 10, askAfter = 10,
+            pendingAsk = false, requested = true, userMessage = "send one")
+        assertEquals(PictureMoments.Plan.ASK_FIRST, askFirst)
+        assertEquals("You'll ask whether they want one more picture after this reply (that's ten today). Don't promise a picture yet.",
+            m.replyLine(askFirst))
+
+        val off = m.plan(enabled = false, stopped = false, askedToday = 3, askAfter = 10,
+            pendingAsk = false, requested = true, userMessage = "send one")
+        assertEquals(PictureMoments.Plan.OFF, off)
+        assertEquals("No picture will follow: picture making is off. Don't promise one.", m.replyLine(off))
+
+        val stopped = m.plan(enabled = true, stopped = true, askedToday = 3, askAfter = 10,
+            pendingAsk = false, requested = true, userMessage = "send one")
+        assertEquals(PictureMoments.Plan.STOPPED, stopped)
+        assertEquals("No picture will follow: picture making stopped over the cost limit. Don't promise one.",
+            m.replyLine(stopped))
+
+        val atLimit = m.plan(enabled = true, stopped = false, askedToday = 10, askAfter = 10,
+            pendingAsk = true, requested = false, userMessage = "no thanks")
+        assertEquals(PictureMoments.Plan.AT_LIMIT, atLimit)
+        assertEquals("No picture will follow: today's pictures are used up. Don't promise one.", m.replyLine(atLimit))
+
+        assertEquals(PictureMoments.Plan.NONE, m.plan(enabled = true, stopped = false, askedToday = 3, askAfter = 10,
+            pendingAsk = false, requested = false, userMessage = "hello"))
+        assertNull(m.replyLine(PictureMoments.Plan.NONE))
+    }
+
+    @Test fun aFailedMakeLeavesANoticeAndNoPictureMessage() = runTest {
+        val store = InMemoryStore()
+        val failing = ImageMaker(store, clock, { cfg }, { _, _, _ -> throw LlmException("no picture today", 500) },
+            { null }, { listOf(EndpointInfo("P", null, null, 0, 1.0, perImageUsd = 0.01)) })
+        val m = moments(store = store, maker = failing)
+        val picture = m.make("chat_1", "at home in the evening", asked = true)
+        assertTrue(picture.usable.isEmpty(), "no usable takes")
+        assertTrue(PictureTakes.load(store, "chat_1").isEmpty(), "nothing to build a picture message from")
+        assertEquals("Couldn't make that picture: no picture today", m.failureNotice(picture))
+
+        // A picture with no take and no problem reads as the plain line.
+        assertEquals("Couldn't make that picture.", m.failureNotice(ImagePicture(emptyList())))
+
+        // The sanitiser's reason comes through verbatim.
+        val refused = moments(store = store, card = CharacterCard(name = "Asha", userName = "G", age = "16",
+            appearance = "Tall."))
+        val refusal = refused.make("chat_2", "at home in the evening", asked = true)
+        assertTrue(refusal.usable.isEmpty())
+        assertEquals("Their age needs to read as 18 or over before pictures can be made.", refused.failureNotice(refusal))
+
+        // ImageMaker's own reason (pictures off) comes through verbatim.
+        val offMaker = maker(store = store, c = cfg.copy(enabled = false))
+        val off = moments(store = store, maker = offMaker)
+        val offPicture = off.make("chat_3", "at home in the evening", asked = true)
+        assertEquals("Picture making is off.", off.failureNotice(offPicture))
+    }
+
     @Test fun thePromptCarriesLooksAndASceneOnly() {
         val m = moments()
         val out = m.promptFor("at the market this morning")
