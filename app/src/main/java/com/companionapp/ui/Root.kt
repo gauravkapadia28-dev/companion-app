@@ -68,6 +68,7 @@ object Screens {
     const val CLOSENESS = "closeness"
     const val PICTURES = "pictures"
     const val PICTURE_SETTINGS = "picture_settings"
+    const val POOL_STATUS = "pool_status"
 }
 
 /** Where a row on their page opens. */
@@ -176,12 +177,14 @@ fun Root(app: CompanionApp) {
                         onTryMessage = { push(Route(Screens.TRY_MESSAGE, arg = 1)) },
                         onKeys = { push(Route(Screens.KEYS)) },
                         onRecentCalls = { push(Route(Screens.RECENT_CALLS)) },
+                        onPool = { push(Route(Screens.POOL_STATUS)) },
                         focus = current.text)
                     Screens.REPLY_MODEL -> ModelChooserScreen(app, onBack = { pop() }, readModel = false,
                         onTry = { push(Route(Screens.TRY_MESSAGE, arg = 1)) })
                     Screens.READ_MODEL -> ModelChooserScreen(app, onBack = { pop() }, readModel = true, onTry = {})
                     Screens.KEYS -> KeysScreen(app, onBack = { pop() })
                     Screens.RECENT_CALLS -> RecentCallsScreen(app, onBack = { pop() })
+                    Screens.POOL_STATUS -> PoolStatusScreen(app, onBack = { pop() })
                     Screens.SHARE -> ShareScreen(app, onBack = { pop() })
                     Screens.DATA -> YourDataScreen(app, onBack = { pop() }, onShare = { push(Route(Screens.SHARE)) })
                     Screens.DEVELOPER -> DeveloperScreen(app, onBack = { pop() })

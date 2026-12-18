@@ -45,6 +45,7 @@ import com.companionapp.core.SettingsText
 import com.companionapp.core.Wellbeing
 import com.companionapp.core.wakeAfterCapRaise
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -61,7 +62,8 @@ private val callFmt = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: () -> Unit, onReadModel: () -> Unit,
-                         onTryMessage: () -> Unit, onKeys: () -> Unit, onRecentCalls: () -> Unit, focus: String? = null) {
+                         onTryMessage: () -> Unit, onKeys: () -> Unit, onRecentCalls: () -> Unit, onPool: () -> Unit,
+                         focus: String? = null) {
     val version by app.store.changes.collectAsState()
     val choices = rememberChoices(app)
     val s = remember(version) { app.settings() }
@@ -122,6 +124,10 @@ fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: ()
             OutlinedButton(onClick = onKeys) { Text("Keys") }
 
             Section("Advanced")
+            val poolChecked = remember(version) { app.router.poolKeeper.lastRun() }
+            SummaryRow("Model pool",
+                if (poolChecked == 0L) "Not checked yet" else "Checked " + callFmt.format(Date(poolChecked)),
+                onClick = onPool)
             SummaryRow("The model that reads your messages", ModelNames.friendly(read), onClick = onReadModel)
         }
     }
@@ -356,6 +362,59 @@ fun RecentCallsScreen(app: CompanionApp, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** A price per million tokens, written plainly: 0.15, 0.075 or 1. */
+private fun poolPrice(v: Double): String =
+    if (v == Math.floor(v)) v.toLong().toString() else "%.3f".format(v).trimEnd('0').trimEnd('.')
+
+/**
+ * Model pool (round 2, step B9), a read-only page under Models and spending: what the nightly PoolKeeper check
+ * found for each pool model — its state, provider, listed prices and when it was checked — and the last full
+ * check. Nothing here changes routing; pinning one model stays on the Reply model page.
+ */
+@Composable
+fun PoolStatusScreen(app: CompanionApp, onBack: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    val pool = app.behaviour.models.pool
+    val keeper = app.router.poolKeeper
+    val lastRun = remember(version) { keeper.lastRun() }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Model pool", onBack = onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            Note("This page only shows what the nightly check found. Nothing here changes which models are used; they rotate on their own. To pin one model, use Reply model.")
+            if (!pool.enabled || pool.models.isEmpty()) {
+                Note("The model pool isn't on in this behaviour release.")
+            } else {
+                pool.models.forEach { m ->
+                    val state = remember(version, m.id) { keeper.state(m.id) }
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(ModelNames.friendly(m.id), style = MaterialTheme.typography.titleMedium)
+                            Note(m.id)
+                            when {
+                                state == null -> Note("Not checked yet.")
+                                state.ok -> {
+                                    val parts = mutableListOf("Up")
+                                    state.provider?.takeIf { it.isNotBlank() }?.let { parts += "served by $it" }
+                                    val inPrice = state.inUsdPerM
+                                    val outPrice = state.outUsdPerM
+                                    if (inPrice != null && outPrice != null) {
+                                        parts += "$" + poolPrice(inPrice) + " in, $" + poolPrice(outPrice) + " out per million"
+                                    }
+                                    Text(parts.joinToString(" · "))
+                                }
+                                else -> Note(state.reason)
+                            }
+                            state?.let { Note("Checked " + callFmt.format(Date(it.checkedAt))) }
+                        }
+                    }
+                }
+            }
+            Note(if (lastRun == 0L) "It has not run yet. It runs by itself every night."
+                else "Last full check: " + callFmt.format(Date(lastRun)))
         }
     }
 }
