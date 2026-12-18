@@ -1,6 +1,7 @@
 package com.companionapp.core
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.random.Random
@@ -188,5 +189,93 @@ class OutreachTest {
         assertEquals(1.0, idea.timely)
         assertEquals("followup", idea.kind)
         assertEquals(null, e.outreach.parseIdea(extractJsonObject("""{"why":"no topic"}""")))
+    }
+
+    private val picturePlan = """{"threads":[],"ideas":[
+        {"kind":"picture","topic":"on the terrace after work","why":"a clear evening","matters":9,"timely":0.9,"best_at":"18:30","stale_after":"22:00","tone":"light"},
+        {"kind":"picture","topic":"at the market this morning","why":"the flower stalls","matters":9,"timely":0.8,"best_at":"10:00","stale_after":"14:00","tone":"light"},
+        {"kind":"picture","topic":"making chai in the kitchen","why":"a slow morning","matters":8,"timely":0.7,"best_at":"09:00","stale_after":"12:00","tone":"warm"},
+        {"kind":"picture","topic":"waiting for the bus","why":"a funny queue","matters":7,"timely":0.6,"best_at":"20:00","stale_after":"22:30","tone":"light"},
+        {"kind":"picture","topic":"the last light on the roof","why":"a good sunset","matters":7,"timely":0.5,"best_at":"19:30","stale_after":"21:00","tone":"warm"}]}"""
+
+    private class PictureClient(private val say: (String, List<ChatMessage>) -> String, private val bytes: ByteArray?) :
+        OpenRouterClient({ "k" }) {
+        override suspend fun chat(model: String, messages: List<ChatMessage>, maxTokens: Int, temperature: Double,
+                                  policy: ProviderPolicy, reasoning: JsonObject?): LlmResult =
+            LlmResult(say(model, messages), model, "TestProvider", 100, 20, 0, 0.0001, 5)
+
+        override suspend fun embed(model: String, inputs: List<String>, policy: ProviderPolicy): EmbedResult =
+            EmbedResult(inputs.map { FakeClient.hashVector(it) }, model, "TestProvider", inputs.size * 10, 0.000001, 3)
+
+        override suspend fun generateImage(model: String, prompt: String, references: List<String>, resolution: String?,
+                                           quality: String?, maxUsdPerImage: Double?): ImageResult {
+            val b = bytes ?: throw LlmException("no picture today", 500)
+            return ImageResult(b, model, "P", 0.01, "gen-$model", 5)
+        }
+
+        override suspend fun endpoints(model: String): List<EndpointInfo> =
+            listOf(EndpointInfo("P", null, null, 0, 1.0, perImageUsd = 0.01))
+    }
+
+    private fun pictureEngine(now: Long, imagesOn: Boolean = true, bytes: ByteArray? = byteArrayOf(1, 2, 3),
+                              plan: String = picturePlan): Pair<CompanionEngine, FixedClock> {
+        val store = InMemoryStore()
+        val clock = FixedClock(now)
+        val base = repoBehaviour()
+        val b = Behaviour(base.version, base.prompts,
+            base.models.copy(images = base.models.images.copy(perDayMin = 2, perDayMax = 2)), base.timing, base.voice,
+            base.guardrails, base.memory, base.life, base.outreach, base.scout, base.evolution, base.testing, base.loops,
+            base.shaping, base.tags, base.stance, base.feelings, base.options)
+        val settings = UserSettings(slipOneIn = 0.0, imagesEnabled = if (imagesOn) true else null)
+        val client = PictureClient(replies(plan), bytes)
+        val router = Router(client, store, { b }, { settings }, clock)
+        val e = CompanionEngine(store, router, { b }, { settings }, clock, Random(11))
+        var n = 0
+        e.saveGeneratedImage = { "gen_chat_${++n}.jpg" }
+        e.saveCharacter(CharacterCard(name = "Riya", userName = "G", city = "Pune", age = "29", appearance = "Tall, short dark hair.",
+            work = "designer", samples = "[banter] lol no\nhaha ok"))
+        return e to clock
+    }
+
+    @Test fun pictureIdeasAreCappedByTheDailyAllowance() = runTest {
+        val (e, _) = pictureEngine(at(7, 30))
+        e.outreach.plan()
+        val pending = e.outreach.pending()
+        val pics = pending.filter { it.kind == Message.KIND_PICTURE }
+        assertEquals(2, pics.size, "five picture ideas with an allowance of two keep two: ${pending.map { it.topic }}")
+        assertTrue(pending.all { it.kind == Message.KIND_PICTURE })
+        // With pictures off the same ideas are dropped entirely: never a text-only opening pretending to be a picture.
+        val (off, _) = pictureEngine(at(7, 30), imagesOn = false)
+        off.outreach.plan()
+        assertTrue(off.outreach.pending().none { it.kind == Message.KIND_PICTURE }, off.outreach.pending().map { it.topic }.toString())
+    }
+
+    @Test fun aPictureOpeningSendsAPictureBubble() = runTest {
+        val (e, clock) = pictureEngine(at(7, 30))
+        e.outreach.saveOpening(Opening("op1", e.life.dateOf(at(18, 30)).toString(), at(18, 30), at(22, 0), Message.KIND_PICTURE,
+            "on the terrace after work", "a clear evening", listOf("look at this sky"), 0.8, at(7, 0)))
+        clock.time = at(18, 31)
+        val r = e.outreach.deliverDue(background = true)
+        val sent = r.sent.single()
+        assertEquals(Message.KIND_PICTURE, sent.kind)
+        assertEquals("look at this sky", sent.text, "the caption is the opening's first bubble")
+        val takes = PictureTakes.load(e.store, sent.id.toString())
+        assertEquals(2, takes.size, "two takes are recorded under the message id")
+        assertTrue(PictureTakes.load(e.store, "outreach_op1").isEmpty(), "nothing is left under the working id")
+        val saved = e.outreach.openings().single { it.id == "op1" }
+        assertEquals("sent", saved.status)
+        assertEquals(listOf(sent.id), saved.messageIds)
+    }
+
+    @Test fun aPictureOpeningWithNoTakesIsDroppedNotSent() = runTest {
+        val (e, clock) = pictureEngine(at(7, 30), bytes = null)
+        e.outreach.saveOpening(Opening("op2", e.life.dateOf(at(18, 30)).toString(), at(18, 30), at(22, 0), Message.KIND_PICTURE,
+            "on the terrace after work", "a clear evening", listOf("look at this sky"), 0.8, at(7, 0)))
+        val before = e.store.recentMessages(50).size
+        clock.time = at(18, 31)
+        val r = e.outreach.deliverDue(background = true)
+        assertTrue(r.sent.isEmpty())
+        assertEquals("dropped", e.outreach.openings().single { it.id == "op2" }.status)
+        assertEquals(before, e.store.recentMessages(50).size, "no message is added without a picture")
     }
 }

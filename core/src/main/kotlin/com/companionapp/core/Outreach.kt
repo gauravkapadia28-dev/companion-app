@@ -288,7 +288,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (slots <= 0) return@withLock complete(0, "already has today's planned")
 
         val (ideas, threads, checks) = collectIdeas(now, d)
-        val chosen = choose(ideas, now, d, slots, kept)
+        val chosen = capPictures(choose(ideas, now, d, slots, kept), pictureSlotsLeft(d))
         if (chosen.isEmpty()) {
             applyThreads(threads, d, now)
             return@withLock complete(0, "nothing worth saying first today")
@@ -498,6 +498,28 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         return chosen.sortedBy { it.at }
     }
 
+    /**
+     * How many picture openings may still be planned today (round 2, step B8): null when pictures are off,
+     * stopped or the day's allowance is used up, so picture ideas are dropped entirely.
+     */
+    private fun pictureSlotsLeft(d: LocalDate): Int? {
+        val maker = engine.imageMaker
+        if (!maker.maySendUnasked()) return null
+        val planned = openings().count {
+            it.date == d.toString() && it.kind == Message.KIND_PICTURE && it.status != "dropped"
+        }
+        return (maker.allowanceToday() - planned).takeIf { it > 0 }
+    }
+
+    /** At most [limit] picture choices (the best scoring ones) stay; with no limit there are none at all. */
+    private fun capPictures(chosen: List<Choice>, limit: Int?): List<Choice> {
+        if (limit == null || limit <= 0) return chosen.filter { it.idea.kind != Message.KIND_PICTURE }
+        val pictures = chosen.filter { it.idea.kind == Message.KIND_PICTURE }
+        if (pictures.size <= limit) return chosen
+        val keep = pictures.sortedByDescending { it.score }.take(limit).toSet()
+        return chosen.filter { it.idea.kind != Message.KIND_PICTURE || it in keep }
+    }
+
     private fun slotMillis(c: OutreachConfig): Long =
         (c.slotMinutes.takeIf { it > 0 } ?: OutreachConfig().slotMinutes) * 60_000L
 
@@ -592,14 +614,18 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         var sent: List<Message> = emptyList()
         for (o in candidates) {
             val why = gate(o, now)
-            when {
-                why == null -> { sent = send(o, now, background); break }
-                why.startsWith("wait:") -> {
-                    val until = why.removePrefix("wait:").toLong()
-                    if (until < o.staleAt) saveOpening(o.copy(sendAt = until)) else drop(o, "couldn't find a moment before it went stale")
-                }
-                else -> drop(o, why)
+            if (why == null) {
+                if (o.kind == Message.KIND_PICTURE) {
+                    // A picture is made first; with no take to keep the opening is dropped and nothing is sent.
+                    val (messages, reason) = deliverPicture(o, now, background)
+                    if (messages.isNotEmpty()) sent = messages else drop(o, reason ?: "no picture could be made")
+                } else sent = send(o, now, background)
+                break
             }
+            if (why.startsWith("wait:")) {
+                val until = why.removePrefix("wait:").toLong()
+                if (until < o.staleAt) saveOpening(o.copy(sendAt = until)) else drop(o, "couldn't find a moment before it went stale")
+            } else drop(o, why)
         }
         pruneOpenings(now)
         DeliveryReport(sent, dropped, nextAt())
@@ -627,6 +653,49 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             return if (next != null) "wait:$next" else "its day got in the way"
         }
         return null
+    }
+
+    /** Why a picture opening couldn't be delivered, in plain words for the opening's note. */
+    private fun pictureDropReason(scene: String): String {
+        val maker = engine.imageMaker
+        maker.stop()?.let { return maker.stopNotice(it) ?: "picture making is stopped" }
+        if (!PictureSettings.config(engine.settings(), engine.behaviour().models.images).enabled) return "picture making is off"
+        if (!maker.maySendUnasked()) return "no pictures left for today"
+        return when (val out = engine.pictureMoments.promptFor(scene)) {
+            is ImageSanitiser.Outcome.Refused -> out.reason
+            else -> "no picture could be made"
+        }
+    }
+
+    /**
+     * Delivers a picture opening (round 2, step B8): makes the picture with no reference, and only when a take
+     * survived adds one KIND_PICTURE message whose caption is the opening's first line, with the takes recorded
+     * under the message id. Returns the messages sent and, when nothing was sent, the reason.
+     */
+    private suspend fun deliverPicture(opening: Opening, now: Long, background: Boolean): Pair<List<Message>, String?> {
+        val o = opening.copy(bubbles = engine.scout.guardLinks(opening.bubbles, now))
+        val madeId = "outreach_" + o.id
+        val picture = engine.pictureMoments.make(madeId, scene = o.topic, asked = false)
+        if (picture == null) return emptyList<Message>() to pictureDropReason(o.topic)
+        if (picture.usable.isEmpty()) return emptyList<Message>() to "no picture could be made"
+        val takes = PictureTakes.load(store, madeId)
+        if (takes.isEmpty()) return emptyList<Message>() to "no picture could be made"
+        val exchangeId = now
+        store.put("$KEY_WHY$exchangeId", o.why)
+        val caption = o.bubbles.firstOrNull() ?: ""
+        val typing = if (background) 0L else engine.timing.typingMs(caption, engine.settings().wordsPerMinute)
+        val deliver = if (background) now else now + typing
+        val m = Message(role = Role.COMPANION, text = caption, createdAt = now, deliverAt = deliver, typingMs = typing,
+            kind = Message.KIND_PICTURE, exchangeId = exchangeId)
+        val saved = m.copy(id = store.addMessage(m))
+        PictureTakes.save(store, saved.id.toString(), takes)
+        PictureTakes.clear(store, madeId)
+        saveOpening(o.copy(status = "sent", sentAt = now, messageIds = listOf(saved.id)))
+        o.bubbles.lastOrNull()?.let { life.noteMentions(o.bubbles, now) }
+        if (o.thread != null && o.followUpId != null) {
+            engine.loops.markDone(o.thread, o.followUpId, "opening", now)
+        }
+        return listOf(saved) to null
     }
 
     private fun send(opening: Opening, now: Long, background: Boolean): List<Message> {
