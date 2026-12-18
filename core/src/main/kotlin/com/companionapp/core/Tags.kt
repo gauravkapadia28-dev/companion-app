@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 @Serializable
 data class Tag(
@@ -13,11 +15,80 @@ data class Tag(
     val aka: List<String> = emptyList(),
     val near: List<String> = emptyList(),
     val far: List<String> = emptyList(),
+    /** Card values that picking this tag sets, by field: replyPace, textsFirst, fixTypos, usualMood, emojiRate, usualWordsMax, sleepShift, phoneAway. */
+    val sets: Map<String, JsonPrimitive> = emptyMap(),
     val prompt: String = "",
 )
 
+/** Tags taken out of the vocabulary, with the other names they went by, so the card migration can drop them from cards. */
+object RemovedTags {
+    val LABELS = listOf("voice note sender", "voice notes", "rambling voice memo", "short voice notes", "meme fluent", "meme sender")
+    val OLD_NAMES = listOf("audio messages", "talker", "voice messages", "audio texter", "long voice notes", "audio essay",
+        "quick audio", "clipped audio", "reaction images", "internet funny", "gif person", "joke forwarder")
+    fun isRemoved(label: String): Boolean = label.trim().lowercase().let { it in LABELS || it in OLD_NAMES }
+}
+
 @Serializable
 data class TagsConfig(val tags: List<Tag> = emptyList())
+
+/**
+ * What a tag pick implies: the card with the picked tags' values applied, the routine changes for the usual
+ * hours writer, and which tag set each value. The most recently picked tag wins when two set the same value.
+ * Removing a tag changes nothing and [note] says so. It returns changes; it never writes.
+ */
+data class TagSetChanges(
+    /** [card] with the picked tags' values applied: card fields directly, emojiRate and usualWordsMax in the voice profile. */
+    val card: CharacterCard,
+    /** Minutes to move its sleep and wake: + moves them later, - earlier; null when no picked tag asked for it. */
+    val sleepShift: Int? = null,
+    /** evening: the phone is away on blocks starting after 20:00. random: evening and commute blocks, a 0.3 chance of away. */
+    val phoneAway: String? = null,
+    /** Which tag set each value, by its key in tags.json (replyPace, textsFirst, fixTypos, usualMood, emojiRate, usualWordsMax, sleepShift, phoneAway). */
+    val setBy: Map<String, String> = emptyMap(),
+    /** Says that removing a tag changed nothing; blank when nothing was removed. */
+    val note: String = "",
+)
+
+/**
+ * The card changes the picked tags imply. [added] is in pick order, so the most recently picked tag wins
+ * when two set the same value; [removed] only produces [TagSetChanges.note], because removing a tag leaves
+ * the values it set as they are. Never writes anything: the screens decide when and how to save.
+ */
+fun applyTagSets(card: CharacterCard, added: List<String>, removed: List<String>, tags: List<Tag>): TagSetChanges {
+    val byLabel = tags.associateBy { it.label.trim().lowercase() }
+    val setBy = linkedMapOf<String, String>()
+    var out = card
+    var sleepShift: Int? = null
+    var phoneAway: String? = null
+    for (label in added) {
+        val tag = byLabel[label.trim().lowercase()] ?: continue
+        for ((key, raw) in tag.sets) {
+            val value = raw.content.trim().lowercase()
+            when (key) {
+                "replyPace" -> if (value in TAG_PACES) out = out.copy(replyPace = value)
+                "textsFirst" -> if (value in TAG_FIRSTS) out = out.copy(textsFirst = value)
+                "fixTypos" -> if (value == "on" || value == "off") out = out.copy(fixTypos = value)
+                "usualMood" -> if (value in TAG_MOODS) out = out.copy(usualMood = value)
+                "emojiRate" -> raw.doubleOrNull?.takeIf { it.isFinite() }?.let {
+                    out = out.copy(voice = out.voice.copy(emojiRate = it.coerceIn(0.0, 1.0)))
+                }
+                "usualWordsMax" -> raw.intOrNull?.takeIf { it >= 1 }?.let {
+                    out = out.copy(voice = out.voice.copy(usualWordsMax = it, usualWordsMin = out.voice.usualWordsMin.coerceAtMost(it)))
+                }
+                "sleepShift" -> raw.intOrNull?.let { sleepShift = it }
+                "phoneAway" -> if (value == "evening" || value == "random") phoneAway = value
+                else -> continue
+            }
+            setBy[key] = tag.label
+        }
+    }
+    val note = if (removed.isEmpty()) "" else "Removing a tag changes nothing: the values it set stay as they are."
+    return TagSetChanges(out, sleepShift, phoneAway, setBy, note)
+}
+
+private val TAG_PACES = setOf("quick", "steady", "slow", "patchy")
+private val TAG_FIRSTS = setOf("rarely", "sometimes", "often")
+private val TAG_MOODS = setOf("bright", "even", "low-key", "changeable")
 
 /**
  * The personality tag vocabulary. A card stores labels, not ids, so a person can type their own;
@@ -135,8 +206,8 @@ class TagVocab(private val cfg: () -> TagsConfig) {
 
 /** Suggests personality tags for a card with the model, mapped back onto the vocabulary where it can. */
 class TagAssist(private val engine: CompanionEngine) {
-    suspend fun suggest(query: String, picked: List<String>): List<String> {
-        val card = engine.character()
+    /** [card] is the card as the screen has it, saved or not; the saved card is never read. */
+    suspend fun suggest(card: CharacterCard, query: String, picked: List<String>): List<String> {
         val system = fill(engine.behaviour().prompt("tag_suggest_system"),
             mapOf("name" to engine.name(card), "user" to engine.userName(card)))
         val pickedText = picked.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ").ifBlank { "(none)" }
@@ -144,7 +215,7 @@ class TagAssist(private val engine: CompanionEngine) {
                   else "SUGGEST TAGS FOR: ${query.trim()}"
         val user = buildString {
             appendLine("THE CARD")
-            appendLine(engine.cardTextFor(card))
+            appendLine(engine.suggestContext(card))
             appendLine()
             appendLine("TAGS PICKED: $pickedText")
             appendLine()

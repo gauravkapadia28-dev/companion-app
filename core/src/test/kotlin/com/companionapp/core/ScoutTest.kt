@@ -181,10 +181,10 @@ class ScoutTest {
     @Test fun festivalDatesAreCorrectedOnlyWhenSure() = runTest {
         val client = FakeClient(replies("{}"))
         val (e, _) = engine(client, FakeWeb(results = { q -> listOf(WebResult("$q", "https://cal.example/$q", "snip", "falls on", null, null, null, 2.0, 1)) }))
-        e.life.records.saveFestivals(2027, listOf(Festival("2027-11-08", "Diwali"), Festival("2027-03-22", "Holi")))
+        e.life.records.saveFestivals(e.character().city, 2027, listOf(Festival("2027-11-08", "Diwali"), Festival("2027-03-22", "Holi")))
         val r = e.scout.checkFestivals(2027)
         assertTrue(r.contains("corrected 1"), r)
-        val f = e.life.records.festivals(2027)!!
+        val f = e.life.festivals(2027)!!
         assertEquals("2027-10-29", f.first { it.name == "Diwali" }.date)
         assertEquals("2027-03-22", f.first { it.name == "Holi" }.date)
         assertEquals("already checked", e.scout.checkFestivals(2027))

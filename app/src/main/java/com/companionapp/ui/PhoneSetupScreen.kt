@@ -35,6 +35,9 @@ import kotlinx.coroutines.delay
 
 const val KEY_PHONE_SETUP_DONE = "setup.phone_done"
 
+/** Set when the chat strip's Not now is tapped: the strip stays away until setup is done. */
+const val KEY_PHONE_NOT_NOW = "setup.phone_not_now"
+
 fun batteryUnrestricted(context: Context): Boolean =
     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
@@ -53,6 +56,14 @@ private fun open(context: Context, vararg intents: Intent): Boolean {
 
 private fun appDetails(context: Context) =
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+/** Opens the phone's own notification page for this app. */
+fun openAppNotificationSettings(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
 
 /** Steps for the makers whose battery savers are known to stop background apps, by Build.MANUFACTURER. */
 private data class MakerSteps(val name: String, val steps: List<String>, val extra: List<Intent> = emptyList())
@@ -98,6 +109,23 @@ private fun makerSteps(maker: String): MakerSteps {
 @SuppressLint("BatteryLife")
 @Composable
 fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
+    ChoicesScreen("Phone setup", onBack = onBack, actions = {
+        Button(onClick = {
+            app.store.put(KEY_PHONE_SETUP_DONE, "1")
+            OutreachAlarm.schedule(app)
+            onBack()
+        }) { Text("Done") }
+    }) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            PhoneSetupSteps(app)
+        }
+    }
+}
+
+/** The four phone setup steps: battery, on-time alarms, notifications and the maker's battery saver, rechecked while shown. */
+@SuppressLint("BatteryLife")
+@Composable
+fun PhoneSetupSteps(app: CompanionApp) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
@@ -105,34 +133,25 @@ fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
     val exact = remember(tick) { OutreachAlarm.canExact(context) }
     val notify = remember(tick) { Notifier.canNotify(context) }
     val maker = remember { makerSteps(Build.MANUFACTURER ?: "your phone") }
-
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Phone setup", onBack = onBack) {
-            Button(onClick = {
-                app.store.put(KEY_PHONE_SETUP_DONE, "1")
-                OutreachAlarm.schedule(app)
-                onBack()
-            }) { Text("Done") }
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Note("When it texts you first, the message is written ahead and arrives by a timer on this phone. " +
+    Column(Modifier.fillMaxWidth()) {
+            Note("When they text you first, the message is written ahead and arrives by a timer on this phone. " +
                 "Android and ${maker.name}'s battery saver can hold that timer back, so these switches let it arrive on time with the app closed.")
 
             Section("1. Battery")
-            Note(if (battery) "Done: battery use is unrestricted." else "Not yet: Android may delay its messages to save battery.")
+            Note(if (battery) "Done: battery use is unrestricted." else "Not yet: Android may delay their messages to save battery.")
             if (!battery) OutlinedButton(onClick = {
                 open(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
                     Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetails(context))
             }) { Text("Allow unrestricted battery use") }
 
             Section("2. On-time alarms")
-            Note(if (exact) "Done: it can deliver at the planned minute." else "Not yet: messages may arrive up to an hour late.")
+            Note(if (exact) "Done: messages can arrive at the planned minute." else "Not yet: messages may arrive up to an hour late.")
             if (!exact && Build.VERSION.SDK_INT >= 31) OutlinedButton(onClick = {
                 open(context, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")), appDetails(context))
             }) { Text("Allow alarms and reminders") }
 
             Section("3. Notifications")
-            Note(if (notify) "Done: you'll see its messages when the app is closed." else "Not yet: its messages will wait silently in the chat.")
+            Note(if (notify) "Done: you'll see their messages when the app is closed." else "Not yet: their messages will wait silently in the chat.")
             if (!notify) OutlinedButton(onClick = {
                 open(context, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                     appDetails(context))
@@ -150,8 +169,7 @@ fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
                 Text("Open Companion's app settings")
             }
 
-            Section("Check")
-            Note("To test it, close the app and wait for its next planned message. Settings > Texting first shows when the last one went and what was let go.")
+            Section("Test it")
+            Note("To test it, close the app and wait for their next planned message. Settings > Messages they start shows when the last one went and what was let go.")
         }
-    }
 }

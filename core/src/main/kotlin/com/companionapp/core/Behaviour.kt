@@ -29,7 +29,12 @@ data class ProviderPolicy(
     val dataCollection: String = "deny",
     val allowFallbacks: Boolean = true,
     val sort: String? = null,
+    /** OpenRouter's `max_price`, in US dollars per million tokens; endpoints above it are skipped. Set per call by the pool. */
+    val maxPrice: MaxPrice? = null,
 )
+
+@Serializable
+data class MaxPrice(val prompt: Double, val completion: Double)
 
 @Serializable
 data class ModelsConfig(
@@ -39,6 +44,10 @@ data class ModelsConfig(
     val dailyCapUsd: Double = 0.5,
     /** Models to take turns on by job when the phone's settings have none for that job. */
     val defaultCycle: Map<String, List<String>> = emptyMap(),
+    /** The rotating pool of interchangeable models (see ModelPool.kt). Off when missing, so older releases route as before. */
+    val pool: ModelPool = ModelPool(),
+    /** Generated pictures (round 2, item 6). Off when missing. */
+    val images: ImageGenConfig = ImageGenConfig(),
 )
 
 /** Delays in seconds unless named otherwise. */
@@ -130,6 +139,8 @@ class Behaviour(
     val tags: TagsConfig = TagsConfig(),
     val stance: StanceConfig = StanceConfig(),
     val feelings: FeelingsConfig = FeelingsConfig(),
+    /** Option catalogues by field (round 2): settings/options_<field>.json. Missing ones are simply absent. */
+    val options: Map<String, OptionFile> = emptyMap(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -142,11 +153,17 @@ class Behaviour(
             "shared_history_system", "evolution_system", "consistency_system", "shaping_system", "impact_system",
             "replay_review_system", "sim_user_system", "sim_review_system", "shaping_event_assist_system",
             "tag_suggest_system", "profile_draft_system", "companion_image_read_system", "image_prompt_system",
-            "shaping_seed_system")
+            "shaping_seed_system", "field_suggest_system", "fill_rest_system",
+            "people_suggest_system", "storyline_suggest_system")
+
+        /** Prompts a release may lack, with the app's own text standing in when it does (round 2). */
+        val OPTIONAL_PROMPTS = mapOf("field_from_picks_system" to
+            "You write one or two sentences for a field of the character card of {{name}}, which {{user}} is building by picking options. Use only what the picked options say, in {{name}}'s plain voice, as if {{name}} had typed it. No labels, no lists, no markdown. Reply with the sentences only.")
 
         /** [read] returns a file's text by its path inside the behaviour folder, or null. */
         fun load(read: (String) -> String?): Behaviour {
-            val prompts = PROMPTS.associateWith { read("prompts/$it.txt") ?: error("missing prompts/$it.txt") }
+            val prompts = PROMPTS.associateWith { read("prompts/$it.txt") ?: error("missing prompts/$it.txt") } +
+                OPTIONAL_PROMPTS.mapValues { (name, fallback) -> read("prompts/$name.txt") ?: fallback }
             fun <T> parse(path: String, s: kotlinx.serialization.KSerializer<T>, default: T): T =
                 read(path)?.let { lenientJson.decodeFromString(s, it) } ?: default
             return Behaviour(
@@ -168,6 +185,7 @@ class Behaviour(
                 tags = parse("settings/tags.json", TagsConfig.serializer(), TagsConfig()),
                 stance = parse("settings/stance.json", StanceConfig.serializer(), StanceConfig()),
                 feelings = parse("settings/feelings.json", FeelingsConfig.serializer(), FeelingsConfig()),
+                options = OptionCatalog.load(read),
             )
         }
     }

@@ -12,6 +12,8 @@ Then list up to 8 things {{name}} could send first today. Kinds:
 - share: a thought, a song, a recommendation that ties to {{user}}'s interests or a past chat. Only things {{name}} could plausibly have come across in its day as written, or one of the THINGS {{name}} CAME ACROSS ONLINE (put the link in the topic). Don't share the same find twice.
 - callback: a nod to something the two of you share (an inside joke, a past plan).
 - affection: a plain "thinking of you" moment, only where the relationship and mood suit it and not every day.
+- picture: a picture from their day, a selfie or a photo of what they are doing, with a one-line caption. Only when today's plan has something worth showing.
+For a picture idea, write the topic as a plain scene line ("on the terrace after work", "at the market this morning"); the picture is made from the day's life, and the topic is kept for its notes.
 
 Good ideas have a real reason for today. It's fine, and often right, to return no ideas on an ordinary day.
 
@@ -25,4 +27,4 @@ Rules:
 
 Reply with only JSON:
 {"threads": [{"id": "existing loop id, or empty for a new one", "topic": "short description", "about": "you or it", "follow_up_on": "YYYY-MM-DD or empty", "close": false}],
- "ideas": [{"kind": "followup", "topic": "short description of what to bring up", "why": "one plain line on why today, for {{user}} to read", "matters": 6, "timely": 0.8, "best_at": "18:30", "stale_after": "22:00", "tone": "warm", "thread": "loop id or empty", "again": false}]}
+ "ideas": [{"kind": "followup | its_news | share | callback | affection | picture", "topic": "short description of what to bring up", "why": "one plain line on why today, for {{user}} to read", "matters": 6, "timely": 0.8, "best_at": "18:30", "stale_after": "22:00", "tone": "warm", "thread": "loop id or empty", "again": false}]}

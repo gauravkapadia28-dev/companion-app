@@ -183,8 +183,8 @@ class LifeTest {
         assertTrue(life.hasOwnRoutine())
         assertEquals(setOf("Meera", "Arjun"), life.records.cast().map { it.name }.toSet())
         assertNotNull(life.records.climate("Pune"))
-        assertEquals(2, life.records.festivals(2026)!!.size)
-        assertTrue(life.records.festivals(2027) != null, "December also writes next year's")
+        assertEquals(2, life.festivals(2026)!!.size)
+        assertTrue(life.festivals(2027) != null, "December also writes next year's")
         assertTrue(life.records.diary(monday.minusDays(1).toString())!!.text.contains("bus"))
         val plan = life.records.plan(monday.toString())!!
         assertEquals("nightly", plan.source)
@@ -214,7 +214,7 @@ class LifeTest {
         life.records.saveCast(CastMember("c1", "Meera", "friend"))
         life.records.saveRoutine(LifeEngine.defaultRoutine(SimpleSchedule()))
         life.records.saveClimate(puneClimate())
-        life.records.saveFestivals(2026, emptyList()); life.records.saveFestivals(2027, emptyList())
+        life.records.saveFestivals(e.character().city, 2026, emptyList()); life.records.saveFestivals(e.character().city, 2027, emptyList())
         life.records.saveStory(Storyline("s1", "Meera's flat hunt", "Meera", "friend", 1, monday.toString(),
             listOf(StoryStep("2026-12-10", 1, "Meera started looking"))))
         life.records.saveStory(Storyline("s2", "Arjun's exams", "Arjun", "family", 0, monday.plusDays(5).toString()))

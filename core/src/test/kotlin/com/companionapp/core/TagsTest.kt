@@ -126,7 +126,7 @@ class TagsTest {
         val e = CompanionEngine(store, Router(client, store, { b }, { UserSettings() }, clock),
             { b }, { UserSettings() }, clock, Random(1))
         e.saveCharacter(CharacterCard(name = "Riya"))
-        val out = e.tagAssist.suggest("", listOf("picked one", "laid-back"))
+        val out = e.tagAssist.suggest(e.character(), "", listOf("picked one", "laid-back"))
         assertEquals(listOf("night owl"), out)
     }
 }

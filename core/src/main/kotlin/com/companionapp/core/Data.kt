@@ -17,7 +17,7 @@ object CardExport {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
             line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", c.work)
             line("Home", c.home); line("Family", c.family); line("Friends", c.friends)
-            line("Values", c.values); line("Interests", c.interests)
+            line("Values", c.values); line("Interests", c.interests); line("Appearance", c.appearance)
             if (c.biography.isNotBlank()) { appendLine(); appendLine(c.biography.trim()) }
         }.trim()
         val examples = c.samples.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -36,7 +36,7 @@ object CardExport {
                 put("system_prompt", "")
                 put("post_history_instructions", "")
                 put("alternate_greetings", buildJsonArray { })
-                put("tags", buildJsonArray { })
+                put("tags", buildJsonArray { c.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } })
                 put("creator", creator)
                 put("character_version", "")
                 put("extensions", buildJsonObject {
@@ -48,11 +48,13 @@ object CardExport {
     }
 
     /** Reads a V2 card: our own extension when it's there, else the card's general fields. */
-    fun fromV2(json: String): CharacterCard {
+    fun fromV2(json: String, tags: List<Tag> = emptyList()): CharacterCard {
         val root = lenientJson.parseToJsonElement(json).jsonObject
         val data = (root["data"] as? JsonObject) ?: root
         (data["extensions"] as? JsonObject)?.get("companion_app")?.let {
-            return lenientJson.decodeFromString(CharacterCard.serializer(), it.toString())
+            // A card exported before version 2 is moved to the new shape the same way a saved one is.
+            val own = (it as? JsonObject)?.takeIf { o -> CardMigration.needs(o) }?.let { o -> CardMigration.migrate(o, tags).card } ?: it
+            return CardMigration.withCurrentPickIds(lenientJson.decodeFromString(CharacterCard.serializer(), own.toString()))
         }
         val samples = data["mes_example"].asText().lines()
             .map { it.trim().removePrefix("{{char}}:").removePrefix("${data["name"].asText()}:").trim() }
@@ -136,11 +138,17 @@ object DataWiper {
         LifeRecords.K_FESTIVALS, LifeRecords.K_STATE, Evolution.K_SHARED, Evolution.K_PROPOSAL, Evolution.K_CHANGE, Evolution.K_DRAFT,
         Scout.K_FIND, Outreach.K_THREAD, Outreach.K_OPENING, ShapingEvents.KIND)
 
-    fun wipe(store: Store, part: String) {
+    fun wipe(store: Store, part: String, deleteFile: (String) -> Unit = {}, keepPaths: () -> Set<String> = { emptySet() }) {
         when (part) {
             CHAT -> {
+                val keep = keepPaths()
+                for (key in store.kvKeys(PictureTakes.KIND_PREFIX)) {
+                    PictureTakes.dropMessage(store, key.removePrefix(PictureTakes.KIND_PREFIX)) { path ->
+                        if (path !in keep) deleteFile(path)
+                    }
+                }
                 store.wipe("messages")
-                listOf("exchange.", "image.", "link.", "recall.").forEach { store.deleteKvPrefix(it) }
+                listOf("exchange.", "image.", "link.", "recall.", "picture_takes.", "picture_kept.").forEach { store.deleteKvPrefix(it) }
             }
             MEMORY -> { store.wipe("memory"); store.deleteKvPrefix("memory.") }
             LIFE -> {

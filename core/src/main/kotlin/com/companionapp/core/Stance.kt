@@ -33,6 +33,8 @@ data class StanceConfig(
     val rules: List<StanceRule> = emptyList(),
     val topN: Int = 2,
     val repeatPenalty: Double = 0.5,
+    /** How it talks to them, by relationship kind (friend, close friend, partner) and stage (early, middle, close). */
+    val registers: Map<String, Map<String, String>> = emptyMap(),
 )
 
 data class StanceFacts(

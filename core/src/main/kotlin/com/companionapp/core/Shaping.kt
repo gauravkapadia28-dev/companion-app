@@ -125,7 +125,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
             mapOf("name" to engine.name(card), "user" to engine.userName(card)))
     }
 
-    private fun cardText(): String = engine.cardTextFor(engine.character())
+    /** The one context block the past-event helpers read; they always work on the saved card. */
+    private fun context(): String = engine.suggestContext(engine.character())
 
     private fun eventLines(e: ShapingEvent): String = buildString {
         fun line(k: String, v: String) { if (v.isNotBlank()) appendLine("$k: ${v.trim()}") }
@@ -143,7 +144,7 @@ class ShapingAssist(private val engine: CompanionEngine) {
     suspend fun suggest(draft: ShapingEvent, field: String): List<String> {
         val user = buildString {
             appendLine("THE CARD")
-            appendLine(cardText())
+            appendLine(context())
             appendLine()
             appendLine("THIS EVENT SO FAR")
             appendLine(eventLines(draft).ifBlank { "(nothing yet)" })
@@ -165,7 +166,7 @@ class ShapingAssist(private val engine: CompanionEngine) {
     suspend fun draft(sentence: String): ShapingEvent? {
         val user = buildString {
             appendLine("THE CARD")
-            appendLine(cardText())
+            appendLine(context())
             appendLine()
             append("DRAFT A WHOLE EVENT FROM: ${sentence.trim()}")
         }
@@ -191,9 +192,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
             val existingTitles = titles.map { it.lowercase() }.toSet()
             val system = fill(engine.behaviour().prompt("shaping_seed_system"),
                 mapOf("name" to engine.name(card), "user" to engine.userName(card)))
-            val context = listOf("Home" to card.home, "Family" to card.family, "Friends" to card.friends)
-                .filter { it.second.isNotBlank() }.joinToString("") { "\n${it.first}: ${it.second.trim()}" }
-            val user = "THE CARD\n" + engine.cardTextFor(card) + context + "\n\nEVENTS ALREADY RECORDED\n" +
+            // Home, Family and Friends are part of the card text now.
+            val user = "THE CARD\n" + engine.suggestContext(card) + "\n\nEVENTS ALREADY RECORDED\n" +
                 titles.joinToString("\n").ifBlank { "(none)" } + "\n\nFIND THE FORMATIVE EVENTS IN THE BIOGRAPHY ABOVE."
             val reply = engine.router.call("shaping_seed", listOf(ChatMessage("system", system), ChatMessage("user", user)))
             val o = extractJsonObject(reply.text) ?: return emptyList()

@@ -221,6 +221,34 @@ class MemoryTest {
         assertEquals(1, r.keeper.capture().added, "learnable again once you allow it")
     }
 
+    @Test fun aForgetCanBeUndoneUntilItsUndoRunsOut() = runTest {
+        val r = rig { _, _ -> "{}" }
+        val now = r.clock.now()
+        val a = r.store.addMemory(Memory(text = "They are seeing someone called Dev", about = "Dev", importance = 6, createdAt = now))
+        val b = r.store.addMemory(Memory(text = "Dev makes them happy", about = "Dev", importance = 4, createdAt = now, derivedFrom = listOf(a)))
+        val c = r.store.addMemory(Memory(text = "They like cricket", about = "cricket", createdAt = now))
+        val flagged = r.store.addSummary(Summary(period = "day", start = now - DAY, end = now, text = "We talked about Dev, who they are seeing.", createdAt = now))
+        val already = r.store.addSummary(Summary(period = "day", start = now - 2 * DAY, end = now, text = "Dev came up again.", createdAt = now, needsRewrite = true))
+
+        val forgotten = assertNotNull(r.keeper.holdForget(a))
+        assertEquals(setOf(a, b), forgotten.memories.map { it.id }.toSet())
+        assertEquals(2, forgotten.tombstoneIds.size)
+        assertEquals(listOf(flagged), forgotten.summariesFlagged, "only the summary this forget flagged is listed")
+        assertNull(r.store.memory(a))
+        assertNull(r.store.memory(b))
+        assertNotNull(r.store.memory(c))
+        assertEquals(2, r.store.tombstones().size)
+
+        assertTrue(r.keeper.undoForget(forgotten))
+        assertEquals(now, r.store.memory(a)?.createdAt)
+        assertEquals(listOf(a), r.store.memory(b)?.derivedFrom, "a derived memory comes back with its parent")
+        assertTrue(r.store.tombstones().isEmpty(), "its tombstones go so it can be learned again")
+        assertEquals(flagged, r.store.summaries().single { !it.needsRewrite }.id)
+        assertTrue(r.store.summaries().single { it.id == already }.needsRewrite, "a summary already flagged stays flagged")
+        assertFalse(r.keeper.undoForget(forgotten), "Undo puts it back once")
+        assertNull(r.keeper.holdForget(999), "nothing to forget")
+    }
+
     // ---- nightly ----
 
     @Test fun nightlySummarisesDaysThenTheWeek() = runTest {

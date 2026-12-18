@@ -41,6 +41,8 @@ data class Message(
         const val KIND_OPENING = "opening"
         /** A photo you sent; the text is its caption. */
         const val KIND_IMAGE = "image"
+        /** A picture they made: the text is its caption; its takes are stored under the message id. */
+        const val KIND_PICTURE = "picture"
         const val MARK_NOT_LIKE = "not_like_them"
         const val MARK_JUST_RIGHT = "just_right"
     }
@@ -68,6 +70,8 @@ data class CharacterCard(
     val age: String = "",
     val pronouns: String = "",
     val relationship: String = "close friend",
+    /** friend, close friend or partner: how it talks to them. Blank until set, and read as close friend. */
+    val relationshipKind: String = "",
     /** early, middle or close; picks the relationship register. */
     val stage: String = "middle",
     val userName: String = "",
@@ -83,17 +87,37 @@ data class CharacterCard(
     val values: String = "",
     val interests: String = "",
     val biography: String = "",
+    /**
+     * How they look (round 2, item 7): a short physical description, built from picks or typed. Pictures are grounded
+     * on it. Not in SuggestFields.NAMES, so cards saved before it existed keep their profile hash and empty-field list.
+     */
+    val appearance: String = "",
+    /**
+     * The option ids picked from the option catalogues, by field (work, personality, appearance, ...), so a field can be
+     * rebuilt or reworded later. The text fields above stay the truth the companion reads.
+     */
+    val picks: Map<String, List<String>> = emptyMap(),
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
-    /** When on, profileText also goes into the reply prompt. Off by default: the card fields are the source of truth. */
-    val profileInReplies: Boolean = false,
+    /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */
+    val profileSource: String = "",
     /** The combined prompt for an outside image generator, built from the companion's images; editable. */
     val imagePrompt: String = "",
     val voice: VoiceProfile = VoiceProfile(),
     /** One sample message per line, optionally starting with a [tag], e.g. "[banter] lol no". */
     val samples: String = "",
-    /** Extra things it never does, one per line, on top of the built-in list. */
-    val neverList: String = "",
+    /** Words and phrases it never uses, one per line: a word-for-word filter on what it sends. */
+    val neverWords: String = "",
+    /** Things it doesn't do, one per line: guidance for the prompt, never a filter. */
+    val neverDo: String = "",
+    /** How fast it notices and answers: quick, steady, slow or patchy. */
+    val replyPace: String = "steady",
+    /** How often it starts a conversation: rarely, sometimes or often. */
+    val textsFirst: String = "sometimes",
+    /** Whether it fixes its own typos with a starred correction: on or off. */
+    val fixTypos: String = "on",
+    /** Where its mood rests: bright, even, low-key or changeable. */
+    val usualMood: String = "even",
     val schedule: SimpleSchedule = SimpleSchedule(),
 )
 

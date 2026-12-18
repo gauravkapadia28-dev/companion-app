@@ -34,6 +34,21 @@ object Images {
         f.absolutePath
     }
 
+    /**
+     * Writes generated JPEG [bytes] into the images folder under a name like [save]'s, so backups carry it too.
+     * Returns its path, or null when the write failed or there was nothing to write.
+     */
+    fun saveGenerated(context: Context, bytes: ByteArray, prefix: String = "gen_"): String? {
+        if (bytes.isEmpty()) return null
+        return runCatching {
+            var f = File(dir(context), "${prefix}${System.currentTimeMillis()}.jpg")
+            var n = 1
+            while (f.exists()) f = File(dir(context), "${prefix}${System.currentTimeMillis()}_${n++}.jpg")
+            f.outputStream().use { out -> bytes.inputStream().copyTo(out) }
+            f.absolutePath
+        }.getOrNull()
+    }
+
     internal fun fileInDir(context: Context, path: String): File? {
         val root = dir(context).canonicalPath + File.separator
         return File(path).canonicalFile.takeIf { it.path.startsWith(root) && it.isFile }

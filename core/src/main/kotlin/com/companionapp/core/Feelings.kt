@@ -92,7 +92,12 @@ data class InnerState(
     val lastReadId: Long = 0,
     val emotionCooldown: Int = 0,
 ) {
-    internal fun advance(to: Long, c: FeelingsConfig, blocks: List<PlanBlock> = emptyList()): InnerState {
+    /**
+     * Moves the state on to [to]. Its mood baseline settles toward [moodRest] (its usual mood) rather than
+     * toward zero, and a mood shift is multiplied by [moodShift]. With mood off the baseline is forced to 0.
+     */
+    internal fun advance(to: Long, c: FeelingsConfig, blocks: List<PlanBlock> = emptyList(),
+                         moodRest: Double = 0.0, moodShift: Double = 1.0): InnerState {
         val end = maxOf(at, to)
         val elapsed = (end - at) / HOUR
         val pulses = if (!c.emotionsOn) emptyMap() else emotions.filterKeys { it in c.allowedEmotions }
@@ -127,11 +132,12 @@ data class InnerState(
             value.coerceIn(0.0, 1.0)
         }
         return copy(at = end, emotions = pulses, needs = nextNeeds,
-            baseline = if (c.moodOn) (baseline * decay(elapsed, c.moodHalfLifeHours)).coerceIn(-1.0, 1.0) else 0.0)
+            baseline = if (c.moodOn) (moodRest + (baseline - moodRest) * decay(elapsed, c.moodHalfLifeHours)).coerceIn(-1.0, 1.0) else 0.0)
     }
 
     internal fun feel(
         emotion: Emotion, amount: Double, c: FeelingsConfig, reason: String? = null, ageHours: Double = 0.0,
+        moodShift: Double = 1.0,
     ): InnerState {
         if (emotion !in c.allowedEmotions || (!c.emotionsOn && !c.moodOn)) return this
         // A matching baseline sustains a feeling; an opposing one softens it. Neither invents an event.
@@ -145,7 +151,7 @@ data class InnerState(
             (reason != null || old == null || (old.manualReason == null && intensity >= old.intensity))) {
             emotions + (emotion to EmotionPulse(intensity, fade, reason))
         } else emotions
-        val shift = 0.12 * amount * emotion.valence * c.moodStrength.scale * decay(ageHours, c.moodHalfLifeHours)
+        val shift = 0.12 * moodShift * amount * emotion.valence * c.moodStrength.scale * decay(ageHours, c.moodHalfLifeHours)
         return copy(emotions = next,
             baseline = if (c.moodOn) (baseline + shift).coerceIn(-1.0, 1.0) else 0.0)
     }
@@ -236,7 +242,18 @@ class InnerLife(
     private val config: () -> FeelingsConfig,
     private val hasFriction: (Long) -> Boolean,
     private val pressurePatterns: () -> List<String>,
+    private val usualMood: () -> String = { "even" },
 ) {
+    /** Where the mood baseline rests: bright +0.12, low-key -0.12, even and changeable 0. Stays under the 0.24 marks. */
+    private fun moodRest(): Double = when (usualMood().trim().lowercase()) {
+        "bright" -> 0.12
+        "low-key" -> -0.12
+        else -> 0.0
+    }
+
+    /** Changeable makes mood shifts twice as large; every other usual mood leaves them as they are. */
+    private fun moodShift(): Double = if (usualMood().trim().lowercase() == "changeable") 2.0 else 1.0
+
     @Synchronized
     fun current(at: Long = clock.now()): InnerState = sample(at, config())
 
@@ -255,7 +272,7 @@ class InnerLife(
         val c = config()
         var state = sample(at, c)
         if (messageId <= state.lastReadId) return
-        for (emotion in signals.distinct()) state = state.feel(emotion, 0.83, c)
+        for (emotion in signals.distinct()) state = state.feel(emotion, 0.83, c, moodShift = moodShift())
         records.saveInnerState(state.copy(lastReadId = messageId))
     }
 
@@ -265,7 +282,7 @@ class InnerLife(
         var state = sample(at, c)
         val fresh = shapingIds.map { "shaping:$it" }.filterNot { it in state.observed }
         if (fresh.isNotEmpty()) {
-            state = state.feel(Emotion.GRATEFUL, 0.66, c)
+            state = state.feel(Emotion.GRATEFUL, 0.66, c, moodShift = moodShift())
                 .copy(observed = state.observed + fresh.associateWith { at })
         }
         val words = state.replyWords(c)
@@ -279,7 +296,7 @@ class InnerLife(
         if (clean.isNotEmpty() && !safeReason(clean)) return false
         val c = config()
         if (!c.emotionsOn || emotion !in c.allowedEmotions) return false
-        records.saveInnerState(sample(clock.now(), c).feel(emotion, 1.0, c, reason = clean))
+        records.saveInnerState(sample(clock.now(), c).feel(emotion, 1.0, c, reason = clean, moodShift = moodShift()))
         return true
     }
 
@@ -298,7 +315,7 @@ class InnerLife(
         val oldestPlan = maxOf(clock.zoned(old.at).toLocalDate(), today.minusDays(14))
         val blocks = generateSequence(oldestPlan) { it.plusDays(1) }.takeWhile { it <= today }
             .flatMap { records.plan(it.toString())?.blocks.orEmpty().asSequence() }.toList()
-        var state = old.advance(at, c, blocks)
+        var state = old.advance(at, c, blocks, moodRest(), moodShift())
         val observed = old.observed.filterValues { it >= at - 4 * 86_400_000L }.toMutableMap()
 
         val events = recentDates.flatMap { records.events(it).orEmpty() }.filter { it.at <= at }
@@ -313,7 +330,7 @@ class InnerLife(
                 event.effects.mood < 0.0 -> Emotion.WORRIED
                 else -> null
             }
-            if (emotion != null) state = state.feel(emotion, 0.67, c, ageHours = age)
+            if (emotion != null) state = state.feel(emotion, 0.67, c, ageHours = age, moodShift = moodShift())
             state = state.ease(CompanionNeed.NOVELTY, 0.72 + 0.28 * (age / 48.0).coerceIn(0.0, 1.0))
         }
 
@@ -327,7 +344,7 @@ class InnerLife(
                     4 -> Emotion.CONTENT
                     else -> null
                 }
-                if (emotion != null) state = state.feel(emotion, 0.64, c, ageHours = age)
+                if (emotion != null) state = state.feel(emotion, 0.64, c, ageHours = age, moodShift = moodShift())
                 state = state.ease(CompanionNeed.NOVELTY, 0.75 + 0.25 * (age / 48.0).coerceIn(0.0, 1.0))
             }
         }

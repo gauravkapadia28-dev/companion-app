@@ -27,6 +27,9 @@ class FinishTest {
         override suspend fun files(tag: String): Map<String, String> { downloads++; return releases.getValue(tag) }
     }
 
+    /** The version the app carries; releases in these tests are numbered from it. */
+    private val v0 = repoFiles().getValue("VERSION").trim().toInt()
+
     private fun release(version: Int, change: (MutableMap<String, String>) -> Unit = {}): Map<String, String> =
         repoFiles().toMutableMap().also { it["VERSION"] = "$version\n"; it["prompts/compose_system.txt"] += "\n(v$version)"; change(it) }
 
@@ -38,29 +41,29 @@ class FinishTest {
         val store = InMemoryStore()
         val clock = FixedClock(at(day, 9))
         val bundled = repoFiles()
-        val src = FakeSource(mutableMapOf("behaviour-v22" to release(22), "v-other" to release(106)))
+        val src = FakeSource(mutableMapOf("behaviour-v${v0}" to release(v0), "v-other" to release(106)))
         val sync = BehaviourSync(store, { bundled[it] }, clock) { src }
-        // The app already carries 22, so nothing to do.
+        // The app already carries v0, so nothing to do.
         assertTrue(sync.check().startsWith("Up to date"))
         assertEquals(repoBehaviour().version, sync.current().version)
 
-        src.releases["behaviour-v23"] = release(23)
-        assertEquals("Switched to behaviour-v23.", sync.check())
-        assertEquals("23", sync.current().version)
-        assertTrue(sync.current().prompt("compose_system").endsWith("(v23)"))
-        assertEquals("release behaviour-v23", sync.describe())
+        src.releases["behaviour-v${v0 + 1}"] = release(v0 + 1)
+        assertEquals("Switched to behaviour-v${v0 + 1}.", sync.check())
+        assertEquals("${v0 + 1}", sync.current().version)
+        assertTrue(sync.current().prompt("compose_system").endsWith("(v${v0 + 1})"))
+        assertEquals("release behaviour-v${v0 + 1}", sync.describe())
 
         // A release missing a prompt is skipped and remembered as bad.
-        src.releases["behaviour-v24"] = release(24) { it.remove("prompts/compose_system.txt") }
-        assertTrue(sync.check().startsWith("Skipped behaviour-v24"))
-        assertTrue("behaviour-v24" in sync.state().bad)
-        assertEquals("23", sync.current().version)
+        src.releases["behaviour-v${v0 + 2}"] = release(v0 + 2) { it.remove("prompts/compose_system.txt") }
+        assertTrue(sync.check().startsWith("Skipped behaviour-v${v0 + 2}"))
+        assertTrue("behaviour-v${v0 + 2}" in sync.state().bad)
+        assertEquals("${v0 + 1}", sync.current().version)
         val before = src.downloads
         sync.check()
         assertEquals(before, src.downloads, "a bad release isn't downloaded again")
 
         // A release whose VERSION doesn't match its tag is skipped too.
-        src.releases["behaviour-v25"] = release(25) { it["VERSION"] = "13" }
+        src.releases["behaviour-v${v0 + 3}"] = release(v0 + 3) { it["VERSION"] = "13" }
         assertTrue(sync.check().contains("VERSION"))
     }
 
@@ -68,19 +71,19 @@ class FinishTest {
         val store = InMemoryStore()
         val clock = FixedClock(at(day, 9))
         val bundled = repoFiles()
-        val src = FakeSource(mutableMapOf("behaviour-v22" to release(22)))
+        val src = FakeSource(mutableMapOf("behaviour-v${v0}" to release(v0)))
         val sync = BehaviourSync(store, { bundled[it] }, clock) { src }
         sync.check()
-        src.releases["behaviour-v23"] = release(23)
+        src.releases["behaviour-v${v0 + 1}"] = release(v0 + 1)
         sync.check()
-        assertEquals("23", sync.current().version)
+        assertEquals("${v0 + 1}", sync.current().version)
         assertNull(sync.noteOutcome(false))
         assertNull(sync.noteOutcome(true), "a success resets the count")
         assertNull(sync.noteOutcome(false)); assertNull(sync.noteOutcome(false))
         val r = sync.noteOutcome(false)
-        assertNotNull(r); assertTrue(r.startsWith("Rolled back from behaviour-v23"))
-        assertEquals("22", sync.current().version)
-        assertTrue(sync.check().startsWith("Up to date"), "v23 isn't taken again")
+        assertNotNull(r); assertTrue(r.startsWith("Rolled back from behaviour-v${v0 + 1}"))
+        assertEquals("${v0}", sync.current().version)
+        assertTrue(sync.check().startsWith("Up to date"), "the newer release isn't taken again")
         // A manual roll back goes to the app's own copy.
         sync.rollBack()
         assertEquals(repoBehaviour().version, sync.current().version)
@@ -92,11 +95,11 @@ class FinishTest {
     @Test fun syncIgnoresFailuresLongAfterSwitch() = runTest {
         val clock = FixedClock(at(day, 9))
         val bundled = repoFiles()
-        val sync = BehaviourSync(InMemoryStore(), { bundled[it] }, clock) { FakeSource(mutableMapOf("behaviour-v22" to release(22))) }
+        val sync = BehaviourSync(InMemoryStore(), { bundled[it] }, clock) { FakeSource(mutableMapOf("behaviour-v${v0}" to release(v0))) }
         sync.check()
         clock.advance(49 * 3_600_000L)
         repeat(5) { assertNull(sync.noteOutcome(false)) }
-        assertEquals("22", sync.current().version)
+        assertEquals("${v0}", sync.current().version)
     }
 
     // ---- router ----
@@ -171,7 +174,7 @@ class FinishTest {
 
     @Test fun cardRoundTripsThroughV2() {
         val card = CharacterCard(name = "Riya", userName = "Arjun", city = "Pune", work = "designer", interests = "baking",
-            voice = VoiceProfile(casing = "lowercase"), samples = "[banter] lol no", neverList = "talk about politics")
+            voice = VoiceProfile(casing = "lowercase"), samples = "[banter] lol no", neverDo = "talk about politics")
         val json = CardExport.toV2(card)
         assertTrue(json.contains("\"spec\""), "a chara_card_v2 file")
         val back = CardExport.fromV2(json)

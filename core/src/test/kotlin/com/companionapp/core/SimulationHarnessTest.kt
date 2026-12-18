@@ -7,6 +7,7 @@ import java.time.LocalTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Deterministic simulation of the rule-based parts over months of simulated time, with no model calls
@@ -320,7 +321,8 @@ class SimulationHarnessTest {
     }
 
     // A8: the gates on writing first, over 90 days with a user who answers half the time.
-    @Test fun outreachGatesOverThreeMonths() = runTest {
+    // Ninety simulated days can pass runTest's one-minute default on a slower machine.
+    @Test fun outreachGatesOverThreeMonths() = runTest(timeout = 5.minutes) {
         val (e, clock, store) = engine(UserSettings(web = false))
         val rnd = Random(9)
         val sentTimes = mutableListOf<Long>()
@@ -394,5 +396,81 @@ class SimulationHarnessTest {
         assertTrue(mean in (rate * 0.5)..(rate * 1.5), "overall rate stays near the configured reactRate")
         assertTrue(daily.all { it <= 0.9 }, "never more than the 0.9 ceiling on a day")
         assertTrue(blocked == 0, "never in a crisis or a sincere AI question")
+    }
+
+    // Round 1, step 5: the values tags set take effect (reply pace, texting first, usual mood), over a simulated week.
+    @Test fun tagEffectsOverAWeek() = runTest {
+        val zc = FixedClock(0)
+        val read = """{"wants":"chat","mood":"fine","tone":"light","situation":"banter","matters":1,"topics":[],"query":"","needs_reply":true,"sincere_ai_question":false,"crisis":false,"note":""}"""
+        val plan = """{"threads":[],"ideas":[
+          {"kind":"followup","topic":"how the bank interview went","why":"G had the bank interview today","matters":8,"timely":0.9,"best_at":"18:30","stale_after":"22:30","tone":"warm","thread":"","again":false},
+          {"kind":"its_news","topic":"the bus driver singing old songs","why":"a funny moment from its commute","matters":4,"timely":0.6,"best_at":"09:00","stale_after":"14:00","tone":"light","thread":"","again":false},
+          {"kind":"affection","topic":"nothing much","why":"filler","matters":0,"timely":0.0,"best_at":"20:00","stale_after":"22:00","tone":"light","thread":"","again":false}]}"""
+        val client = FakeClient { _, msgs ->
+            val sys = msgs.first().content
+            val user = msgs.last().content
+            when {
+                sys.contains("You plan the day ahead for") -> plan
+                user.contains("You are texting") -> {
+                    val n = Regex("""(?m)^(\d+)\. At """).findAll(user).map { it.groupValues[1].toInt() }.maxOrNull() ?: 1
+                    """{"drafts":[${(1..n).joinToString(",") { i -> """{"n":$i,"bubbles":["draft $i"]}""" }}]}"""
+                }
+                sys.contains("You read the newest") -> read
+                sys.contains("check a draft text message") -> """{"ok":true}"""
+                else -> """{"move":"reply","bubbles":["ok"]}"""
+            }
+        }
+        fun engineFor(card: CharacterCard): Pair<CompanionEngine, FixedClock> {
+            val clock = FixedClock(zc.at(start, LocalTime.of(6, 0)))
+            val store = InMemoryStore()
+            val b = repoBehaviour()
+            val settings = UserSettings(slipOneIn = 0.0)
+            val router = Router(client, store, { b }, { settings }, clock)
+            val e = CompanionEngine(store, router, { b }, { settings }, clock, Random(11))
+            e.saveCharacter(card)
+            return e to clock
+        }
+        fun freeDelays(pace: String): List<Double> {
+            val (e, _) = engineFor(CharacterCard(name = "Asha", userName = "G", city = "Pune", work = "architect", replyPace = pace))
+            val out = mutableListOf<Double>()
+            for (i in 0 until 7) {
+                val d = start.plusDays(i.toLong())
+                e.life.ensureDay(d)
+                for (h in 0 until 24) for (m in 0..50 step 10) {
+                    val t = zc.at(d, LocalTime.of(h, m))
+                    val s = e.life.liveState(t)
+                    if (s.availability == Availability.FREE) out += e.timing.noticeDelayMs(s, t, pace) / 60_000.0
+                }
+            }
+            return out
+        }
+        suspend fun openings(textsFirst: String): Int {
+            val (e, clock) = engineFor(CharacterCard(name = "Asha", userName = "G", city = "Pune", work = "architect", textsFirst = textsFirst))
+            var n = 0
+            for (i in 0 until 7) {
+                val d = start.plusDays(i.toLong())
+                clock.time = zc.at(d, LocalTime.of(7, 30))
+                e.outreach.plan()
+                n += e.outreach.pending().size
+            }
+            return n
+        }
+        val quick = freeDelays("quick"); val steady = freeDelays("steady"); val slow = freeDelays("slow")
+        val rarely = openings("rarely"); val sometimes = openings("sometimes"); val often = openings("often")
+        val (brightEngine, brightClock) = engineFor(CharacterCard(name = "Asha", userName = "G", city = "Pune", usualMood = "bright"))
+        val t0 = zc.at(start, LocalTime.of(12, 0))
+        brightClock.time = t0
+        brightEngine.life.records.saveInnerState(InnerState(t0))
+        brightClock.time = t0 + 3 * 86_400_000L
+        val brightRest = brightEngine.feelings.current().baseline
+        line("== Tags over a week: reply pace, texting first, usual mood ==")
+        line("free notice delay (min) median: quick ${f(pct(quick, .5))}, steady ${f(pct(steady, .5))}, slow ${f(pct(slow, .5))}")
+        line("openings planned in a week: rarely $rarely, sometimes $sometimes, often $often; bright baseline after 3 quiet days ${f(brightRest)}")
+        save()
+        assertTrue(pct(quick, .5) <= 0.6 * pct(steady, .5), "quick replies sooner")
+        assertTrue(pct(slow, .5) >= 1.6 * pct(steady, .5), "slow replies later")
+        assertTrue(rarely in 1..3, "rarely plans at most three a week")
+        assertTrue(often > sometimes, "often plans more than sometimes")
+        assertTrue(brightRest > 0.0 && brightRest < 0.24, "bright rests a little above zero, under the upbeat mark")
     }
 }

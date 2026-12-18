@@ -9,58 +9,218 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.companionapp.CompanionApp
 
 object Screens {
-    const val SETUP = "setup"
+    const val FIRST_RUN = "first_run"
     const val CHAT = "chat"
-    const val STUDIO = "studio"
     const val SETTINGS = "settings"
     const val MEMORY = "memory"
-    const val LIFE = "life"
+    const val MEMORY_ITEM = "memory_item"
+    const val MEMORY_SUMMARIES = "memory_summaries"
+    const val MEMORY_FORGOTTEN = "memory_forgotten"
+    const val MEMORY_HOW = "memory_how"
+    const val TODAY = "today"
+    const val ROUTINE_HOURS = "routine_hours"
+    const val PEOPLE = "people"
+    const val PLACES = "places"
+    const val STORYLINES = "storylines"
+    const val THEIR_PAST = "their_past"
+    const val DIARY = "diary"
+    const val SEASONS = "seasons"
+    const val FOLLOW_UPS = "follow_ups"
     const val PHONE = "phone"
-    const val GROWING = "growing"
+    const val DESCRIBE_CHANGE = "describe_change"
+    const val CHECK = "check_draft"
+    const val TRY_MESSAGE = "try_message"
+    const val BIG_CHANGES = "big_changes"
+    const val TOGETHER = "together"
+    const val HISTORY = "history"
     const val DATA = "data"
-    const val TESTING = "testing"
+    const val DEVELOPER = "developer"
     const val SHARE = "share"
+    const val CHAT_SETTINGS = "chat_settings"
+    const val MESSAGES_SETTINGS = "messages_settings"
+    const val LOOKING_SETTINGS = "looking_settings"
+    const val MODELS = "models_spending"
+    const val REPLY_MODEL = "reply_model"
+    const val READ_MODEL = "read_model"
+    const val KEYS = "keys"
+    const val RECENT_CALLS = "recent_calls"
+    const val WHY = "why"
+    const val THEIR_PAGE = "their_page"
+    const val WHO_ARE = "who_are"
+    const val PROFILE = "profile"
+    const val HOW_THEY_TEXT = "how_they_text"
+    const val FEELINGS = "feelings"
+    const val CLOSENESS = "closeness"
+    const val PICTURES = "pictures"
+    const val PICTURE_SETTINGS = "picture_settings"
+    const val POOL_STATUS = "pool_status"
+}
+
+/** Where a row on their page opens. */
+private fun pageRoute(target: PageTarget): Route = when (target) {
+    PageTarget.TODAY -> Route(Screens.TODAY)
+    PageTarget.ROUTINE_HOURS -> Route(Screens.ROUTINE_HOURS)
+    PageTarget.PEOPLE -> Route(Screens.PEOPLE)
+    PageTarget.PLACES -> Route(Screens.PLACES)
+    PageTarget.STORYLINES -> Route(Screens.STORYLINES)
+    PageTarget.THEIR_PAST -> Route(Screens.THEIR_PAST)
+    PageTarget.DIARY -> Route(Screens.DIARY)
+    PageTarget.SEASONS -> Route(Screens.SEASONS)
+    PageTarget.FOLLOW_UPS -> Route(Screens.FOLLOW_UPS)
+    PageTarget.MEMORY -> Route(Screens.MEMORY)
+    PageTarget.BIG_CHANGES -> Route(Screens.BIG_CHANGES)
+    PageTarget.YOURS_TOGETHER -> Route(Screens.TOGETHER)
+    PageTarget.DESCRIBE_CHANGE -> Route(Screens.DESCRIBE_CHANGE)
+    PageTarget.CHECK -> Route(Screens.CHECK)
+    PageTarget.TRY_MESSAGE -> Route(Screens.TRY_MESSAGE)
+    PageTarget.HISTORY -> Route(Screens.HISTORY)
+    PageTarget.CLOSENESS -> Route(Screens.CLOSENESS)
+    PageTarget.WHO -> Route(Screens.WHO_ARE)
+    PageTarget.PROFILE -> Route(Screens.PROFILE)
+    PageTarget.PICTURES -> Route(Screens.PICTURES)
+    PageTarget.HOW_THEY_TEXT -> Route(Screens.HOW_THEY_TEXT)
+    PageTarget.FEELINGS -> Route(Screens.FEELINGS)
+}
+
+/** One place on the back stack: a screen, and optionally the message or memory it is about. */
+data class Route(val screen: String, val arg: Long? = null, val text: String? = null) {
+    fun encode(): String = listOf(screen, arg?.toString().orEmpty(), text?.let(::packText).orEmpty()).joinToString("|")
+
+    companion object {
+        fun decode(raw: String): Route {
+            val parts = raw.split('|')
+            return Route(parts.getOrElse(0) { Screens.CHAT }, parts.getOrNull(1)?.toLongOrNull(),
+                parts.getOrNull(2)?.let(::unpackText))
+        }
+
+        private fun packText(s: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(s.toByteArray())
+        private fun unpackText(s: String): String? = if (s.isBlank()) null
+            else runCatching { String(java.util.Base64.getUrlDecoder().decode(s)) }.getOrNull()
+    }
 }
 
 @Composable
 fun Root(app: CompanionApp) {
     val first = when {
-        !app.vault.hasKey() -> Screens.SETUP
-        !app.engine.hasCharacter() -> Screens.STUDIO
-        else -> Screens.CHAT
+        !app.vault.hasKey() || !app.engine.hasCharacter() -> Route(Screens.FIRST_RUN)
+        else -> Route(Screens.CHAT)
     }
-    var screen by rememberSaveable { mutableStateOf(first) }
-    BackHandler(enabled = screen != Screens.CHAT && app.vault.hasKey() && app.engine.hasCharacter()) {
-        screen = Screens.CHAT
+    val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Route>, String>(
+        save = { list -> list.map { it.encode() } },
+        restore = { saved -> saved.map { Route.decode(it) }.toMutableStateList() },
+    )) { mutableStateListOf(first) }
+    val messages = remember { BottomMessages() }
+    fun push(route: Route) { stack.add(route) }
+    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun reset(route: Route) { stack.clear(); stack.add(route) }
+    // After a draft is applied or dropped: back to their page, wherever Check was opened from.
+    fun popToPage() {
+        val idx = stack.indexOfLast { it.screen == Screens.THEIR_PAGE }
+        if (idx >= 0) while (stack.size > idx + 1) stack.removeAt(stack.lastIndex) else pop()
     }
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            when (screen) {
-                Screens.SETUP -> SetupScreen(app) {
-                    screen = if (app.engine.hasCharacter()) Screens.CHAT else Screens.STUDIO
+    val current = stack.last()
+    // Back (the gesture and every screen's arrow) goes up exactly one screen; on the chat it leaves the app.
+    BackHandler(enabled = stack.size > 1) { pop() }
+    CompositionLocalProvider(LocalBottomMessages provides messages) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                when (current.screen) {
+                    Screens.FIRST_RUN -> FirstRunScreen(app, onDone = { reset(Route(Screens.CHAT)) })
+                    Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) })
+                    Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
+                        onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })
+                    Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.CHECK)) })
+                    Screens.HOW_THEY_TEXT -> HowTheyTextScreen(app, onBack = { pop() },
+                        onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })
+                    Screens.FEELINGS -> FeelingsScreen(app, onBack = { pop() })
+                    Screens.CLOSENESS -> ClosenessScreen(app, onBack = { pop() })
+                    Screens.PICTURES -> PicturesScreen(app, onBack = { pop() })
+                    Screens.DESCRIBE_CHANGE -> DescribeChangeScreen(app, onBack = { pop() },
+                        onCheck = { push(Route(Screens.CHECK)) })
+                    Screens.CHECK -> CheckDraftScreen(app, onBack = { pop() },
+                        onHistory = { push(Route(Screens.HISTORY)) }, onApplied = { popToPage() })
+                    Screens.TRY_MESSAGE -> TryMessageScreen(app, onBack = { pop() }, compareInitially = current.arg == 1L)
+                    Screens.BIG_CHANGES -> BigChangesScreen(app, onBack = { pop() })
+                    Screens.TOGETHER -> YoursTogetherScreen(app, onBack = { pop() })
+                    Screens.HISTORY -> HistoryScreen(app, onBack = { pop() })
+                    Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() },
+                        onChat = { push(Route(Screens.CHAT_SETTINGS)) },
+                        onMessages = { push(Route(Screens.MESSAGES_SETTINGS)) },
+                        onLooking = { push(Route(Screens.LOOKING_SETTINGS)) },
+                        onPictures = { push(Route(Screens.PICTURE_SETTINGS)) },
+                        onModels = { push(Route(Screens.MODELS)) },
+                        onData = { push(Route(Screens.DATA)) },
+                        onDeveloper = { push(Route(Screens.DEVELOPER)) })
+                    Screens.CHAT_SETTINGS -> ChatSettingsScreen(app, onBack = { pop() })
+                    Screens.MESSAGES_SETTINGS -> MessagesStartSettingsScreen(app, onBack = { pop() },
+                        onPhone = { push(Route(Screens.PHONE)) })
+                    Screens.LOOKING_SETTINGS -> LookingThingsUpScreen(app, onBack = { pop() })
+                    Screens.PICTURE_SETTINGS -> PictureSettingsScreen(app, onBack = { pop() })
+                    Screens.MODELS -> ModelsSpendingScreen(app, onBack = { pop() },
+                        onReplyModel = { push(Route(Screens.REPLY_MODEL)) },
+                        onReadModel = { push(Route(Screens.READ_MODEL)) },
+                        onTryMessage = { push(Route(Screens.TRY_MESSAGE, arg = 1)) },
+                        onKeys = { push(Route(Screens.KEYS)) },
+                        onRecentCalls = { push(Route(Screens.RECENT_CALLS)) },
+                        onPool = { push(Route(Screens.POOL_STATUS)) },
+                        focus = current.text)
+                    Screens.REPLY_MODEL -> ModelChooserScreen(app, onBack = { pop() }, readModel = false,
+                        onTry = { push(Route(Screens.TRY_MESSAGE, arg = 1)) })
+                    Screens.READ_MODEL -> ModelChooserScreen(app, onBack = { pop() }, readModel = true, onTry = {})
+                    Screens.KEYS -> KeysScreen(app, onBack = { pop() })
+                    Screens.RECENT_CALLS -> RecentCallsScreen(app, onBack = { pop() })
+                    Screens.POOL_STATUS -> PoolStatusScreen(app, onBack = { pop() })
+                    Screens.SHARE -> ShareScreen(app, onBack = { pop() })
+                    Screens.DATA -> YourDataScreen(app, onBack = { pop() }, onShare = { push(Route(Screens.SHARE)) })
+                    Screens.DEVELOPER -> DeveloperScreen(app, onBack = { pop() })
+                    Screens.PHONE -> PhoneSetupScreen(app, onBack = { pop() })
+                    Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = current.text,
+                        onOpen = { id -> push(Route(Screens.MEMORY_ITEM, arg = id)) },
+                        onSummaries = { push(Route(Screens.MEMORY_SUMMARIES)) },
+                        onForgotten = { push(Route(Screens.MEMORY_FORGOTTEN)) },
+                        onHow = { push(Route(Screens.MEMORY_HOW)) })
+                    Screens.MEMORY_ITEM -> current.arg?.let { id ->
+                        MemoryItemScreen(app, memoryId = id, onBack = { pop() },
+                            onMessage = { msgId -> reset(Route(Screens.CHAT, arg = msgId)) })
+                    }
+                    Screens.MEMORY_SUMMARIES -> MemorySummariesScreen(app, onBack = { pop() })
+                    Screens.MEMORY_FORGOTTEN -> MemoryForgottenScreen(app, onBack = { pop() })
+                    Screens.MEMORY_HOW -> HowTheyRememberScreen(app, onBack = { pop() })
+                    Screens.TODAY -> TodayScreen(app, onBack = { pop() })
+                    Screens.ROUTINE_HOURS -> RoutineHoursScreen(app, onBack = { pop() })
+                    Screens.PEOPLE -> PeopleScreen(app, onBack = { pop() })
+                    Screens.PLACES -> PlacesScreen(app, onBack = { pop() }, onWho = { push(Route(Screens.WHO_ARE)) })
+                    Screens.STORYLINES -> StorylinesScreen(app, onBack = { pop() })
+                    Screens.THEIR_PAST -> TheirPastScreen(app, onBack = { pop() })
+                    Screens.DIARY -> DiaryScreen(app, onBack = { pop() })
+                    Screens.SEASONS -> SeasonsScreen(app, onBack = { pop() })
+                    Screens.FOLLOW_UPS -> FollowUpsScreen(app, onBack = { pop() })
+                    Screens.WHY -> current.arg?.let { id ->
+                        WhyScreen(app, messageId = id, onBack = { pop() },
+                            onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })
+                    }
+                    else -> ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
+                        onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
+                        onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
+                        onCap = { push(Route(Screens.MODELS, text = "cap")) },
+                        focusMessage = current.arg)
                 }
-                Screens.STUDIO -> StudioScreen(app, onDone = { screen = Screens.CHAT }, onGrowing = { screen = Screens.GROWING })
-                Screens.GROWING -> GrowingScreen(app, onBack = { screen = Screens.STUDIO })
-                Screens.SETTINGS -> SettingsScreen(app, onBack = { screen = Screens.CHAT }, onPhone = { screen = Screens.PHONE },
-                    onData = { screen = Screens.DATA }, onTesting = { screen = Screens.TESTING },
-                    onShare = { screen = Screens.SHARE })
-                Screens.SHARE -> ShareScreen(app, onBack = { screen = Screens.SETTINGS })
-                Screens.DATA -> DataScreen(app, onBack = { screen = Screens.SETTINGS })
-                Screens.TESTING -> TestingScreen(app, onBack = { screen = Screens.SETTINGS })
-                Screens.PHONE -> PhoneSetupScreen(app, onBack = { screen = Screens.CHAT })
-                Screens.MEMORY -> MemoryScreen(app, onBack = { screen = Screens.CHAT })
-                Screens.LIFE -> LifeScreen(app, onBack = { screen = Screens.CHAT })
-                else -> ChatScreen(app, onStudio = { screen = Screens.STUDIO }, onSettings = { screen = Screens.SETTINGS },
-                    onMemory = { screen = Screens.MEMORY }, onLife = { screen = Screens.LIFE },
-                    onPhone = { screen = Screens.PHONE })
+                BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }
         }
     }

@@ -1,23 +1,33 @@
 package com.companionapp.ui
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import com.companionapp.Images
 import com.companionapp.core.LinkPreview
 import com.companionapp.core.LinkPreviewer
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -32,22 +42,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,21 +78,36 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
-import com.companionapp.Notifier
+import com.companionapp.ExchangeScheduler
 import com.companionapp.core.Availability
-import com.companionapp.core.DecisionText
+import com.companionapp.core.ChatText
 import com.companionapp.core.Message
+import com.companionapp.core.NoticeKind
+import com.companionapp.core.Notices
+import com.companionapp.core.PictureMoments
+import com.companionapp.core.PictureTakes
 import com.companionapp.core.Role
+import com.companionapp.core.TheirPage
+import com.companionapp.core.canTryAgain
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
+
+/** One row of the chat list: a message, a date divider, or the Unread messages divider. */
+private sealed interface ChatRow {
+    data class Msg(val m: Message) : ChatRow
+    data class Day(val date: LocalDate, val label: String) : ChatRow
+    object Unread : ChatRow
+}
 
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
-fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, onMemory: () -> Unit, onLife: () -> Unit,
-               onPhone: () -> Unit) {
+fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
+               onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, focusMessage: Long? = null) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -82,15 +116,12 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             now = app.clock.now()
         }
     }
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 && !Notifier.canNotify(app)) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
-
     val all = remember(version) { app.store.recentMessages(400) }
     val settings = remember(version) { app.settings() }
     val card = remember(version) { app.engine.character() }
-    val visible = all.filter { it.visibleAt(now) }
+    // A message held for deletion is hidden while its five seconds run.
+    val pendingDeleteId = app.engine.pendingDelete()?.first
+    val visible = all.filter { it.visibleAt(now) && it.id != pendingDeleteId }
     val typing = all.any { it.role == Role.COMPANION && it.deliverAt > now && it.deliverAt - it.typingMs <= now }
     val stateBucket = now / 15_000
     val avatarPath = remember(stateBucket, version) {
@@ -107,82 +138,304 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     var draft by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var photoError by remember { mutableStateOf<String?>(null) }
+    var pendingPhoto by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    // "More than a screen from the bottom" with the list laid out newest-first (reverseLayout).
+    val far by remember { derivedStateOf { listState.firstVisibleItemIndex > listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1) } }
+    var unseen by remember { mutableIntStateOf(0) }
+    var firstUnseenId by remember { mutableStateOf<Long?>(null) }
+    var lastNewest by remember { mutableStateOf<Long?>(null) }
+    val newestId = visible.lastOrNull()?.id
+    // Date dividers (Today, Yesterday, then the date) and, opening with unread messages, the Unread divider above the first one.
+    val today = remember(now / 60_000) { app.engine.life.dateOf(now) }
+    val openUnreadId = remember { app.engine.firstUnreadFromThem(now) }
+    val rows = remember(version, pendingDeleteId, openUnreadId, today, visible.size) {
+        buildList {
+            var day: LocalDate? = null
+            var unreadPlaced = false
+            visible.forEach { m ->
+                val d = app.engine.life.dateOf(if (m.role == Role.COMPANION) m.deliverAt else m.createdAt)
+                if (d != day) {
+                    add(ChatRow.Day(d, ChatText.dayDivider(d, today)))
+                    day = d
+                }
+                if (!unreadPlaced && openUnreadId != null && m.id == openUnreadId) {
+                    add(ChatRow.Unread)
+                    unreadPlaced = true
+                }
+                add(ChatRow.Msg(m))
+            }
+        }
+    }
+    val unreadIndex = remember(rows) { rows.reversed().indexOfFirst { it is ChatRow.Unread } }
+    var firstRun by remember { mutableStateOf(true) }
+    LaunchedEffect(newestId, typing) {
+        if (newestId == null) return@LaunchedEffect
+        val prev = lastNewest
+        if (newestId != prev) {
+            val added = if (prev == null) 0 else visible.count { it.id > prev }
+            lastNewest = newestId
+            if (far) {
+                if (added > 0 && firstUnseenId == null) firstUnseenId = visible.firstOrNull { it.id > (prev ?: 0L) }?.id
+                unseen += added
+            } else {
+                unseen = 0
+                firstUnseenId = null
+            }
+        }
+        if (firstRun) {
+            firstRun = false
+            // Opening with unread messages starts at the first unread, not at the bottom.
+            if (unreadIndex > 0) return@LaunchedEffect
+        }
+        if (!far) listState.animateScrollToItem(0)
+    }
+    // Once the person is back within a screen of the bottom, there is nothing new to announce.
+    LaunchedEffect(far) { if (!far) { unseen = 0; firstUnseenId = null } }
+    LaunchedEffect(Unit) { if (unreadIndex > 0) listState.scrollToItem(unreadIndex) }
+    // With the chat in front of them and near the bottom, their messages count as read.
+    LaunchedEffect(version, far, visible.size) {
+        if (far) return@LaunchedEffect
+        val fresh = app.store.recentMessages(400)
+            .filter { it.visibleAt(app.clock.now()) && it.role == Role.COMPANION && it.seenAt == null }
+            .map { it.id }
+        if (fresh.isNotEmpty()) app.engine.markSeenByUser(fresh)
+    }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             runCatching { Images.save(app, uri) }
-                .onSuccess { path ->
-                    val due = app.engine.receiveUserImage(path, draft)
-                    draft = ""
-                    app.scheduler.schedule(due)
-                    photoError = null
-                }
+                .onSuccess { path -> pendingPhoto = path; photoError = null }
                 .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
         }
     }
-    var marking by remember { mutableStateOf<Message?>(null) }
     var replyingTo by remember { mutableStateOf<Message?>(null) }
     var acting by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
-    var deleting by remember { mutableStateOf<Message?>(null) }
+    var retrying by remember { mutableStateOf<Message?>(null) }
     var showingOriginal by remember { mutableStateOf<Message?>(null) }
+    var flashId by remember { mutableStateOf<Long?>(null) }
+    // The failed-reply notice whose Try again is running, so it can't be tapped twice.
+    var tryingNotice by remember { mutableStateOf<Long?>(null) }
+    fun tryAgain(m: Message) {
+        if (tryingNotice != null) return
+        tryingNotice = m.id
+        scope.launch {
+            try {
+                // The same exchange runs again; the engine keeps its retry marker, so nothing double-counts.
+                app.scope.async(Dispatchers.Default) { ExchangeScheduler.runAgain(app) }.await()
+            } finally {
+                tryingNotice = null
+            }
+        }
+    }
+    // Double-tap for a heart: the same path as picking ❤️ in the sheet, so a second quick double-tap undoes it
+    // and cancels the reaction's reply. Crisis and reaction bubbles don't take one.
+    fun heart(m: Message) {
+        if (crisisMessage(app, m) || m.kind == Message.KIND_REACTION || m.kind == Message.KIND_PICTURE) return
+        val existing = app.engine.reactions.on(m.id, now).firstOrNull { it.role == "user" }?.emoji
+        app.engine.reactAsUser(m.id, if (existing == "❤️") null else "❤️")
+        app.engine.dueAt()?.let { app.scheduler.schedule(it) }
+    }
+    // While the Retry sheet is open, the bubbles it will remove are outlined behind it.
+    val retryOutline = remember(retrying?.id, version) {
+        retrying?.let { target -> app.engine.retryPlan(target.id)?.map { it.id }?.toSet() }.orEmpty()
+    }
+    val messages = LocalBottomMessages.current
+    val clipboard = LocalClipboardManager.current
     val quoteOf: (Long) -> String? = { id -> visible.firstOrNull { it.id == id }?.text }
+    LaunchedEffect(flashId) {
+        if (flashId != null) {
+            delay(1_200)
+            flashId = null
+        }
+    }
+    fun jumpToMessage(id: Long) {
+        val idx = rows.reversed().indexOfFirst { it is ChatRow.Msg && it.m.id == id }
+        if (idx >= 0) {
+            scope.launch { listState.animateScrollToItem(idx) }
+            flashId = id
+        } else {
+            messages.show(if (app.store.message(id)?.deletedAt != null) "That message was deleted." else "That message isn't here anymore.")
+        }
+    }
+    // A message opened from elsewhere (a memory's Where it came from): straight to it, flashed like a quote tap.
+    LaunchedEffect(focusMessage) { if (focusMessage != null) jumpToMessage(focusMessage) }
+
+    val needsSetup = remember(version, stateBucket) {
+        settings.outreach && app.store.get(KEY_PHONE_SETUP_DONE) == null &&
+            app.store.get(KEY_PHONE_NOT_NOW) == null && !phoneReady(app)
+    }
+    // The waiting dot on their picture (F2 step 4): something waits and their page hasn't been opened since.
+    var waitingDot by remember { mutableStateOf(false) }
+    LaunchedEffect(version, stateBucket) { waitingDot = TheirPage.showsWaitingDot(app.engine, now, needsSetup) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (avatarPath != null) {
-                key(avatarPath) {
-                    val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
-                        value = Images.local(avatarPath, 128, app)
+            // The picture, name and status line are one tap target that opens their page (step 19).
+            Row(
+                Modifier.weight(1f).clickable {
+                    // Opening their page clears the waiting dot, whatever is waiting.
+                    TheirPage.markWaitingSeen(app.engine, app.clock.now(), needsSetup)
+                    waitingDot = false
+                    onTheirPage()
+                }.padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.padding(end = 8.dp)) {
+                    if (avatarPath != null) {
+                        key(avatarPath) {
+                            val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
+                                value = Images.local(avatarPath, 128, app)
+                            }
+                            bitmap?.let {
+                                Image(it.asImageBitmap(), contentDescription = "Open their page", contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(36.dp).clip(CircleShape))
+                            }
+                        }
                     }
-                    bitmap?.let {
-                        Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.padding(end = 8.dp).size(36.dp).clip(CircleShape))
+                    if (waitingDot) {
+                        Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error))
                     }
                 }
+                Column(Modifier.weight(1f)) {
+                    Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
+                    Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Column(Modifier.weight(1f)) {
-                Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge)
-                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings")
             }
-            TextButton(onClick = onLife) { Text("Life") }
-            TextButton(onClick = onMemory) { Text("Memory") }
-            TextButton(onClick = onStudio) { Text("Studio") }
-            TextButton(onClick = onSettings) { Text("Settings") }
         }
         HorizontalDivider()
-        val needsSetup = remember(version, stateBucket) {
-            settings.outreach && app.store.get(KEY_PHONE_SETUP_DONE) == null && !phoneReady(app)
+        // The hard stop notice (round 2, step B6): a slim card under the header until he turns pictures back on.
+        val imageStop = remember(version) { app.engine.imageMaker.stop() }
+        if (imageStop != null) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(app.engine.imageMaker.stopNotice(imageStop) ?: "",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { app.engine.imageMaker.resume() }) { Text("Turn back on") }
+                }
+            }
         }
         if (needsSetup) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("So it can text you first on time, the phone needs a one-time setup.",
+                Text("So they can text you first on time, the phone needs a one-time setup.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = onPhone) { Text("Set up") }
+                TextButton(onClick = { app.store.put(KEY_PHONE_NOT_NOW, "1") }) { Text("Not now") }
             }
             HorizontalDivider()
         }
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp),
-            reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (typing) item(key = "typing") { TypingBubble() }
-            items(visible.reversed(), key = { it.id }) { m ->
-                Column {
-                    Bubble(app, m, now = now, quoteOf = quoteOf, onLongPress = { acting = m },
-                        onShowOriginal = { showingOriginal = m })
-                    if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
-                        Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = TextAlign.End)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            // The chat opens empty on a new companion: their picture, their name, and one line. The keyboard stays closed.
+            if (visible.isEmpty() && !typing) {
+                Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (avatarPath != null) {
+                        key(avatarPath) {
+                            val bitmap by produceState<android.graphics.Bitmap?>(null, avatarPath) {
+                                value = Images.local(avatarPath, 256, app)
+                            }
+                            bitmap?.let {
+                                Image(it.asImageBitmap(), contentDescription = app.engine.name(card), contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(96.dp).clip(CircleShape))
+                            }
+                        }
                     }
+                    Text(app.engine.name(card), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
+                    Text("Say hi. They'll answer in their own time.", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (typing) item(key = "typing") { TypingBubble() }
+                items(rows.reversed(), key = { row ->
+                    when (row) {
+                        is ChatRow.Msg -> "m-${row.m.id}"
+                        is ChatRow.Day -> "d-${row.date}"
+                        ChatRow.Unread -> "unread"
+                    }
+                }) { row ->
+                    when (row) {
+                        is ChatRow.Day -> DayDivider(row.label)
+                        ChatRow.Unread -> UnreadDivider()
+                        is ChatRow.Msg -> {
+                            val m = row.m
+                            Column {
+                                Bubble(app, m, now = now, version = version, quoteOf = quoteOf, flashed = flashId == m.id,
+                                    outlined = m.id in retryOutline,
+                                    onLongPress = { if (m.kind != Message.KIND_PICTURE) acting = m },
+                                    onShowOriginal = { showingOriginal = m },
+                                    onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m }, onDoubleTap = { heart(m) },
+                                    tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
+                                if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
+                                    Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.fillMaxWidth().padding(end = 4.dp), textAlign = TextAlign.End)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val due = app.engine.dueAt()
+            if (due != null && due > now && !typing) {
+                AssistChip(
+                    onClick = { app.engine.replyNow()?.let { app.scheduler.schedule(it) } },
+                    label = { Text(if (state.availability == Availability.ASLEEP) "Wake them" else "Get reply now") },
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                )
+            }
+            if (far || unseen > 0) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .clickable {
+                            val targetId = firstUnseenId
+                            val target = if (targetId != null) rows.reversed().indexOfFirst { it is ChatRow.Msg && it.m.id == targetId } else 0
+                            scope.launch { listState.animateScrollToItem(target.coerceAtLeast(0)) }
+                            unseen = 0
+                            firstUnseenId = null
+                        },
+                ) {
+                    Text(
+                        when {
+                            unseen > 1 -> "$unseen new messages ↓"
+                            unseen == 1 -> "New message ↓"
+                            else -> "↓"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
         photoError?.let { Note(it) }
-        replyingTo?.let { r ->
+        pendingPhoto?.let { path ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Replying to: " + r.text.take(60), style = MaterialTheme.typography.bodySmall,
+                val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = Images.local(path, 240, app) }
+                bmp?.let {
+                    Image(it.asImageBitmap(), contentDescription = "Photo to send", contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)))
+                }
+                Text("Photo ready to send", style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp))
+                TextButton(onClick = { pendingPhoto = null; Images.delete(app, path) }) { Text("✕") }
+            }
+        }
+        replyingTo?.let { r ->
+            val who = if (r.role == Role.USER) app.engine.userName(card) else app.engine.name(card)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Replying to $who: " + r.text.take(60), style = MaterialTheme.typography.bodySmall,
                     maxLines = 1, modifier = Modifier.weight(1f))
                 TextButton(onClick = { replyingTo = null }) { Text("✕") }
             }
@@ -196,17 +449,17 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
                 placeholder = { Text("Message") },
                 modifier = Modifier.weight(1f), maxLines = 5,
             )
-            val due = app.engine.dueAt()
-            if (due != null && due > now && !typing) {
-                TextButton(onClick = { app.engine.replyNow()?.let { app.scheduler.schedule(it) } }) {
-                    Text(if (state.availability == Availability.ASLEEP) "Wake them" else "Get reply")
-                }
-            }
             Button(
-                enabled = draft.isNotBlank(),
+                enabled = draft.isNotBlank() || pendingPhoto != null,
                 onClick = {
-                    val due = app.engine.receiveUserMessage(draft, replyingTo?.id)
+                    val photo = pendingPhoto
+                    val due = if (photo != null) {
+                        app.engine.receiveUserImage(photo, draft)
+                    } else {
+                        app.engine.receiveUserMessage(draft, replyingTo?.id)
+                    }
                     draft = ""
+                    pendingPhoto = null
                     replyingTo = null
                     app.scheduler.schedule(due)
                 },
@@ -216,85 +469,53 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
     }
 
     acting?.let { m ->
-        val existing = remember(m.id, version) { app.engine.reactions.on(m.id, now).firstOrNull { it.role == "user" }?.emoji }
-        AlertDialog(
-            onDismissRequest = { acting = null },
-            title = { Text("Message") },
-            text = {
-                Column {
-                    Row {
-                        listOf("❤️", "😂", "😮", "😢", "👍", "🙏").forEach { emoji ->
-                            TextButton(onClick = {
-                                app.engine.reactAsUser(m.id, if (existing == emoji) null else emoji)
-                                acting = null
-                            }) { Text(emoji) }
-                        }
-                    }
-                    TextButton(onClick = { replyingTo = m; acting = null }) { Text("Reply") }
-                    if (app.engine.canChangeMessage(m)) {
-                        TextButton(onClick = { editing = m; acting = null }) { Text("Edit") }
-                        TextButton(onClick = { deleting = m; acting = null }) { Text("Delete") }
-                    }
-                    if (m.role == Role.COMPANION) {
-                        TextButton(onClick = { marking = m; acting = null }) { Text("How did this land?") }
+        val canChange = app.engine.canChangeMessage(m)
+        MessageSheet(
+            app = app,
+            m = m,
+            now = now,
+            onDismiss = { acting = null },
+            onReply = if (m.kind == Message.KIND_REACTION) null else ({ replyingTo = m; acting = null }),
+            onCopy = if (m.kind != Message.KIND_IMAGE && m.text.isNotBlank()) ({
+                clipboard.setText(AnnotatedString(m.text))
+                messages.show("Copied")
+                acting = null
+            }) else null,
+            onSavePhoto = if (m.kind == Message.KIND_IMAGE) ({
+                val ok = savePhotoToPictures(app, app.engine.imagePath(m.id).orEmpty())
+                messages.show(if (ok) "Saved to your photos" else "Couldn't save that photo.")
+                acting = null
+            }) else null,
+            onEdit = if (canChange) ({ editing = m; acting = null }) else null,
+            onDelete = if (canChange) ({
+                acting = null
+                // Held for about five seconds so Undo leaves the message and its memories as they were.
+                val deadline = app.engine.holdDelete(m.id)
+                if (deadline > 0) {
+                    app.scheduler.scheduleDeleteCommit(deadline)
+                    messages.show("Message deleted", "Undo") {
+                        if (!app.engine.undoDelete(m.id)) messages.show("The message is already gone.")
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { acting = null }) { Text("Close") } },
+            }) else null,
+            onRetry = if (m.role == Role.COMPANION && app.engine.retryPlan(m.id) != null) ({
+                retrying = m
+                acting = null
+            }) else null,
+            onWhy = if (m.role == Role.COMPANION) ({ acting = null; onWhy(m.id) }) else null,
+            whyLabel = "Why they said this",
         )
+    }
+
+    retrying?.let { m ->
+        RetrySheet(app, m, version, onDismiss = { retrying = null })
     }
 
     editing?.let { m ->
-        var replacement by remember(m.id) { mutableStateOf(m.text) }
-        var unavailable by remember(m.id) { mutableStateOf(false) }
-        var saving by remember(m.id) { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text("Edit message") },
-            text = {
-                Column {
-                    OutlinedTextField(value = replacement, onValueChange = { replacement = it; unavailable = false },
-                        enabled = !saving, isError = unavailable, modifier = Modifier.fillMaxWidth(), maxLines = 8)
-                    if (unavailable) Text("This edit couldn't be saved. Close the editor and reopen the message to try again.")
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !saving && !unavailable && replacement.isNotBlank() && replacement != m.text, onClick = {
-                    val text = replacement
-                    saving = true
-                    scope.launch {
-                        try {
-                            if (app.engine.editMessage(m.id, text)) {
-                                if (editing?.id == m.id) editing = null
-                                app.memoryScheduler.schedule()
-                            } else {
-                                unavailable = true
-                            }
-                        } finally {
-                            saving = false
-                        }
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
-        )
-    }
-
-    deleting?.let { m ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete this message?") },
-            text = { Text("It will disappear from the chat and from what the companion remembers and says about it.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        if (app.engine.deleteMessage(m.id)) app.memoryScheduler.schedule()
-                    }
-                    deleting = null
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        EditMessageSheet(
+            app, m, teachStrength = settings.editsTeachStyle.label,
+            onDismiss = { editing = null },
+            onSaved = { app.memoryScheduler.schedule() },
         )
     }
 
@@ -316,53 +537,17 @@ fun ChatScreen(app: CompanionApp, onStudio: () -> Unit, onSettings: () -> Unit, 
             dismissButton = { TextButton(onClick = { showingOriginal = null }) { Text("Close") } },
         )
     }
-
-    marking?.let { m ->
-        val remembered = remember(m.id) { m.exchangeId?.let { app.engine.recalledFor(it) } ?: emptyList() }
-        val decided = remember(m.id) {
-            m.exchangeId?.let { app.engine.decisionFor(it) }?.let { DecisionText.lines(it) }.orEmpty()
-        }
-        val why = remember(m.id) { if (m.kind == Message.KIND_OPENING) app.engine.outreach.whyFor(m.exchangeId) else null }
-        AlertDialog(
-            onDismissRequest = { marking = null },
-            title = { Text("How did this one land?") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("\"${m.text}\"\n\nYour marks help tune its voice.")
-                    if (why != null) {
-                        Text("Why it wrote first", style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                        Text(why, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Text("What it remembered for this reply", style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                    if (remembered.isEmpty()) Text("Nothing from memory this time.", style = MaterialTheme.typography.bodySmall)
-                    remembered.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
-                    Text("What it decided", style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                    if (decided.isEmpty()) Text("Nothing recorded for this one.", style = MaterialTheme.typography.bodySmall)
-                    decided.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
-                }
-            },
-            confirmButton = {
-                Row {
-                    TextButton(onClick = { app.store.setMark(m.id, Message.MARK_JUST_RIGHT); marking = null }) { Text("Just right") }
-                    TextButton(onClick = { app.store.setMark(m.id, Message.MARK_NOT_LIKE); marking = null }) { Text("Not like them") }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { app.store.setMark(m.id, null); marking = null }) { Text("Clear") }
-            },
-        )
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(app: CompanionApp, m: Message, now: Long, quoteOf: (Long) -> String?, onLongPress: () -> Unit,
-                   onShowOriginal: () -> Unit) {
+private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quoteOf: (Long) -> String?, flashed: Boolean,
+                   outlined: Boolean, onLongPress: () -> Unit, onShowOriginal: () -> Unit, onQuoteTap: (Long) -> Unit,
+                   onReply: () -> Unit, onDoubleTap: () -> Unit, tryingNotice: Boolean = false,
+                   onTryAgain: () -> Unit = {}, onChangeCap: () -> Unit = {}) {
     if (m.role == Role.SYSTEM) {
-        Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+        if (m.kind == Message.KIND_NOTICE) NoticeLine(app, m, version, tryingNotice, onTryAgain, onChangeCap)
+        else Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp))
         return
@@ -370,57 +555,196 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, quoteOf: (Long) -> 
     val mine = m.role == Role.USER
     val reaction = m.kind == Message.KIND_REACTION
     val colors = MaterialTheme.colorScheme
-    val quote = remember(m.id, now / 1000) { app.engine.reactions.replyTo(m.id)?.let { quoteOf(it) } }
-    val reactions = remember(m.id, now / 1000) { app.engine.reactions.on(m.id, now) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
-            val shape = RoundedCornerShape(18.dp)
-            Box(
-                Modifier
-                    .widthIn(max = 300.dp)
-                    .combinedClickable(onClick = {}, onLongClick = onLongPress)
-                    .then(if (reaction) Modifier else Modifier.background(if (mine) colors.primary else colors.surfaceVariant, shape))
-                    .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
-            ) {
-                Column {
-                    if (quote != null) {
-                        Text("↪ " + quote.take(60), style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                            color = (if (mine) colors.onPrimary else colors.onSurfaceVariant).copy(alpha = 0.7f))
-                    }
-                    if (m.kind == Message.KIND_IMAGE) {
-                        val path = remember(m.id) { app.engine.imagePath(m.id) }
-                        val bmp by produceState<android.graphics.Bitmap?>(null, path) {
-                            value = path?.let { Images.local(it, context = app) }
+    val quoteTarget = remember(m.id, now / 1000, version) { app.engine.reactions.replyTo(m.id) }
+    val quote = remember(quoteTarget, now / 1000, version) {
+        quoteTarget?.let { id ->
+            quoteOf(id) ?: app.store.message(id)?.let { if (it.deletedAt != null) "(message deleted)" else it.text }
+        }
+    }
+    val reactions = remember(m.id, now / 1000, version) { app.engine.reactions.on(m.id, now) }
+    // Swipe right to reply: a short slide with a reply arrow behind it, a haptic tick at the threshold, then it springs back.
+    val haptic = LocalHapticFeedback.current
+    val threshold = with(LocalDensity.current) { 64.dp.toPx() }
+    var drag by remember(m.id) { mutableFloatStateOf(0f) }
+    val replyNow by rememberUpdatedState(onReply)
+    val swipeable = !reaction
+    val bubbleShape = RoundedCornerShape(18.dp)
+    val background = when {
+        reaction -> null
+        flashed -> colors.tertiaryContainer
+        mine -> colors.primary
+        else -> colors.surfaceVariant
+    }
+    val content = when {
+        flashed -> colors.onTertiaryContainer
+        mine -> colors.onPrimary
+        else -> colors.onSurfaceVariant
+    }
+    Box(
+        Modifier.fillMaxWidth().then(if (swipeable) Modifier.pointerInput(m.id) {
+            detectHorizontalDragGestures(
+                onDragEnd = {
+                    if (drag >= threshold) replyNow()
+                    drag = 0f
+                },
+                onDragCancel = { drag = 0f },
+                onHorizontalDrag = { change, amount ->
+                    change.consume()
+                    val next = (drag + amount).coerceIn(0f, threshold * 1.5f)
+                    if (drag < threshold && next >= threshold) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    drag = next
+                },
+            )
+        } else Modifier)
+    ) {
+        if (swipeable && drag > 0f) {
+            Text("↪", style = MaterialTheme.typography.titleLarge, color = colors.primary,
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp)
+                    .alpha((drag / threshold).coerceIn(0f, 1f)))
+        }
+        Column(
+            Modifier.fillMaxWidth().graphicsLayer { translationX = drag },
+            horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+                Box(
+                    Modifier
+                        .widthIn(max = 300.dp)
+                        .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onDoubleTap)
+                        .then(if (outlined) Modifier.border(1.dp, colors.primary, bubbleShape) else Modifier)
+                        .then(if (background != null) Modifier.background(background, bubbleShape) else Modifier)
+                        .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
+                ) {
+                    Column {
+                        if (quote != null && quoteTarget != null) {
+                            Text("↪ " + quote.take(60), style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                color = content.copy(alpha = 0.7f), modifier = Modifier.clickable { onQuoteTap(quoteTarget) })
                         }
-                        bmp?.let {
-                            Image(it.asImageBitmap(), contentDescription = "Your photo", contentScale = ContentScale.Fit,
-                                modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
-                        } ?: Text("(photo)", color = if (mine) colors.onPrimary else colors.onSurfaceVariant)
+                        if (m.kind == Message.KIND_PICTURE) {
+                            PictureBubbleContent(app, m, version)
+                        }
+                        if (m.kind == Message.KIND_IMAGE) {
+                            val path = remember(m.id) { app.engine.imagePath(m.id) }
+                            val bmp by produceState<android.graphics.Bitmap?>(null, path) {
+                                value = path?.let { Images.local(it, context = app) }
+                            }
+                            bmp?.let {
+                                Image(it.asImageBitmap(), contentDescription = "Your photo", contentScale = ContentScale.Fit,
+                                    modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)))
+                            } ?: Text("(photo)", color = content)
+                        }
+                        if (m.text.isNotBlank() || m.kind != Message.KIND_IMAGE) Text(
+                            m.text,
+                            color = content,
+                            fontSize = if (reaction) 28.sp else 16.sp,
+                        )
+                        val url = remember(m.id) { if (reaction) null else LinkPreviewer.urlsIn(m.text).firstOrNull() }
+                        if (url != null) LinkCard(app, url, mine)
                     }
-                    if (m.text.isNotBlank() || m.kind != Message.KIND_IMAGE) Text(
-                        m.text,
-                        color = if (mine) colors.onPrimary else colors.onSurfaceVariant,
-                        fontSize = if (reaction) 28.sp else 16.sp,
-                    )
-                    val url = remember(m.id) { if (reaction) null else LinkPreviewer.urlsIn(m.text).firstOrNull() }
-                    if (url != null) LinkCard(app, url, mine)
+                }
+                if (m.mark != null) {
+                    Text(if (m.mark == Message.MARK_JUST_RIGHT) "✓" else "✗",
+                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.BottomEnd))
                 }
             }
-            if (m.mark != null) {
-                Text(if (m.mark == Message.MARK_JUST_RIGHT) "✓" else "✗",
-                    style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.BottomEnd))
+            if (m.editedAt != null && m.originalText != null) {
+                Text("edited", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp).clickable(onClick = onShowOriginal))
+            }
+            if (reactions.isNotEmpty()) {
+                Text(reactions.joinToString("") { it.emoji }, style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 2.dp)
+                        .background(colors.surfaceVariant, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp))
             }
         }
-        if (m.editedAt != null && m.originalText != null) {
-            Text("edited", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp).clickable(onClick = onShowOriginal))
+    }
+}
+
+/**
+ * A small grey notice line (flow F9). A failed reply reads "Couldn't get a reply." with Try again, and
+ * today's cap reads in plain words with Change cap; the technical reason only shows when the line is tapped.
+ */
+@Composable
+private fun NoticeLine(app: CompanionApp, m: Message, version: Long, trying: Boolean, onTryAgain: () -> Unit, onChangeCap: () -> Unit) {
+    val kind = Notices.kind(m)
+    val detail = Notices.detail(m)
+    var open by remember(m.id) { mutableStateOf(false) }
+    val canTry = remember(m.id, version) { kind == NoticeKind.FAILED_REPLY && app.engine.canTryAgain(m) }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            Notices.title(m), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            modifier = Modifier.clickable(enabled = detail.isNotBlank()) { open = !open },
+        )
+        if (open && detail.isNotBlank()) {
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
         }
-        if (reactions.isNotEmpty()) {
-            Text(reactions.joinToString("") { it.emoji }, style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 2.dp)
-                    .background(colors.surfaceVariant, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp))
+        when {
+            canTry -> TextButton(enabled = !trying, onClick = onTryAgain) {
+                Text(if (trying) "Trying…" else Notices.TRY_AGAIN)
+            }
+            kind == NoticeKind.CAP_REACHED -> TextButton(onClick = onChangeCap) { Text(Notices.CHANGE_CAP) }
+        }
+    }
+}
+
+/**
+ * A picture they made (round 2, step B8): its takes side by side (about 140dp each) with "Tap one to keep it
+ * in their pictures." under two, then just the kept one. A full set keeps nothing and frees both files, leaving
+ * the plain note in their place. The caption is drawn by the bubble below, as for any message.
+ */
+@Composable
+private fun PictureBubbleContent(app: CompanionApp, m: Message, version: Long) {
+    val messages = LocalBottomMessages.current
+    val images = app.engine.companionImages
+    val takes = remember(m.id, version) { PictureTakes.load(app.store, m.id.toString()) }
+    var keptPath by remember(m.id) { mutableStateOf<String?>(null) }
+    var gone by remember(m.id) { mutableStateOf(false) }
+    val kept = keptPath ?: if (takes.isEmpty()) app.engine.pictureMoments.keptPath(m.id.toString()) else null
+    Column {
+        if (kept != null) {
+            var unreadable by remember(kept) { mutableStateOf(false) }
+            val bmp by produceState<android.graphics.Bitmap?>(null, kept) {
+                value = Images.local(kept, 480, app)
+                if (value == null) unreadable = true
+            }
+            val picture = bmp
+            if (picture != null) {
+                Image(picture.asImageBitmap(), contentDescription = "Their picture", contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(140.dp).clip(RoundedCornerShape(12.dp)))
+            } else if (unreadable) {
+                Note(PictureMoments.REMOVED)
+            }
+        } else if (gone) {
+            Note(PictureMoments.GONE)
+        } else if (takes.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                takes.forEachIndexed { index, take ->
+                    Column(Modifier.clickable {
+                        val result = app.engine.pictureMoments.keep(m.id.toString(), index, images::add)
+                        if (result == take.path) {
+                            keptPath = take.path
+                            messages.show("Kept in their pictures.")
+                        } else {
+                            gone = true
+                            messages.show(result ?: PictureMoments.GONE)
+                        }
+                    }) {
+                        val bmp by produceState<android.graphics.Bitmap?>(null, take.path) { value = Images.local(take.path, 480, app) }
+                        bmp?.let {
+                            Image(it.asImageBitmap(), contentDescription = "A take", contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(140.dp).clip(RoundedCornerShape(12.dp)))
+                        }
+                    }
+                }
+            }
+            if (takes.size >= 2) Note("Tap one to keep it in their pictures.")
         }
     }
 }
@@ -460,5 +784,26 @@ private fun LinkCard(app: CompanionApp, url: String, mine: Boolean) {
             color = if (mine) colors.onPrimaryContainer else colors.onSurface)
         Text(p.site.ifBlank { LinkPreviewer.host(p.url) }, style = MaterialTheme.typography.labelSmall,
             color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant)
+    }
+}
+
+/** Today, Yesterday or the date, between the bubbles of two days. */
+@Composable
+private fun DayDivider(label: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+                .padding(horizontal = 10.dp, vertical = 3.dp))
+    }
+}
+
+/** The thin Unread messages divider above the first message you haven't read. */
+@Composable
+private fun UnreadDivider() {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+        Text(ChatText.UNREAD, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 8.dp))
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
     }
 }

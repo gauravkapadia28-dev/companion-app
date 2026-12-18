@@ -40,6 +40,52 @@ data class RoutineBlock(
 @Serializable
 data class Routine(val blocks: List<RoutineBlock> = emptyList())
 
+/**
+ * The usual hours read from the routine itself: wake and sleep from its sleep blocks, work hours from its
+ * work blocks, one group per set of days (weekday sleep and weekend sleep are two groups). Times are "HH:mm".
+ */
+data class UsualHours(
+    /** Days these hours apply to, written like [RoutineBlock.days]. */
+    val days: String = "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
+    val wake: String = "",
+    val sleep: String = "",
+    /** The days it works; blank when those days have no work block. */
+    val workDays: String = "",
+    val workStart: String = "",
+    val workEnd: String = "",
+    /** nearby or away: whether its phone is at hand while working. */
+    val workPhone: String = "",
+) {
+    /** The same group with its sleep and wake moved [minutes] later (+ moves it later, - earlier). */
+    fun shifted(minutes: Int): UsualHours = copy(wake = shiftClock(wake, minutes), sleep = shiftClock(sleep, minutes))
+}
+
+/** "HH:mm" moved by [minutes] around the clock; anything unreadable comes back as it was. */
+internal fun shiftClock(hhmm: String, minutes: Int): String {
+    val m = runCatching { java.time.LocalTime.parse(hhmm.trim().padStart(5, '0')) }.getOrNull()?.let { it.hour * 60 + it.minute }
+        ?: return hhmm
+    val t = (((m + minutes) % 1440) + 1440) % 1440
+    return "%02d:%02d".format(t / 60, t % 60)
+}
+
+/** What happened when the usual hours were written: saved, or a clash with another block (nothing changed). */
+sealed class HoursResult {
+    data object Ok : HoursResult()
+    /** [what] names the block the edit would run into. */
+    data class Clash(val what: String) : HoursResult()
+}
+
+/** The routine and seed after a tag pick moves the usual hours, and the lines Check what this changes shows. */
+data class TagRoutinePlan(
+    /** The routine record to write, or null when the routine stays as it is (no routine yet, or nothing moved). */
+    val routine: Routine?,
+    /** The schedule seed after the change; unchanged when a clash stopped it. */
+    val seed: SimpleSchedule,
+    val lines: List<String>,
+    /** Named when a shift would run into another block; nothing about the hours changes then. */
+    val clash: String? = null,
+)
+
 /** A block of one day's plan, in epoch ms. [note] is the texture the nightly plan or an event gives it. */
 @Serializable
 data class PlanBlock(
@@ -289,8 +335,18 @@ class LifeRecords(private val store: Store) {
     fun saveWeather(w: Weather) = put(K_WEATHER, w.date, Weather.serializer(), w)
 
     private val FESTIVALS = ListSerializer(Festival.serializer())
-    fun festivals(year: Int): List<Festival>? = get(K_FESTIVALS, year.toString(), FESTIVALS)
-    fun saveFestivals(year: Int, f: List<Festival>) = put(K_FESTIVALS, year.toString(), FESTIVALS, f.sortedBy { it.date })
+    /** Festivals are kept by city and year, so a move fetches the new city's list instead of reusing the old one. */
+    fun festivals(city: String, year: Int): List<Festival>? = get(K_FESTIVALS, festivalKey(city, year), FESTIVALS)
+    fun saveFestivals(city: String, year: Int, f: List<Festival>) =
+        put(K_FESTIVALS, festivalKey(city, year), FESTIVALS, f.sortedBy { it.date })
+
+    /** Copies lists kept by year alone (before version 2) to [city]'s key, without overwriting one already there. */
+    fun migrateFestivals(city: String) {
+        store.records(K_FESTIVALS).filter { (key, _) -> key.all { it.isDigit() } }.forEach { (key, json) ->
+            val year = key.toIntOrNull() ?: return@forEach
+            if (store.record(K_FESTIVALS, festivalKey(city, year)) == null) store.putRecord(K_FESTIVALS, festivalKey(city, year), json)
+        }
+    }
 
     fun innerState(): InnerState? = get(K_STATE, "feelings", InnerState.serializer())
     fun saveInnerState(state: InnerState) = put(K_STATE, "feelings", InnerState.serializer(), state)
@@ -313,6 +369,7 @@ class LifeRecords(private val store: Store) {
         const val K_CLIMATE = "climate"
         const val K_WEATHER = "weather"
         const val K_FESTIVALS = "festivals"
+        fun festivalKey(city: String, year: Int) = "${city.trim().lowercase()}|$year"
         const val K_STATE = "state"
     }
 }

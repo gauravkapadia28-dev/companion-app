@@ -9,3 +9,6 @@ local.properties
 .cxx
 .kotlin/
 __pycache__/
+
+# IDE build output (Eclipse/VS Code Java put compiled copies of the sources here)
+bin/

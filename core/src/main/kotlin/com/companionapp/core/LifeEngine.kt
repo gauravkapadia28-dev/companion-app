@@ -63,6 +63,64 @@ class LifeEngine(
     fun routine(): Routine = records.routine()?.takeIf { it.blocks.isNotEmpty() } ?: defaultRoutine(character().schedule)
     fun hasOwnRoutine() = records.routine()?.blocks?.isNotEmpty() == true
 
+    // ---- usual hours ----
+
+    /** Set by the engine: writes the routine (when there is one) and the schedule seed as one change you can undo. */
+    var onWriteHours: (Routine?, SimpleSchedule, String) -> Unit = { _, _, _ -> }
+
+    /** A blank-kind block whose phone is "asleep" is a sleep block too. */
+    private fun isSleepBlock(b: RoutineBlock) = b.kind == "sleep" || (b.kind.isBlank() && normPhone(b.phone) == "asleep")
+    private fun dayLabel(s: Set<DayOfWeek>): String =
+        DayOfWeek.entries.filter { it in s }.joinToString(",") { it.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
+    private fun minutesOf(s: String): Int? =
+        runCatching { LocalTime.parse(s.trim().padStart(5, '0')) }.getOrNull()?.let { it.hour * 60 + it.minute }
+    private fun clockTime(m: Int): String = "%02d:%02d".format(((m / 60) % 24 + 24) % 24, ((m % 60) + 60) % 60)
+
+    /** How long a block lasts as written ("23:45" to "07:30" is 7 h 45). */
+    private fun spanOf(start: String, end: String): Int? {
+        val s = minutesOf(start) ?: return null
+        val e = minutesOf(end) ?: return null
+        return if (e <= s) e + 1440 - s else e - s
+    }
+
+    private fun seedGroup(seed: SimpleSchedule) = UsualHours(days = ALL_DAYS, wake = seed.wake, sleep = seed.sleep,
+        workDays = if (seed.workDays.isBlank()) "" else dayLabel(days(seed.workDays)),
+        workStart = seed.workStart, workEnd = seed.workEnd, workPhone = normPhone(seed.workPhone))
+
+    /**
+     * Its usual hours, read from the routine itself. One group per set of days its sleep blocks cover, with
+     * the work blocks attached to the group whose days they fit inside. With no routine yet, or none with a
+     * sleep or work block, the simple schedule seed stands in.
+     */
+    fun usualHours(): List<UsualHours> = usualHoursIn(records.routine()?.takeIf { it.blocks.isNotEmpty() }, character().schedule)
+
+    private fun usualHoursIn(routine: Routine?, seed: SimpleSchedule): List<UsualHours> {
+        val fallback = seedGroup(seed)
+        if (routine == null) return listOf(fallback)
+        val sleeps = routine.blocks.filter { isSleepBlock(it) }
+        val works = routine.blocks.filter { it.kind == "work" }
+        if (sleeps.isEmpty() && works.isEmpty()) return listOf(fallback)
+        val groups = mutableListOf<UsualHours>()
+        sleeps.groupBy { dayLabel(days(it.days)) }.forEach { (label, blocks) ->
+            val best = blocks.maxByOrNull { spanOf(it.start, it.end) ?: 0 }!!
+            groups += UsualHours(days = label, wake = best.end, sleep = best.start)
+        }
+        // With no sleep block at all, the seed's hours stand in for the sleep, for every day.
+        if (groups.isEmpty()) groups += UsualHours(days = ALL_DAYS, wake = seed.wake, sleep = seed.sleep)
+        works.groupBy { dayLabel(days(it.days)) }.forEach { (label, blocks) ->
+            val best = blocks.maxByOrNull { spanOf(it.start, it.end) ?: 0 }!!
+            val wDays = days(label)
+            val free = groups.indices.filter { groups[it].workDays.isBlank() }
+            val pick = free.firstOrNull { days(groups[it].days) == wDays }
+                ?: free.filter { days(groups[it].days).containsAll(wDays) }.minByOrNull { days(groups[it].days).size }
+            if (pick != null) groups[pick] = groups[pick].copy(workDays = label, workStart = best.start,
+                workEnd = best.end, workPhone = normPhone(best.phone))
+            else groups += UsualHours(days = label, wake = seed.wake, sleep = seed.sleep, workDays = label,
+                workStart = best.start, workEnd = best.end, workPhone = normPhone(best.phone))
+        }
+        return groups
+    }
+
     /** Where it is on a date: an active location period's place, or its home city. */
     fun placeOn(d: LocalDate): String = awayOn(d)?.place ?: character().city.trim()
     fun awayOn(d: LocalDate): LocationPeriod? = records.places().filter {
@@ -78,7 +136,218 @@ class LifeEngine(
         if (k == "all" || k == "dai") null else DayOfWeek.entries.firstOrNull { it.name.take(3).lowercase() == k }
     }.toSet().ifEmpty { DayOfWeek.entries.toSet() }
 
+    /** The result of planning one usual-hours edit: the write to make, or the block it clashes with. */
+    private sealed class HoursPlan {
+        data class Ok(val routine: Routine?, val seed: SimpleSchedule, val line: String) : HoursPlan()
+        data class Clash(val what: String) : HoursPlan()
+    }
+
     /**
+     * Writes the usual hours. Changes the routine's own sleep and work blocks for the group's days (adding one
+     * when the routine has none at all), moves the morning block that began at the old wake time to the new one
+     * and trims it to fit, copies the main group into the simple schedule seed so the fallback agrees, then
+     * replans from today. With no routine yet it edits the seed only. The write goes through Evolution's Tx so
+     * History lists it and Undo restores it. A clash changes nothing and returns [HoursResult.Clash].
+     */
+    fun setUsualHours(group: UsualHours): HoursResult = synchronized(this) {
+        val seed = character().schedule
+        val current = records.routine()?.takeIf { it.blocks.isNotEmpty() }
+        when (val p = planUsualHours(group, current, seed)) {
+            is HoursPlan.Clash -> HoursResult.Clash(p.what)
+            is HoursPlan.Ok -> {
+                if (p.routine != null || p.seed != seed) {
+                    onWriteHours(p.routine, p.seed, p.line)
+                    replanFrom(dateOf(clock.now()))
+                }
+                HoursResult.Ok
+            }
+        }
+    }
+
+    /** Works out what editing [group] would write, changing nothing. */
+    private fun planUsualHours(group: UsualHours, current: Routine?, seed: SimpleSchedule): HoursPlan {
+        val gDays = days(group.days)
+        val wake = minutesOf(group.wake) ?: minutesOf(seed.wake) ?: 7 * 60 + 30
+        val sleep = minutesOf(group.sleep) ?: minutesOf(seed.sleep) ?: 23 * 60 + 45
+        val workDays = group.workDays.trim().takeIf { it.isNotBlank() }?.let { days(it) }
+        val workStart = minutesOf(group.workStart)
+        val workEnd = minutesOf(group.workEnd)
+        val workPhone = group.workPhone.trim().lowercase().takeIf { it == "away" || it == "nearby" }
+        val line = "Usual hours: wakes ${clockTime(wake)}, asleep by ${clockTime(sleep)}"
+
+        if (current == null) {
+            // No routine yet: the seed is the hours.
+            val newSeed = seed.copy(wake = clockTime(wake), sleep = clockTime(sleep),
+                workDays = workDays?.let { dayLabel(it) } ?: seed.workDays,
+                workStart = workStart?.let { clockTime(it) } ?: seed.workStart,
+                workEnd = workEnd?.let { clockTime(it) } ?: seed.workEnd,
+                workPhone = workPhone ?: seed.workPhone)
+            // Writing is done by setUsualHours from the plan this returns.
+            return HoursPlan.Ok(null, newSeed, line)
+        }
+
+        val blocks = current.blocks.toMutableList()
+        val changed = mutableSetOf<Int>()
+
+        // Its sleep for those days: update it, or add one when the routine has no sleep block at all.
+        var oldWake: Int? = null
+        var sleepMatched = false
+        for (i in blocks.indices) {
+            val b = blocks[i]
+            if (!isSleepBlock(b) || days(b.days) != gDays) continue
+            sleepMatched = true
+            if (oldWake == null) oldWake = minutesOf(b.end)
+            blocks[i] = b.copy(start = clockTime(sleep), end = clockTime(wake), kind = "sleep")
+            changed += i
+        }
+        if (!sleepMatched && blocks.none { isSleepBlock(it) }) {
+            blocks += RoutineBlock(days = dayLabel(gDays), start = clockTime(sleep), end = clockTime(wake),
+                what = "asleep", where = "home", phone = "asleep", kind = "sleep", jitterMinutes = 20)
+            changed += blocks.lastIndex
+        }
+
+        // Its work for those days: update it, or add one when the routine has no work block at all.
+        if (workDays != null) {
+            var workMatched = false
+            for (i in blocks.indices) {
+                val b = blocks[i]
+                if (b.kind != "work" || days(b.days) != workDays) continue
+                workMatched = true
+                blocks[i] = b.copy(start = workStart?.let { clockTime(it) } ?: b.start,
+                    end = workEnd?.let { clockTime(it) } ?: b.end, phone = workPhone ?: normPhone(b.phone))
+                changed += i
+            }
+            if (!workMatched && blocks.none { it.kind == "work" } && workStart != null && workEnd != null) {
+                blocks += RoutineBlock(days = dayLabel(workDays), start = clockTime(workStart), end = clockTime(workEnd),
+                    what = "at work", where = "work", phone = workPhone ?: "nearby", kind = "work", jitterMinutes = 15)
+                changed += blocks.lastIndex
+            }
+        }
+
+        // The morning block that began at the old wake time moves with the new one, trimmed to the next block.
+        val from = oldWake ?: minutesOf(seed.wake) ?: 7 * 60 + 30
+        val moved = mutableSetOf<Int>()
+        for (i in blocks.indices) {
+            val b = blocks[i]
+            if (b.kind != "morning" || minutesOf(b.start) != from || days(b.days).none { it in gDays }) continue
+            val len = spanOf(b.start, b.end) ?: continue
+            var end = wake + len
+            val next = blocks.indices.filter { j -> j != i && days(blocks[j].days).any { it in gDays } }
+                .map { j -> j to minutesOf(blocks[j].start) }
+                .filter { (_, at) -> at != null && at >= wake }
+                .minByOrNull { it.second!! }
+            if (next != null) {
+                if (next.second!! <= wake) return HoursPlan.Clash(blocks[next.first].what)
+                if (end > next.second!!) end = next.second!!
+            }
+            if (end <= wake) return HoursPlan.Clash(b.what)
+            blocks[i] = b.copy(start = clockTime(wake), end = clockTime(end))
+            changed += i
+            moved += i
+        }
+
+        // Nothing may overlap: check every touched block against the others on the days they share.
+        fun interval(b: RoutineBlock): Pair<Int, Int>? {
+            val s = minutesOf(b.start) ?: return null
+            val e = minutesOf(b.end) ?: return null
+            return s to (if (e <= s) e + 1440 else e)
+        }
+        // A moved morning block is checked first and is never itself named: the clash is the block it runs into.
+        for (i in moved + (changed - moved)) {
+            val a = interval(blocks[i]) ?: continue
+            val aDays = days(blocks[i].days)
+            for (j in blocks.indices) {
+                if (j == i || j in moved) continue
+                val other = blocks[j]
+                if (days(other.days).none { it in aDays }) continue
+                val b = interval(other) ?: continue
+                // A block past midnight (sleep from 23:45 to 09:30) runs into the next morning's blocks too.
+                val clash = listOf(0, 1440, -1440).any { shift ->
+                    a.first < b.second + shift && b.first + shift < a.second
+                }
+                if (clash) return HoursPlan.Clash(other.what)
+            }
+        }
+
+        val routine = Routine(blocks)
+        val groups = usualHoursIn(routine, seed)
+        val main = groups.firstOrNull { it.workDays.isNotBlank() } ?: groups.first()
+        val newSeed = seed.copy(wake = main.wake, sleep = main.sleep,
+            workDays = main.workDays.ifBlank { seed.workDays },
+            workStart = main.workStart.ifBlank { seed.workStart },
+            workEnd = main.workEnd.ifBlank { seed.workEnd },
+            workPhone = main.workPhone.ifBlank { seed.workPhone })
+        return HoursPlan.Ok(routine, newSeed, line)
+    }
+
+    /**
+     * The routine and seed after a tag pick's usual-hours change, without writing anything: a sleep shift
+     * moves every usual-hours group that many minutes, and phoneAway sets the phone away on the blocks it
+     * names (evening: blocks starting after 20:00; random: evening and commute blocks, about a third of them).
+     * Returns the lines Check what this changes shows. Null when the tag moves no hours. When a shift would
+     * run into another block, [TagRoutinePlan.clash] names it and nothing about the hours is changed.
+     */
+    fun tagRoutinePlan(changes: TagSetChanges): TagRoutinePlan? {
+        val shift = changes.sleepShift
+        val away = changes.phoneAway
+        if ((shift == null || shift == 0) && away == null) return null
+        val seed0 = character().schedule
+        val routine0 = records.routine()?.takeIf { it.blocks.isNotEmpty() }
+        var routine = routine0
+        var seed = seed0
+        val lines = mutableListOf<String>()
+        if (shift != null && shift != 0) {
+            for (g in usualHours()) {
+                val moved = g.shifted(shift)
+                when (val p = planUsualHours(moved, routine, seed)) {
+                    is HoursPlan.Clash -> {
+                        val note = "Usual hours left as they are: the shift would run into \"${p.what}\"."
+                        return TagRoutinePlan(routine = null, seed = seed0, lines = listOf(note), clash = p.what)
+                    }
+                    is HoursPlan.Ok -> {
+                        routine = p.routine
+                        seed = p.seed
+                        lines += "Usual hours (${g.days}): wakes ${TheirPage.clockWord(g.wake)} \u2192 ${TheirPage.clockWord(moved.wake)}, " +
+                            "asleep by ${TheirPage.clockWord(g.sleep)} \u2192 ${TheirPage.clockWord(moved.sleep)} (${TagText.shiftWord(shift)})"
+                    }
+                }
+            }
+        }
+        if (away != null) {
+            val before = routine
+            if (before != null) {
+                val blocks = before.blocks.map { b -> if (awayBlock(b, away)) b.copy(phone = "away") else b }
+                val after = Routine(blocks)
+                if (after != before) {
+                    val n = blocks.indices.count { blocks[it] != before.blocks[it] }
+                    routine = after
+                    lines += when (away) {
+                        "evening" -> "Usual hours: phone away in the evenings ($n block${if (n == 1) "" else "s"})"
+                        else -> "Usual hours: phone away on some evenings and commutes ($n block${if (n == 1) "" else "s"})"
+                    }
+                }
+            } else {
+                lines += "Usual hours: the phone rule applies once its weekly routine is drafted."
+            }
+        }
+        if (routine == routine0 && seed == seed0 && lines.isEmpty()) return null
+        return TagRoutinePlan(if (routine != routine0) routine else null, seed, lines)
+    }
+
+    private fun isEveningBlock(b: RoutineBlock) =
+        b.kind == "evening" || (minutesOf(b.start)?.let { it >= 20 * 60 } == true)
+
+    private fun awayBlock(b: RoutineBlock, mode: String): Boolean {
+        if (isSleepBlock(b) || normPhone(b.phone) == "asleep") return false
+        return when (mode) {
+            "evening" -> isEveningBlock(b)
+            "random" -> (isEveningBlock(b) || b.kind == "commute") &&
+                Random(b.what.hashCode() * 31 + b.start.hashCode()).nextDouble() < 0.3
+            else -> false
+        }
+    }
+
+        /**
      * Expands one routine block on a date into epoch times, with its own jitter, so that any one
      * block can be worked out without the others (yesterday's bedtime is needed for today's wake).
      */
@@ -533,7 +802,7 @@ class LifeEngine(
 
     fun festivalsNear(d: LocalDate): List<Pair<Festival, Long>> {
         val ahead = cfg().festivalsLookAheadDays.toLong()
-        return (records.festivals(d.year).orEmpty() + records.festivals(d.year + 1).orEmpty()).mapNotNull { f ->
+        return (festivals(d.year).orEmpty() + festivals(d.year + 1).orEmpty()).mapNotNull { f ->
             val fd = runCatching { LocalDate.parse(f.date) }.getOrNull() ?: return@mapNotNull null
             val diff = fd.toEpochDay() - d.toEpochDay()
             if (diff in 0..ahead) f to diff else null
@@ -681,7 +950,7 @@ class LifeEngine(
             }.map { it.place }).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
             for (p in places) if (records.climate(p) == null) step("climate for $p") { writeClimate(p) }
             for (y in listOfNotNull(today.year, if (today.monthValue == 12) today.year + 1 else null)) {
-                if (records.festivals(y) == null && character().city.isNotBlank()) step("festivals for $y") { writeFestivals(y) }
+                if (festivals(y) == null && character().city.isNotBlank()) step("festivals for $y") { writeFestivals(y) }
             }
             val y = today.minusDays(1)
             if (records.diary(y.toString()) == null && records.plan(y.toString()) != null)
@@ -697,15 +966,9 @@ class LifeEngine(
         LifeReport(steps, errors)
     }
 
-    private fun cardBrief(): String {
-        val c = character()
-        return buildString {
-            fun line(l: String, v: String) { if (v.isNotBlank()) appendLine("$l: ${v.trim()}") }
-            line("Name", c.name); line("Age", c.age); line("Lives in", c.city); line("Home", c.home); line("Work", c.work)
-            line("Family", c.family); line("Friends", c.friends); line("Personality", c.personality)
-            line("Interests", c.interests); line("Life so far", c.biography)
-        }.trim()
-    }
+    /** The one context block the life prompts read; the nightly jobs always see the saved card. */
+    private fun cardBrief(): String = suggestContext(
+        character(), behaviour().tags.tags, records.cast(), ShapingEvents(store) { behaviour().shaping }.all())
 
     private suspend fun ask(job: String, prompt: String, user: String): String {
         val c = character()
@@ -773,6 +1036,9 @@ class LifeEngine(
         return true
     }
 
+    /** This year's festivals for the city it lives in now. */
+    fun festivals(year: Int): List<Festival>? = records.festivals(character().city, year)
+
     suspend fun writeFestivals(year: Int): Boolean {
         val c = character()
         val text = ask("festivals", "festivals_system",
@@ -786,7 +1052,7 @@ class LifeEngine(
             Festival(date, name, (f["note"] as? JsonPrimitive)?.content?.trim().orEmpty())
         }
         if (list.isEmpty()) return false
-        records.saveFestivals(year, list)
+        records.saveFestivals(c.city, year, list)
         return true
     }
 
@@ -796,6 +1062,9 @@ class LifeEngine(
         val chat = store.summaries().firstOrNull { it.period == "day" && dateOf(it.start) == d }?.text
         val evening = plan.blocks.lastOrNull { it.kind != "sleep" }?.let { it.end - 60_000 } ?: clock.at(d, LocalTime.of(21, 0))
         val user = buildString {
+            // Who it is, in the same context block as the other helpers: its personality and how it texts.
+            appendLine(cardBrief())
+            appendLine()
             appendLine("Date: ${d.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH))}" +
                 placeOn(d).let { if (it.isNotBlank()) ", in $it" else "" })
             weather(d)?.let { appendLine("Weather: ${it.conditions}, ${it.lowC.toInt()} to ${it.highC.toInt()}°C") }
@@ -975,6 +1244,7 @@ class LifeEngine(
     }
 
     companion object {
+        const val ALL_DAYS = "Mon,Tue,Wed,Thu,Fri,Sat,Sun"
         val PHONES = setOf("asleep", "away", "nearby", "people", "free")
         /** Stems that mark a big change of its own life, on top of the behaviour layer's list. */
         val BIG_FOR_SELF = listOf("new job", "job offer", "offer letter", "resign", "notice period", "handed in", "quit",

@@ -27,6 +27,10 @@ data class ExchangeDecision(
     val reacted: Boolean = false,
     val stance: String = "",
     val feelings: FeelingWords = FeelingWords(),
+    /** The last message already answered before this exchange ran, so retry can rewind exactly here. */
+    val answeredAfter: Long? = null,
+    /** This exchange re-answered messages after a retry; their side effects were already applied once. */
+    val replay: Boolean = false,
 )
 
 object DecisionText {

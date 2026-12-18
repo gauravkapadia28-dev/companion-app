@@ -9,8 +9,9 @@ class VoicePolisher(private val cfg: () -> VoiceConfig) {
 
     fun polish(bubbles: List<String>, card: CharacterCard, tired: Boolean): List<String> {
         val v = card.voice
+        // Only the word list is filtered out of what it sends; neverDo is guidance for the prompt and never cuts words.
         val never = (cfg().neverPatterns + cfg().pressurePatterns +
-            card.neverList.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { Regex.escape(it) })
+            card.neverWords.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { Regex.escape(it) })
             .mapNotNull { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
 
         var out = bubbles
@@ -83,6 +84,9 @@ class VoicePolisher(private val cfg: () -> VoiceConfig) {
 class VarietyTracker(private val cfg: () -> VarietyConfig) {
     private val emojiRegex = Regex("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}]")
 
+    /** The same emoji check the avoid list uses for its emoji window. */
+    fun hasEmoji(text: String): Boolean = emojiRegex.containsMatchIn(text)
+
     fun avoidList(recentCompanion: List<String>, card: CharacterCard): List<String> {
         val c = cfg()
         val avoid = mutableListOf<String>()
@@ -107,5 +111,46 @@ class VarietyTracker(private val cfg: () -> VarietyConfig) {
         val words = message.lowercase().replace(Regex("[^\\p{L}\\p{N}' ]"), " ").trim().split(Regex("\\s+"))
         if (words.isEmpty() || words[0].isEmpty()) return null
         return words[0]
+    }
+}
+
+/**
+ * The length check after the reply: the most a reply may run across its bubbles (twice the card's usual
+ * length), and how it is brought back. Whole bubbles are dropped from the end; when that would cut a
+ * thought (only one bubble, one bubble left, or a bubble that stops mid-sentence) the caller asks the
+ * model once for a shorter reply instead.
+ */
+object ReplyLength {
+    fun words(bubble: String): Int = bubble.split(Regex("\\s+")).count { it.isNotBlank() }
+    fun words(bubbles: List<String>): Int = bubbles.sumOf { words(it) }
+
+    /**
+     * [bubbles] cut to at most [maxWords], or null when they fit already or trimming would cut a thought.
+     * [raw] is the reply as the model wrote it, before the polisher dropped final full stops, so a bubble
+     * that ended a sentence there still counts as ending one here.
+     */
+    fun trim(bubbles: List<String>, maxWords: Int, raw: List<String> = emptyList()): List<String>? {
+        if (words(bubbles) <= maxWords) return null
+        if (bubbles.size <= 1) return null
+        val kept = mutableListOf<String>()
+        var used = 0
+        for (b in bubbles) {
+            val w = words(b)
+            if (kept.isNotEmpty() && used + w > maxWords) break
+            kept += b
+            used += w
+        }
+        if (kept.size <= 1 || kept.size >= bubbles.size) return null
+        val last = kept.last()
+        val asWritten = raw.getOrNull(kept.size - 1) ?: last
+        if (!endsSentence(last) && !endsSentence(asWritten)) return null
+        return kept
+    }
+
+    /** True when the bubble closes a thought: a full stop, !, ? or an ellipsis, even before a closing quote or bracket. */
+    fun endsSentence(bubble: String): Boolean {
+        val t = bubble.trimEnd().trimEnd('"', '\'', '”', '’', ')', ']')
+        val last = t.lastOrNull() ?: return false
+        return last == '.' || last == '!' || last == '?' || last == '…'
     }
 }

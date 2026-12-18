@@ -71,6 +71,10 @@ data class UserSettings(
     val updateServer: String = "",
     val feelings: FeelingsOverrides? = null,
     val editsTeachStyle: EditStyle = EditStyle.NORMAL,
+    /** "Make pictures of their day" (round 2). Null means the behaviour's images block, which ships off. */
+    val imagesEnabled: Boolean? = null,
+    /** The per-image limit in dollars; null means the behaviour's maxUsdPerImage. It can only make it lower. */
+    val imagesMaxUsdPerImage: Double? = null,
 )
 
 @Serializable

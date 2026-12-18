@@ -2,6 +2,7 @@ package com.companionapp.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -45,5 +46,23 @@ class ReactionsTest {
         assertNull(reactions.replyTo(1), "source deleted")
         assertNull(reactions.replyTo(2), "source deleted")
         assertNull(reactions.replyTo(3), "target deleted")
+    }
+
+    @Test fun singleEmojiTakesAFlagAFamilyOrASkinToneAndRefusesTwoOrText() {
+        assertTrue(isSingleEmoji("🇮🇳"), "a flag is one emoji")
+        assertTrue(isSingleEmoji("👨‍👩‍👧‍👦"), "a family is one emoji")
+        assertTrue(isSingleEmoji("👍🏽"), "a skin-tone emoji is one")
+        assertTrue(isSingleEmoji("❤️"), "a heart with its variation selector is one")
+        assertTrue(isSingleEmoji(" 😂 "), "spaces around it are fine")
+        assertTrue(isSingleEmoji("1\uFE0F\u20E3"), "a keycap is one emoji")
+        assertTrue(isSingleEmoji("\u00A9\uFE0F"), "a symbol shown as an emoji is one")
+        assertTrue(isSingleEmoji("\u2194\uFE0F"), "an arrow shown as an emoji is one")
+        kotlin.test.assertFalse(isSingleEmoji("12"), "plain digits are not an emoji")
+        assertFalse(isSingleEmoji("😭😭"), "two emoji are refused")
+        assertFalse(isSingleEmoji("🇮🇳🇮🇳"), "two flags are two emoji")
+        assertFalse(isSingleEmoji("hello"), "plain text is refused")
+        assertFalse(isSingleEmoji("a"), "a single letter is not an emoji")
+        assertFalse(isSingleEmoji(""))
+        assertFalse(isSingleEmoji("   "))
     }
 }

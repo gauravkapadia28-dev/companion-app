@@ -18,13 +18,11 @@ class ProfileDraft(private val engine: CompanionEngine) {
         val name = engine.name(card)
         val system = fill(engine.behaviour().prompt("profile_draft_system"),
             mapOf("name" to name, "user" to engine.userName(card)))
-        val tags = engine.tagVocab.format(engine.tagVocab.parse(card.tags)).ifBlank { "(none)" }
         val voiceLine = when (voice) {
             ProfileVoice.THIRD -> "third person, about $name"
             ProfileVoice.FIRST -> "first person, as $name describing themselves"
         }
-        val user = "THE CARD\n" + engine.cardTextFor(card.copy(profileText = "", profileInReplies = false)) +
-            "\n\nTAGS: $tags" +
+        val user = cardBody(card) +
             "\n\nLENGTH: ${length.paragraphs} paragraph(s), ${length.words} words in all\nVOICE: $voiceLine" +
             "\n\nWrite the profile."
         val result = engine.router.call("profile_draft", listOf(ChatMessage("system", system), ChatMessage("user", user)))
@@ -34,6 +32,21 @@ class ProfileDraft(private val engine: CompanionEngine) {
     } catch (_: Exception) {
         null
     }
+
+    /** The card part of the profile prompt: what the draft reads, and what [sourceOf] hashes. */
+    private fun cardBody(card: CharacterCard): String = "THE CARD\n" + engine.suggestContext(card)
+
+    /** Every field the profile prompt reads (the card text, the tags and the two names) as one string. */
+    fun sourceOf(card: CharacterCard): String =
+        cardBody(card) + "\n\nNAME: ${engine.name(card)}\nUSER: ${engine.userName(card)}"
+
+    /** What a card's `profileSource` holds after its profile was drafted: a hash of [sourceOf]. */
+    fun sourceHash(card: CharacterCard): String =
+        UpdateSignature.sha256Hex(sourceOf(card).toByteArray(Charsets.UTF_8))
+
+    /** True when a field the profile was drafted from has changed since. A blank hash reads as up to date. */
+    fun outOfDate(card: CharacterCard): Boolean =
+        card.profileSource.isNotBlank() && card.profileSource != sourceHash(card)
 
     companion object {
         private val fence = Regex("""^```[ \t]*[\w+-]*[ \t]*\n([\s\S]*?)```$""")

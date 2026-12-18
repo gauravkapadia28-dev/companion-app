@@ -91,6 +91,12 @@ data class OutreachConfig(
     val catchUpLateMinutes: Int = 30,
     val weights: OutreachWeights = OutreachWeights(),
     val minScore: Double = 0.42,
+    /** A rarely card plans openings on about this share of days, drawn once per day. */
+    val rareDayChance: Double = 0.4,
+    /** A rarely card only plans things this much stronger than the usual bar. */
+    val rarelyRaiseMinScore: Double = 0.15,
+    /** An often card plans things this much weaker than the usual bar. */
+    val oftenLowerMinScore: Double = 0.1,
     val ideasMax: Int = 8,
     val freshnessDays: Int = 3,
     val middayAt: String = "13:00",
@@ -186,6 +192,31 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
 
     private fun perDay() = engine.settings().openingsPerDay ?: cfg().perDay
 
+    /** How often it texts first: rarely, sometimes or often. */
+    private fun textsFirst() = engine.character().textsFirst.trim().lowercase()
+
+    /** The bar a scored idea has to clear: rarely raises it, often lowers it, sometimes leaves it as it is. */
+    private fun minScore(): Double {
+        val c = cfg()
+        return when (textsFirst()) {
+            "rarely" -> c.minScore + c.rarelyRaiseMinScore
+            "often" -> c.minScore - c.oftenLowerMinScore
+            else -> c.minScore
+        }
+    }
+
+    /**
+     * Whether a rarely card plans anything today: about two days in five, drawn once and kept by date so a
+     * midday replan gets the same answer.
+     */
+    private fun rarelyDayAllowed(d: LocalDate): Boolean {
+        val key = d.toString()
+        store.record(K_RARE_DAY, key)?.let { return it == "1" }
+        val ok = rnd.nextDouble() < cfg().rareDayChance
+        store.putRecord(K_RARE_DAY, key, if (ok) "1" else "0")
+        return ok
+    }
+
     private fun sentOn(d: LocalDate) = openings().filter { it.status == "sent" && it.sentAt != null && life.dateOf(it.sentAt) == d }
 
     private fun lastUserMessageAt(since: Long): Long? = store.messagesBetween(since, Long.MAX_VALUE).asSequence()
@@ -246,11 +277,18 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (!s.outreach) return@withLock complete(0, "writing first is off")
         if (!engine.hasCharacter()) return@withLock complete(0, "no character yet")
         if (paused()) return@withLock complete(0, "waiting for you to reply to its last two")
-        val left = perDay() - sentOn(d).size - kept.size
+        val planned = sentOn(d).size + kept.size
+        val left = perDay() - planned
         if (left <= 0) return@withLock complete(0, "already has today's planned")
+        // A rarely card plans at most one opening, and only on about two days in five.
+        val slots = if (textsFirst() == "rarely") {
+            if (!rarelyDayAllowed(d)) return@withLock complete(0, "not a day it texts first")
+            (1 - planned).coerceAtLeast(0)
+        } else left
+        if (slots <= 0) return@withLock complete(0, "already has today's planned")
 
         val (ideas, threads, checks) = collectIdeas(now, d)
-        val chosen = choose(ideas, now, d, left, kept)
+        val chosen = capPictures(choose(ideas, now, d, slots, kept), pictureSlotsLeft(d))
         if (chosen.isEmpty()) {
             applyThreads(threads, d, now)
             return@withLock complete(0, "nothing worth saying first today")
@@ -320,6 +358,9 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val msg = buildString {
             appendLine("NOW: ${engine.formatTime(now)}. Planning ${d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH))}.")
             appendLine("$user's quiet hours: ${engine.settings().quietStart} to ${engine.settings().quietEnd}.")
+            appendLine()
+            appendLine("WHO $name IS")
+            appendLine(engine.suggestContext(card))
             appendLine()
             appendLine("$name'S DAY")
             appendLine(runCatching { life.context(max(now, clock.at(d, LocalTime.of(7, 0)))) }.getOrDefault("(no plan)"))
@@ -419,6 +460,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val dayStart = max(now + 10 * 60_000L, clock.at(d, hm(c.earliest) ?: LocalTime.of(8, 0)))
         val dayEnd = clock.at(d, hm(c.latest) ?: LocalTime.of(22, 45))
         val taken = (sentToday.mapNotNull { it.sentAt } + existing.filter { life.dateOf(it.sendAt) == d }.map { it.sendAt }).toMutableList()
+        val min = minScore()
         val chosen = mutableListOf<Choice>()
         val pool = ideas.filter { idea ->
             // Something already said first today comes back once at most, and only when it's meant as a lighter second try.
@@ -445,7 +487,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             }.sortedByDescending { it.second }
             val (best, score) = scored.first()
             pool.remove(best)
-            if (score < c.minScore) break
+            if (score < min) break
             val stale = timeOn(d, best.staleAfter) ?: (dayEnd + 60 * 60_000L)
             if (stale <= now) continue
             val want = (timeOn(d, best.bestAt) ?: dayStart).coerceAtLeast(dayStart)
@@ -454,6 +496,28 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             chosen += Choice(best, slot, stale, score)
         }
         return chosen.sortedBy { it.at }
+    }
+
+    /**
+     * How many picture openings may still be planned today (round 2, step B8): null when pictures are off,
+     * stopped or the day's allowance is used up, so picture ideas are dropped entirely.
+     */
+    private fun pictureSlotsLeft(d: LocalDate): Int? {
+        val maker = engine.imageMaker
+        if (!maker.maySendUnasked()) return null
+        val planned = openings().count {
+            it.date == d.toString() && it.kind == Message.KIND_PICTURE && it.status != "dropped"
+        }
+        return (maker.allowanceToday() - planned).takeIf { it > 0 }
+    }
+
+    /** At most [limit] picture choices (the best scoring ones) stay; with no limit there are none at all. */
+    private fun capPictures(chosen: List<Choice>, limit: Int?): List<Choice> {
+        if (limit == null || limit <= 0) return chosen.filter { it.idea.kind != Message.KIND_PICTURE }
+        val pictures = chosen.filter { it.idea.kind == Message.KIND_PICTURE }
+        if (pictures.size <= limit) return chosen
+        val keep = pictures.sortedByDescending { it.score }.take(limit).toSet()
+        return chosen.filter { it.idea.kind != Message.KIND_PICTURE || it in keep }
     }
 
     private fun slotMillis(c: OutreachConfig): Long =
@@ -550,14 +614,18 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         var sent: List<Message> = emptyList()
         for (o in candidates) {
             val why = gate(o, now)
-            when {
-                why == null -> { sent = send(o, now, background); break }
-                why.startsWith("wait:") -> {
-                    val until = why.removePrefix("wait:").toLong()
-                    if (until < o.staleAt) saveOpening(o.copy(sendAt = until)) else drop(o, "couldn't find a moment before it went stale")
-                }
-                else -> drop(o, why)
+            if (why == null) {
+                if (o.kind == Message.KIND_PICTURE) {
+                    // A picture is made first; with no take to keep the opening is dropped and nothing is sent.
+                    val (messages, reason) = deliverPicture(o, now, background)
+                    if (messages.isNotEmpty()) sent = messages else drop(o, reason ?: "no picture could be made")
+                } else sent = send(o, now, background)
+                break
             }
+            if (why.startsWith("wait:")) {
+                val until = why.removePrefix("wait:").toLong()
+                if (until < o.staleAt) saveOpening(o.copy(sendAt = until)) else drop(o, "couldn't find a moment before it went stale")
+            } else drop(o, why)
         }
         pruneOpenings(now)
         DeliveryReport(sent, dropped, nextAt())
@@ -585,6 +653,39 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             return if (next != null) "wait:$next" else "its day got in the way"
         }
         return null
+    }
+
+    /**
+     * Delivers a picture opening (round 2, step B8): makes the picture with no reference, and only when a take
+     * survived adds one KIND_PICTURE message whose caption is the opening's first line, with the takes recorded
+     * under the message id. Returns the messages sent and, when nothing was sent, the reason.
+     */
+    private suspend fun deliverPicture(opening: Opening, now: Long, background: Boolean): Pair<List<Message>, String?> {
+        val o = opening.copy(bubbles = engine.scout.guardLinks(opening.bubbles, now))
+        val madeId = "outreach_" + o.id
+        val scene = engine.pictureMoments.sceneFor(now, runCatching { engine.life.liveState(now) }.getOrNull()?.activity)
+        val picture = engine.pictureMoments.make(madeId, scene = scene, asked = false)
+        if (picture.notTried != null || picture.usable.isEmpty()) {
+            return emptyList<Message>() to (picture.notTried ?: "no picture could be made")
+        }
+        val takes = PictureTakes.load(store, madeId)
+        if (takes.isEmpty()) return emptyList<Message>() to "no picture could be made"
+        val exchangeId = now
+        store.put("$KEY_WHY$exchangeId", o.why)
+        val caption = o.bubbles.firstOrNull() ?: ""
+        val typing = if (background) 0L else engine.timing.typingMs(caption, engine.settings().wordsPerMinute)
+        val deliver = if (background) now else now + typing
+        val m = Message(role = Role.COMPANION, text = caption, createdAt = now, deliverAt = deliver, typingMs = typing,
+            kind = Message.KIND_PICTURE, exchangeId = exchangeId)
+        val saved = m.copy(id = store.addMessage(m))
+        PictureTakes.save(store, saved.id.toString(), takes)
+        PictureTakes.clear(store, madeId)
+        saveOpening(o.copy(status = "sent", sentAt = now, messageIds = listOf(saved.id)))
+        o.bubbles.lastOrNull()?.let { life.noteMentions(o.bubbles, now) }
+        if (o.thread != null && o.followUpId != null) {
+            engine.loops.markDone(o.thread, o.followUpId, "opening", now)
+        }
+        return listOf(saved) to null
     }
 
     private fun send(opening: Opening, now: Long, background: Boolean): List<Message> {
@@ -616,6 +717,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         const val KEY_PLANNED_AT = "outreach.planned_at"
         const val KEY_WHY = "opening.why."
         const val KEY_LAST = "outreach.last"
+        const val K_RARE_DAY = "outreach.rare_day"
         const val KEY_MIGRATED = "loops.migrated"
     }
 }

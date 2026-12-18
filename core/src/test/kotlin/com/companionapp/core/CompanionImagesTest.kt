@@ -134,7 +134,8 @@ class CompanionImagesTest {
         assertEquals("Dark hair, round glasses.", images.buildPrompt())
         assertEquals("image_prompt", e.store.recentCosts(10).single().job)
         val user = client.calls.single().second.last().content
-        assertEquals("IMAGE DESCRIPTIONS\n1. Dark hair.\n2. Round glasses.\nAge: 29\nPronouns: they/them", user)
+        assertEquals("HOW THEY LOOK\nAn ordinary-looking adult.\nStart from HOW THEY LOOK; use the descriptions only for what they agree on.\n" +
+            "IMAGE DESCRIPTIONS\n1. Dark hair.\n2. Round glasses.\nAge: 29\nPronouns: they/them", user)
     }
 
     @Test fun removeAndDeleteAllDeleteFilesAndRecords() {
@@ -176,11 +177,62 @@ class CompanionImagesTest {
         assertTrue(images.all().isEmpty())
     }
 
+    @Test fun removingAPictureClearsAnyChatLinkToIt() {
+        val e = engine()
+        val deleted = mutableListOf<String>()
+        e.deleteImageFile = { deleted += it }
+        val images = e.companionImages
+        val first = assertNotNull(images.add("companion_first.jpg"))
+        // What PictureMoments.keep writes when this file is kept from the chat.
+        PictureTakes.saveKept(e.store, "chat_1", first.path)
+        images.remove(first.id)
+        assertEquals(listOf(first.path), deleted)
+        assertNull(PictureTakes.kept(e.store, "chat_1"), "deleting either side leaves nothing dangling")
+
+        val second = assertNotNull(images.add("companion_second.jpg"))
+        PictureTakes.saveKept(e.store, "chat_2", second.path)
+        val held = assertNotNull(images.holdRemove(second.id))
+        images.commitRemove(held)
+        assertEquals(listOf(first.path, second.path), deleted)
+        assertNull(PictureTakes.kept(e.store, "chat_2"))
+    }
+
     @Test fun imagePromptRoundTripsInTheCard() {
         val e = engine()
         val card = CharacterCard(name = "Riya", imagePrompt = "Dark hair, round glasses.")
         e.saveCharacter(card)
         assertEquals(card, e.character())
         assertEquals(card, CardExport.fromV2(CardExport.toV2(card)))
+    }
+
+    @Test fun aHeldPictureCanBePutBackAndItsFileGoesOnlyAfterTheHold() {
+        val clock = FixedClock(0)
+        val e = engine(clock = clock)
+        val images = e.companionImages
+        val first = assertNotNull(images.add("companion_first.jpg"))
+        clock.advance(1)
+        val second = assertNotNull(images.add("companion_second.jpg"))
+        images.setMain(second.id)
+        val deleted = mutableListOf<String>()
+        e.deleteImageFile = { deleted += it }
+
+        // Hold the main picture: it leaves the list, the other becomes main, the file stays for now.
+        val held = assertNotNull(images.holdRemove(second.id))
+        assertEquals(listOf(first.id), images.all().map { it.id })
+        assertEquals(first.id, images.all().single { it.isMain }.id)
+        assertTrue(deleted.isEmpty(), "the file stays while Undo is possible")
+
+        // Undo puts it back as it was.
+        images.restore(held)
+        assertEquals(setOf(first.id, second.id), images.all().map { it.id }.toSet())
+        assertEquals(second.id, images.all().single { it.isMain }.id)
+        images.commitRemove(held)
+        assertTrue(deleted.isEmpty(), "a picture that was put back is never deleted")
+
+        // Held again, no Undo: the commit deletes the file.
+        val again = assertNotNull(images.holdRemove(second.id))
+        images.commitRemove(again)
+        assertEquals(listOf(held.path), deleted)
+        assertEquals(listOf(first.id), images.all().map { it.id })
     }
 }

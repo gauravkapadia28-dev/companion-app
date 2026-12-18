@@ -45,9 +45,39 @@ class CompanionImages(private val engine: CompanionEngine) {
     fun remove(id: String) {
         val image = get(id) ?: return
         engine.deleteImageFile(image.path)
+        PictureTakes.clearKeptByPath(store, image.path)
         store.putRecord(K_IMAGE, id, null)
         if (image.isMain) all().firstOrNull()?.let { save(it.copy(isMain = true)) }
         if (store.get(KEY_PICK)?.substringBefore('|') == id) store.put(KEY_PICK, null)
+    }
+
+    /**
+     * Takes a picture off the list but keeps its file for now, so Undo can put it back: [restore] puts it
+     * back as it was, and [commitRemove] deletes the file once the Undo time has run out.
+     */
+    @Synchronized
+    fun holdRemove(id: String): CompanionImage? {
+        val image = get(id) ?: return null
+        store.putRecord(K_IMAGE, id, null)
+        if (image.isMain) all().firstOrNull()?.let { save(it.copy(isMain = true)) }
+        if (store.get(KEY_PICK)?.substringBefore('|') == id) store.put(KEY_PICK, null)
+        return image
+    }
+
+    /** Puts back a picture held by [holdRemove], as it was. */
+    @Synchronized
+    fun restore(image: CompanionImage) {
+        if (get(image.id) != null) return
+        if (image.isMain) all().filter { it.isMain }.forEach { save(it.copy(isMain = false)) }
+        save(image)
+    }
+
+    /** Deletes the file of a picture held by [holdRemove], once its Undo time has run out (never one put back). */
+    @Synchronized
+    fun commitRemove(image: CompanionImage) {
+        if (get(image.id) != null) return
+        engine.deleteImageFile(image.path)
+        PictureTakes.clearKeptByPath(store, image.path)
     }
 
     @Synchronized
@@ -102,7 +132,10 @@ class CompanionImages(private val engine: CompanionEngine) {
     fun deleteAll() {
         for ((id, json) in store.records(K_IMAGE)) {
             store.putRecord(K_IMAGE, id, null)
-            decode(json)?.let { engine.deleteImageFile(it.path) }
+            decode(json)?.let {
+                engine.deleteImageFile(it.path)
+                PictureTakes.clearKeptByPath(store, it.path)
+            }
         }
         store.deleteKvPrefix(PREFIX)
     }
@@ -138,6 +171,9 @@ class CompanionImages(private val engine: CompanionEngine) {
             if (descriptions.isEmpty()) return null
             val card = engine.character()
             val user = buildString {
+                appendLine("HOW THEY LOOK")
+                appendLine(AppearanceSheet.line(card, engine.behaviour().options))
+                appendLine("Start from HOW THEY LOOK; use the descriptions only for what they agree on.")
                 appendLine("IMAGE DESCRIPTIONS")
                 descriptions.forEachIndexed { i, text -> appendLine("${i + 1}. $text") }
                 if (card.age.isNotBlank()) appendLine("Age: ${card.age.trim().lines().joinToString(" ")}")

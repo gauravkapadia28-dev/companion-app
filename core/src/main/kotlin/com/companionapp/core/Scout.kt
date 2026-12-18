@@ -299,7 +299,7 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
     suspend fun checkFestivals(year: Int): String = mutex.withLock {
         if (!available()) return@withLock "web is off"
         if (store.get(KEY_FESTIVALS_CHECKED) == year.toString()) return@withLock "already checked"
-        val list = engine.life.records.festivals(year) ?: return@withLock "no festival list yet"
+        val list = engine.life.festivals(year) ?: return@withLock "no festival list yet"
         val check = list.take(cfg().festivalChecksMax)
         val lines = mutableListOf<String>()
         for (f in check) {
@@ -326,7 +326,7 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
                 changed++; f.copy(date = date, note = (f.note + " (date checked online)").trim())
             } else f
         }
-        engine.life.records.saveFestivals(year, updated)
+        engine.life.records.saveFestivals(engine.character().city, year, updated)
         store.put(KEY_FESTIVALS_CHECKED, year.toString())
         "checked ${lines.size}, corrected $changed"
     }

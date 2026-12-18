@@ -191,12 +191,12 @@ object Backup {
             }
             bytes.toByteArray().toString(Charsets.UTF_8)
         }
-        val card = CardExport.fromV2(text)
+        val card = CardExport.fromV2(text, app.engine.behaviour().tags.tags)
         require(card.name.isNotBlank()) { "No character found in that file." }
         val before = runCatching { app.engine.character() }.getOrNull()
         app.engine.saveCharacter(card)
         if (before != null) app.engine.evolution.recordStudioEdit(before, card)
-        "Loaded ${card.name} into the studio. The old card can be put back under Shape and grow, Changes."
+        "Loaded ${card.name}. The old card can be put back from History."
     }
 
     suspend fun exportChat(app: CompanionApp, uri: Uri): String = withContext(Dispatchers.IO) {

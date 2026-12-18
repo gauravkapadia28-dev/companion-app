@@ -42,6 +42,8 @@ interface Store {
 
     fun addMemory(m: Memory): Long
     fun updateMemory(m: Memory)
+    /** Puts a deleted memory back under its own id and contents, for Undo. */
+    fun restoreMemory(m: Memory)
     fun memory(id: Long): Memory?
     fun memories(): List<Memory>
     fun memoriesIncludingPending(): List<Memory>
@@ -207,6 +209,12 @@ class InMemoryStore : Store {
 
     @Synchronized override fun addMemory(m: Memory): Long { val id = nextMemId++; mems += m.copy(id = id); return id }
     @Synchronized override fun updateMemory(m: Memory) { val i = mems.indexOfFirst { it.id == m.id }; if (i >= 0) mems[i] = m }
+    @Synchronized override fun restoreMemory(m: Memory) {
+        mems.removeAll { it.id == m.id }
+        mems.add(m)
+        mems.sortBy { it.id }
+        if (m.id >= nextMemId) nextMemId = m.id + 1
+    }
     @Synchronized override fun memory(id: Long) =
         mems.firstOrNull { it.id == id && get(CaptureRevisions.PENDING_MEMORY_PREFIX + id) == null }
     @Synchronized override fun memories() =

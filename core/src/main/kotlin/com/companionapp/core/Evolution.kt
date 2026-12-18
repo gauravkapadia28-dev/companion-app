@@ -218,6 +218,15 @@ data class ShapingDraft(
     val before: Map<String, String> = emptyMap(),
     val skipped: Set<String> = emptySet(),
     val notes: List<String> = emptyList(),
+    /**
+     * The whole card to save with this draft when the save also changes fields outside the editable list
+     * (the values a tag sets, the schedule seed). Blank for an ordinary draft, which applies [edits].
+     */
+    val cardAfter: String = "",
+    /** The routine record to write with this draft (a tag that moves the usual hours or the phone away), as JSON. */
+    val routineAfter: String = "",
+    /** Extra lines Check what this changes shows: the values a tag set and the usual-hours change. */
+    val extraLines: List<String> = emptyList(),
 ) {
     fun keptEdits(): Map<String, String> = edits.filterKeys { it !in skipped }
 }
@@ -276,7 +285,8 @@ data class EvolutionConfig(
     val impactMaxRecords: Int = 40,
     /** Card fields the shaping chat and the review may change. */
     val editableFields: List<String> = listOf("name", "age", "pronouns", "relationship", "stage", "userName", "city", "work",
-        "home", "family", "friends", "personality", "tags", "values", "interests", "biography", "neverList"),
+        "home", "family", "friends", "personality", "tags", "values", "interests", "biography", "neverWords", "neverDo",
+        "samples", "relationshipKind"),
     /** Categories that are off unless you turn them on in settings. */
     val breakupCategories: List<String> = listOf("breakup"),
     val moveCategories: List<String> = listOf("move"),
@@ -602,6 +612,29 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
+    /**
+     * Takes back a Yes or No while its message is up: the proposal waits for your answer again, the lead-up
+     * story a Yes started goes, and a change it already applied is undone.
+     */
+    fun undoDecision(id: String): Boolean {
+        val p = get(K_PROPOSAL, id, Proposal.serializer()) ?: return false
+        if (p.status != "approved" && p.status != "declined" && p.status != "applied") return false
+        p.changeId?.let { return undoWithResult(it).undone }
+        if (p.status == "applied") return false
+        val done = store.transaction {
+            val cur = get(K_PROPOSAL, id, Proposal.serializer()) ?: return@transaction false
+            if (cur.status != "approved" && cur.status != "declined") return@transaction false
+            saveProposal(cur.copy(status = "pending", decidedAt = null))
+            if (cur.status == "approved" && cur.size == "big" && cur.story != null) {
+                life.records.storylines().filter { it.who == "self" && it.title == cur.story && it.kind == cur.category && it.stage == 0 }
+                    .forEach { life.records.deleteStory(it.id) }
+            }
+            true
+        }
+        if (done) life.replanFrom(today())
+        return done
+    }
+
     /** Applies approved changes whose day has come, counting only committed changes. */
     fun applyDue(): Int {
         val day = today()
@@ -744,14 +777,19 @@ class Evolution(private val engine: CompanionEngine) {
      * touch are found and listed as knock-on effects for you to confirm one by one. Returns an open draft
      * even when there are no effects, or null if no field changed.
      */
-    suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio"): ShapingDraft? {
+    suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio",
+                               cardAfter: CharacterCard? = null, routineAfter: Routine? = null,
+                               extraLines: List<String> = emptyList()): ShapingDraft? {
         val card = engine.character()
         val editable = cfg().editableFields.toSet()
         val changed = edits.filter { (k, v) -> k in editable && fieldOf(card, k) != v }
         if (changed.isEmpty()) return null
         val effects = impact(card, changed, emptyList(), request)
         val d = ShapingDraft(life.records.newId("sd"), request, "", changed, effects, clock.now(),
-            before = changed.keys.associateWith { fieldOf(card, it) })
+            before = changed.keys.associateWith { fieldOf(card, it) },
+            cardAfter = cardAfter?.let { lenientJson.encodeToString(CharacterCard.serializer(), it) }.orEmpty(),
+            routineAfter = routineAfter?.let { lenientJson.encodeToString(Routine.serializer(), it) }.orEmpty(),
+            extraLines = extraLines)
         saveDraft(d)
         return d
     }
@@ -792,6 +830,33 @@ class Evolution(private val engine: CompanionEngine) {
         life.records.places().filter { hits("${it.place} ${it.reason}") }.forEach { out += Triple("place", it.id, "${it.place} ${it.start}..${it.end} ${it.reason}") }
         store.recentMessages(600).filter { it.role == Role.COMPANION && hits(it.text) }.takeLast(8)
             .forEach { out += Triple("message", it.id.toString(), "${engine.formatTime(it.deliverAt)}: ${it.text}") }
+        // The routine: the blocks that name something the edit took away.
+        life.records.routine()?.let { r ->
+            val blocks = r.blocks.filter { hits("${it.what} ${it.where} ${it.with}") }
+            if (blocks.isNotEmpty()) out += Triple("routine", "routine", "Routine blocks: " + blocks.joinToString("; ") { b ->
+                "${b.days} ${b.start}-${b.end} ${b.what}" + (if (b.where.isBlank()) "" else " at ${b.where}") +
+                    (if (b.with.isBlank()) "" else " with ${b.with}")
+            })
+        }
+        // Past events: title, what happened and how it shows now.
+        engine.shaping.all().filter { e ->
+            hits("${e.title} ${e.whenText} ${e.whatHappened} ${e.effectNow} ${e.people.joinToString(" ")} ${e.triggers.joinToString(" ")}")
+        }.forEach { e ->
+            val shows = if (e.effectNow.isBlank()) "" else " (How it shows now: ${e.effectNow})"
+            out += Triple("shaping", e.id, "${e.title}: ${e.whatHappened}$shows".trim())
+        }
+        // Sample messages: only the lines that name something the edit took away, never the whole set.
+        card.samples.lines().map { it.trim() }.filter { it.isNotEmpty() && hits(it) }
+            .forEach { line -> out += Triple("sample", line, line) }
+        // Open loops.
+        engine.loops.open().filter { hits("${it.what} ${it.dueText}") }.forEach { l ->
+            out += Triple("loop", l.id, "${l.owner}: ${l.what} (${l.dueText.ifBlank { "no date" }})")
+        }
+        // The profile is never rewritten: an edit to a field it was drafted from marks it out of date.
+        if (card.profileText.isNotBlank() && card.profileSource.isNotBlank() &&
+            engine.profileOutOfDate(cardWith(edits, card))) {
+            out += Triple("profile", "profile", "Profile: " + card.profileText.replace(Regex("\\s+"), " ").take(300))
+        }
         return out.take(cfg().impactMaxRecords)
     }
 
@@ -820,12 +885,17 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     private fun parseOptions(arr: JsonArray?, target: String): List<EffectOption> {
-        val okActions = if (target == "message") setOf("own_mistake", "always_true") else setOf("keep", "replace", "remove")
+        val okActions = when (target) {
+            "message" -> setOf("own_mistake", "always_true")
+            // The profile is never rewritten; it is only ever kept and marked out of date.
+            "profile" -> setOf("keep")
+            else -> setOf("keep", "replace", "remove")
+        }
         return arr?.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val action = o["action"].asText().lowercase().takeIf { it in okActions } ?: return@mapNotNull null
             val fields = (o["fields"] as? JsonObject)?.mapNotNull { (k, v) -> if (k in CAST_FIELDS) k to v.asText().take(300) else null }?.toMap().orEmpty()
-            val nt = o["new_text"].asText().take(1000)
+            val nt = o["new_text"].asText().take(4000)
             if (action == "replace" && nt.isBlank() && fields.isEmpty()) return@mapNotNull null
             EffectOption(o["label"].asText().ifBlank { action }.take(80), action, nt, fields)
         }?.take(4).orEmpty()
@@ -893,7 +963,15 @@ class Evolution(private val engine: CompanionEngine) {
         if (unconfirmed(d).isNotEmpty()) return null
         val card = engine.character()
         val tx = Tx("Studio: ${d.summary.ifBlank { d.request }.take(120)}", "shaping")
-        tx.editCard(edits)
+        // A draft from a tag pick carries the whole card and the routine it moves; an ordinary one applies its edits.
+        val whole = d.cardAfter.takeIf { it.isNotBlank() }?.let {
+            runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), it) }.getOrNull()
+        }
+        if (whole != null) tx.setCard(whole) else tx.editCard(edits)
+        if (d.routineAfter.isNotBlank()) {
+            runCatching { lenientJson.decodeFromString(Routine.serializer(), d.routineAfter) }.getOrNull()?.let { tx.putRoutine(it) }
+        }
+        d.extraLines.forEach { tx.line(it) }
         for (e in d.effects) {
             val opt = e.options.getOrNull(e.chosen) ?: continue
             when (opt.action) {
@@ -904,6 +982,10 @@ class Evolution(private val engine: CompanionEngine) {
                     "story" -> tx.putRecord(LifeRecords.K_STORY, e.targetId, null)
                     "cast" -> tx.putRecord(LifeRecords.K_CAST, e.targetId, null)
                     "place" -> tx.putRecord(LifeRecords.K_PLACE, e.targetId, null)
+                    "routine" -> tx.putRoutine(null)
+                    "shaping" -> tx.putRecord(ShapingEvents.KIND, e.targetId, null)
+                    "sample" -> tx.editSamples { lines -> lines.filterNot { it == e.targetId } }
+                    "loop" -> tx.cancelLoop(e.targetId)
                 }
                 "replace" -> when (e.target) {
                     "memory" -> e.targetId.toLongOrNull()?.let { tx.updateMemory(it, opt.newText) }
@@ -921,6 +1003,10 @@ class Evolution(private val engine: CompanionEngine) {
                     "place" -> life.records.places().firstOrNull { it.id == e.targetId }?.let {
                         tx.putPlace(it.copy(place = opt.newText.ifBlank { it.place }))
                     }
+                    "routine" -> parseRoutine(opt.newText)?.let { tx.putRoutine(it) }
+                    "shaping" -> tx.editShaping(e.targetId, opt.newText)
+                    "sample" -> tx.editSamples { lines -> lines.map { if (it == e.targetId) opt.newText.trim() else it } }
+                    "loop" -> tx.rewriteLoop(e.targetId, opt.newText)
                 }
                 "own_mistake" -> tx.addMemory(Memory(kind = Memory.KIND_FACT, about = engine.name(card),
                     text = "I once told ${engine.userName(card)} something that wasn't right: \"${e.current.substringAfter(": ").take(160)}\". " +
@@ -932,6 +1018,22 @@ class Evolution(private val engine: CompanionEngine) {
         val cs = tx.commit()
         saveDraft(d.copy(status = "applied", changeId = cs.id))
         return cs
+    }
+
+    /** A routine rewritten by the model, as a JSON array of blocks; null when nothing usable came back. */
+    private fun parseRoutine(text: String): Routine? {
+        val arr = (runCatching { lenientJson.parseToJsonElement(text.trim()) }.getOrNull() as? JsonArray)
+            ?: extractJsonArray(text) ?: return null
+        val blocks = arr.mapNotNull { el ->
+            val b = el as? JsonObject ?: return@mapNotNull null
+            fun s(k: String) = (b[k] as? JsonPrimitive)?.content?.trim().orEmpty()
+            val start = s("start"); val end = s("end"); val what = s("what")
+            if (start.isBlank() || end.isBlank() || what.isBlank()) return@mapNotNull null
+            RoutineBlock(days = s("days").ifBlank { "Mon,Tue,Wed,Thu,Fri,Sat,Sun" }, start = start, end = end, what = what,
+                where = s("where"), with = s("with"), phone = s("phone").ifBlank { "nearby" }, kind = s("kind"),
+                chance = ((b["chance"] as? JsonPrimitive)?.doubleOrNull ?: 1.0).coerceIn(0.05, 1.0))
+        }
+        return if (blocks.isEmpty()) null else Routine(blocks)
     }
 
     /** The character as it would be with [edits], without saving it: what the sandbox writes as. */
@@ -963,7 +1065,8 @@ class Evolution(private val engine: CompanionEngine) {
             for ((field, currentValue) in currentValues) {
                 val values = found[field]
                 if (values != null && values.size >= limit) continue
-                val value = if (patch != null) (patch.before[field] ?: continue).asText()
+                // Older changes to the never list show under Things they don't do.
+                val value = if (patch != null) (patch.before[field] ?: (if (field == "neverDo") patch.before["neverList"] else null) ?: continue).asText()
                 else fieldOf(checkNotNull(before), field)
                 val trimmed = value.trim()
                 if (trimmed.isEmpty() || trimmed == currentValue || values?.any { it.value.trim() == trimmed } == true) continue
@@ -978,11 +1081,45 @@ class Evolution(private val engine: CompanionEngine) {
 
     fun undo(changeId: String): Boolean = undoWithResult(changeId).undone
 
+    /**
+     * Part of the version 2 data move: pending proposals and open shaping drafts that edit the old never list edit
+     * Things they don't do instead, and edits to the removed "Use in replies" switch are dropped, because [cardWith]
+     * ignores any field outside the editable list and the change would otherwise vanish on approval.
+     */
+    internal fun migrateEdits() {
+        proposals().filter { it.status == "pending" || it.status == "approved" }.forEach { p ->
+            val edits = CardMigration.migrateEdits(p.edits)
+            if (edits != p.edits) saveProposal(p.copy(edits = edits))
+        }
+        drafts().filter { it.status == "open" }.forEach { d ->
+            val edits = CardMigration.migrateEdits(d.edits)
+            if (edits != d.edits) saveDraft(d.copy(edits = edits, before = CardMigration.migrateEdits(d.before),
+                skipped = d.skipped.map { if (it == "neverList") "neverDo" else it }.filter { it != "profileInReplies" }.toSet()))
+        }
+    }
+
     /** Reports card fields left alone because their values changed after this edit. */
     fun undoWithResult(changeId: String): UndoResult {
         val result = store.transaction { undoInTransaction(changeId) }
         if (result.undone) life.replanFrom(today())
         return result
+    }
+
+    /**
+     * Later changes that undoing [changeId] would roll back too, because they wrote the same record or
+     * memory. Card fields changed again since are left alone by Undo (reported in [UndoResult.skippedFields]).
+     */
+    fun undoAlsoUndoes(changeId: String): List<ChangeSet> {
+        val all = history()
+        val cs = all.firstOrNull { it.id == changeId && !it.undone } ?: return emptyList()
+        val records = cs.records.map { it.kind to it.key }.toSet()
+        val memories = (cs.memoriesBefore.map { it.id } + cs.memoriesAdded).toSet()
+        if (records.isEmpty() && memories.isEmpty()) return emptyList()
+        return all.filter { it.id != cs.id && !it.undone && it.at >= cs.at }
+            .filter { later ->
+                later.records.any { rec -> (rec.kind to rec.key) in records } ||
+                    (later.memoriesBefore.map { it.id } + later.memoriesAdded).any { it in memories }
+            }
     }
 
     private fun legacyCardBefore(cs: ChangeSet): CharacterCard? = cs.cardBefore?.let {
@@ -994,7 +1131,11 @@ class Evolution(private val engine: CompanionEngine) {
         val linkedProposals = proposals().filter { it.changeId == cs.id }
         val before = if (cs.cardPatch == null) legacyCardBefore(cs) else null
         var skipped = emptySet<String>()
-        if (cs.cardPatch != null || before != null) {
+        if ((cs.cardPatch != null || before != null) && engine.storedCardUnreadable()) {
+            // The stored card can't be read, so character() is a blank: restoring onto it would write a near-blank
+            // card over the real one. Leave the card alone (as saveCharacter does) and report its fields as skipped.
+            skipped = cs.cardPatch?.fields ?: setOf("the companion")
+        } else if (cs.cardPatch != null || before != null) {
             val current = undoCardJson(engine.character())
             val patch = cs.cardPatch ?: legacyCardPatch(
                 undoCardJson(checkNotNull(before)), current, cs.lines,
@@ -1056,12 +1197,60 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
-    fun recordStudioEdit(before: CharacterCard, after: CharacterCard) {
+    /** Records a studio edit as one History entry and returns its id for Undo, or null when nothing changed. */
+    fun recordStudioEdit(before: CharacterCard, after: CharacterCard): String? {
         val patch = CardPatch.between(undoCardJson(before), undoCardJson(after))
-        if (patch.fields.isEmpty()) return
+        if (patch.fields.isEmpty()) return null
         val id = life.records.newId("cs")
         put(K_CHANGE, id, ChangeSet.serializer(), ChangeSet(id, clock.now(), "Studio edit", "studio",
             lines = patch.fields.map { "$it changed" }, cardPatch = patch))
+        return id
+    }
+
+    /**
+     * Saves [after] when it differs from the current card and records it as one History entry, so a
+     * Choices screen can save at once and offer Undo by that entry's id. Null when nothing changed or the save was refused.
+     */
+    fun saveStudioEdit(after: CharacterCard): String? {
+        val before = engine.character()
+        if (after == before) return null
+        if (!engine.saveCharacter(after)) return null
+        return recordStudioEdit(before, after)
+    }
+
+    /**
+     * The usual hours write: the routine record (when there is one) and the simple schedule seed as one
+     * change, so History lists it and Undo restores both.
+     */
+    fun writeUsualHours(routine: Routine?, seed: SimpleSchedule, line: String) {
+        store.transaction {
+            val tx = Tx("Usual hours", "studio")
+            if (routine != null) tx.putRoutine(routine)
+            tx.editSchedule(seed)
+            tx.line(line)
+            tx.commit()
+        }
+    }
+
+    /**
+     * Saves a whole card change together with an optional routine record as one History entry, so Undo puts
+     * back the card and the routine together. Used by Who they are and How they text when a save sets
+     * values outside the editable fields (a tag's values, the schedule seed, the hours a tag moves) and
+     * there are no knock-on effects to confirm first.
+     */
+    fun saveCardAndRoutine(after: CharacterCard, routine: Routine?, line: String = "",
+                           title: String = "Who they are"): ChangeSet? {
+        val before = engine.character()
+        if (after == before && routine == null) return null
+        val cs = store.transaction {
+            val tx = Tx(title, "studio")
+            tx.setCard(after)
+            if (routine != null) tx.putRoutine(routine)
+            tx.line(line)
+            tx.commit()
+        }
+        life.replanFrom(today())
+        return cs
     }
 
     private fun undoCardJson(card: CharacterCard): JsonObject =
@@ -1096,6 +1285,61 @@ class Evolution(private val engine: CompanionEngine) {
 
         fun putStory(s: Storyline) = putRecord(LifeRecords.K_STORY, s.id, lenientJson.encodeToString(Storyline.serializer(), s))
         fun putPlace(p: LocationPeriod) = putRecord(LifeRecords.K_PLACE, p.id, lenientJson.encodeToString(LocationPeriod.serializer(), p))
+        fun putRoutine(r: Routine?) =
+            putRecord(LifeRecords.K_ROUTINE, "routine", r?.let { lenientJson.encodeToString(Routine.serializer(), it) })
+
+        /** The usual hours seed lives on the card, so it is patched like a card edit. */
+        fun editSchedule(s: SimpleSchedule) {
+            val card = engine.character()
+            if (card.schedule == s) return
+            val before = undoCardJson(card)
+            if (cardBefore == null) cardBefore = before
+            engine.saveCharacter(card.copy(schedule = s))
+            val after = undoCardJson(engine.character())
+            CardPatch.between(before, after).fields.forEach { k -> lines += "$k: ${after[k].asText()}".take(200) }
+        }
+
+        /** Saves the whole card as [after] and patches every field that differs, so Undo puts each back. */
+        fun setCard(after: CharacterCard) {
+            val card = engine.character()
+            if (after == card) return
+            val before = undoCardJson(card)
+            if (cardBefore == null) cardBefore = before
+            engine.saveCharacter(after)
+            val newAfter = undoCardJson(engine.character())
+            CardPatch.between(before, newAfter).fields.forEach { k -> lines += "$k: ${newAfter[k].asText()}".take(200) }
+        }
+
+        /** The sample lines live on the card, so they are patched like a card edit. */
+        fun editSamples(change: (List<String>) -> List<String>) {
+            val lines = engine.character().samples.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            editCard(mapOf("samples" to change(lines).joinToString("\n")))
+        }
+
+        fun editShaping(id: String, whatHappened: String) {
+            val text = whatHappened.trim().take(1000)
+            if (text.isEmpty()) return
+            val ev = engine.shaping.get(id) ?: return
+            putRecord(ShapingEvents.KIND, id, lenientJson.encodeToString(ShapingEvent.serializer(),
+                ev.copy(whatHappened = text, updatedAt = clock.now())))
+        }
+
+        /** A loop is cancelled through the loop store's own update, with its old record snapshotted for Undo. */
+        fun cancelLoop(id: String) {
+            val before = store.record(Loops.KIND, id) ?: return
+            putRecord(Loops.KIND, id, before)
+            engine.loops.update(id, "cancelled", null, null, clock.now())
+        }
+
+        /** A loop's text is rewritten through the loop store's own save, with its old record snapshotted for Undo. */
+        fun rewriteLoop(id: String, what: String) {
+            val text = what.trim().take(200)
+            if (text.isEmpty()) return
+            val loop = engine.loops.get(id) ?: return
+            val before = store.record(Loops.KIND, id) ?: return
+            putRecord(Loops.KIND, id, before)
+            engine.loops.save(loop.copy(what = text, updatedAt = clock.now()))
+        }
 
         private fun snap(m: Memory) {
             if (memBefore.none { it.id == m.id } && m.id !in memAdded)
@@ -1136,7 +1380,8 @@ class Evolution(private val engine: CompanionEngine) {
         "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
         "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
         "friends" -> c.friends; "personality" -> c.personality; "tags" -> c.tags; "values" -> c.values; "interests" -> c.interests
-        "biography" -> c.biography; "samples" -> c.samples; "neverList" -> c.neverList
+        "biography" -> c.biography; "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
+        "relationshipKind" -> c.relationshipKind; "appearance" -> c.appearance
         else -> ""
     }
 

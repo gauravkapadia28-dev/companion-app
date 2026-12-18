@@ -69,6 +69,9 @@ class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val app = applicationContext as CompanionApp
         // A newer behaviour release, if there is one, before the night's work.
         runCatching { app.checkBehaviour() }
+        // Then the model pool's daily check (round 2 item 5): which pool models are up, zero-retention and under the
+        // price ceiling today. It never throws, and does nothing when the pool is off or was checked within a day.
+        runCatching { app.router.refreshPoolIfDue() }
         val report = app.engine.memory.nightly()
         app.store.put(LAST_NIGHTLY, "${app.clock.now()}|${report.summaries}|${report.curated}|${report.errors.joinToString("; ")}")
         // Its life comes after memory, so yesterday's diary can use yesterday's summary.
@@ -79,6 +82,7 @@ class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         runEvolution(app)
         // Then what it might text you first today, with its day and its finds in view.
         runOutreachPlan(app, midday = false)
+        runCatching { app.engine.pictureMoments.tidyOldTakes(app.clock.now(), add = { app.engine.companionImages.add(it) }) }
         app.memoryScheduler.schedule()
         return Result.success()
     }

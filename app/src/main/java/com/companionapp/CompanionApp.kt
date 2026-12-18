@@ -64,12 +64,17 @@ class CompanionApp : Application() {
         client = OpenRouterClient({ vault.get() })
         router = Router(client, store, { behaviour }, { settings() }, clock)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
+        // Move saved data to the new card shape once, before anything that reads the card is scheduled.
+        // A restore restarts the app, so a restored older backup is moved here too.
+        runCatching { engine.migrateData() }.onFailure { android.util.Log.e("CompanionApp", "Data move failed", it) }
         webVault = KeyVault(this, "companion-deepseek", "deepseek.")
         val web = DeepSeekWeb({ webVault.get() })
         engine.web = { if (webVault.hasKey()) web else null }
         previewer = LinkPreviewer(store, clock)
         engine.linkPreview = { url -> previewer.preview(url) }
         engine.imageBytes = { path -> Images.read(this, path) }
+        engine.deleteImageFile = { path -> Images.delete(this, path) }
+        engine.saveGeneratedImage = { bytes -> Images.saveGenerated(this, bytes, "gen_chat_") }
         scheduler = ExchangeScheduler(this)
         memoryScheduler = MemoryScheduler(this)
         val nm = getSystemService(NotificationManager::class.java)
@@ -78,6 +83,8 @@ class CompanionApp : Application() {
         )
         // If anything was planned while the app was closed, make sure it is still scheduled.
         engine.dueAt()?.let { scheduler.schedule(it) }
+        // A delete held when the app closed still gets its chance to commit.
+        engine.pendingDelete()?.let { scheduler.scheduleDeleteCommit(it.second) }
         memoryScheduler.schedule()
         OutreachAlarm.schedule(this)
         // Look for a newer behaviour release each time the app starts.

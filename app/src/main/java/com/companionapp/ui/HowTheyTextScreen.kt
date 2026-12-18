@@ -1,0 +1,235 @@
+package com.companionapp.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import com.companionapp.core.CapReachedException
+import com.companionapp.core.CharacterCard
+import com.companionapp.core.EditStyle
+import com.companionapp.core.Tag
+import com.companionapp.core.TagText
+import com.companionapp.core.VoiceProfile
+import kotlinx.coroutines.launch
+
+/**
+ * How they text (step 20, flow F21): a Form with casing, length, emoji, laugh, pet phrases, samples, the
+ * two Never fields, and Their pace (reply pace, texts first, fixes their own typos) beside Edits teach
+ * their style. Each pace value names the tag that set it. Save writes the card and any change to Edits
+ * teach their style together; bible edits with knock-on effects go through Check what this changes.
+ */
+@Composable
+fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit, onHistory: () -> Unit) {
+    val version by app.store.changes.collectAsState()
+    val engine = app.engine
+    val saved = remember(version) { engine.character() }
+    val savedTeach = remember(version) { app.settings().editsTeachStyle }
+    val messages = LocalBottomMessages.current
+    var c by remember { mutableStateOf(saved) }
+    var teach by remember { mutableStateOf(savedTeach) }
+    val dirty = c != saved || teach != savedTeach
+    var saving by remember { mutableStateOf<String?>(null) }
+    val v = c.voice
+    val tags = remember { engine.behaviour().tags.tags }
+    fun changed(update: (VoiceProfile) -> VoiceProfile) { c = c.copy(voice = update(v)) }
+
+    fun save() {
+        if (saving != null || !dirty) return
+        val before = saved
+        val after = c
+        val ev = engine.evolution
+        val edits = ev.bibleEdits(before, after)
+        val saveSettings = { if (teach != savedTeach) app.saveSettings(app.settings().copy(editsTeachStyle = teach)) }
+        if (edits.isEmpty()) {
+            val cs = runCatching { ev.saveCardAndRoutine(after, null, "", "How they text") }.getOrNull()
+            saveSettings()
+            c = engine.character()
+            messages.show(if (cs == null) "Nothing to save." else "Saved", if (cs == null) null else "See history") { onHistory() }
+            return
+        }
+        saving = "Working out what else this touches…"
+        app.scope.launch {
+            val draft = runCatching { ev.draftFromEdits(edits, "Edited in How they text", cardAfter = after) }.getOrNull()
+            saving = null
+            when {
+                draft == null -> {
+                    val cs = runCatching { ev.saveCardAndRoutine(after, null, "", "How they text") }.getOrNull()
+                    saveSettings()
+                    c = engine.character()
+                    if (cs == null) messages.show("Couldn't save that. Try again.")
+                    else messages.show("Saved", "See history") { onHistory() }
+                }
+                draft.effects.isNotEmpty() -> { saveSettings(); onCheck() }
+                else -> {
+                    val cs = runCatching { ev.applyDraft(draft.id) }.getOrNull()
+                    if (cs == null) messages.show("Couldn't save that. Try again.")
+                    else {
+                        saveSettings()
+                        c = engine.character()
+                        messages.show("Saved", "See history") { onHistory() }
+                    }
+                }
+            }
+        }
+    }
+
+    FormScreen(
+        title = "How they text",
+        onBack = onBack,
+        dirty = dirty,
+        onSave = ::save,
+        saveEnabled = saving == null,
+        saving = saving != null,
+    ) {
+        saving?.let { Note(it) }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            Section("Voice")
+            Text("Casing", style = MaterialTheme.typography.labelLarge)
+            ChipGroup {
+                listOf("normal", "mostly-lowercase", "lowercase").forEach { cs ->
+                    FilterChip(selected = v.casing == cs, onClick = { changed { it.copy(casing = cs) } }, label = { Text(cs) })
+                }
+            }
+            Field("Usual words per message, fewest", v.usualWordsMin.toString(),
+                { t -> t.toIntOrNull()?.let { n -> changed { it.copy(usualWordsMin = n.coerceIn(1, 60)) } } })
+            Field("Usual words per message, most", v.usualWordsMax.toString(),
+                { t -> t.toIntOrNull()?.let { n -> changed { it.copy(usualWordsMax = n.coerceIn(1, 120)) } } })
+            Field("Most bubbles in a row", v.maxBubbles.toString(),
+                { t -> t.toIntOrNull()?.let { n -> changed { it.copy(maxBubbles = n.coerceIn(1, 10)) } } })
+            Field("How they laugh in text", v.laugh, { changed { p -> p.copy(laugh = it) } }, hint = "haha, lol, hahaha, 😂")
+            Field("Emoji they use", v.emoji, { changed { p -> p.copy(emoji = it) } })
+            Text("How often they use emoji: " + TagText.shareText(v.emojiRate), style = MaterialTheme.typography.labelLarge)
+            Slider(
+                value = (v.emojiRate * 100).toFloat().coerceIn(0f, 100f),
+                onValueChange = { x -> changed { it.copy(emojiRate = x.toInt().coerceIn(0, 100) / 100.0) } },
+                valueRange = 0f..100f,
+            )
+            Field("Phrases that are theirs (comma separated)", v.petPhrases, { changed { p -> p.copy(petPhrases = it) } }, minLines = 2)
+            SwitchRow("Ends messages with a full stop", v.endsWithFullStop) { on -> changed { it.copy(endsWithFullStop = on) } }
+            Field("Anything else about how they write", v.notes, { changed { p -> p.copy(notes = it) } }, minLines = 2)
+
+            Section("Sample messages")
+            Note("Forty to sixty is ideal; a dozen is a fine start. One per line. Tag a line with its situation, like [banter], [comfort], [annoyed], [affection], [busy], [goodnight].")
+            Field("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8)
+            NeverFields(c) { c = it }
+
+            Section("Their pace")
+            Text("How quickly they usually reply", style = MaterialTheme.typography.labelLarge)
+            ChipGroup {
+                listOf("quick" to "Quick", "steady" to "Steady", "slow" to "Slow", "patchy" to "Patchy").forEach { (key, label) ->
+                    FilterChip(selected = c.replyPace.ifBlank { "steady" } == key, onClick = { c = c.copy(replyPace = key) }, label = { Text(label) })
+                }
+            }
+            SetBy("replyPace", c, tags)
+            Text("How often they text first", style = MaterialTheme.typography.labelLarge)
+            ChipGroup {
+                listOf("rarely" to "Rarely", "sometimes" to "Sometimes", "often" to "Often").forEach { (key, label) ->
+                    FilterChip(selected = c.textsFirst.ifBlank { "sometimes" } == key, onClick = { c = c.copy(textsFirst = key) }, label = { Text(label) })
+                }
+            }
+            SetBy("textsFirst", c, tags)
+            SwitchRow("Fix their own typos", c.fixTypos.ifBlank { "on" } != "off") { on -> c = c.copy(fixTypos = if (on) "on" else "off") }
+            SetBy("fixTypos", c, tags)
+            Note("These are their habits. The app's limits (pacing on or off, quiet hours, at most this many a day) stay in Settings.")
+            Text("Edits teach their style", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            ChipGroup {
+                EditStyle.values().forEach { strength ->
+                    FilterChip(selected = teach == strength, onClick = { teach = strength }, label = { Text(strength.label) })
+                }
+            }
+            MonthlyCheck(app, version)
+        }
+    }
+}
+
+/**
+ * Does it still sound like them? (step 23, flow F21), the monthly check moved from Shape and grow: the
+ * three scores with a plain sentence each, the examples, and Check now.
+ */
+@Composable
+private fun MonthlyCheck(app: CompanionApp, version: Long) {
+    val ev = app.engine.evolution
+    val r = remember(version) { ev.lastConsistency() }
+    val c = app.engine.behaviour().evolution
+    var running by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<String?>(null) }
+    Section("Does it still sound like them?")
+    Note("Once a month their recent messages are compared with who they are, to catch them going bland or drifting into agreeing with you. It runs by itself; Check now runs it early.")
+    if (r == null) Note("Not checked yet. This needs a few weeks of chat first.")
+    r?.let {
+        Text(if (it.worrying(c)) "Worth a look" else "Sounds like them", style = MaterialTheme.typography.titleSmall)
+        Note("Checked " + whenText(it.at))
+        CheckScore("Sounds like the character", it.voice, "How much their recent messages sound like them.")
+        CheckScore("Gone bland", it.flattened, "How much they've gone flat and generic.")
+        CheckScore("Agreeing with you too much", it.agreeing, "How much they've drifted into just agreeing with you.")
+        if (it.notes.isNotBlank()) Text(it.notes, modifier = Modifier.padding(top = 6.dp))
+        if (it.examples.isNotEmpty()) {
+            Note("Examples")
+            it.examples.forEach { ex -> Note("\u201c$ex\u201d") }
+        }
+        if (it.worrying(c)) Note("Adding more sample messages, especially ones where they disagree or tease, usually helps.")
+    }
+    OutlinedButton(enabled = !running, modifier = Modifier.padding(top = 8.dp), onClick = {
+        running = true
+        outcome = null
+        app.scope.launch {
+            outcome = try {
+                if (ev.checkConsistency() == null) "Not enough of their messages yet." else "Checked."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: CapReachedException) {
+                "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
+            } catch (_: Exception) {
+                "Couldn't check right now. Try again."
+            } finally {
+                running = false
+            }
+        }
+    }) { Text(if (running) "Reading recent messages…" else "Check now") }
+    outcome?.let { Note(it) }
+}
+
+@Composable
+private fun CheckScore(label: String, value: Double, meaning: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text("$label: ${(value * 100).toInt()} of 100", style = MaterialTheme.typography.labelLarge)
+        LinearProgressIndicator(progress = { value.toFloat().coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        Note(meaning)
+    }
+}
+
+/** "Set by: Night owl" under a pace value, or nothing when no picked tag sets it. */
+@Composable
+internal fun SetBy(key: String, card: CharacterCard, tags: List<Tag>) {
+    val setter = TagText.tagSetting(card, key, tags)
+    if (setter != null) Note("Set by: $setter")
+}
+
+/** Words they never use and Things they don't do, each with its one-line explanation. */
+@Composable
+internal fun NeverFields(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
+    Section("Words they never use")
+    Note("Any sentence holding one of these words is dropped before it's sent. One per line.")
+    Field("Words they never use", card.neverWords, { onChange(card.copy(neverWords = it)) }, minLines = 2)
+    Section("Things they don't do")
+    Note("Guidance they follow, never a filter. One per line.")
+    Field("Things they don't do", card.neverDo, { onChange(card.copy(neverDo = it)) }, minLines = 3)
+}

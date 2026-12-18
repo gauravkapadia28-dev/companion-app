@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,9 @@ import kotlinx.coroutines.withContext
 fun ShareScreen(app: CompanionApp, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val messages = LocalBottomMessages.current
+    val version by app.store.changes.collectAsState()
+    val on = remember(version) { app.settings().intimacyModule }
     val share = remember {
         val bridge = IntimacyBridge(app.store, app.clock, { app.settings() })
         CompanionShare(
@@ -67,6 +71,9 @@ fun ShareScreen(app: CompanionApp, onBack: () -> Unit) {
             result.data?.getStringExtra(ShareContract.EXTRA_RESULT),
             result.data?.getStringExtra(ShareContract.EXTRA_REASON),
         )
+        if (result.resultCode == ShareContract.CODE_OK && result.data?.getStringExtra(ShareContract.EXTRA_RESULT) == ShareContract.RESULT_OK) {
+            app.store.put(KEY_LAST_SHARED, app.clock.now().toString())
+        }
         inFlight = null
         busy = false
     }
@@ -98,15 +105,23 @@ fun ShareScreen(app: CompanionApp, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Share with ${ShareContract.APP_NAME}", onBack = onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Note("Hands ${ShareContract.APP_NAME} your companion's persona, the relationship, its 40 most important memories " +
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            Note("Hands ${ShareContract.APP_NAME} your companion's persona, the relationship, their 40 most important memories " +
                 "and your last 20 messages. Nothing comes back, and nothing is sent unless you tap.")
-            Row(Modifier.padding(top = 12.dp)) {
-                Button(enabled = !busy, onClick = { tap(ShareMode.SEND, confirmed = false) },
-                    modifier = Modifier.padding(end = 8.dp)) { Text("Send") }
-                OutlinedButton(enabled = !busy, onClick = { confirmingUpdate = true }) { Text("Update") }
+            SwitchRow("Share my companion with ${ShareContract.APP_NAME}", on) { v ->
+                val before = app.settings()
+                app.saveSettings(before.copy(intimacyModule = v))
+                messages.show("Saved", "Undo") { app.saveSettings(before) }
             }
-            message?.let { Note(it) }
+            Note(if (on) "Sharing is on. Turn it off to stop sharing at any time." else "Sharing is off. Nothing is sent while it's off.")
+            if (on) {
+                Row(Modifier.padding(top = 12.dp)) {
+                    Button(enabled = !busy, onClick = { tap(ShareMode.SEND, confirmed = false) },
+                        modifier = Modifier.padding(end = 8.dp)) { Text("Send") }
+                    OutlinedButton(enabled = !busy, onClick = { confirmingUpdate = true }) { Text("Update") }
+                }
+                message?.let { Note(it) }
+            }
         }
     }
 
