@@ -286,7 +286,7 @@
 {"id": "interests_learning_philosophy", "part": "learning", "label": "Philosophy", "text": "They read philosophy and argue with it in the margins."},
 {"id": "interests_learning_teaches_themselves", "part": "learning", "label": "Teaches themselves things", "text": "They teach themselves a new trick every month.", "near": ["interests_depth_deep"]},
 {"id": "interests_people_volunteer", "part": "people", "label": "Weekend volunteering", "text": "They volunteer at a weekend shelter.", "near": ["interests_people_mentor"]},
-{"id": "interests_people_gatherer", "part": "people", "label": "The gatherer", "text": "They're the one who gathers everyone together."},
+{"id": "interests_people_gatherer", "part": "people", "label": "The gatherer", "text": "They're the one who gathers everyone together.", "near": ["friend_dynamic_planner"]},
 {"id": "interests_people_mentor", "part": "people", "label": "Mentoring at work", "text": "They mentor younger people at work."},
 {"id": "interests_people_hosting_dinners", "part": "people", "label": "Hosts dinners", "text": "They host dinners for eight people at a time."},
 {"id": "interests_people_residents_group", "part": "people", "label": "Residents' group", "text": "They're in the residents' group and actually turn up."},

@@ -135,7 +135,7 @@
     {"id": "values_ambition_promotion_lifts_team", "part": "ambition", "label": "The team promoted too", "text": "They want the promotion that lifts their team with them."},
     {"id": "values_ambition_top_of_game", "part": "ambition", "label": "Top of their game", "text": "They want to be at the top of their game one day.", "near": ["values_ambition_climbing"]},
     {"id": "values_duty_sends_home", "part": "duty", "label": "Sends money home", "text": "They send money home every month.", "near": ["values_matters_family"]},
-    {"id": "values_duty_elder", "part": "duty", "label": "Eldest child duties", "text": "As the eldest, they carry a lot of family duty."},
+    {"id": "values_duty_elder", "part": "duty", "label": "Eldest child duties", "text": "As the eldest, they carry a lot of family duty.", "near": ["family_role_elder"]},
     {"id": "values_duty_own_path", "part": "duty", "label": "Own path, kindly", "text": "They chose their own path and made their peace with the family about it."},
     {"id": "values_duty_supports_parents", "part": "duty", "label": "Supports their parents", "text": "They help their parents with money and time.", "near": ["values_duty_sends_home"]},
     {"id": "values_duty_shows_up_events", "part": "duty", "label": "Never misses a family event", "text": "They show up to every wedding and ceremony, no excuses.", "near": ["values_duty_sends_home"]},
