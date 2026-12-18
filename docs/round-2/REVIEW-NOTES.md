@@ -295,4 +295,128 @@ Commits (7158ad0, fd2bc4a, d868319, 5d2db66), plus two small CI fixes (d0c96e3, 
 
 **Stopped at review point 2, waiting for the owner to say continue.**
 
+## Review 3 (after step B10: the whole of part B)
+
+State at the start: review 2's last result (535 tests, CI run 168 success at 329b9dd).
+
+### Step B9: Pool status
+Commits (e91ac76, ca513c7).
+- `ModelPages.kt`: on Models and spending, under the Advanced section, a `SummaryRow("Model pool", summary,
+  onClick = onPool)`: `"Not checked yet"` when `app.router.poolKeeper.lastRun() == 0`, else
+  `"Checked " + callFmt.format(Date(lastRun))` (the same `d MMM HH:mm` format Recent calls uses). `onPool` is
+  wired in `Root.kt` to `push(Route(Screens.POOL_STATUS))`, with `Screens.POOL_STATUS = "pool_status"` (the name
+  and string from the section 4 table) and its `when` branch.
+- `PoolStatusScreen(app, onBack)`: `TopBar("Model pool")`; the read-only note exactly as specified; the
+  `Check now` button (reads `Checking…` and is disabled while a check runs) running
+  `poolKeeper.refresh(force = true)` on `app.scope`, with the states re-read from the store (the store's change
+  flow bumps `version`, so the cards redraw) and `Note("Couldn't check just now. The nightly check will try
+  again.")` on failure; one `Card` per model in file order with the friendly name, `Note(m.id)`, the state line
+  (`Note("Not checked yet.")` / `Up · served by <provider> · $<in> in, $<out> out per million` when known /
+  `Note(state.reason)`), and `Note("Checked " + checkedAt)` when there is a state; the footer
+  `Last full check: …` or `It has not run yet. It runs by itself every night.`; the
+  `The model pool isn't on in this behaviour release.` note with no cards when the pool is disabled or empty.
+  Nothing else on the page acts; `ModelPool.kt`, `Router.plan` and routing are untouched, and `refresh` is only
+  called from Check now. No new core tests (the step asks for none; `PoolTest` covers `PoolKeeper`).
+
+### Step B10: the route and string pass
+Commit (7f20a94). No behaviour change; three stale screen doc comments fixed for accuracy (Settings now seven
+rows with Pictures named, Pictures' new "Make their pictures" section, Models and spending's new Model pool
+row). The walks are in "The three walks" below.
+
+### What part B built, in brief
+- **B1** the option picker, `field_from_picks` (optional prompt so older behaviour releases still load) and
+  "Write it from my picks"; **B2** the nine option catalogues complete and 200 new tag labels, with the
+  must-have options and far links checked; **B3** the pickers on first run and Who they are; **B4** Suggest six
+  with seeds, `More ideas` and the new suggest prompt.
+- **B5** How they look: the appearance sheet that grounds picture prompts, the new first-run step 2 of 5, the
+  Who they are section, and the image prompt request starting from the sheet.
+- **B6** Pictures settings: `imagesEnabled` / `imagesMaxUsdPerImage`, `PictureSettings`, one `imageMaker`, the
+  Settings row and Settings > Pictures page, and the stop notice in the chat top bar.
+- **B7** The profile picture set: take records, generated-file saving, the four scenes, and "Make their
+  pictures" with progress, per-take notes, keeping one take (with the takes on disk if the screen is closed
+  mid-keep).
+- **B8** Pictures in the chat: `KIND_PICTURE`, the `image.request` marker from the read, `PictureMoments`,
+  picture openings in outreach planning and delivery, asked-for pictures after a reply (with the "that's ten"
+  offer), and the picture bubble with tap-to-keep.
+- **B9** The Model pool page: the row under Advanced and the read-only page with Check now.
+- **B10** The route walk, the string pass, the compatibility walk, the full runs and these notes.
+
+Nothing outside the step files was changed: `behaviour/VERSION` is still **23**, `MIN_APP_BUILD` is still 149,
+and `.github/`, signing and keys are untouched (checked with `git diff --name-only 1c5c1a4..HEAD` and
+`git diff --name-only origin/claude/project-thread-fvng3n..HEAD` for those paths). No push to `main`, no release
+and no tag was made, and no pull request was opened; all work is on `claude/round-2-cline`.
+
+### The three walks
+
+**1. The route walk.** Run as a code walk (there is no Android SDK or emulator on this machine; `settings.gradle.kts`
+only includes `:app` with `-PwithApp=true` and `ANDROID_HOME`, so the app is compiled and run by CI).
+- Fresh install: `Screens.FIRST_RUN` → Welcome → Your key → The basics → **How they look** (2 of 5) → Their
+  personality → Their story → Their hours → How they text → Finish → (phone setup when writing first is on) →
+  chat. `FirstRunScreen`'s `when (state.step)` branches in that order; `FirstRun.next/back` still skip the phone
+  step when outreach is off; `resumeStep` keeps a saved `STEP_LOOKS`.
+- From the chat: their page (`THEIR_PAGE`) → Who they are (`WHO_ARE`) with every picker (work, personality,
+  values, interests, biography, home, family, friends, and appearance under How they look) → `pageRoute`
+  maps every `PageTarget` (exhaustive `when`, so a new target cannot be forgotten); Pictures (`PICTURES`) →
+  "Make their pictures"; Settings (`SETTINGS`) lists seven rows: Chat, Messages they start, Looking things up,
+  **Pictures** (`PICTURE_SETTINGS`, new), Models and spending (`MODELS`), Your data, Developer. Models and
+  spending has the **Model pool** row under Advanced (`POOL_STATUS`, new).
+- Checked by script: every `Screens` constant has a `when` branch (all 44; `CHAT` is the `else`), every
+  `push(Route(Screens.…))` target is a defined constant, and no constant is unreachable (no orphans). Back is
+  `pop()` everywhere, so it returns one screen up.
+- Note: the first-run and picker paths were not tapped through on a device (none here); the earlier steps'
+  compose code is the only thing CI compiles, so a quick manual pass on a phone is still worth it before release.
+
+**2. The string pass.** Every part-B label, Note and button was read against the house rules and against the
+spec's wording (the notes match the spec verbatim where it gives text). Findings: none needing a change — no
+exclamation marks in system text, British-leaning spellings throughout ("behaviour", "couldn't", "isn't",
+"colour" in the catalogue labels), plain sentences. The only edits in the pass were three stale doc comments.
+
+**3. The compatibility walk.**
+- A round-1 card (no `appearance`, no `picks`) loads: `AppearanceFieldTest.aCardSavedBeforeTheFieldStillReads`
+  decodes an old card JSON and gets the empty defaults; `theContextOnlyChangesWhenTheFieldIsFilled` shows the
+  suggest context, the profile hash and the empty-field list are unchanged when the field is empty (so an
+  existing profile still reads up to date); `picks` defaults to empty, so all the pickers show nothing picked
+  and work from there.
+- An older behaviour release (no `options_*` files, no new prompts): `Behaviour` loads with `options` empty;
+  `OptionPicker` returns early when a field has no catalogue (`if (file == null) return`), so the pickers are
+  gone and `PickedField` draws nothing; `writeFromPicks` returns `""` without a catalogue and falls back to the
+  plain joined text when the prompt or reply is missing or bad; `field_from_picks_system` is loaded only
+  through `OPTIONAL_PROMPTS` (absent it is simply not there — `FieldFromPicksTest` asserts it is not in
+  `Behaviour.PROMPTS`); `ProfilePictures`/`PictureMoments` never run without the pool of options or the app's
+  hooks because the UI is gated on `imagesEnabled` (off by default).
+- `IntimacyBridgeTest` passes unchanged; the Companion 2 snapshot is byte-identical (it was in every green
+  `:core:test` run through the round).
+
+**4. The full runs.**
+- `./gradlew :core:test --max-workers=1`: 535 tests completed, 3 failed (the three Windows-only
+  `UpdateServerTest` tests), 1 skipped. `./gradlew -PwithApp=true :app:assembleDebug` cannot run here (no
+  Android SDK); CI compiles and tests the app on every push instead.
+
+### Open questions for the owner or reviewer (whole round)
+The review 1 and review 2 lists still stand; repeated here in short:
+1. `work_setup_night_shifts` far `home_with_young_kids` kept as the spec asks, though the spec's own note calls
+   the pair hard together rather than impossible.
+2. Option `sets` are strings (the protected type); three spec tag examples were renamed to avoid clashes and a
+   banned word (review 1, section B2).
+3. The spec writer's suggestion 2 (`allowedSets` in the repo validator test) was not added.
+4. `OptionPicker`'s `More` and `SuggestField`'s two "Thinking…" buttons behave as noted at review 1.
+5. A picture kept from the chat shows the kept image only while the screen stays open (the takes record is
+   cleared as the spec says); after a restart the bubble shows its caption. A message-to-picture link would fix
+   it if wanted.
+6. Engine gained `saveGeneratedImage` and `pictureMoments` beyond the spec's file list, and `CompanionApp` now
+   wires `deleteImageFile` (never wired before).
+7. The asked-picture scene is "<time of day>, <activity>" from `life.liveState` only, since `LiveState` carries
+   no block or place.
+8. The pool page was checked by reading it and by CI compiling it; a manual look on a phone (Check now against
+   a real key) has not been done here.
+
+### Last results
+- `./gradlew :core:test --max-workers=1`: 535 tests completed, 3 failed (the three Windows-only
+  `UpdateServerTest` tests), 1 skipped.
+- CI: run 171, `commit: 7f20a94f98f7d65f1e459dacf787988ba2e1d3e9447b954b5717608426738ec7`, `result: success`.
+  Runs 161, 168, 169, 170 and 171 were green (B5, the end of B8 after two app-compile fixes, review 2's notes,
+  B9 and B10's code pass); runs 162–167 had the two app-compile fixes written up under review 2.
+
+**Stopped at review point 3. Nothing further is started until the owner says so.**
+
 
