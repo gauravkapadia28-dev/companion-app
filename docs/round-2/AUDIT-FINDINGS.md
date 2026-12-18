@@ -16,6 +16,8 @@
 
 **Findings by severity:** Critical **0** · High **2** · Medium **3** · Low **3** · Question **0**.
 
+**Phase 3 (18 December 2026):** the owner named all eight findings and all eight are fixed, one commit each, each pushed with its own green online build — `3fd8785` (F-1), `1c08650` (F-2), `9446ef3` (F-3), `46cbe83` (F-4), `e6f2aa2` (E-1), `086e6af` (E-2), `992b927` (C-1), `c441452` (C-2); CI runs 183 to 190, every one `success`. After the fixes the core suite is **561 tests completed, 557 passed, 3 failed (the three known Windows-only `UpdateServerTest` cases), 1 skipped**. `behaviour/VERSION` is still 23 and `behaviour/MIN_APP_BUILD` is still 149. Each finding below ends with what was changed and in which commit.
+
 **Phase 1 fixes (all done):**
 
 | Fix | Commit | CI run / result |
@@ -48,6 +50,8 @@ Why it matters: the person taps Retry on a reply with a picture, does not ask fo
 
 Suggested fix: on a retry (`replay`), do not set `image.request` again for a message already answered with a picture — or have `askedPicture` skip when `decisionFor(exchangeId)?.replay == true` unless a new picture was explicitly asked for after the retry.
 
+**Fixed** in `3fd8785` (CI run 183, success): `Engine.exchange()` no longer sets `image.request` on a replayed exchange, and the reply prompt is told no picture is coming (`requested = read.picture && !replay`). Test: `RetryTest.aRetriedPictureReplyNeverAsksForAnotherPicture` (the `RetryTest` script gained `picture` and `imagesOn` switches and prompt capture).
+
 ### F-2 (High) A picture can be made and charged after a crisis reply
 
 Where: `core/src/main/kotlin/com/companionapp/core/Engine.kt:601-607` (`image.request` is stored before `crisis` is known), `Engine.kt:734` (the R2 line is skipped in a crisis, the marker is not), `app/src/main/java/com/companionapp/ExchangeScheduler.kt:76` and `96-121` (`askedPicture` has no crisis check), `core/src/main/kotlin/com/companionapp/core/PictureMoments.kt:35-36` (`"please"`, `"ok"`, `"sure"` and eleven more are in the 14-entry yes list at 185-186) and `57-63` (`plan`).
@@ -63,6 +67,8 @@ Why it matters: a picture message is made, paid for and delivered right after th
 
 Suggested fix: in `askedPicture`, return early when the exchange's decision is a crisis (`engine.decisionFor(exchangeId)?.crisis == true`) or the exchange's companion reply is `KIND_CRISIS`, and clear `image.request` and `image.ask_pending` in the crisis branch of `Engine.exchange()`.
 
+**Fixed** in `1c08650` (CI run 184, success): the crisis is known before the marker is set (`if (read.picture && !replay && !crisis)`), the crisis branch of `Engine.exchange()` clears `image.request` and `image.ask_pending`, `PictureMoments.plan` takes `crisis` and returns `Plan.NONE`, and `ExchangeScheduler.askedPicture` passes the exchange decision's crisis flag. Tests: `PictureMomentsTest.aCrisisExchangeNeverPlansAPicture`, `RetryTest.aCrisisReplyNeverAsksForAPictureAndEndsAPendingAsk`.
+
 ### F-3 (Medium) The picture-request marker survives a failed exchange, so a later reply makes a picture it never mentioned
 
 Where: `core/src/main/kotlin/com/companionapp/core/Engine.kt:601` (set), `Engine.kt:538-555` (`runExchangeNow` catches the failure; nothing clears the marker), `Engine.kt:697-703` (the quiet-ack return), `app/src/main/java/com/companionapp/ExchangeScheduler.kt:102-104` (the only place it is cleared).
@@ -74,6 +80,8 @@ How to see it: read the four places above and `PictureMoments.plan` (`PictureMom
 Why it matters: after a reply that failed at the spending cap (a common moment to ask for a picture) and the cap resetting, the next unrelated reply is followed by a picture the companion never said was coming, which is what R2 exists to prevent. The money is spent on a picture the person did ask for earlier, so it is not a surprise charge, but the reply and the picture disagree.
 
 Suggested fix: clear `image.request` at the start of `exchange()` before the read, and set it only after the exchange is committed (or gate `askedPicture` on `out.messages.isNotEmpty()` and the reply's own plan not being `NONE`).
+
+**Fixed** in `9446ef3` (CI run 185, success): the marker is set only after `saveDecision`, now that the reply is saved (so a failed exchange or a quiet acknowledgment never sets it). Tests: `ChatEngineTest.aFailedExchangeLeavesNoPictureRequest`, `ChatEngineTest.aQuietAcknowledgmentLeavesNoPictureRequest`.
 
 ### F-4 (Medium) No test covers Retry with a picture or the crisis path, which is where F-1 and F-2 are
 
@@ -87,6 +95,8 @@ Why it matters: the two High findings above would both have been caught by a tes
 
 Suggested fix: move the `askedPicture` decision (make / ask first / skip) into a pure function on `PictureMoments` and test it against a replayed exchange, a crisis decision and a pending ask answered with "ok"; and add a `RetryTest` case that retries a reply to "send me a picture" and asserts no second `image.request` marker.
 
+**Fixed** in `46cbe83` (CI run 186, success): the app's post-reply decision is now `PictureMoments.afterReply(…, crisis, replay)` (pure), which `ExchangeScheduler.askedPicture` calls with the exchange decision's crisis and replay flags. Tests: `PictureMomentsTest.afterAReplyARetryOrACrisisNeverMakesAPicture`, `PictureMomentsTest.afterAReplyAYesToThePendingAskMakesOneAndACrisisNeverDoes`. The `RetryTest` case asked for here landed with F-1 (`aRetriedPictureReplyNeverAsksForAnotherPicture`).
+
 ### E-1 (Medium) The profile set sends an empty image reference when the kept portrait cannot be read
 
 Where: `app/src/main/java/com/companionapp/ui/PicturesScreen.kt:131-133`.
@@ -98,6 +108,8 @@ How to see it: read lines 131–133. `Images.read` returns null for any path out
 Why it matters: the image model receives a malformed reference and the person pays for a take that may be refused or come back unlike the portrait. It is also a reference sent on a picture the rules say carries at most "the kept main portrait".
 
 Suggested fix: build the list with `mapNotNull` and skip the reference when `imageBytes(p)` is null, rather than falling back to `ByteArray(0)`.
+
+**Fixed** in `e6f2aa2` (CI run 187, success): `ProfilePictures.references(index, keptPath, read)` returns no reference for the main portrait, the kept one for the other three, and nothing when the file can't be read or is empty; `PicturesScreen.makeThem` calls it (and no longer needs `android.util.Base64`). Test: `ProfilePicturesTest.referencesCarryTheKeptPortraitOnlyAndNeverABrokenOne`.
 
 ### E-2 (Low) `resolution` and `quality` are left out only when null, not when blank
 
@@ -111,6 +123,8 @@ Why it matters: a later behaviour release that blanks either field would send a 
 
 Suggested fix: use `takeIf { it.isNotBlank() }?.let { put(...) }`.
 
+**Fixed** in `086e6af` (CI run 188, success): `OpenRouterClient.generateImage` omits `resolution` and `quality` when they are blank (`takeIf { it.isNotBlank() }`). Test: `ImageGenTest.aBlankResolutionOrQualityIsLeftOutOfTheImageBody`.
+
 ### C-1 (Low) Appearance option ids keep the `look_` prefix, and the height part has build-like labels
 
 Where: `behaviour/settings/options_appearance.json` (`look_height_fine_boned`, `look_height_willowy`, and every id in the file).
@@ -123,6 +137,8 @@ Why it matters: a pick saved on a test build survives any later rename only if t
 
 Suggested fix: leave as is; if a later round wants it changed, migration of saved `picks` ids has to ship with the rename.
 
+**Fixed** in `992b927` (CI run 189, success), migration included: every appearance option id is `appearance_…` now (368 ids and all their `near`/`far` references renamed), and the two height labels read "Tall and long-striding" and "Small and light-footed" instead of the build words (the slugs `…_willowy` and `…_fine_boned` stay, since ids are the reference). Saved picks still resolve: `CardMigration.withCurrentPickIds` maps old `look_…` appearance ids to `appearance_…` in memory when a card is read (`Engine.decodeCard`) or imported (`CardExport.fromV2`). Tests: `OptionCatalogTest.appearanceIdsArePrefixedWithTheFieldAndHeightStaysAboutHeight`, `AppearanceFieldTest.oldLookPickIdsStillResolveAfterTheRename`; `OptionCatalogTest.theMustExistOptionsAndFarLinksHold` uses the new ids. `behaviour/VERSION` stays 23.
+
 ### C-2 (Low) `look_style_ethnic_festivals` reads awkwardly
 
 Where: `behaviour/settings/options_appearance.json` (`look_style_ethnic_festivals`).
@@ -134,6 +150,8 @@ How to see it: `Select-String -Path behaviour/settings/options_appearance.json -
 Why it matters: it is one label a person will read in the picker, and it reads as a wording slip rather than a description.
 
 Suggested fix: "Traditional dress on festivals" with "They dress traditionally on festivals." (text only, no id change).
+
+**Fixed** in `c441452` (CI run 190, success): `appearance_style_ethnic_festivals` now reads "Traditional dress on festivals" with the text "They dress traditionally for festivals." (label and text only; the id keeps its `…_ethnic_festivals` slug).
 
 ---
 
@@ -296,4 +314,4 @@ One line each, in checklist order. Items that produced a finding are marked with
 - **The `image.request` marker is the common thread in F-1, F-2 and F-3:** it is written as soon as a read flags a picture (Engine.kt:601), before the exchange knows whether it is a crisis, whether it is a replay, or whether it will succeed, and it is only ever cleared by `askedPicture`. One change — clearing it at the start of `exchange()` and setting it only for a committed, non-crisis, non-replay exchange — would close all three.
 - **No Critical finding.** The hard stop, the $0.05 listed-price gate, zero retention on every chat and embedding call, the crisis files and the placeholder gate for behaviour releases all hold.
 
-**Stopped at STOP 2. Nothing here has been fixed; phase 3 waits for the owner to name findings.**
+**Stopped at STOP 2 (18 December 2026). Phase 3 followed: the owner named all eight findings and all eight are fixed in the eight commits listed at the top and under each finding. Stopped at STOP 3.**
