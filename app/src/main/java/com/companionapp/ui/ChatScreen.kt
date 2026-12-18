@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -305,6 +306,17 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             }
         }
         HorizontalDivider()
+        // The hard stop notice (round 2, step B6): a slim card under the header until he turns pictures back on.
+        val imageStop = remember(version) { app.engine.imageMaker.stop() }
+        if (imageStop != null) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(app.engine.imageMaker.stopNotice(imageStop) ?: "",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { app.engine.imageMaker.resume() }) { Text("Turn back on") }
+                }
+            }
+        }
         if (needsSetup) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("So they can text you first on time, the phone needs a one-time setup.",
