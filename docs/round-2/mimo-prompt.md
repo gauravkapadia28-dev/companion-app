@@ -12,9 +12,8 @@ instructions. Your job is to turn a plan into that spec. You do not write the ap
 
 - Repo: `gauravkapadia28-dev/companion-app` (an Android companion app: Kotlin, Jetpack Compose, a pure-Kotlin
   `core` module with unit tests, and a `behaviour/` folder of prompts and JSON settings that phones sync).
-- Branch to read: `claude/project-thread-fvng3n`. It holds round 1's finished code (PR 27) plus the round 2 docs.
-  If the owner tells you part A has been built, read the branch he names instead, because part A changes the
-  code your spec builds on.
+- Branch to read: `claude/project-thread-fvng3n`. It holds round 1's finished code (PR 27), the round 2 docs and
+  round 2's part A (steps A1 to A5), which Claude has already built with tests. Your spec builds on that code.
 - Read these first, in this order:
   1. `docs/round-2/plan.md`: the plan you are expanding. Its decisions are final unless the code proves one
      impossible.
@@ -25,10 +24,13 @@ instructions. Your job is to turn a plan into that spec. You do not write the ap
 
 ## What to write
 
-One file: `docs/round-2/deepseek-spec.md`. It covers **part B only** (steps B1 to B10 in the plan). Part A (A1 to A4)
-is written by Claude before DeepSeek starts; describe it in a short "Already built" section by what it provides
-(class names, functions, files), using the code on the branch if part A is there, and the plan if it isn't yet,
-clearly marked "check these names against the code before using them".
+One file: `docs/round-2/deepseek-spec.md`. It covers **part B only** (steps B1 to B10 in the plan). Part A (A1 to A5)
+is already on the branch; describe it in a short "Already built" section by what it provides (class names,
+functions, files), taken from the code itself, not from the plan: `KeyCheckText.kt` and `Router.checkKey` (A1), the
+`appearance` and `picks` card fields (A2), `OptionCatalog.kt` with `OptionFile`, `OptionItem`, `OptionPart`,
+`OptionFit` and `OptionValidator` (A3), `ImageGen.kt` with `ImageGenConfig`, `ImagePrompt`, `ImageSanitiser` and
+`ImageMaker`, plus `Router.generateImage` (A4), and `ModelPool.kt` with `ModelPool`, `PoolPick` and `PoolKeeper`, plus
+`Router.plan` and `refreshPoolIfDue` (A5).
 
 For every step:
 
@@ -47,6 +49,11 @@ For every step:
 
 ## Things the spec must get right
 
+- **Option files.** Each catalogue is `behaviour/settings/options_<field>.json` (the update server only carries
+  `settings/*.json` files with lower-case names), with `"status": "seed"` until it is full and `"complete"` after,
+  because the validator holds complete files to 20 or more options per part. Option ids use lower-case letters,
+  digits and underscores. Two seed files exist already (`options_work.json`, `options_appearance.json`); B2 grows
+  them rather than starting again.
 - **Step B2, the option catalogues, is the long one.** Spell out the process per part: generate about 45 options
   with the part's existing labels in the prompt; vary across age, city and small-town life, income, temperament
   and culture (the companion lives in an Indian metro by default, so include options that fit that life without
@@ -60,11 +67,16 @@ For every step:
   against early career, night shifts against a nine-to-five) as a list DeepSeek must include.
 - **Safety in content.** No sexual content, nothing that makes anyone sound young or childlike, no real people or
   brands, no slurs, no diagnoses presented as personality. Appearance options describe adults only.
-- **Pictures (B6 to B8).** Off by default. Every image goes through the A4 core: the price gate, the $0.05 hard
-  stop, the daily allowance of 2 to 4, the sanitiser and the age gate. The UI shows cost before a tap that
-  generates, today's count and cost, and the stop notice with Turn back on. Image prompts are never built from
-  chat text.
-- **Breakage.** Steps in strict order. Old cards, old backups and older behaviour releases must keep working. The
+- **Pictures (B6 to B8).** Off by default: the `images` block in `models.json` ships with `enabled: false`, and only
+  the B6 switch turns it on. Every image goes through `ImageMaker`: the price gate, the $0.05 hard stop, the daily
+  allowance of 2 to 4, the sanitiser and the age gate. Each picture comes as two takes, one per model, made one
+  after the other; the user keeps one and the other's file is deleted, and if the first take trips the hard stop
+  the second is never made. The UI shows cost before a tap that generates (both takes together), today's count and
+  cost, and the stop notice with Turn back on (`ImageMaker.resume`). Image prompts are never built from chat text.
+- **Pool status (B9).** A read-only page under Settings > Models showing what `PoolKeeper` found at its last check,
+  with a Check now button. The pool already checks itself every night; this page only shows it. Nothing on it
+  changes routing.
+- **Breakage.** Steps in strict order. Part A's code is protected: B steps call it and never change it. Old cards, old backups and older behaviour releases must keep working. The
   Companion 2 snapshot must not change. Nothing changes `behaviour/VERSION`, `.github/`, signing, keys or secrets.
 - **Strings and flows**: list every new screen's route and how it is reached from first run and from Settings, so
   nothing is orphaned.

@@ -12,6 +12,7 @@ Files in this folder:
 - `plan.md` (this file): answers, the plan, and the build order.
 - `mimo-prompt.md`: the prompt for MiMo V2.6 Pro to expand this plan into `docs/round-2/deepseek-spec.md`.
 - `deepseek-prompt.md`: the prompt for DeepSeek V4.1 Flash (Cline) to build from that spec.
+- `companion2-prompt.md`: a paste-in prompt for the builder of Companion 2, so a new name becomes a new companion.
 
 The pattern is the one that worked in round 1. Claude writes the risky steps first (part A) and pushes them; MiMo
 expands part B into a step-by-step spec; DeepSeek builds part B in Cline; Claude reviews at each review point; the
@@ -51,27 +52,33 @@ longer blocks the screen.
 
 ### Item 4: can export plus import switch between several companions?
 
-Yes, with care. Backup (`app/.../Backup.kt`) is a full swap, not a merge:
+Yes. Each companion can have its own backup file, and restoring a file brings that companion back. You aren't
+missing anything. The one catch is that a restore replaces everything, so back up the companion you're leaving
+right before you restore the other one, or whatever happened since its last backup is gone. Backup
+(`app/.../Backup.kt`) is a full swap, not a merge:
 
 - **Back up** writes the whole database (chat, memories, summaries, its life, feelings, history, settings, cost log)
   and every photo into one zip. Keys are never in it.
 - **Restore** checks the zip, then replaces the whole database and the photos folder, and restarts the app. Nothing
   of the companion that was there survives unless it was backed up first.
 
-So the safe routine is: back up companion A, restore companion B's backup, use B, back up B, restore A's.
+So the routine is: back up A, restore B's backup, use B, back up B, restore A's.
 
 What is lost or overwritten, and the risks:
 
 1. **Anything since the last backup.** Restoring B throws away everything A did since A's last backup. There is no
-   "back up first?" prompt today.
+   "back up first?" prompt today. A one-tap "Back up this one first" on the restore screen would remove this risk;
+   it isn't in this round unless he asks for it.
 2. **Settings travel with each companion** (they live in the database), so each one keeps its own models, cap,
    quiet hours and pacing. The OpenRouter and DeepSeek keys stay on the phone and are shared.
 3. **The daily cap is per backup.** The cost log is in the database, so on a day you switch, the cap only sees
    what the restored companion spent. Two companions on one day can together spend up to twice the cap. The
    OpenRouter key's own limit, if set, still holds.
 4. **Companion 2 sharing.** The snapshot sent to Companion 2 always carries the same id,
-   `companionapp.character` (`core/.../IntimacyBridge.kt:100`). Pressing Update after a switch overwrites A's
-   copy in Companion 2 with B. This is the biggest trap.
+   `companionapp.character` (`core/.../IntimacyBridge.kt:100`), so today Update after a switch overwrites A's copy
+   in Companion 2 with B. **Settled 18 Dec:** he fixes this on Companion 2's side: a snapshot whose name is new
+   becomes a new companion, and a matching name updates the existing one. The paste-in prompt for that app's
+   builder is `docs/round-2/companion2-prompt.md`. This app's snapshot does not change.
 5. **Character card import is not a switch.** Settings' "load a character card" (`Backup.importCard`) only
    replaces the card. B's name and personality would sit on top of A's memories, life and chat, which mixes the
    two. Use full backups to switch.
@@ -82,67 +89,80 @@ What is lost or overwritten, and the risks:
 8. **Behaviour version.** The record of which behaviour release is active is in the database, so a restore can
    briefly point at an older release; the check at start-up moves it forward again.
 
-No change is planned for this round. If he wants switching as a real feature later, the small version is a
-"Companions" list that keeps one backup zip per companion in the app's own storage, backs the current one up
-before every switch, and gives each one its own Companion 2 id.
-
 ### Item 5: the models the app routes between
 
 **Zero retention is enforced in code, not trusted.** Every chat and embedding call sends
-`provider: {zdr: true, data_collection: "deny"}` (`OpenRouter.kt:81-87` for chat and `:142-145` for embeddings), and the comment there says a
-behaviour release can't turn it off. If no zero-retention endpoint is serving a model, the call fails and the
-router moves to the fallback; it never falls back to a provider that keeps data. That part I verified in the code.
+`provider: {zdr: true, data_collection: "deny"}` (`OpenRouter.kt:81-87` for chat and `:142-145` for embeddings), and
+a behaviour release can't turn it off (`SafetyFloor.provider`). If no zero-retention endpoint serves a model, the call
+fails and the router moves on; it never falls back to a provider that keeps data.
 
-**Which models the app actually calls** (`behaviour/settings/models.json`, version 23):
+**Are today's routes unrestricted versions?** Yes in the sense his list uses ("open_weight": the model's published
+weights, served without a moderation layer), but they are not as smart as V4 Flash, so they are being replaced.
 
-| Model | Jobs | On his list? |
+- GLM 5.3 Flash, GLM 5.3, Hy4 Flash and V4 Pro 0813 are all open-weight models, served on OpenRouter by many
+  providers. OpenRouter adds no moderation layer for them (its Hy4 Flash listing says so outright; the others show
+  none). The providers serve the maker's own weights, some at lower precision (fp8, fp4); I found no retrained
+  "uncensored" version of these models on OpenRouter.
+- What stays is each model's own training. Open-weight models from Chinese labs (GLM, Hy4 and DeepSeek alike) can
+  avoid some political topics and refuse some requests on their own. No route removes that; only a different model
+  would.
+- The real problem is quality. On the Artificial Analysis Intelligence Index (one scale for all of them, read on
+  18 Dec 2026 from OpenRouter's model pages and Artificial Analysis):
+
+| Model | Index | Used today for |
 |---|---|---|
-| `z-ai/glm-5.3-flash` | reply (compose) and 20 other jobs | No |
-| `tencent/hy4-flash` | read, capture, continuity | No |
-| `deepseek/deepseek-v4.1-flash-1214` | vision, picture reading, image prompt, profile draft, and the fallback for most jobs; second model in the reply cycle | Yes (the "41" row) |
-| `deepseek/deepseek-v4-pro-0813` | evolution, consistency; a reply trial model | No |
-| `z-ai/glm-5.3` | shaping, shaping seed, impact, replay review, sim review | No |
-| `qwen/qwen3-embedding-8b`, fallback `nvidia/nemotron-3.5-embed-1b` | memory search | No |
+| DeepSeek V4.1 Flash 1214 | 40.6 | vision, picture reading, image prompt, profile draft; fallback for most jobs |
+| DeepSeek V4.1 Flash 1017 | 32.0 | not used |
+| Inkling 2 Small | 30.7 | not used |
+| MiniMax M3.1 Flash | 29.1 | not used |
+| GLM 5.3 Flash | 27.7 | replies and 20 other jobs |
+| Tencent Hy4 Flash | 24.3 | read, capture, continuity |
+| DeepSeek V4 Pro 0813 | 23.1 | evolution, consistency |
+
+So the replies and most background jobs run on models well below DeepSeek's Flash line. (GLM 5.3 itself has no
+index there; it is also dropped.)
+
+**His list against that scale.** His CSV's quality column is another scale, and the two disagree: it puts 1017 above
+1214, where Artificial Analysis puts 1214 well ahead. DeepSeek's own API now serves its `deepseek-v4-flash` name
+with 1214, so 1214 is "V4 Flash" today. His "41" for 1214 looks like the Artificial Analysis number pasted into a
+column of the other scale, so 1214 isn't the weak one.
+
+**Price yardstick.** DeepSeek's own off-peak price for V4 Flash (read 18 Dec 2026 on DeepSeek's pricing page) is
+$0.15 per million input tokens (cache miss) and $0.60 per million output. That is the ceiling the pool below uses.
+
+**Settled 18 Dec: a rotating pool.** Any model that is about as smart as V4 Flash or better, zero retention,
+open-weight and near that price can serve, and the app rotates through them by availability and price, checking
+the list by itself every day (step A5, section 3). His list's useful entries go into the pool:
+
+| Pool model | Tier | Why it's in | Zero-retention listings in his list, cheapest |
+|---|---|---|---|
+| `deepseek/deepseek-v4.1-flash-1214` | main | highest index, cheapest; reads pictures | 16, from $0.016 / $0.065 |
+| `deepseek/deepseek-v4.1-flash` | main | Flash line, his scale 88.9 | 3, from $0.05 / $0.48 |
+| `deepseek/deepseek-v4.1-flash-1017` | main | Flash line, top of his scale | 13, from $0.02 / $0.115 |
+| `deepseek/deepseek-v4-flash-0731` | main | Flash line | 4, from $0.046 / $0.144 |
+| `deepseek/deepseek-v4-flash` | main | the yardstick itself | 1, $0.072 / $0.144 |
+| `minimax/minimax-m3.1-flash` | close | near on his scale, a little below on the index; a different voice | 3, from $0.063 / $0.25 |
+| `thinkingmachines/inkling-2-small` | close | near on both scales | 1, $0.075 / $0.25 |
+| `deepseek/deepseek-v4-flash-vision-exp` | pictures only | reads pictures | 1, $0.085 / $0.25 |
+| `nvidia/nemotron-3.5-super-vl` | pictures only | reads pictures | 1, $0.10 / $0.40 |
+
+Left out, with the reason:
+
+- GLM 5.3 Flash, GLM 5.3, Hy4 Flash, V4 Pro 0813: below the bar on the index (V4 Pro also costs $0.66 / $1.98 off
+  peak at DeepSeek).
+- `z-ai/glm-5.3:free`: free variants usually keep prompts, so its zero-retention mark is doubtful.
+- GLM 5.4, Step 5, MiniMax M4: smart enough (index 40 to 47) but $1.00 to $1.40 in and $2.70 to $4.40 out, seven to
+  twenty times the ceiling.
+- Every non-zero-retention listing: the code refuses them outright, so "last resort" never comes up.
+
+The prices in this table are a snapshot. The app checks them itself every day (A5); nobody has to recheck them.
+
+The embedding models (`qwen/qwen3-embedding-8b`, fallback `nvidia/nemotron-3.5-embed-1b`) are not chat models and
+stay as they are.
 
 Outside OpenRouter, the optional DeepSeek key is used only for DeepSeek's Search and Fetch API (web searches for
 the companion's interests). Those requests carry search terms, not chat text, and are not covered by zero
 retention.
-
-**Unrestricted.** All the chat models above are open-weight models. OpenRouter's pages for them show no
-moderation layer, so nothing between the app and the model filters requests. What I can't verify from here is how
-each model behaves on its own: open-weight models still refuse some things from their own training, and the
-GLM and Hy4 models may avoid some political topics. "Unrestricted" in his sense holds for the route, not as a
-guarantee of the model's behaviour.
-
-**His list, checked.** Treat it as a rough guide, as he said.
-
-- The `deepseek-v4.1-flash-1214` "41" is a different scale, not a worse model. OpenRouter's page for 1214 shows an
-  Artificial Analysis Intelligence Index of 41.0 (max reasoning). The other rows (86 to 91) are on another scale.
-  On the Artificial Analysis scale the September V4.1 Flash scores about 39, so 1214 is level with or slightly above
-  its siblings. GLM 5.3 Flash, the app's main reply model, shows 28.0 on the same scale.
-- `z-ai/glm-5.3:free` marked as zero retention looks wrong. Free variants usually log prompts; I'd leave it out
-  unless OpenRouter's ZDR list shows it.
-- The list leaves out the models the app relies on most (GLM 5.3 Flash, Hy4 Flash, V4 Pro, GLM 5.3, the embedding
-  models), so it can't confirm or rule them out.
-- I couldn't check provider by provider which endpoints are zero retention. OpenRouter's list of ZDR endpoints
-  needs a management key, and this environment can't reach openrouter.ai. The model pages I could read show
-  prices and providers but not retention. Step B9 adds a small script he can run on his own computer that asks
-  OpenRouter, with his key, which providers actually serve each model under zero retention.
-
-**How many options near V4 Flash.** Counting his list's zero-retention rows only, with V4 Flash's 86.11 as a guide
-rather than a cutoff: **10 models across 44 provider listings** (12 more listings across 5 models are non-ZDR, last
-resort only).
-
-- Above 86.11 on his scale: Inkling 2 Small (1 listing), V4.1 Flash 1017 (13), V4.1 Flash (3), V4 Flash 0731 (4),
-  MiniMax M3.1 Flash (3), V4 Flash Vision Exp (1), Nemotron 3.5 Super VL (1).
-- At it: V4 Flash itself (1).
-- Close below: GLM 5.3 free (1, doubtful, see above).
-- On another scale: V4.1 Flash 1214 (16 ZDR listings in his list; OpenRouter shows about 50 providers in total).
-
-Cheapest zero-retention rows in his list are all DeepSeek V4.1 Flash versions: 1214 from $0.016 in / $0.065 out per
-million tokens, 1017 from $0.02 in / $0.115 out. That is at or below GLM 5.3 Flash's cheapest listing on
-OpenRouter today ($0.042 / $0.184). Whether to move the reply model and the other everyday jobs from GLM 5.3 Flash
-to a V4.1 Flash version is his call; it is listed under decisions, and nothing in this plan changes the models.
 
 ### Item 6: Muse Image 2 and FLUX 3.1 Image
 
@@ -157,6 +177,13 @@ Neither page states a retention policy, so both are treated as not zero retentio
 called through OpenRouter's Images API (`POST /api/v1/images`), which returns base64 bytes and a `usage.cost`
 figure. That figure is what the $0.05 hard stop reads.
 
+**Settled 18 Dec: "give two options each time".** Read as: every picture is made twice, once by each model, from the
+same grounded prompt, and he sees both takes and keeps one. That holds for the profile set, for pictures he asks
+for, and for pictures it sends on its own (the bubble shows both takes; tapping one keeps it and removes the other).
+So a picture costs about $0.02 (two images), the daily allowance of 2 to 4 counts pictures, not images, and the
+$0.05 hard stop applies to each image on its own. If one model fails or is over the limit, the other's take is
+shown alone.
+
 ---
 
 ## 2. Ground rules for this round
@@ -164,16 +191,21 @@ figure. That figure is what the $0.05 hard stop reads.
 The round 1 ground rules (`docs/round-1/deepseek-spec.md`, section 0) carry over, with these additions:
 
 1. **No release, no signing, no behaviour version.** Nobody but the owner raises `behaviour/VERSION` (part C).
-   Pushing a `claude/**` branch runs CI, which builds and publishes a test build; that is expected. It will not
-   tag a behaviour release while VERSION stays at 23 (already tagged).
-2. **Zero retention stays the rule** for every chat and embedding call. The only exception is the image job (A4),
-   built by Claude, with a test proving chat and embeddings still force zero retention.
+   Pushing a `claude/**` branch runs CI, and CI on a passing build signs and publishes a test build as a GitHub
+   release (`build-N`). So part A was pushed with `[skip ci]` and has not been built by CI yet; it runs only on his
+   word. It will not tag a behaviour release while VERSION stays at 23 (already tagged).
+2. **Zero retention stays the rule** for every chat and embedding call, pool calls included. The only exception is
+   the image job (A4), built by Claude, with tests proving pool calls still send `zdr: true` and image calls carry
+   only looks and a scene.
 3. **Companion 2 sees nothing new.** Companion 2 rejects unknown fields, so `IntimacyBridge.Snapshot` stays exactly
    as it is. Appearance and picks are not shared until Companion 2 adds them first.
 4. **The free-text fields stay the source of truth.** Option picks help write them and keep them consistent; the
    prompts still read the text. Nothing removes or rewrites what the user typed without their tap.
-5. **Option lists are written once, offline, and shipped in `behaviour/options/`.** The app never asks a model for
-   the whole list. At run time a model only sees a small sample.
+5. **Option lists are written once, offline, and shipped as `behaviour/settings/options_<field>.json`.** That is the
+   only place a behaviour release can carry them (the update server takes json files under `settings/` and txt files
+   under `prompts/` only, up to 2 MB and 200 files in all). The app never asks a model for the whole list. At run
+   time a model only sees a small sample. Each file says `"status": "seed"` while it is being filled in and
+   `"complete"` once it has its full size; the validator checks counts only on complete files.
 6. **Old behaviour releases must still load** on the new app: new files and prompts are optional with built-in
    defaults (A3).
 7. **No minors, ever.** Image generation runs only for a companion whose age reads as 18 or over, and no option or
@@ -183,23 +215,27 @@ The round 1 ground rules (`docs/round-1/deepseek-spec.md`, section 0) carry over
 
 ## 3. The plan, item by item
 
-### Item 1: key check (step A1)
+### Item 1: key check (step A1, built)
 
-Add `OpenRouterClient.keyInfo()`: `GET /api/v1/key` with the key, returning `limit`, `limit_remaining`, `usage`
-and `is_free_tier`. Add `Router.checkKey(model)` that returns one of:
+`OpenRouterClient.keyInfo()` reads `GET /api/v1/key` (free, no model involved) for the key's label, limit, limit
+remaining, usage and free-tier flag. `Router.checkKey()` then returns one of:
 
-- `BadKey` (401): "OpenRouter didn't accept this key." Stay on the screen.
-- `NoCredit` (402, or `limit_remaining` at or below zero): "The key works, but the account has no credit left."
-  Offer Continue.
-- `KeyOk(modelOk, provider, problem)`: the key works. Then run a one-word check of the reply model through the
-  normal job path (`call("check", ...)` using the compose job's settings: reasoning off, its fallback, the
-  mandatory-reasoning memory, 64 output tokens). A model failure is reported as "Key works. GLM 5.3 Flash didn't
-  answer just now (reason). You can carry on." and the screen moves on by itself either way.
-- `Offline`: no network. "Couldn't reach OpenRouter. Check your connection." Offer Continue.
+- `NoKey`: nothing saved.
+- `BadKey` (401 or 403): "OpenRouter didn't accept this key. Check that all of it was copied." No model is called.
+- `NoCredit` (402, or the key's own limit used up): "The key works, but the account has no credit left."
+- `Offline`: OpenRouter couldn't be reached.
+- `Unsure`: OpenRouter answered with an error and no model confirmed the key either.
+- `KeyOk(info, reply, modelProblem)`: the key works. A one-word check of the reply job then runs through the normal
+  path (pool or the job's own models, reasoning off, 64 tokens, the mandatory-reasoning memory, logged as "check").
+  If no model answers, the key still counts as good and the screen says so: "Key saved, and OpenRouter accepted
+  it. The reply model didn't answer just now (reason), so chats will try the other models."
 
-Use it on the first-run key step, Settings > Keys, and keep `ping` (fixed to send `{enabled: false}` and the same
-token allowance) for the Testing screen. Tests with the fake client: the request carries `reasoning.enabled=false`;
-an empty reply moves to the fallback; 401 stays on the screen; a model failure after a good key still moves on.
+`KeyCheckText` turns each result into the line on screen. First run's Your key step moves on by itself on
+`KeyOk`; anything else shows the reason with Continue anyway. Settings > Keys uses the same check. `ping` stays for
+the Testing screen, now built on the same call path, so it no longer fails on reasoning models either. Tests: the
+key request comes first; the chat request carries `"max_tokens":64` and `"enabled":false`; a 401 makes one request
+and no model call; two failing models after a good key still give `KeyOk` with the problem; no key, and a used-up
+key limit.
 
 ### Items 2, 3 and 7: hundreds of options that fit together
 
@@ -209,41 +245,41 @@ three options at temperature 0.7, so the ideas are few and similar. Personality 
 tags in 8 groups in `behaviour/settings/tags.json`, each with `near` and `far` lists that already keep picks
 consistent. That near/far design is what the new lists copy.
 
-**The new option catalogues.** One JSON file per field in `behaviour/options/`, each split into parts. Every part
+**The new option catalogues.** One JSON file per field, `behaviour/settings/options_<field>.json`, each split into parts. Every part
 gets 30 to 40 options (the request was 20 to 30 more per part, and there is no list today, so 30 is the floor).
 
 | File | Parts | Target |
 |---|---|---|
-| `work.json` | what they do; field or industry; where they work; hours and schedule; how far along they are; how they feel about it; how they get there; something on the side | 8 parts, 250 to 300 |
-| `personality.json` | first impression; at their best; under stress; small habits; contradictions; how they show care | 6 parts, about 200 |
+| `options_work.json` | what they do; field or industry; where they work; hours and schedule; how far along they are; how they feel about it; how they get there; something on the side | 8 parts, 250 to 300 |
+| `options_personality.json` | first impression; at their best; under stress; small habits; contradictions; how they show care | 6 parts, about 200 |
 | `tags.json` (existing) | the 8 existing groups | 25 to 30 more per group, about 470 in all |
-| `values.json` | what matters most; what they won't put up with; money; work and ambition; family and duty; faith or outlook | 6 parts, about 200 |
-| `interests.json` | 10 kinds (making, moving, outdoors, screens, music, words, food, collecting, learning, people), plus how deep it goes | 11 parts, about 330 |
-| `biography.json` | where they grew up; schooling path; first job; a turning point; a move; a loss or setback; something they're proud of; a past relationship (non-explicit) | 8 parts, about 260 |
-| `home.json` | kind of place; who they live with; neighbourhood; how long there; what it's like inside; pets | 6 parts, about 200 |
-| `family.json` | parents; siblings; how close they are; family role; extended family; obligations; a family tension | 7 parts, about 230 |
-| `friends.json` | circle size; the best friend; kinds of friends; how they keep in touch; the group's dynamic; a friendship that changed | 6 parts, about 200 |
-| `appearance.json` (new, item 7) | height; build; skin tone; face shape; eyes; eyebrows; hair colour; hair length; hair texture; hairstyle; facial hair; distinguishing marks (freckles, glasses, a non-graphic scar, tattoos, piercings); everyday style; colours they wear; accessories; how they carry themselves | 16 parts, about 400 |
+| `options_values.json` | what matters most; what they won't put up with; money; work and ambition; family and duty; faith or outlook | 6 parts, about 200 |
+| `options_interests.json` | 10 kinds (making, moving, outdoors, screens, music, words, food, collecting, learning, people), plus how deep it goes | 11 parts, about 330 |
+| `options_biography.json` | where they grew up; schooling path; first job; a turning point; a move; a loss or setback; something they're proud of; a past relationship (non-explicit) | 8 parts, about 260 |
+| `options_home.json` | kind of place; who they live with; neighbourhood; how long there; what it's like inside; pets | 6 parts, about 200 |
+| `options_family.json` | parents; siblings; how close they are; family role; extended family; obligations; a family tension | 7 parts, about 230 |
+| `options_friends.json` | circle size; the best friend; kinds of friends; how they keep in touch; the group's dynamic; a friendship that changed | 6 parts, about 200 |
+| `options_appearance.json` (new, item 7) | height; build; skin tone; face shape; eyes; eyebrows; hair colour; hair length; hair texture; hairstyle; facial hair; distinguishing marks (freckles, glasses, a non-graphic scar, tattoos, piercings); everyday style; colours they wear; accessories; how they carry themselves | 16 parts, about 400 |
 
-Roughly 2,700 options in all, about 700 KB of JSON. Because the companion lives in his city by default, every list
+Roughly 2,700 options in all, about 700 KB of JSON, well inside the update server's 2 MB. Because the companion lives in his city by default, every list
 includes options that fit life in an Indian metro alongside others, without making any of them the default, and
 without tying skin tone, heritage or looks to the city.
 
 **One option:**
 
 ```json
-{"id": "work.hours.night_shift", "part": "hours", "label": "night shifts",
- "aka": ["works nights", "graveyard shift"], "text": "works night shifts",
- "near": ["work.role.er_nurse", "work.role.security_guard"],
- "far": ["work.hours.nine_to_five", "home.with.young_kids_alone"],
+{"id": "work_hours_night_shift", "part": "hours", "label": "night shifts",
+ "text": "works night shifts", "aka": ["works nights", "graveyard shift"],
+ "near": ["work_role_er_nurse", "work_role_security_guard"],
+ "far": ["work_hours_nine_to_five", "home_with_young_kids_alone"],
  "when": {"ageMin": 18, "ageMax": 70},
  "sets": {"sleepShift": 6}}
 ```
 
-- `id`: `<file>.<part>.<slug>`, unique across all files.
+- `id`: `<field>_<part>_<slug>`, lowercase letters, digits and underscores, unique across all files.
 - `text`: the phrase used when writing the field from picks without a model.
 - `near`: options that sit well with it (shown first when it is picked).
-- `far`: options that contradict it, in any file, and tag ids. Far is symmetric: the validator adds the reverse.
+- `far`: options that contradict it, in any file. The filter reads far both ways round, so it only needs writing once.
 - `when`: optional `ageMin`, `ageMax`, `needsAny` (at least one of these must be picked), `relationshipKinds`.
 - `sets`: only the keys tags may already set (`replyPace`, `textsFirst`, `usualMood`, `sleepShift`, `phoneAway`,
   and so on), so a work pick like night shifts can move the routine through the same path tags use.
@@ -292,21 +328,22 @@ a check DeepSeek didn't write) fails on:
 - First run gets a fifth character step, "How they look", after The basics: the appearance picker, the text box
   with Suggest, and "Write it from my picks". It can be skipped.
 - Who they are gets a How they look section; the profile draft includes appearance.
-- `suggestContext` carries Appearance, so every other suggestion knows how they look.
+- `suggestContext` carries a "How they look" line when it is filled (built in A2), so every other suggestion knows how
+  they look.
 - The Pictures screen's "Build from descriptions" starts from the appearance text, then adds what the photo
   descriptions agree on.
 - An `AppearanceSheet` (core) turns picks and text into the stable trait line every image prompt starts with.
-- Card export puts appearance into the description and picks into `extensions.companionapp`; Companion 2's
+- Card export puts an Appearance line into the description (built in A2); picks stay in the app. Companion 2's
   snapshot does not change.
 
 ### Item 6: generated pictures (steps A4, B6, B7, B8)
 
-**Jobs** in `models.json`:
+**Settings** in `models.json`:
 
 ```json
-"image_gen": {"model": "meta/muse-image-2", "fallback": "black-forest-labs/flux-3-1-image",
-              "resolution": "1K", "quality": "low", "maxUsdPerImage": 0.05,
-              "perDayMin": 2, "perDayMax": 4, "zeroRetention": false}
+"images": {"enabled": false, "models": ["meta/muse-image-2", "black-forest-labs/flux-3-1-image"],
+           "resolution": "1K", "quality": "low", "maxUsdPerImage": 0.05,
+           "perDayMin": 2, "perDayMax": 4, "takes": 2, "askAfterPerDay": 10, "priceHours": 24}
 ```
 
 **Client.** `ImageClient.generate(model, prompt, references, resolution, quality)` posts to `/api/v1/images` with
@@ -337,6 +374,28 @@ returns the bytes, the provider, `usage.cost` and the generation id.
 - **On request**: when he asks for a picture, the read step marks it and the reply may include one even past the
   allowance. Each extra still passes the cost gate. After 10 in a day it asks first.
 
+**Two takes per picture (settled 18 Dec).** Every picture is made twice, once by Muse Image 2 and once by FLUX 3.1
+Image, from the same grounded prompt, and he keeps one. The takes are made one after the other, not at the same
+time, so a first take that comes in over the limit stops the second before it is paid for. If one model is down,
+listed above the limit, or refused, the other take is shown alone. The daily allowance of 2 to 4 counts pictures,
+not images, so a day costs about $0.04 to $0.08.
+
+**As built in A4.** `models.json` has an `images` block (models in take order, resolution 1K, quality low,
+`maxUsdPerImage` 0.05, 2 to 4 a day, 2 takes, ask after 10 asked-for pictures a day, listed price trusted for 24
+hours). It ships with `enabled: false` and stays off until the picture screens in part B are built and reviewed.
+`OpenRouterClient.generateImage` posts to `/api/v1/images` with `response_format: b64_json`, `n: 1`, up to four
+reference images, and a provider block with `data_collection: deny` and `max_price.image` at the limit, but no
+`zdr` (the one job without it, as he accepted). `Router.generateImage` counts each image against the daily cap and
+logs it as `image_gen`, at its reported cost or, when OpenRouter doesn't say, at the limit. `ImageMaker` does the
+rest: the listed price check before each take (from the model's endpoint list, kept for a day, last known price if
+the list can't be read, no call if no price was ever seen), the cost check after it (the generation record if the
+reply has no cost, and over if neither says), the hard stop with its notice and Turn back on, the takes in order,
+and the daily counts. `ImageSanitiser` refuses when the age doesn't read as 18 or over and when a prompt asks for
+anything on its refuse list, replaces names with "the person", strips weapon and gore words, and caps the prompt at
+120 words. `ImagePrompt.build` puts looks, scene and style in that order. Which key in OpenRouter's endpoint list
+carries an image model's per-image price (`image_output` or `image`) is read live; the first CI run on the phone's
+real key should confirm it, and the price check fails safe (no call) if neither is there.
+
 **Grounding and keeping requests from being refused.** The prompt is always built from three parts, in this order:
 the appearance sheet (stable traits), a scene (from its life plan: place, activity, time of day, weather from the
 month), and a style line (phone photo, natural light). Chat text is never copied into a prompt. A sanitiser runs on
@@ -354,13 +413,39 @@ every prompt:
 having zero retention here exposes nothing from the conversation. The generated files live in the app's images
 folder, so backups include them and deleting the companion deletes them.
 
-### Item 5: route check (step B9)
+### Item 5: the model pool (step A5)
 
-`scripts/check_routes.py` for his own computer: reads `behaviour/settings/models.json`, and for each model asks
-OpenRouter's public endpoints list for its providers and prices, then sends a one-token request with `zdr: true` to
-see whether a zero-retention endpoint answers and which provider served it. It prints a table and writes
-`docs/round-2/route-check.md`. It uses his key from an environment variable, never a file, and spends a fraction of
-a cent.
+**What he asked for.** Any model about as smart as DeepSeek V4 Flash or better, zero retention, unrestricted, and
+near Flash's off-peak price, used in rotation by availability and price, with the checking done by the app so
+nobody has to recheck it.
+
+**The pool in `models.json`.** A new `pool` block lists the candidates (the table in section 1, item 5) with a
+quality score on the Artificial Analysis scale and a tier: main, close (used half as often), or vision (only for the
+two jobs that read pictures). It also holds the price ceiling, $0.15 per million input tokens and $0.60 per million
+output (DeepSeek's own off-peak Flash price), how many pool models one call tries (3), and how often the app
+rechecks (every 24 hours). Embeddings are left out. The block is ignored by older app builds, which route by each
+job's own model as before.
+
+**How a call is routed.** For each job, unless he has pinned a model or set his own turn-taking list in Settings
+(those still win), the router takes up to three pool models in a weighted rotating order: higher score and lower
+price come up more often, close-tier models half as often, and the order moves on each day (or each call, if his
+turn-taking setting says so). Those calls carry OpenRouter's `max_price` set to the ceiling, so a provider above it
+is never used, and `zdr: true` as always. If none of the three answers, the job's own model and fallback are tried
+without the ceiling, so a reply never stops over price alone. Every job's own model is now DeepSeek V4.1 Flash 1214
+with 1017 as fallback (the picture-reading jobs fall back to the V4 Flash vision model), so even the last resort is
+at the bar.
+
+**How the pool keeps itself current.** Once a night, after the behaviour check, the app checks every pool model:
+OpenRouter's endpoint list for it (is it still listed, is any provider up, does any charge under the ceiling), then
+one tiny zero-retention call under the ceiling, which proves a zero-retention provider serves it at an acceptable
+price right now. A model that fails is left out until its next check. Real calls feed the same picture between
+checks: a pool model refused for price or for having no zero-retention provider is skipped for a day and comes back
+by itself after that. A key, credit or spending-cap problem never counts against a model. This replaces the
+round 1 idea of a script to run by hand (old step B9); B9 is now the screen that shows the pool's state.
+
+**What still needs a person.** Adding a new model to the candidate list is a behaviour change (a line in
+`models.json`), because a model's quality can't be measured from a price list. The scores in the file are a snapshot
+from 18 Dec; the two older V4 Flash snapshots carry an estimated 30, since the index doesn't list them separately.
 
 ---
 
@@ -369,23 +454,42 @@ a cent.
 Strict order. Each step leaves the app working and `:core:test` passing. Steps marked **risky** touch the data
 model, storage, keys, cost limits or the behaviour loader, and Claude writes them first, as in round 1.
 
-### Part A: Claude first (risky)
+### Part A: Claude first (risky), built on this branch
 
-- **A1. Key check** (item 1). **Risky: keys.** As in section 3.
-- **A2. Card fields.** **Risky: data model.** Add `appearance` and `picks` to `CharacterCard` with empty defaults;
-  include them in `decodeCard`, card history, `SuggestFields`, `suggestContext`, card export/import, the profile
-  hash. Prove with tests that an old card decodes unchanged, the blank-companion guard still holds, and the
-  Companion 2 snapshot JSON is byte-for-byte the same.
-- **A3. Option catalogue core.** **Risky: behaviour loader.** `OptionCatalog` (load `behaviour/options/*.json`,
-  optional, empty if missing), `OptionFit` (the filter and ranking above), `OptionValidator` plus a test that runs
-  it over the repo's catalogues, a small seed catalogue (about 5 options per part) so the UI has something to show,
-  and optional prompts: a prompt not in the release falls back to the app's bundled copy, so older behaviour
-  releases still load. Add `appearance` to `tags.json`'s allowed `sets` keys only if needed.
-- **A4. Image core.** **Risky: privacy exception, cost limits, storage.** `ImageClient`, the `image_gen` job, the
-  price gate and hard stop, the daily allowance counter, the sanitiser and age gate, the `AppearanceSheet`,
-  `GeneratedImage` records (deleted with the character, included in backup), cost log entries. Tests: chat and
-  embeddings still send `zdr: true`; an image costing $0.051 trips the stop and the next request makes no call; a
-  missing cost counts as over; age 17 or blank refuses; the sanitiser removes names and banned words.
+All five are written, with tests, and pushed with `[skip ci]`. They were compiled here with the Kotlin compiler as
+far as this machine allows (no new errors in the core code); the full test run and the app build wait for CI, which
+runs only on his word because it signs and publishes a test build.
+
+- **A1. Key check** (item 1). **Risky: keys.** As in section 3. Core: `OpenRouter.kt` (`keyInfo`, `KeyCheck`,
+  `Router.checkKey`, `checkReply`), `KeyCheckText.kt`. App: first run's Your key step and Settings > Keys. Tests in
+  `PoolTest.kt`.
+- **A2. Card fields.** **Risky: data model.** `CharacterCard.appearance` and `picks` with empty defaults. Appearance
+  is readable and settable through `SuggestFields` but is not in its list of names, so a card without it keeps the
+  same empty-field list and the same profile hash, and no profile reads as out of date. `suggestContext` adds a
+  "How they look" line only when it is filled; the compose prompt adds "How you look"; card export adds an
+  Appearance line; card history names the field "How they look". Evolution can't change it, and the Companion 2
+  snapshot is unchanged. Tests in `AppearanceFieldTest.kt`.
+- **A3. Option catalogue core.** **Risky: behaviour loader.** `OptionCatalog.kt`: `OptionFile`, `OptionItem`,
+  `OptionPart`, loading from `settings/options_<field>.json` (a missing, broken or misnamed file is simply absent,
+  so older releases still load), `OptionFit` (far both ways, age window, needs, relationship kind, near first,
+  seeded shuffle, the text from picks, room left in a part), `OptionValidator` (ids, parts, references, label and
+  text length, banned words, under-18 age rules, alike labels, counts on complete files). Seed files
+  `options_work.json` (11 options) and `options_appearance.json` (19). Tests in `OptionCatalogTest.kt`, including
+  the validator over every repo file and a check that the update server carries the files. The prompt for "Write
+  it from my picks" is left to B1, with a built-in default so older releases load.
+- **A4. Image core.** **Risky: privacy exception, cost limits.** As in section 3: `ImageGen.kt` (`ImageGenConfig`,
+  `ImagePrompt`, `ImageSanitiser`, `ImageMaker`), `OpenRouterClient.generateImage` and `generationCost`,
+  `Router.generateImage`, the `images` block (off). Tests in `ImageGenTest.kt`: two takes in order, an image at
+  $0.07 stops the next take and everything after with the notice, an unconfirmed cost counts as over, a listed
+  price over the limit or never seen means no call, the last known price is used offline, the allowance stays 2 to
+  4 and asked-for pictures don't use it, the sanitiser cases, the request body (`b64_json`, `max_price.image`, no
+  `zdr`), and the daily cap counting an image at the limit when its cost is unknown. Not built yet: storing the
+  generated files and records (`CompanionImages`, part B7) and the appearance sheet from picks (B5).
+- **A5. The model pool** (item 5). **Risky: routing and cost.** As in section 3: `ModelPool.kt` (`ModelPool`,
+  `PoolPick`, `PoolKeeper`), `Router.plan` with pool tries under `max_price`, the day-long marks for over-price and
+  no-zero-retention, `refreshPoolIfDue` from the nightly work, and `models.json` with the pool on and every job's
+  own model moved to V4.1 Flash 1214 with 1017 behind it. Tests in `PoolTest.kt`. Existing tests run with the pool
+  off (`repoBehaviour()` switches it off unless asked), so they keep testing each job's own chain.
 
 Then Claude writes the review notes and hands over. Review point 0.
 
@@ -393,7 +497,8 @@ Then Claude writes the review notes and hands over. Review point 0.
 
 - **B1. Picker component.** `OptionPicker` (parts as sections, chips, near first, "More", search, Clear, picked
   count, "Write it from my picks"). Uses `OptionFit` only; no rules of its own.
-- **B2. Catalogues.** Write every file in the table in section 3, one part at a time, to the validator's rules.
+- **B2. Catalogues.** Write every file in the table in section 3 (as `behaviour/settings/options_<field>.json`, status
+  seed until full, then complete), one part at a time, to the validator's rules.
   Expand `tags.json` by 25 to 30 per group with near and far. This is the long step.
 - **B3. Picker on the screens.** First run (Basics: work; Personality: personality, tags, values, interests; Their
   story: life so far, home, family, friends) and Who they are, each field with its picker under the text box.
@@ -403,15 +508,22 @@ Review point 1.
 
 - **B5. How they look.** The first-run step, the Who they are section, profile draft, Pictures' "Build from
   descriptions".
-- **B6. Pictures settings.** Settings > Pictures: on/off (off by default), model and fallback, resolution, pictures
-  a day (2 to 4), the per-image limit (fixed at $0.05 here, editable lower only), today's count and cost, the
-  stop notice with Turn back on.
+- **B6. Pictures settings.** Settings > Pictures: on/off (off by default; turning it on is what finally uses the
+  `images` block), the two models in take order, resolution, pictures a day (2 to 4), the per-image limit (fixed
+  at $0.05 here, editable lower only), today's count and cost, the stop notice with Turn back on
+  (`ImageMaker.resume`).
 - **B7. The profile set.** "Make their pictures" in Pictures, with cost shown before tapping.
-- **B8. Pictures in the chat.** Outreach planning of picture moments, the picture bubble, requests from the user.
+- **B7 also stores pictures:** each kept take joins the 10-picture set through `CompanionImages`, and the unkept
+  take's file is deleted. Generated pictures live in the images folder, so backups carry them.
+- **B8. Pictures in the chat.** Outreach planning of picture moments, the picture bubble showing both takes side by
+  side (tap one to keep it), requests from the user.
 
 Review point 2.
 
-- **B9. Route check script** (item 5).
+- **B9. Pool status** (item 5). Settings > Models gets a "Model pool" page: each pool model with its state from the
+  last check (up, or why it is out), the provider and price it was served at, when it was checked, and a "Check now"
+  button that runs `poolKeeper.refresh(force = true)`. No setting changes routing here; pinning a model stays where
+  it is.
 - **B10. Full test pass and review notes.** Every new screen reached from first run and Settings; every new
   string; `:core:test`; CI build.
 
@@ -436,15 +548,27 @@ Review point 3, then Claude reviews the whole round and an audit plan follows, a
 | Image costs creep | Price gate before, cost check after, hard stop, daily allowance, daily cap |
 | Requests refused or account flagged | Sanitiser, age gate, one plain retry, then stop for the day |
 | Chat leaks into image prompts | Prompts built only from appearance and life plan; test |
-| Release by accident | No VERSION change until C1. CI on a `claude/**` push builds a test APK but can't tag a behaviour release while VERSION stays at 23 |
+| Release by accident | No VERSION change until C1. Part A pushed with `[skip ci]`; CI, which signs and publishes a test build, runs only on his word, and can't tag a behaviour release while VERSION stays at 23 |
+| The pool picks a weaker or dearer model | Only listed candidates; price ceiling sent as `max_price` on every pool call; the nightly check and the day-long marks leave out a model that fails |
+| No pool model answers | The job's own model and fallback (V4.1 Flash 1214 and 1017) without the ceiling, so replies never stop over price |
+| The pool's daily check costs money | One tiny call per model a day, about a hundredth of a cent each, counted in the daily cap |
+| An older app build gets the new `models.json` | It ignores `pool` and `images` (unknown keys) and uses each job's own model, now V4.1 Flash |
+| Picture costs before the first take | Listed price check (no call if unknown or over), `max_price.image` on the call, takes made one after another |
 
 ---
 
-## 6. Decisions for Gaurav
+## 6. Decisions
 
-1. **Should Claude write part A first** (my pick, as in round 1), or should DeepSeek build everything from the
-   spec?
-2. **Reply model.** Keep GLM 5.3 Flash for replies and everyday jobs, or move them to DeepSeek V4.1 Flash (1214 or
-   1017), which scores higher on the same index and is cheaper in his list? Not part of this plan unless he says so.
-3. **Picture models.** Muse Image 2 first with FLUX 3.1 as fallback (my pick, for face consistency from reference
-   images), or the other way round?
+Settled on 18 Dec:
+
+1. **Claude writes part A first**, as in round 1. Done on this branch (A1 to A5).
+2. **Models:** a rotating pool of models about as smart as V4 Flash or better, zero retention, open-weight, near
+   Flash's off-peak price, checked by the app itself (A5). GLM 5.3 Flash and the other weaker routes are gone.
+3. **Pictures:** two takes each time, one from each model; he keeps one. The $0.05 per-image hard stop stays.
+4. **Companion 2:** he changes Companion 2 so a new name makes a new companion; the prompt is in
+   `docs/round-2/companion2-prompt.md`.
+
+Still open:
+
+1. **The first CI run.** Part A needs CI to run the full tests and build the app. That run also signs and
+   publishes a test build he can install. It waits for his word.
