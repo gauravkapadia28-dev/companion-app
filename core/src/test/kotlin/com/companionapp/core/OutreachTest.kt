@@ -198,7 +198,8 @@ class OutreachTest {
         {"kind":"picture","topic":"waiting for the bus","why":"a funny queue","matters":7,"timely":0.6,"best_at":"20:00","stale_after":"22:30","tone":"light"},
         {"kind":"picture","topic":"the last light on the roof","why":"a good sunset","matters":7,"timely":0.5,"best_at":"19:30","stale_after":"21:00","tone":"warm"}]}"""
 
-    private class PictureClient(private val say: (String, List<ChatMessage>) -> String, private val bytes: ByteArray?) :
+    private class PictureClient(private val say: (String, List<ChatMessage>) -> String, private val bytes: ByteArray?,
+                                private val prompts: MutableList<String> = mutableListOf()) :
         OpenRouterClient({ "k" }) {
         override suspend fun chat(model: String, messages: List<ChatMessage>, maxTokens: Int, temperature: Double,
                                   policy: ProviderPolicy, reasoning: JsonObject?): LlmResult =
@@ -209,6 +210,7 @@ class OutreachTest {
 
         override suspend fun generateImage(model: String, prompt: String, references: List<String>, resolution: String?,
                                            quality: String?, maxUsdPerImage: Double?): ImageResult {
+            prompts += prompt
             val b = bytes ?: throw LlmException("no picture today", 500)
             return ImageResult(b, model, "P", 0.01, "gen-$model", 5)
         }
@@ -218,7 +220,8 @@ class OutreachTest {
     }
 
     private fun pictureEngine(now: Long, imagesOn: Boolean = true, bytes: ByteArray? = byteArrayOf(1, 2, 3),
-                              plan: String = picturePlan): Pair<CompanionEngine, FixedClock> {
+                              plan: String = picturePlan,
+                              prompts: MutableList<String> = mutableListOf()): Pair<CompanionEngine, FixedClock> {
         val store = InMemoryStore()
         val clock = FixedClock(now)
         val base = repoBehaviour()
@@ -227,7 +230,7 @@ class OutreachTest {
             base.guardrails, base.memory, base.life, base.outreach, base.scout, base.evolution, base.testing, base.loops,
             base.shaping, base.tags, base.stance, base.feelings, base.options)
         val settings = UserSettings(slipOneIn = 0.0, imagesEnabled = if (imagesOn) true else null)
-        val client = PictureClient(replies(plan), bytes)
+        val client = PictureClient(replies(plan), bytes, prompts)
         val router = Router(client, store, { b }, { settings }, clock)
         val e = CompanionEngine(store, router, { b }, { settings }, clock, Random(11))
         var n = 0
@@ -265,6 +268,23 @@ class OutreachTest {
         val saved = e.outreach.openings().single { it.id == "op1" }
         assertEquals("sent", saved.status)
         assertEquals(listOf(sent.id), saved.messageIds)
+    }
+
+    @Test fun theSceneComesFromLifeNotThePlannerTopic() = runTest {
+        val prompts = mutableListOf<String>()
+        val (e, clock) = pictureEngine(at(7, 30), prompts = prompts)
+        e.outreach.saveOpening(Opening("op3", e.life.dateOf(at(18, 30)).toString(), at(18, 30), at(22, 0), Message.KIND_PICTURE,
+            "a violet lantern party", "a clear evening", listOf("look at this"), 0.8, at(7, 0)))
+        clock.time = at(18, 31)
+        val r = e.outreach.deliverDue(background = true)
+        assertEquals(Message.KIND_PICTURE, r.sent.single().kind)
+        assertTrue(prompts.isNotEmpty(), "the picture was made")
+        val activity = runCatching { e.life.liveState(at(18, 31)) }.getOrNull()?.activity?.trim().orEmpty()
+            .ifBlank { "free time" }
+        prompts.forEach { p ->
+            assertTrue(activity in p, "the scene comes from life: $p")
+            assertFalse("violet" in p.lowercase(), "the planner topic never reaches the image prompt: $p")
+        }
     }
 
     @Test fun aPictureOpeningWithNoTakesIsDroppedNotSent() = runTest {

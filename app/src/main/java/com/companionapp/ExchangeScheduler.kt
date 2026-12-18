@@ -149,18 +149,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
         }
 
         /** The scene for an asked-for picture: where it is and what it is doing now, never anything from the chat. */
-        private fun askedScene(app: CompanionApp, now: Long): String {
-            val st = runCatching { app.engine.life.liveState(now) }.getOrNull()
-            val what = st?.activity?.trim().orEmpty().ifBlank { "free time" }
-            val time = app.clock.zoned(now).toLocalTime()
-            val part = when {
-                time.hour < 12 -> "this morning"
-                time.hour < 17 -> "this afternoon"
-                time.hour < 21 -> "this evening"
-                else -> "tonight"
-            }
-            return "$part, $what".replace(Regex("\\s+"), " ")
-        }
+        private fun askedScene(app: CompanionApp, now: Long): String =
+            app.engine.pictureMoments.sceneFor(now, runCatching { app.engine.life.liveState(now) }.getOrNull()?.activity)
 
         /**
          * Tries the waiting exchange again: a failed retry keeps the engine's retry marker and note, so running

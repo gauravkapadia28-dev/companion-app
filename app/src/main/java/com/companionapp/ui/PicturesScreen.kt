@@ -119,7 +119,9 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
             for ((index, scene) in ProfilePictures.SCENES.withIndex()) {
                 val n = index + 1
                 makeProgress = if (n == 1) "Making the main picture…" else "Making picture $n of 4…"
-                val built = ProfilePictures.prompt(sheet, scene, card.age, listOf(card.name, card.userName))
+                val built = ProfilePictures.prompt(sheet, scene, card.age,
+                    listOf(card.name, card.userName) +
+                        app.engine.life.records.cast().map { it.name.trim() }.filter { it.isNotEmpty() })
                 if (built is ImageSanitiser.Outcome.Refused) {
                     makeNotes = makeNotes + built.reason
                     return

@@ -121,7 +121,8 @@ class CompanionEngine(
     /** Pictures in the chat (round 2, step B8): asked-for pictures, the outreach ones, and keeping a take. */
     val pictureMoments by lazy {
         PictureMoments(store, clock, imageMaker, { character() }, { behaviour().options },
-            { bytes -> saveGeneratedImage(bytes) }, { path -> deleteImageFile(path) })
+            { bytes -> saveGeneratedImage(bytes) }, { path -> deleteImageFile(path) },
+            { life.records.cast().mapNotNull { it.name.trim().takeIf { n -> n.isNotEmpty() } } })
     }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */

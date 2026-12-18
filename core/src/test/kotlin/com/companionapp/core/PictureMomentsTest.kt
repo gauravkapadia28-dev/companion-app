@@ -28,11 +28,12 @@ class PictureMomentsTest {
                         card: CharacterCard = CharacterCard(name = "Asha", userName = "G", age = "29",
                             appearance = "Tall, short dark hair.", work = "A secret job",
                             personality = "A secret personality"),
-                        saved: MutableList<String> = mutableListOf(), deleted: MutableList<String> = mutableListOf()): PictureMoments {
+                        saved: MutableList<String> = mutableListOf(), deleted: MutableList<String> = mutableListOf(),
+                        people: () -> List<String> = { emptyList() }): PictureMoments {
         var n = 0
         return PictureMoments(store, clock, maker, { card }, { repoBehaviour().options },
             save = { bytes -> "kept_${++n}.jpg".also { saved += it } },
-            delete = { path -> deleted += path })
+            delete = { path -> deleted += path }, people = people)
     }
 
     @Test fun decideMakesWhileUnderTheLimit() {
@@ -160,6 +161,15 @@ class PictureMomentsTest {
         assertFalse("Asha" in namedOut.prompt, namedOut.prompt)
         assertFalse("Gopal" in namedOut.prompt, namedOut.prompt)
         assertTrue("the person" in namedOut.prompt, namedOut.prompt)
+    }
+
+    @Test fun everyNameOnThePeopleListIsRemoved() {
+        val m = moments(card = CharacterCard(name = "Asha", userName = "G", age = "29",
+            appearance = "Priya's favourite jumper, tall."), people = { listOf("Priya") })
+        val out = m.promptFor("at home in the evening")
+        assertIs<ImageSanitiser.Outcome.Ok>(out)
+        assertFalse("Priya" in out.prompt, out.prompt)
+        assertTrue("the person" in out.prompt, out.prompt)
     }
 
     @Test fun aKeptPictureStaysLinkedToItsMessage() = runTest {

@@ -16,6 +16,7 @@ class PictureMoments(
     private val options: () -> Map<String, OptionFile>,
     private val save: suspend (ByteArray) -> String?,   // app-side: Images.saveGenerated
     private val delete: (String) -> Unit,                // app-side: engine.deleteImageFile
+    private val people: () -> List<String> = { emptyList() },
 ) {
     sealed interface Decision { object Make : Decision; object AskFirst : Decision; object Nothing : Decision }
 
@@ -80,11 +81,24 @@ class PictureMoments(
         return if (problem != null) "Couldn't make that picture: $problem" else "Couldn't make that picture."
     }
 
+    /** "<time of day>, <what it is doing>", from its life only - never from chat or a planner topic. */
+    fun sceneFor(now: Long, activity: String?): String {
+        val what = activity?.trim().orEmpty().ifBlank { "free time" }
+        val time = clock.zoned(now).toLocalTime()
+        val part = when {
+            time.hour < 12 -> "this morning"
+            time.hour < 17 -> "this afternoon"
+            time.hour < 21 -> "this evening"
+            else -> "tonight"
+        }
+        return "$part, $what".replace(Regex("\\s+"), " ")
+    }
+
     /** The scene + sanitised prompt for one picture, or why it was refused. */
     fun promptFor(scene: String): ImageSanitiser.Outcome {
         val c = card()
         return ImageSanitiser.clean(ImagePrompt.build(AppearanceSheet.line(c, options()), scene), c.age,
-            listOf(c.name, c.userName))
+            listOf(c.name, c.userName) + people())
     }
 
     /** Makes one picture (asked or not), saves its takes and records them under [id]. Never throws. */

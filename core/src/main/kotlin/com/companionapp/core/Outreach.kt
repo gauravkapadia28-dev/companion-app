@@ -663,7 +663,8 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     private suspend fun deliverPicture(opening: Opening, now: Long, background: Boolean): Pair<List<Message>, String?> {
         val o = opening.copy(bubbles = engine.scout.guardLinks(opening.bubbles, now))
         val madeId = "outreach_" + o.id
-        val picture = engine.pictureMoments.make(madeId, scene = o.topic, asked = false)
+        val scene = engine.pictureMoments.sceneFor(now, runCatching { engine.life.liveState(now) }.getOrNull()?.activity)
+        val picture = engine.pictureMoments.make(madeId, scene = scene, asked = false)
         if (picture.notTried != null || picture.usable.isEmpty()) {
             return emptyList<Message>() to (picture.notTried ?: "no picture could be made")
         }
