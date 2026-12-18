@@ -305,8 +305,8 @@ open class OpenRouterClient(
             put("prompt", prompt)
             put("n", 1)
             put("response_format", "b64_json")
-            resolution?.let { put("resolution", it) }
-            quality?.let { put("quality", it) }
+            resolution?.takeIf { it.isNotBlank() }?.let { put("resolution", it) }
+            quality?.takeIf { it.isNotBlank() }?.let { put("quality", it) }
             if (references.isNotEmpty()) put("images", buildJsonArray { references.take(4).forEach { add(JsonPrimitive(it)) } })
             put("provider", buildJsonObject {
                 put("data_collection", "deny")

@@ -161,6 +161,23 @@ class ImageGenTest {
         server.shutdown()
     }
 
+    @Test fun aBlankResolutionOrQualityIsLeftOutOfTheImageBody() = runTest {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("""{"data":[{"b64_json":"AQID"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"data":[{"b64_json":"AQID"}]}"""))
+        server.start()
+        val client = OpenRouterClient({ "test-key" }, server.url("/api/v1").toString().trimEnd('/'))
+        client.generateImage("meta/muse-image-2", "A photo", resolution = "", quality = "   ", maxUsdPerImage = 0.05)
+        val blank = server.takeRequest().body.readUtf8()
+        assertFalse(""""resolution"""" in blank, blank)
+        assertFalse(""""quality"""" in blank, blank)
+        client.generateImage("meta/muse-image-2", "A photo", resolution = "1K", quality = "low", maxUsdPerImage = 0.05)
+        val given = server.takeRequest().body.readUtf8()
+        assertTrue(""""resolution":"1K"""" in given, given)
+        assertTrue(""""quality":"low"""" in given, given)
+        server.shutdown()
+    }
+
     @Test fun routerLogsEachImageAgainstTheCap() = runTest {
         val store = InMemoryStore()
         val client = object : OpenRouterClient({ "k" }) {
