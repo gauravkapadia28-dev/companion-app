@@ -355,4 +355,41 @@ class ChatEngineTest {
         assertTrue(e2.runDueExchange() is ExchangeOutcome.Replied)
         assertNull(e2.store.get("image.request"))
     }
+
+    @Test fun aFailedExchangeLeavesNoPictureRequest() = runTest {
+        val askedJson = readJson.replace("\"crisis\":false", "\"crisis\":false,\"picture\":true")
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) askedJson
+            else throw LlmException("the model is down", 503)
+        }
+        val clock = startClock()
+        val e = engine(client, clock)
+        e.receiveUserMessage("send me a selfie")
+        assertTrue(e.runDueExchange() is ExchangeOutcome.Failed, "the reply never went out")
+        assertNull(e.store.get("image.request"), "a reply that failed leaves no picture request behind")
+    }
+
+    @Test fun aQuietAcknowledgmentLeavesNoPictureRequest() = runTest {
+        val askedJson = readFor(needsReply = false).replace("\"crisis\":false", "\"crisis\":false,\"picture\":true")
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) askedJson
+            else """{"move":"reply","bubbles":["mm"]}"""
+        }
+        var quiet = 0
+        for (seed in 1..12) {
+            val store = InMemoryStore()
+            val clock = startClock()
+            val b = repoBehaviour()
+            val settings = UserSettings(pacing = false, slipOneIn = 0.0, outreach = false, web = false)
+            val e = CompanionEngine(store, Router(client, store, { b }, { settings }, clock), { b }, { settings }, clock, Random(seed))
+                .also { it.saveCharacter(CharacterCard(name = "Asha", userName = "G", city = "Pune")) }
+            e.receiveUserMessage("ok")
+            val out = e.runDueExchange()
+            if (out is ExchangeOutcome.Replied && out.messages.isEmpty()) {
+                quiet++
+                assertNull(e.store.get("image.request"), "a quiet acknowledgment leaves no picture request behind")
+            }
+        }
+        assertTrue(quiet > 0, "some seeds give a quiet acknowledgment")
+    }
 }

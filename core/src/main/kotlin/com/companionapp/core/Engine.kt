@@ -599,9 +599,6 @@ class CompanionEngine(
         val cueLine = reactionCue?.let { reactionLine(history, card, it.first, it.second) }.orEmpty()
         val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine)
         val crisis = read.crisis || ruleCrisis
-        // A retry answers the same messages again, so a picture they already had is never asked for twice, and
-        // a crisis reply is never followed by a picture at all.
-        if (read.picture && !replay && !crisis) store.put("image.request", clock.now().toString())
         val effects = if (counted.isEmpty() || crisis) read
             else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads)
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
@@ -841,6 +838,11 @@ class CompanionEngine(
         val out = scheduled.messages
         decision = decision.copy(move = composed.move, holding = isHolding, replyTo = scheduled.replyTo, reacted = scheduled.reacted)
         saveDecision(decision)
+        // A picture the read asked for is marked only now that the reply is saved, so an exchange that fails or
+        // ends in a quiet acknowledgment leaves no marker behind for a later, unrelated reply to pick up. A retry
+        // answers the same messages again, so a picture they already had is never asked for twice, and a crisis
+        // reply is never followed by a picture at all.
+        if (read.picture && !replay && !decision.crisis) store.put("image.request", clock.now().toString())
         // A holding line ("at work, talk later") doesn't count as asking; the follow-up waits for the real reply.
         if (followUp != null && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
             val (loop, index) = followUp
