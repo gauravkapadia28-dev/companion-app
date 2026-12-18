@@ -1234,6 +1234,7 @@ class CompanionEngine(
         if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
         line("Values", c.values)
         line("Interests", c.interests); line("Life so far", c.biography)
+        line("How you look", c.appearance)
         val effects = shaping.effectLines()
         if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
     }.trim()

@@ -17,7 +17,7 @@ object CardExport {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
             line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", c.work)
             line("Home", c.home); line("Family", c.family); line("Friends", c.friends)
-            line("Values", c.values); line("Interests", c.interests)
+            line("Values", c.values); line("Interests", c.interests); line("Appearance", c.appearance)
             if (c.biography.isNotBlank()) { appendLine(); appendLine(c.biography.trim()) }
         }.trim()
         val examples = c.samples.lines().map { it.trim() }.filter { it.isNotEmpty() }

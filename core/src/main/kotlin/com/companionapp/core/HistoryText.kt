@@ -14,6 +14,7 @@ object HistoryText {
         "neverWords" to "Words they never use", "neverDo" to "Things they don't do", "neverList" to "Things they don't do",
         "profileInReplies" to "Use in replies", "profileText" to "Profile", "profileSource" to "Profile",
         "tags" to "Personality tags", "stage" to "Stage", "schedule" to "Usual hours",
+        "appearance" to "How they look", "picks" to "Picks",
     )
 
     /** The screen name of a card field; an unknown key comes back as it is. */

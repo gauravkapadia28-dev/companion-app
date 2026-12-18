@@ -15,6 +15,7 @@ object SuggestFields {
         "work" -> card.work; "personality" -> card.personality; "values" -> card.values
         "interests" -> card.interests; "biography" -> card.biography
         "home" -> card.home; "family" -> card.family; "friends" -> card.friends
+        "appearance" -> card.appearance
         else -> ""
     }
 
@@ -33,6 +34,7 @@ object SuggestFields {
         "personality" -> card.copy(personality = value); "values" -> card.copy(values = value)
         "interests" -> card.copy(interests = value); "biography" -> card.copy(biography = value)
         "home" -> card.copy(home = value); "family" -> card.copy(family = value); "friends" -> card.copy(friends = value)
+        "appearance" -> card.copy(appearance = value)
         else -> card
     }
 }
@@ -57,6 +59,8 @@ fun suggestContext(card: CharacterCard, tags: List<Tag>, cast: List<CastMember>,
     line("Home", c.home); line("Family", c.family); line("Friends", c.friends)
     line("Personality", c.personality); line("Values", c.values); line("Interests", c.interests)
     line("Life so far", c.biography)
+    // Only when set, so the context (and the profile hash built from it) is unchanged for cards without it.
+    line("How they look", c.appearance)
     line("What they are to you", c.relationship)
     val kind = c.relationshipKind.trim().lowercase().ifBlank { "close friend" }
     val stage = c.stage.trim().lowercase().ifBlank { "middle" }

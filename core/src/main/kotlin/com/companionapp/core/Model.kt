@@ -85,6 +85,16 @@ data class CharacterCard(
     val values: String = "",
     val interests: String = "",
     val biography: String = "",
+    /**
+     * How they look (round 2, item 7): a short physical description, built from picks or typed. Pictures are grounded
+     * on it. Not in SuggestFields.NAMES, so cards saved before it existed keep their profile hash and empty-field list.
+     */
+    val appearance: String = "",
+    /**
+     * The option ids picked from the option catalogues, by field (work, personality, appearance, ...), so a field can be
+     * rebuilt or reworded later. The text fields above stay the truth the companion reads.
+     */
+    val picks: Map<String, List<String>> = emptyMap(),
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
     /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */

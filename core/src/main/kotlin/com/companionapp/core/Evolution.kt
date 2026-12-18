@@ -1381,7 +1381,7 @@ class Evolution(private val engine: CompanionEngine) {
         "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
         "friends" -> c.friends; "personality" -> c.personality; "tags" -> c.tags; "values" -> c.values; "interests" -> c.interests
         "biography" -> c.biography; "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
-        "relationshipKind" -> c.relationshipKind
+        "relationshipKind" -> c.relationshipKind; "appearance" -> c.appearance
         else -> ""
     }
 
