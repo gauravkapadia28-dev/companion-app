@@ -41,6 +41,8 @@ data class Message(
         const val KIND_OPENING = "opening"
         /** A photo you sent; the text is its caption. */
         const val KIND_IMAGE = "image"
+        /** A picture they made: the text is its caption; its takes are stored under the message id. */
+        const val KIND_PICTURE = "picture"
         const val MARK_NOT_LIKE = "not_like_them"
         const val MARK_JUST_RIGHT = "just_right"
     }

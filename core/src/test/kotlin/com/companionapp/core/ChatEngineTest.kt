@@ -333,4 +333,26 @@ class ChatEngineTest {
         assertTrue(e.runDueExchange() is ExchangeOutcome.Nothing, "nothing is left to answer")
         assertTrue(prompts.none { "reacted" in it })
     }
+
+    @Test fun aPictureRequestSetsTheRequestMarker() = runTest {
+        val askedJson = readJson.replace("\"crisis\":false", "\"crisis\":false,\"picture\":true")
+        val client = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) askedJson
+            else """{"move":"reply","bubbles":["one sec"]}"""
+        }
+        val clock = startClock()
+        val e = engine(client, clock)
+        e.receiveUserMessage("send me a selfie")
+        assertTrue(e.runDueExchange() is ExchangeOutcome.Replied)
+        assertEquals(clock.now().toString(), e.store.get("image.request"), "a picture request leaves the marker")
+        // A read that isn't asking for a picture leaves nothing behind.
+        val plain = FakeClient { _, msgs ->
+            if (msgs.first().content.contains("You read the newest")) readJson
+            else """{"move":"reply","bubbles":["ok"]}"""
+        }
+        val e2 = engine(plain, startClock())
+        e2.receiveUserMessage("made it home")
+        assertTrue(e2.runDueExchange() is ExchangeOutcome.Replied)
+        assertNull(e2.store.get("image.request"))
+    }
 }

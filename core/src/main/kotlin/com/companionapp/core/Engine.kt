@@ -24,6 +24,8 @@ data class ReadResult(
     val query: String = "",
     val needsReply: Boolean = true,
     val sincereAiQuestion: Boolean = false,
+    /** They are asking for a picture or a selfie of them, or to see them right now (round 2, step B8). */
+    val picture: Boolean = false,
     val crisis: Boolean = false,
     /** A promise, a dated plan or a correction worth remembering at once rather than after the chat goes quiet. */
     val captureNow: Boolean = false,
@@ -585,6 +587,7 @@ class CompanionEngine(
         val rereads = if (ruleCrisis) emptyList() else loops.needingReread().take(4)
         val cueLine = reactionCue?.let { reactionLine(history, card, it.first, it.second) }.orEmpty()
         val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine)
+        if (read.picture) store.put("image.request", clock.now().toString())
         val crisis = read.crisis || ruleCrisis
         val effects = if (counted.isEmpty() || crisis) read
             else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads)
@@ -1041,7 +1044,7 @@ class CompanionEngine(
             topics = (o["topics"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList(),
             query = s("query"),
             needsReply = (o["needs_reply"] as? JsonPrimitive)?.booleanOrNull ?: true,
-            sincereAiQuestion = b("sincere_ai_question"), crisis = b("crisis"), captureNow = b("capture_now"),
+            sincereAiQuestion = b("sincere_ai_question"), picture = b("picture"), crisis = b("crisis"), captureNow = b("capture_now"),
             friction = ((o["friction"] as? JsonPrimitive)?.intOrNull ?: 0).coerceIn(0, 2), frictionCause = s("friction_cause"),
             repair = b("repair"),
             repairQuality = s("repair_quality").lowercase().let { q ->
@@ -1214,6 +1217,17 @@ class CompanionEngine(
     }
 
     fun samplesFor(card: CharacterCard, situation: String) = pickSamples(card, situation)
+
+    /**
+     * Adds a picture message (round 2, step B8): the caption is [text] and its takes are recorded under the
+     * message's own id by the caller. [exchangeId] is the exchange it belongs to, when it answers one.
+     */
+    fun sendPicture(text: String, exchangeId: Long?): Message {
+        val now = clock.now()
+        val m = Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = now, kind = Message.KIND_PICTURE,
+            exchangeId = exchangeId)
+        return m.copy(id = store.addMessage(m))
+    }
 
     /** The same voice polish and autocorrect-style slips as a reply, for a message written ahead. */
     fun polishOpening(bubbles: List<String>, card: CharacterCard, at: Long): List<String> {
