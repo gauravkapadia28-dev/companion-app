@@ -78,16 +78,16 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, minLines: In
 @Composable
 fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLines: Int = 1, hint: String? = null,
                  scope: CoroutineScope, suggest: (suspend (shown: List<String>) -> List<String>)?) {
-    var running by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf<List<String>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var shown by remember { mutableStateOf<List<String>>(emptyList()) }
     Column(Modifier.fillMaxWidth()) {
         Field(label, value, onChange, minLines, hint)
         if (suggest != null) {
-            fun ask() {
-                if (running) return
-                running = true
+            fun ask(which: String) {
+                if (running != null) return
+                running = which
                 problem = null
                 val already = shown
                 scope.launch {
@@ -106,7 +106,7 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                         .filter { g -> already.none { it.equals(g, ignoreCase = true) } }
                         .distinctBy { it.lowercase() }
                         .take(6)
-                    running = false
+                    running = null
                     if (fresh.isNotEmpty()) {
                         problem = null
                         options = fresh
@@ -117,7 +117,9 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                     }
                 }
             }
-            TextButton(onClick = { ask() }, enabled = !running) { Text(if (running) "Thinking…" else "Suggest") }
+            TextButton(onClick = { ask("suggest") }, enabled = running == null) {
+                Text(if (running == "suggest") "Thinking…" else "Suggest")
+            }
             problem?.let { Note(it) }
             options?.let { list ->
                 if (list.isNotEmpty()) {
@@ -127,7 +129,9 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { ask() }, enabled = !running) { Text(if (running) "Thinking…" else "More ideas") }
+                        TextButton(onClick = { ask("more") }, enabled = running == null) {
+                            Text(if (running == "more") "Thinking…" else "More ideas")
+                        }
                         TextButton(onClick = { options = null }) { Text("×") }
                     }
                     Note("Picking one only fills the field; nothing is saved until you save.")

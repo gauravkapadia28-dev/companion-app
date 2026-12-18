@@ -68,6 +68,7 @@ fun OptionPicker(
 
     var query by remember(field, file) { mutableStateOf("") }
     var spreads by remember(field, file) { mutableStateOf(emptyMap<String, SectionSpread>()) }
+    var exhausted by remember(field, file) { mutableStateOf(emptySet<String>()) }
     val scope = rememberCoroutineScope()
     var writing by remember { mutableStateOf(false) }
 
@@ -87,7 +88,8 @@ fun OptionPicker(
                 ChipGroup {
                     chips.forEach { option ->
                         OptionChip(option, option.id in pickedSet,
-                            enabled = option.id in pickedSet || OptionFit.roomIn(file, option.part, pickedSet), onToggle = onToggle)
+                            enabled = option.id in pickedSet || OptionFit.roomIn(file, option.part, pickedSet),
+                            onToggle = { id -> exhausted = exhausted - option.part; onToggle(id) })
                     }
                 }
             }
@@ -102,8 +104,10 @@ fun OptionPicker(
 
                 Text(part.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                 ChipGroup {
-                    pickedHere.forEach { option -> OptionChip(option, selected = true, enabled = true, onToggle = onToggle) }
-                    window.forEach { option -> OptionChip(option, selected = false, enabled = room, onToggle = onToggle) }
+                    pickedHere.forEach { option -> OptionChip(option, selected = true, enabled = true,
+                        onToggle = { id -> exhausted = exhausted - part.id; onToggle(id) }) }
+                    window.forEach { option -> OptionChip(option, selected = false, enabled = room,
+                        onToggle = { id -> exhausted = exhausted - part.id; onToggle(id) }) }
                 }
                 if (!room) Note("That's the most for this part.")
                 TextButton(onClick = {
@@ -111,16 +115,22 @@ fun OptionPicker(
                     val nextSeed = Random.nextLong()
                     val next = OptionFit.fitting(file, pickedSet, age, relationshipKind, part = part.id,
                         seed = nextSeed, allOptions = all).filter { it.id !in current }.take(SECTION_SIZE)
-                    // When nothing is left to show, the window stays as it is.
-                    if (next.isNotEmpty()) spreads = spreads + (part.id to SectionSpread(nextSeed, current))
+                    // When nothing is left to show, the window stays as it is and the note says so.
+                    if (next.isNotEmpty()) {
+                        spreads = spreads + (part.id to SectionSpread(nextSeed, current))
+                        exhausted = exhausted - part.id
+                    } else {
+                        exhausted = exhausted + part.id
+                    }
                 }) { Text("More") }
+                if (part.id in exhausted) Note("That's everything for this part.")
             }
         }
 
         if (picked.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${picked.size} picked", modifier = Modifier.weight(1f))
-                TextButton(onClick = onClear) { Text("Clear") }
+                TextButton(onClick = { exhausted = emptySet(); onClear() }) { Text("Clear") }
             }
         }
         if (onWriteFromPicks != null && picked.isNotEmpty()) {
