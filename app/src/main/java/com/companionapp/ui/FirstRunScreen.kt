@@ -41,6 +41,7 @@ import com.companionapp.core.FirstRun
 import com.companionapp.core.KeyCheckText
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.fillRest
+import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
 import com.companionapp.core.writeFromPicks
 import kotlinx.coroutines.CancellationException
@@ -188,7 +189,8 @@ private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSco
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    fun suggest(field: String): suspend () -> List<String> = { engine.suggestField(latest, field) }
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
     StepScaffold(title = "The basics", count = "1 of 4", onBack = onBack, nextLabel = "Next",
         nextEnabled = FirstRun.canGoNext(FirstRun.STEP_BASICS, card), onNext = onNext) {
         TextButton(onClick = {
@@ -213,7 +215,8 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    fun suggest(field: String): suspend () -> List<String> = { engine.suggestField(latest, field) }
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
     StepScaffold(title = "Their personality", count = "2 of 4", onBack = onBack, nextLabel = "Next", onNext = onNext) {
         SuggestField("Personality", card.personality, { set(latest.copy(personality = it)) }, minLines = 3, scope = scope,
             suggest = suggest("personality"))
@@ -245,7 +248,8 @@ private fun StoryStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    fun suggest(field: String): suspend () -> List<String> = { engine.suggestField(latest, field) }
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
     var restDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var restBusy by remember { mutableStateOf(false) }
     var restNote by remember { mutableStateOf<String?>(null) }

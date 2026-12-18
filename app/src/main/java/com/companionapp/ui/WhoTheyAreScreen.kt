@@ -36,6 +36,7 @@ import com.companionapp.core.FieldValue
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.TagText
 import com.companionapp.core.fillRest
+import com.companionapp.core.optionSeeds
 import com.companionapp.core.planTagPick
 import com.companionapp.core.suggestField
 import com.companionapp.core.writeFromPicks
@@ -240,7 +241,8 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    fun suggest(field: String): suspend () -> List<String> = { engine.suggestField(latest, field) }
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
 
     Section("Basics")
     SuggestField("Name", card.name, { set(latest.copy(name = it)) }, scope = scope, suggest = suggest("name"))

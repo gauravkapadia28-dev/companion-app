@@ -70,23 +70,29 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, minLines: In
     )
 }
 
-/** A Field with an optional "Suggest" button that offers up to three ideas for it. */
+/**
+ * A Field with an optional "Suggest" button that offers up to six ideas for it, and "More ideas" to refill
+ * without repeating anything already shown on this field this session. [suggest] is given everything already
+ * shown so far; it builds its own prompt from that.
+ */
 @Composable
 fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLines: Int = 1, hint: String? = null,
-                 scope: CoroutineScope, suggest: (suspend () -> List<String>)?) {
+                 scope: CoroutineScope, suggest: (suspend (shown: List<String>) -> List<String>)?) {
     var running by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<List<String>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var shown by remember { mutableStateOf<List<String>>(emptyList()) }
     Column(Modifier.fillMaxWidth()) {
         Field(label, value, onChange, minLines, hint)
         if (suggest != null) {
-            TextButton(onClick = {
+            fun ask() {
+                if (running) return
                 running = true
-                options = null
                 problem = null
+                val already = shown
                 scope.launch {
                     val got = try {
-                        suggest().take(3)
+                        suggest(already)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: com.companionapp.core.CapReachedException) {
@@ -96,13 +102,22 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                     } catch (_: Exception) {
                         emptyList()
                     }
-                    if (got.isNotEmpty()) options = got else {
-                        options = emptyList()
-                        if (problem == null) problem = "No ideas this time."
-                    }
+                    val fresh = got.map { it.trim() }.filter { it.isNotEmpty() }
+                        .filter { g -> already.none { it.equals(g, ignoreCase = true) } }
+                        .distinctBy { it.lowercase() }
+                        .take(6)
                     running = false
+                    if (fresh.isNotEmpty()) {
+                        problem = null
+                        options = fresh
+                        shown = already + fresh
+                    } else {
+                        if (already.isEmpty()) options = emptyList()
+                        if (problem == null) problem = if (already.isEmpty()) "No ideas this time." else "No new ideas this time."
+                    }
                 }
-            }, enabled = !running) { Text(if (running) "Thinking…" else "Suggest") }
+            }
+            TextButton(onClick = { ask() }, enabled = !running) { Text(if (running) "Thinking…" else "Suggest") }
             problem?.let { Note(it) }
             options?.let { list ->
                 if (list.isNotEmpty()) {
@@ -111,7 +126,10 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                             Text(option, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    TextButton(onClick = { options = null }) { Text("×") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { ask() }, enabled = !running) { Text(if (running) "Thinking…" else "More ideas") }
+                        TextButton(onClick = { options = null }) { Text("×") }
+                    }
                     Note("Picking one only fills the field; nothing is saved until you save.")
                 }
             }
