@@ -53,7 +53,7 @@ fun repoBehaviour(pool: Boolean = false): Behaviour {
     if (pool) return b
     return Behaviour(b.version, b.prompts, b.models.copy(pool = b.models.pool.copy(enabled = false)), b.timing, b.voice,
         b.guardrails, b.memory, b.life, b.outreach, b.scout, b.evolution, b.testing, b.loops, b.shaping, b.tags, b.stance,
-        b.feelings)
+        b.feelings, b.options)
 }
 
 class EngineTest {

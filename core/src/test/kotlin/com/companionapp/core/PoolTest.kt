@@ -33,7 +33,7 @@ class PoolTest {
     private fun withPool(p: ModelPool): Behaviour {
         val b = repoBehaviour()
         return Behaviour(b.version, b.prompts, b.models.copy(pool = p), b.timing, b.voice, b.guardrails, b.memory, b.life,
-            b.outreach, b.scout, b.evolution, b.testing, b.loops, b.shaping, b.tags, b.stance, b.feelings)
+            b.outreach, b.scout, b.evolution, b.testing, b.loops, b.shaping, b.tags, b.stance, b.feelings, b.options)
     }
 
     // ---- the order ----

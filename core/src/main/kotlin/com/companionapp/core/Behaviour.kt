@@ -137,6 +137,8 @@ class Behaviour(
     val tags: TagsConfig = TagsConfig(),
     val stance: StanceConfig = StanceConfig(),
     val feelings: FeelingsConfig = FeelingsConfig(),
+    /** Option catalogues by field (round 2): settings/options_<field>.json. Missing ones are simply absent. */
+    val options: Map<String, OptionFile> = emptyMap(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -176,6 +178,7 @@ class Behaviour(
                 tags = parse("settings/tags.json", TagsConfig.serializer(), TagsConfig()),
                 stance = parse("settings/stance.json", StanceConfig.serializer(), StanceConfig()),
                 feelings = parse("settings/feelings.json", FeelingsConfig.serializer(), FeelingsConfig()),
+                options = OptionCatalog.load(read),
             )
         }
     }

@@ -1,0 +1,174 @@
+{
+  "field": "appearance",
+  "status": "seed",
+  "parts": [
+    {
+      "id": "build",
+      "label": "Build",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "height",
+      "label": "Height",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "hair",
+      "label": "Hair",
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "eyes",
+      "label": "Eyes",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "style",
+      "label": "Style",
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "detail",
+      "label": "Details",
+      "min": 0,
+      "max": 3
+    }
+  ],
+  "options": [
+    {
+      "id": "look_build_slim",
+      "part": "build",
+      "label": "Slim",
+      "text": "Slim build."
+    },
+    {
+      "id": "look_build_athletic",
+      "part": "build",
+      "label": "Athletic",
+      "text": "Athletic, strong build."
+    },
+    {
+      "id": "look_build_soft",
+      "part": "build",
+      "label": "Soft and round",
+      "text": "Soft, rounded build."
+    },
+    {
+      "id": "look_height_short",
+      "part": "height",
+      "label": "Short",
+      "text": "On the shorter side.",
+      "far": [
+        "look_height_tall"
+      ]
+    },
+    {
+      "id": "look_height_average",
+      "part": "height",
+      "label": "Average height",
+      "text": "Average height."
+    },
+    {
+      "id": "look_height_tall",
+      "part": "height",
+      "label": "Tall",
+      "text": "Tall."
+    },
+    {
+      "id": "look_hair_short_dark",
+      "part": "hair",
+      "label": "Short dark hair",
+      "text": "Short dark hair.",
+      "far": [
+        "look_hair_long_curly",
+        "look_hair_shaved"
+      ]
+    },
+    {
+      "id": "look_hair_long_curly",
+      "part": "hair",
+      "label": "Long curly hair",
+      "text": "Long, curly hair.",
+      "far": [
+        "look_hair_shaved"
+      ]
+    },
+    {
+      "id": "look_hair_shaved",
+      "part": "hair",
+      "label": "Shaved head",
+      "text": "A shaved head."
+    },
+    {
+      "id": "look_hair_grey",
+      "part": "hair",
+      "label": "Going grey",
+      "text": "Hair going grey at the temples.",
+      "when": {
+        "ageMin": 35
+      }
+    },
+    {
+      "id": "look_eyes_brown",
+      "part": "eyes",
+      "label": "Brown eyes",
+      "text": "Warm brown eyes."
+    },
+    {
+      "id": "look_eyes_green",
+      "part": "eyes",
+      "label": "Green eyes",
+      "text": "Green eyes."
+    },
+    {
+      "id": "look_eyes_grey",
+      "part": "eyes",
+      "label": "Grey eyes",
+      "text": "Grey eyes."
+    },
+    {
+      "id": "look_style_casual",
+      "part": "style",
+      "label": "Casual",
+      "text": "Dresses casually: jeans and soft tees.",
+      "far": [
+        "look_style_formal"
+      ]
+    },
+    {
+      "id": "look_style_formal",
+      "part": "style",
+      "label": "Sharp and formal",
+      "text": "Always neatly, formally dressed."
+    },
+    {
+      "id": "look_style_bright",
+      "part": "style",
+      "label": "Bright colours",
+      "text": "Loves bright colours and bold prints."
+    },
+    {
+      "id": "look_detail_glasses",
+      "part": "detail",
+      "label": "Round glasses",
+      "text": "Wears round glasses."
+    },
+    {
+      "id": "look_detail_freckles",
+      "part": "detail",
+      "label": "Freckles",
+      "text": "Freckles across the nose."
+    },
+    {
+      "id": "look_detail_tattoo",
+      "part": "detail",
+      "label": "Small tattoo",
+      "text": "A small tattoo on one wrist."
+    }
+  ]
+}

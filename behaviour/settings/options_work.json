@@ -1,0 +1,107 @@
+{
+  "field": "work",
+  "status": "seed",
+  "parts": [
+    {
+      "id": "job",
+      "label": "What they do",
+      "min": 1,
+      "max": 1
+    },
+    {
+      "id": "setup",
+      "label": "How they work",
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "feeling",
+      "label": "How they feel about it",
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "options": [
+    {
+      "id": "work_baker",
+      "part": "job",
+      "label": "Baker",
+      "text": "They run the early shift at a neighbourhood bakery.",
+      "near": [
+        "work_setup_early"
+      ]
+    },
+    {
+      "id": "work_nurse",
+      "part": "job",
+      "label": "Nurse",
+      "text": "They are a nurse on a busy hospital ward.",
+      "near": [
+        "work_setup_shifts"
+      ]
+    },
+    {
+      "id": "work_architect",
+      "part": "job",
+      "label": "Architect",
+      "text": "They design homes at a small architecture studio."
+    },
+    {
+      "id": "work_teacher",
+      "part": "job",
+      "label": "School teacher",
+      "text": "They teach history to secondary school classes.",
+      "when": {
+        "ageMin": 22
+      }
+    },
+    {
+      "id": "work_setup_early",
+      "part": "setup",
+      "label": "Early starts",
+      "text": "Their day starts before sunrise.",
+      "far": [
+        "work_setup_late"
+      ]
+    },
+    {
+      "id": "work_setup_late",
+      "part": "setup",
+      "label": "Late nights",
+      "text": "They do their best work late at night."
+    },
+    {
+      "id": "work_setup_shifts",
+      "part": "setup",
+      "label": "Rotating shifts",
+      "text": "Their hours change week to week."
+    },
+    {
+      "id": "work_setup_remote",
+      "part": "setup",
+      "label": "From home",
+      "text": "They mostly work from home."
+    },
+    {
+      "id": "work_feel_love",
+      "part": "feeling",
+      "label": "Loves it",
+      "text": "They love what they do.",
+      "far": [
+        "work_feel_leaving"
+      ]
+    },
+    {
+      "id": "work_feel_steady",
+      "part": "feeling",
+      "label": "Steady, not a calling",
+      "text": "It pays the bills and they are fine with that."
+    },
+    {
+      "id": "work_feel_leaving",
+      "part": "feeling",
+      "label": "Thinking of leaving",
+      "text": "They are quietly planning a change of career."
+    }
+  ]
+}
