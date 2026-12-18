@@ -156,9 +156,14 @@ class Behaviour(
             "shaping_seed_system", "field_suggest_system", "fill_rest_system",
             "people_suggest_system", "storyline_suggest_system")
 
+        /** Prompts a release may lack, with the app's own text standing in when it does (round 2). */
+        val OPTIONAL_PROMPTS = mapOf("field_from_picks_system" to
+            "You write one or two sentences for a field of the character card of {{name}}, which {{user}} is building by picking options. Use only what the picked options say, in {{name}}'s plain voice, as if {{name}} had typed it. No labels, no lists, no markdown. Reply with the sentences only.")
+
         /** [read] returns a file's text by its path inside the behaviour folder, or null. */
         fun load(read: (String) -> String?): Behaviour {
-            val prompts = PROMPTS.associateWith { read("prompts/$it.txt") ?: error("missing prompts/$it.txt") }
+            val prompts = PROMPTS.associateWith { read("prompts/$it.txt") ?: error("missing prompts/$it.txt") } +
+                OPTIONAL_PROMPTS.mapValues { (name, fallback) -> read("prompts/$name.txt") ?: fallback }
             fun <T> parse(path: String, s: kotlinx.serialization.KSerializer<T>, default: T): T =
                 read(path)?.let { lenientJson.decodeFromString(s, it) } ?: default
             return Behaviour(

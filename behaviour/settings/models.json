@@ -285,6 +285,15 @@
         "enabled": false
       }
     },
+    "field_from_picks": {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
+      "maxTokens": 200,
+      "temperature": 0.5,
+      "reasoning": {
+        "enabled": false
+      }
+    },
     "fill_rest": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
