@@ -1,6 +1,7 @@
 package com.companionapp.ui
 
 import android.graphics.Bitmap
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,14 +50,28 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.companionapp.CompanionApp
 import com.companionapp.Images
+import com.companionapp.core.AppearanceSheet
 import com.companionapp.core.AvatarCycle
 import com.companionapp.core.CompanionImage
 import com.companionapp.core.CompanionImages
+import com.companionapp.core.ImageSanitiser
+import com.companionapp.core.ModelNames
+import com.companionapp.core.PictureSettings
+import com.companionapp.core.PictureTakes
+import com.companionapp.core.ProfilePictures
+import com.companionapp.core.StoredTake
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** A picture whose takes are waiting for one to be kept (the dialog has no cancel: the run can't go on without one). */
+private class KeepingAsk(val id: String, val takes: List<StoredTake>) {
+    val chosen = CompletableDeferred<Int>()
+}
 
 /**
  * Pictures (step 20, flow F22), a Choices screen for rotation and actions for the rest: a grid of up to
@@ -81,6 +97,110 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
     var building by remember { mutableStateOf(false) }
     var buildFailed by remember { mutableStateOf(false) }
     var prompt by remember(version) { mutableStateOf(card.imagePrompt) }
+    var making by remember { mutableStateOf(false) }
+    var makeProgress by remember { mutableStateOf<String?>(null) }
+    var makeNotes by remember { mutableStateOf(emptyList<String>()) }
+    var keeping by remember { mutableStateOf<KeepingAsk?>(null) }
+    var makeJob by remember { mutableStateOf<Job?>(null) }
+    // Leaving the screen stops the run; the takes of a picture not yet kept stay on disk with their record.
+    DisposableEffect(Unit) { onDispose { makeJob?.cancel() } }
+
+    /** Makes the four profile pictures in order, two takes each, keeping one take of every picture before the next. */
+    suspend fun makeThem() {
+        val maker = app.engine.imageMaker
+        val capUsd = app.settings().dailyCapUsd ?: app.behaviour.models.dailyCapUsd
+        val capLine = "Today's cap of $" + "%.2f".format(capUsd) + " is reached."
+        val sheet = AppearanceSheet.line(card, app.behaviour.options)
+        making = true
+        makeNotes = emptyList()
+        try {
+            var keptMain: String? = null
+            for ((index, scene) in ProfilePictures.SCENES.withIndex()) {
+                val n = index + 1
+                makeProgress = if (n == 1) "Making the main picture…" else "Making picture $n of 4…"
+                val built = ProfilePictures.prompt(sheet, scene, card.age, listOf(card.name, card.userName))
+                if (built is ImageSanitiser.Outcome.Refused) {
+                    makeNotes = makeNotes + built.reason
+                    return
+                }
+                val promptText = (built as ImageSanitiser.Outcome.Ok).prompt
+                val references = if (n == 1) emptyList() else listOfNotNull(keptMain).map { p ->
+                    "data:image/jpeg;base64," + Base64.encodeToString(app.engine.imageBytes(p) ?: ByteArray(0), Base64.NO_WRAP)
+                }
+                val picture = maker.make(promptText, references, asked = true)
+                val notTried = picture.notTried
+                if (notTried != null && picture.takes.isEmpty()) {
+                    // Off, or stopped before anything was tried: nothing to keep and no reason to go on.
+                    makeNotes = makeNotes + notTried
+                    return
+                }
+                val id = "profile_$n"
+                val takes = mutableListOf<StoredTake>()
+                var capped = false
+                for (t in picture.takes) {
+                    val bytes = t.bytes
+                    if (bytes == null) {
+                        val why = t.problem ?: "it didn't make a picture"
+                        makeNotes = makeNotes + "Couldn't make a take with ${ModelNames.friendly(t.model)}: $why"
+                        if (why.contains("today's spending cap is reached")) capped = true
+                    } else {
+                        val saved = Images.saveGenerated(app, bytes, prefix = "gen_${id}_")
+                        if (saved != null) takes += StoredTake(t.model, saved, t.costUsd, t.problem)
+                        else makeNotes = makeNotes + "Couldn't save a take from ${ModelNames.friendly(t.model)}."
+                    }
+                }
+                if (takes.isEmpty()) {
+                    makeNotes = makeNotes + "Couldn't make that picture."
+                    if (capped) {
+                        makeNotes = makeNotes + capLine
+                        return
+                    }
+                    if (picture.stopNotice != null) {
+                        makeNotes = makeNotes + picture.stopNotice
+                        return
+                    }
+                    if (maker.stop() != null) {
+                        maker.stopNotice()?.let { makeNotes = makeNotes + it }
+                        return
+                    }
+                    continue
+                }
+                PictureTakes.save(app.store, id, takes)
+                val ask = KeepingAsk(id, takes)
+                keeping = ask
+                val chosen = try {
+                    ask.chosen.await()
+                } finally {
+                    keeping = null
+                }
+                val keep = takes.getOrNull(chosen) ?: takes.first()
+                val added = images.add(keep.path)
+                if (added == null) {
+                    makeNotes = makeNotes + "No room left in their ten pictures."
+                    takes.forEach { runCatching { app.engine.deleteImageFile(it.path) } }
+                    PictureTakes.clear(app.store, id)
+                    return
+                }
+                takes.filter { it.path != keep.path }.forEach { runCatching { app.engine.deleteImageFile(it.path) } }
+                PictureTakes.clear(app.store, id)
+                messages.show("Kept in their pictures.")
+                if (n == 1) keptMain = keep.path
+                // After a keep the run ends if the hard stop tripped, the day's cap ran out or making was stopped.
+                val stopAfter = maker.stop()
+                if (stopAfter != null) {
+                    maker.stopNotice(stopAfter)?.let { makeNotes = makeNotes + it }
+                    return
+                }
+                if (capped) {
+                    makeNotes = makeNotes + capLine
+                    return
+                }
+            }
+        } finally {
+            makeProgress = null
+            making = false
+        }
+    }
 
     // A held picture's file goes once its five seconds (and a little) have run out, unless Undo put it back.
     LaunchedEffect(held?.id) {
@@ -153,6 +273,26 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                     }
                 }
             }
+            Section("Make their pictures")
+            Note("Four pictures: a main portrait and three more. Two takes each, so about $0.04 at today's prices, from today's cap. You keep one take from each.")
+            val picturesOn = PictureSettings.config(app.settings(), app.behaviour.models.images).enabled
+            val stopText = remember(version) { app.engine.imageMaker.stop()?.let { app.engine.imageMaker.stopNotice(it) } }
+            val fullSet = pictures.size >= CompanionImages.MAX
+            val cannotMake = when {
+                !picturesOn -> "Picture making is off. Turn it on in Settings > Pictures first."
+                stopText != null -> stopText
+                fullSet -> "Their ten picture places are full. Remove one to add new ones."
+                else -> null
+            }
+            Button(enabled = cannotMake == null && !making, onClick = {
+                makeNotes = emptyList()
+                makeJob = app.scope.launch(Dispatchers.Main) { makeThem() }
+            }, modifier = Modifier.padding(top = 8.dp)) {
+                Text(if (making) (makeProgress ?: "Making…") else "Make their pictures")
+            }
+            cannotMake?.let { Note(it) }
+            makeNotes.forEach { Note(it) }
+
             Button(enabled = !importing && pictures.size < CompanionImages.MAX, onClick = {
                 pictureError = null
                 try {
@@ -226,6 +366,28 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
             },
             onClose = { selectedId = null },
         )
+    }
+    keeping?.let { ask ->
+        // No cancel: the picture can't move on until one take is kept (closing the screen ends the run).
+        Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    Text("Keep one of these", style = MaterialTheme.typography.titleLarge)
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ask.takes.forEachIndexed { index, take ->
+                            Column(Modifier.clickable { if (!ask.chosen.isCompleted) ask.chosen.complete(index) }) {
+                                val bitmap by produceState<Bitmap?>(null, take.path) { value = Images.local(take.path, 480, app) }
+                                bitmap?.let {
+                                    Image(it.asImageBitmap(), contentDescription = "A take", contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(12.dp)))
+                                }
+                                Text(ModelNames.friendly(take.model), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
