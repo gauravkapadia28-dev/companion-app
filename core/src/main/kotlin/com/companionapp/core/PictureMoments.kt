@@ -64,6 +64,15 @@ class PictureMoments(
         return if (askedToday < askAfter) Plan.MAKE else Plan.ASK_FIRST
     }
 
+    /**
+     * What the app does about a picture after a reply (its askedPicture): [plan], except that a retried exchange
+     * never makes a picture (the messages it answers again already had theirs) and a crisis never does either.
+     * Pure, so the whole decision the app acts on can be tested here.
+     */
+    fun afterReply(enabled: Boolean, stopped: Boolean, askedToday: Int, askAfter: Int, pendingAsk: Boolean,
+                   requested: Boolean, userMessage: String, crisis: Boolean, replay: Boolean): Plan =
+        if (replay) Plan.NONE else plan(enabled, stopped, askedToday, askAfter, pendingAsk, requested, userMessage, crisis)
+
     /** One plain line for the reply prompt so the companion's words match the picture, or none. */
     fun replyLine(plan: Plan): String? = when (plan) {
         Plan.NONE -> null

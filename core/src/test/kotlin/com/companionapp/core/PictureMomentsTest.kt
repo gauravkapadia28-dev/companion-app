@@ -131,6 +131,26 @@ class PictureMomentsTest {
             pendingAsk = true, requested = true, userMessage = "please", crisis = true)))
     }
 
+    @Test fun afterAReplyARetryOrACrisisNeverMakesAPicture() {
+        val m = moments()
+        fun after(crisis: Boolean = false, replay: Boolean = false) = m.afterReply(enabled = true, stopped = false,
+            askedToday = 3, askAfter = 10, pendingAsk = false, requested = true, userMessage = "send one",
+            crisis = crisis, replay = replay)
+        assertEquals(PictureMoments.Plan.MAKE, after(), "an ordinary request still makes one")
+        assertEquals(PictureMoments.Plan.NONE, after(replay = true), "a retried exchange makes none")
+        assertEquals(PictureMoments.Plan.NONE, after(crisis = true), "a crisis exchange makes none")
+    }
+
+    @Test fun afterAReplyAYesToThePendingAskMakesOneAndACrisisNeverDoes() {
+        val m = moments()
+        fun after(message: String, crisis: Boolean = false) = m.afterReply(enabled = true, stopped = false,
+            askedToday = 10, askAfter = 10, pendingAsk = true, requested = false, userMessage = message,
+            crisis = crisis, replay = false)
+        assertEquals(PictureMoments.Plan.MAKE, after("ok"), "a clear yes after the tenth picture makes one more")
+        assertEquals(PictureMoments.Plan.AT_LIMIT, after("no thanks"), "a no clears the ask without a picture")
+        assertEquals(PictureMoments.Plan.NONE, after("ok", crisis = true), "never in a crisis, even to a yes")
+    }
+
     @Test fun aFailedMakeLeavesANoticeAndNoPictureMessage() = runTest {
         val store = InMemoryStore()
         val failing = ImageMaker(store, clock, { cfg }, { _, _, _ -> throw LlmException("no picture today", 500) },

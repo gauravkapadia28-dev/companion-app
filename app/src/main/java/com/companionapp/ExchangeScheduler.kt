@@ -105,9 +105,9 @@ class ExchangeScheduler(private val app: CompanionApp) {
             val userText = store.recentMessages(40).lastOrNull { it.role == Role.USER }?.text.orEmpty()
             val cfg = PictureSettings.config(app.settings(), app.behaviour.models.images)
             val maker = engine.imageMaker
-            // A crisis reply is never followed by a picture, whatever the read or a pending ask says.
-            val crisis = out.messages.firstOrNull()?.exchangeId?.let { engine.decisionFor(it)?.crisis } == true
-            val plan = engine.pictureMoments.plan(
+            // A crisis reply is never followed by a picture, and a retried exchange never makes a second one.
+            val decision = out.messages.firstOrNull()?.exchangeId?.let { engine.decisionFor(it) }
+            val plan = engine.pictureMoments.afterReply(
                 enabled = cfg.enabled,
                 stopped = maker.stop() != null,
                 askedToday = maker.sentToday(true),
@@ -115,7 +115,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
                 pendingAsk = pendingAsk,
                 requested = requested,
                 userMessage = userText,
-                crisis = crisis,
+                crisis = decision?.crisis == true,
+                replay = decision?.replay == true,
             )
             when (plan) {
                 PictureMoments.Plan.MAKE -> {
