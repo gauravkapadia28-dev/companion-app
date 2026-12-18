@@ -703,7 +703,7 @@ private fun NoticeLine(app: CompanionApp, m: Message, version: Long, trying: Boo
 private fun PictureBubbleContent(app: CompanionApp, m: Message, version: Long) {
     val messages = LocalBottomMessages.current
     val images = app.engine.companionImages
-    val takes = remember(m.id, version) { PictureTakes.load(app.store, m.id) }
+    val takes = remember(m.id, version) { PictureTakes.load(app.store, m.id.toString()) }
     var keptPath by remember(m.id) { mutableStateOf<String?>(null) }
     var gone by remember(m.id) { mutableStateOf(false) }
     val kept = keptPath
@@ -720,7 +720,7 @@ private fun PictureBubbleContent(app: CompanionApp, m: Message, version: Long) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 takes.forEachIndexed { index, take ->
                     Column(Modifier.clickable {
-                        val result = app.engine.pictureMoments.keep(m.id, index, images::add)
+                        val result = app.engine.pictureMoments.keep(m.id.toString(), index, images::add)
                         if (result == take.path) {
                             keptPath = take.path
                             messages.show("Kept in their pictures.")
