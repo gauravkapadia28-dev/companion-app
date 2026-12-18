@@ -280,7 +280,7 @@
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
       "maxTokens": 300,
-      "temperature": 0.7,
+      "temperature": 0.9,
       "reasoning": {
         "enabled": false
       }
