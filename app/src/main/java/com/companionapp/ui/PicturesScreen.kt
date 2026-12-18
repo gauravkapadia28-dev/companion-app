@@ -1,7 +1,6 @@
 package com.companionapp.ui
 
 import android.graphics.Bitmap
-import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -128,9 +127,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                     return
                 }
                 val promptText = (built as ImageSanitiser.Outcome.Ok).prompt
-                val references = if (n == 1) emptyList() else listOfNotNull(keptMain).map { p ->
-                    "data:image/jpeg;base64," + Base64.encodeToString(app.engine.imageBytes(p) ?: ByteArray(0), Base64.NO_WRAP)
-                }
+                val references = ProfilePictures.references(index, keptMain) { path -> app.engine.imageBytes(path) }
                 val picture = maker.make(promptText, references, asked = true, counted = false)
                 val notTried = picture.notTried
                 if (notTried != null && picture.takes.isEmpty()) {

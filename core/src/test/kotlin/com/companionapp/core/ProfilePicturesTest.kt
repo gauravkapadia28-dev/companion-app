@@ -34,6 +34,17 @@ class ProfilePicturesTest {
         assertTrue(ProfilePictures.SCENES.all { it.isNotBlank() })
     }
 
+    @Test fun referencesCarryTheKeptPortraitOnlyAndNeverABrokenOne() {
+        val bytes = byteArrayOf(1, 2, 3)
+        assertEquals(emptyList(), ProfilePictures.references(0, "main.jpg") { bytes },
+            "the main portrait has no reference: its own take becomes the reference for the rest")
+        assertEquals(listOf("data:image/jpeg;base64,AQID"), ProfilePictures.references(1, "main.jpg") { bytes })
+        assertEquals(listOf("data:image/jpeg;base64,AQID"), ProfilePictures.references(3, "main.jpg") { bytes })
+        assertEquals(emptyList(), ProfilePictures.references(1, "gone.jpg") { null }, "a file that can't be read is left out")
+        assertEquals(emptyList(), ProfilePictures.references(2, "empty.jpg") { ByteArray(0) }, "and so is an empty one")
+        assertEquals(emptyList(), ProfilePictures.references(2, null) { bytes }, "nothing kept yet, nothing sent")
+    }
+
     @Test fun namesAreReplacedWithThePerson() {
         val out = ProfilePictures.prompt("Asha's usual look, tall.", ProfilePictures.SCENES.first(), "29", listOf("Asha"))
         assertTrue(out is ImageSanitiser.Outcome.Ok)
