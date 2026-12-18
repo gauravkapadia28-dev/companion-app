@@ -18,9 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.companionapp.core.CharacterCard
+import com.companionapp.core.ImageSanitiser
 import com.companionapp.core.OptionFile
 import com.companionapp.core.OptionFit
 import com.companionapp.core.OptionItem
+import com.companionapp.core.SuggestFields
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -140,4 +143,56 @@ fun OptionPicker(
             ) { Text(if (writing) "Writing…" else "Write it from my picks") }
         }
     }
+}
+
+/** Adds [id] if it isn't saved, removes it if it is, keeping the saved order. */
+private fun togglePick(picked: List<String>, id: String): List<String> =
+    if (id in picked) picked - id else picked + id
+
+/**
+ * [OptionPicker] wired to a draft card, the same way on every screen: a chip tap changes `picks` only, Clear
+ * empties it, and "Write it from my picks" fills the text box only while it still holds what it held at the tap.
+ * Nothing here is saved; the screen's own save path records the card.
+ */
+@Composable
+fun PickedField(
+    field: String,
+    card: CharacterCard,
+    all: Map<String, OptionFile>,
+    latest: () -> CharacterCard,
+    onCard: (CharacterCard) -> Unit,
+    write: suspend (CharacterCard, String) -> String,
+) {
+    var keptOwnWords by remember(field) { mutableStateOf(false) }
+    OptionPicker(
+        field = field,
+        file = all[field],
+        all = all,
+        picked = card.picks[field].orEmpty(),
+        age = ImageSanitiser.ageOf(card.age),
+        relationshipKind = card.relationshipKind,
+        onToggle = { id ->
+            val cur = latest()
+            onCard(cur.copy(picks = cur.picks + (field to togglePick(cur.picks[field].orEmpty(), id))))
+        },
+        onClear = {
+            keptOwnWords = false
+            val cur = latest()
+            onCard(cur.copy(picks = cur.picks + (field to emptyList())))
+        },
+        onWriteFromPicks = {
+            val atTap = latest()
+            val typedBefore = SuggestFields.value(atTap, field)
+            val text = write(atTap, field)
+            val now = latest()
+            if (SuggestFields.value(now, field) == typedBefore) {
+                keptOwnWords = false
+                if (text.isNotEmpty()) onCard(SuggestFields.apply(now, field, text))
+            } else {
+                keptOwnWords = true
+            }
+            text
+        },
+    )
+    if (keptOwnWords) Note("Your own words are still there; the draft wasn't used.")
 }

@@ -42,6 +42,7 @@ import com.companionapp.core.KeyCheckText
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.fillRest
 import com.companionapp.core.suggestField
+import com.companionapp.core.writeFromPicks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -201,6 +202,7 @@ private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSco
         SuggestField("What they call you", card.userName, { set(latest.copy(userName = it)) }, scope = scope, suggest = suggest("userName"))
         SuggestField("City", card.city, { set(latest.copy(city = it)) }, hint = "Where they live", scope = scope, suggest = suggest("city"))
         SuggestField("Work", card.work, { set(latest.copy(work = it)) }, minLines = 2, scope = scope, suggest = suggest("work"))
+        PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     }
 }
 
@@ -215,6 +217,7 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
     StepScaffold(title = "Their personality", count = "2 of 4", onBack = onBack, nextLabel = "Next", onNext = onNext) {
         SuggestField("Personality", card.personality, { set(latest.copy(personality = it)) }, minLines = 3, scope = scope,
             suggest = suggest("personality"))
+        PickedField("personality", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
         PersonalityTags(app, card) { update ->
             val before = engine.tagVocab.parse(card.tags)
             val newTags = update(card.tags)
@@ -229,7 +232,9 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
         // A tag that sets a value says what it sets, under the picker.
         com.companionapp.core.TagText.pickedLines(card, app.behaviour.tags.tags).forEach { Note(it) }
         SuggestField("Values", card.values, { set(latest.copy(values = it)) }, minLines = 2, scope = scope, suggest = suggest("values"))
+        PickedField("values", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
         SuggestField("Interests", card.interests, { set(latest.copy(interests = it)) }, minLines = 2, scope = scope, suggest = suggest("interests"))
+        PickedField("interests", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     }
 }
 
@@ -292,11 +297,15 @@ private fun StoryStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
         }
         SuggestField("Life so far", card.biography, { set(latest.copy(biography = it)) }, minLines = 4, scope = scope,
             suggest = suggest("biography"))
+        PickedField("biography", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
         SuggestField("Home", card.home, { set(latest.copy(home = it)) }, minLines = 2, scope = scope, suggest = suggest("home"),
             hint = "Where and how they live: flat, flatmates, plants, the noisy street")
+        PickedField("home", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
         SuggestField("Family", card.family, { set(latest.copy(family = it)) }, minLines = 2, scope = scope, suggest = suggest("family"))
+        PickedField("family", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
         SuggestField("Friends", card.friends, { set(latest.copy(friends = it)) }, minLines = 2, scope = scope, suggest = suggest("friends"),
             hint = "Names and a line each")
+        PickedField("friends", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
         TextButton(onClick = onNext) { Text("Skip for now") }
     }
 }
