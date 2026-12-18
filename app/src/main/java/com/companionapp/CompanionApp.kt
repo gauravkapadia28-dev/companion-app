@@ -73,6 +73,8 @@ class CompanionApp : Application() {
         previewer = LinkPreviewer(store, clock)
         engine.linkPreview = { url -> previewer.preview(url) }
         engine.imageBytes = { path -> Images.read(this, path) }
+        engine.deleteImageFile = { path -> Images.delete(this, path) }
+        engine.saveGeneratedImage = { bytes -> Images.saveGenerated(this, bytes, "gen_chat_") }
         scheduler = ExchangeScheduler(this)
         memoryScheduler = MemoryScheduler(this)
         val nm = getSystemService(NotificationManager::class.java)

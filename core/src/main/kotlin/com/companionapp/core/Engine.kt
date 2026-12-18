@@ -116,6 +116,13 @@ class CompanionEngine(
             { m, p, r -> router.generateImage(m, p, r, PictureSettings.config(settings(), behaviour().models.images)) },
             { router.generationCost(it) }, { router.endpointsOf(it) })
     }
+    /** Where generated picture bytes are saved (round 2). Set by the app to Images.saveGenerated; null until then. */
+    var saveGeneratedImage: suspend (ByteArray) -> String? = { null }
+    /** Pictures in the chat (round 2, step B8): asked-for pictures, the outreach ones, and keeping a take. */
+    val pictureMoments by lazy {
+        PictureMoments(store, clock, imageMaker, { character() }, { behaviour().options },
+            { bytes -> saveGeneratedImage(bytes) }, { path -> deleteImageFile(path) })
+    }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
     var web: () -> WebSearch? = { null }

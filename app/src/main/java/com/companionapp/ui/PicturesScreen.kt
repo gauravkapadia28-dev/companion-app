@@ -177,11 +177,11 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 val added = images.add(keep.path)
                 if (added == null) {
                     makeNotes = makeNotes + "No room left in their ten pictures."
-                    takes.forEach { runCatching { app.engine.deleteImageFile(it.path) } }
+                    takes.forEach { runCatching { Images.delete(app, it.path) } }
                     PictureTakes.clear(app.store, id)
                     return
                 }
-                takes.filter { it.path != keep.path }.forEach { runCatching { app.engine.deleteImageFile(it.path) } }
+                takes.filter { it.path != keep.path }.forEach { runCatching { Images.delete(app, it.path) } }
                 PictureTakes.clear(app.store, id)
                 messages.show("Kept in their pictures.")
                 if (n == 1) keptMain = keep.path
