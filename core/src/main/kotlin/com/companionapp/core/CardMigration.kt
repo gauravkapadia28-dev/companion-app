@@ -127,6 +127,25 @@ object CardMigration {
         return out
     }
 
+    /**
+     * Appearance option ids were renamed from `look_…` to `appearance_…` (audit fix C-1) so the catalogue names
+     * its ids after its field. A card saved before the rename keeps working: its old appearance ids are mapped
+     * when the card is read, in memory only (never written back by this).
+     */
+    const val LEGACY_APPEARANCE_PREFIX = "look_"
+    const val APPEARANCE_PREFIX = "appearance_"
+
+    /** The current id for a saved appearance pick: `look_…` becomes `appearance_…`, anything else is unchanged. */
+    fun currentPickId(id: String): String =
+        if (id.startsWith(LEGACY_APPEARANCE_PREFIX)) APPEARANCE_PREFIX + id.removePrefix(LEGACY_APPEARANCE_PREFIX) else id
+
+    /** [card] with any old `look_…` appearance picks moved to their `appearance_…` ids; other fields are left alone. */
+    fun withCurrentPickIds(card: CharacterCard): CharacterCard {
+        val appearance = card.picks["appearance"] ?: return card
+        val mapped = appearance.map(::currentPickId)
+        return if (mapped == appearance) card else card.copy(picks = card.picks + ("appearance" to mapped))
+    }
+
     private fun joinLines(existing: String, add: List<String>): String =
         (existing.lines() + add).map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
 

@@ -46,4 +46,27 @@ class AppearanceFieldTest {
     @Test fun historyHasAPlainName() {
         assertEquals("How they look", HistoryText.fieldLabel("appearance"))
     }
+
+    /** Audit fix C-1: the appearance catalogue renamed its look_ ids to appearance_; saved picks still resolve. */
+    @Test fun oldLookPickIdsStillResolveAfterTheRename() {
+        val store = InMemoryStore()
+        val clock = FixedClock(0)
+        val b = repoBehaviour()
+        val s = UserSettings()
+        val e = CompanionEngine(store, Router(FakeClient { _, _ -> "{}" }, store, { b }, { s }, clock),
+            { b }, { s }, clock, kotlin.random.Random(7))
+        store.put(CompanionEngine.KEY_CHARACTER,
+            """{"name":"Asha","age":"29","picks":{"appearance":["look_height_tall","look_skin_fair"],"work":["work_baker"]}}""")
+        val c = e.character()
+        assertEquals(listOf("appearance_height_tall", "appearance_skin_fair"), c.picks["appearance"],
+            "a pick saved under an old look_ id reads as its appearance_ id")
+        assertEquals(listOf("work_baker"), c.picks["work"], "other picks are left alone")
+        val line = AppearanceSheet.line(c, b.options)
+        assertTrue("Tall. Fair skin that burns in the sun." == line, "the old picks still build the sheet: $line")
+        assertEquals("appearance_height_tall", CardMigration.currentPickId("look_height_tall"))
+        assertEquals("work_baker", CardMigration.currentPickId("work_baker"))
+        // A card exported before the rename brings its picks the same way.
+        val v2 = """{"spec":"chara_card_v2","spec_version":"2.0","data":{"name":"Asha","extensions":{"companion_app":{"name":"Asha","picks":{"appearance":["look_skin_fair"]}}}}}"""
+        assertEquals(listOf("appearance_skin_fair"), CardExport.fromV2(v2, b.tags.tags).picks["appearance"])
+    }
 }

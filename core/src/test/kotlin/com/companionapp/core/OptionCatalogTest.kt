@@ -101,9 +101,9 @@ class OptionCatalogTest {
             "interests_depth_deep" to "interests_depth_dabbler",
             "family_big_joint" to "home_lives_alone",
             "work_feel_love" to "work_feel_leaving",
-            "look_hair_short_dark" to "look_hair_long_curly",
-            "look_hair_short_dark" to "look_hair_shaved",
-            "look_hair_long_curly" to "look_hair_shaved",
+            "appearance_hair_short_dark" to "appearance_hair_long_curly",
+            "appearance_hair_short_dark" to "appearance_hair_shaved",
+            "appearance_hair_long_curly" to "appearance_hair_shaved",
         )
         fun fileOf(id: String) = options.values.firstOrNull { f -> f.options.any { it.id == id } }
         for ((a, b) in pairs) {
@@ -118,6 +118,17 @@ class OptionCatalogTest {
         assertEquals("They work night shifts.", options.getValue("work").byId("work_setup_night_shifts")!!.text)
         assertEquals("6", options.getValue("work").byId("work_setup_night_shifts")!!.sets["sleepShift"])
         assertEquals("They're still studying.", options.getValue("work").byId("work_job_student")!!.text)
+    }
+
+    /** Audit fix C-1: the appearance catalogue names its ids after its field, and no build word sits in Height. */
+    @Test fun appearanceIdsArePrefixedWithTheFieldAndHeightStaysAboutHeight() {
+        val appearance = repoBehaviour().options.getValue("appearance")
+        val stragglers = appearance.options.map { it.id }.filter { !it.startsWith("appearance_") }
+        assertEquals(emptyList(), stragglers, "every appearance option id starts with appearance_")
+        assertTrue(appearance.options.none { it.id.startsWith("look_") }, "no look_ id is left")
+        val height = appearance.options.filter { it.part == "height" }
+        assertFalse(height.any { it.label == "Willowy" || it.label == "Fine-boned" }, "no build words in the height part")
+        assertEquals(22, height.size, "the height part keeps its options")
     }
 
     /** Step B2: every catalogue is complete and every part is up to its floor (appearance 22, the rest 30). */

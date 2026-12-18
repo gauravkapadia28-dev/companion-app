@@ -155,7 +155,7 @@ class CompanionEngine(
      */
     private fun decodeCard(raw: String): CharacterCard? = runCatching {
         val json = if (CardMigration.needs(raw)) CardMigration.migrate(raw, behaviour().tags.tags).card.toString() else raw
-        lenientJson.decodeFromString(CharacterCard.serializer(), json)
+        CardMigration.withCurrentPickIds(lenientJson.decodeFromString(CharacterCard.serializer(), json))
     }.getOrNull()
 
     /**
