@@ -386,6 +386,9 @@ class CompanionEngine(
                 val before = store.deleteMessage(m.id, now)
                     ?: m.takeIf { it.deletedAt == null }?.also { store.updateMessage(it.copy(deletedAt = now)) }
                     ?: continue
+                if (m.kind == Message.KIND_PICTURE) {
+                    PictureTakes.dropMessage(store, m.id.toString()) { path -> deleteImageFile(path) }
+                }
                 store.put(KEY_LINK_DESC + m.id, null)
                 loops.messageChanged(m.id, true, now)
                 memory.messageChanged(before, true)

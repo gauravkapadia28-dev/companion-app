@@ -126,13 +126,18 @@ class PictureMoments(
             return FULL
         }
         takes.filter { it.path != chosen.path }.forEach { runCatching { delete(it.path) } }
+        PictureTakes.saveKept(store, id, added.path)
         PictureTakes.clear(store, id)
         return added.path
     }
 
+    /** The kept file linked to message [id] after a reload, or null. */
+    fun keptPath(id: String): String? = PictureTakes.kept(store, id)
+
     companion object {
         const val FULL = "No room left in their ten pictures."
         const val GONE = "The takes are gone; the picture wasn't kept."
+        const val REMOVED = "That picture is no longer in their pictures."
 
         /** Plain refusals to an offer of one more picture after the tenth in a day. */
         val REFUSALS = setOf("no", "nope", "nah", "not now", "later", "stop", "don't", "dont", "i'm good", "im good",

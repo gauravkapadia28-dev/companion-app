@@ -162,6 +162,28 @@ class PictureMomentsTest {
         assertTrue("the person" in namedOut.prompt, namedOut.prompt)
     }
 
+    @Test fun aKeptPictureStaysLinkedToItsMessage() = runTest {
+        val store = InMemoryStore()
+        val m = moments(store = store)
+        assertNotNull(m.make("chat_11", "at home in the evening", asked = true))
+        val takes = PictureTakes.load(store, "chat_11")
+        val kept = m.keep("chat_11", 0) { path -> CompanionImage("ci1", path, start, isMain = true) }
+        assertEquals(takes[0].path, kept)
+        assertNull(store.get(PictureTakes.KIND_PREFIX + "chat_11"), "the takes record is cleared as before")
+        assertEquals(takes[0].path, m.keptPath("chat_11"), "keep then reload shows the same file")
+    }
+
+    @Test fun deletingTheMessageLeavesNothingDangling() {
+        val store = InMemoryStore()
+        PictureTakes.save(store, "77", listOf(StoredTake("m1", "a.jpg"), StoredTake("m2", "b.jpg")))
+        PictureTakes.saveKept(store, "77", "a.jpg")
+        val deleted = mutableListOf<String>()
+        PictureTakes.dropMessage(store, "77") { path -> deleted += path }
+        assertEquals(listOf("b.jpg"), deleted, "only the unkept take's file is deleted")
+        assertNull(store.get(PictureTakes.KIND_PREFIX + "77"))
+        assertNull(store.get(PictureTakes.KEPT_PREFIX + "77"))
+    }
+
     @Test fun makeRecordsTakesAndKeepKeepsOne() = runTest {
         val store = InMemoryStore()
         val deleted = mutableListOf<String>()

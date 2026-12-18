@@ -706,13 +706,20 @@ private fun PictureBubbleContent(app: CompanionApp, m: Message, version: Long) {
     val takes = remember(m.id, version) { PictureTakes.load(app.store, m.id.toString()) }
     var keptPath by remember(m.id) { mutableStateOf<String?>(null) }
     var gone by remember(m.id) { mutableStateOf(false) }
-    val kept = keptPath
+    val kept = keptPath ?: if (takes.isEmpty()) app.engine.pictureMoments.keptPath(m.id.toString()) else null
     Column {
         if (kept != null) {
-            val bmp by produceState<android.graphics.Bitmap?>(null, kept) { value = Images.local(kept, 480, app) }
-            bmp?.let {
-                Image(it.asImageBitmap(), contentDescription = "Their picture", contentScale = ContentScale.Crop,
+            var unreadable by remember(kept) { mutableStateOf(false) }
+            val bmp by produceState<android.graphics.Bitmap?>(null, kept) {
+                value = Images.local(kept, 480, app)
+                if (value == null) unreadable = true
+            }
+            val picture = bmp
+            if (picture != null) {
+                Image(picture.asImageBitmap(), contentDescription = "Their picture", contentScale = ContentScale.Crop,
                     modifier = Modifier.size(140.dp).clip(RoundedCornerShape(12.dp)))
+            } else if (unreadable) {
+                Note(PictureMoments.REMOVED)
             }
         } else if (gone) {
             Note(PictureMoments.GONE)

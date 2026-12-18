@@ -177,6 +177,26 @@ class CompanionImagesTest {
         assertTrue(images.all().isEmpty())
     }
 
+    @Test fun removingAPictureClearsAnyChatLinkToIt() {
+        val e = engine()
+        val deleted = mutableListOf<String>()
+        e.deleteImageFile = { deleted += it }
+        val images = e.companionImages
+        val first = assertNotNull(images.add("companion_first.jpg"))
+        // What PictureMoments.keep writes when this file is kept from the chat.
+        PictureTakes.saveKept(e.store, "chat_1", first.path)
+        images.remove(first.id)
+        assertEquals(listOf(first.path), deleted)
+        assertNull(PictureTakes.kept(e.store, "chat_1"), "deleting either side leaves nothing dangling")
+
+        val second = assertNotNull(images.add("companion_second.jpg"))
+        PictureTakes.saveKept(e.store, "chat_2", second.path)
+        val held = assertNotNull(images.holdRemove(second.id))
+        images.commitRemove(held)
+        assertEquals(listOf(first.path, second.path), deleted)
+        assertNull(PictureTakes.kept(e.store, "chat_2"))
+    }
+
     @Test fun imagePromptRoundTripsInTheCard() {
         val e = engine()
         val card = CharacterCard(name = "Riya", imagePrompt = "Dark hair, round glasses.")

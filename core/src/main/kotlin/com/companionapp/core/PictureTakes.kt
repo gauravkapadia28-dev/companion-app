@@ -13,6 +13,7 @@ data class StoredTake(val model: String, val path: String, val costUsd: Double? 
  */
 object PictureTakes {
     const val KIND_PREFIX = "picture_takes."
+    const val KEPT_PREFIX = "picture_kept."
     private val listSerializer = ListSerializer(StoredTake.serializer())
 
     fun save(store: Store, id: String, takes: List<StoredTake>) =
@@ -25,4 +26,23 @@ object PictureTakes {
             ?: emptyList()
 
     fun clear(store: Store, id: String) = store.put(KIND_PREFIX + id, null)
+
+    fun saveKept(store: Store, id: String, path: String) = store.put(KEPT_PREFIX + id, path)
+
+    fun kept(store: Store, id: String): String? = store.get(KEPT_PREFIX + id)
+
+    fun clearKept(store: Store, id: String) = store.put(KEPT_PREFIX + id, null)
+
+    /** Clears every kept link whose value is [path] (the picture on the Pictures screen is going away). */
+    fun clearKeptByPath(store: Store, path: String) {
+        for (key in store.kvKeys(KEPT_PREFIX)) if (store.get(key) == path) store.put(key, null)
+    }
+
+    /** A picture message is going away: delete its unkept take files, clear both records, keep a kept file (it is in the ten). */
+    fun dropMessage(store: Store, id: String, delete: (String) -> Unit) {
+        val keep = kept(store, id)
+        load(store, id).forEach { if (it.path != keep) runCatching { delete(it.path) } }
+        clear(store, id)
+        clearKept(store, id)
+    }
 }

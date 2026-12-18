@@ -148,7 +148,11 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
                 Triple("Reset their life", DataWiper.LIFE, "Delete their routine, people, storylines, diary, closeness and shared history? They set their life up again tonight."),
                 Triple("Delete the cost log", DataWiper.COSTS, "Delete the record of what every call cost? Today's cap starts again from zero."),
             ).forEach { (label, part, question) ->
-                OutlinedButton(onClick = { confirm = question to (label to { DataWiper.wipe(app.store, part); note = "Done." }) }) {
+                OutlinedButton(onClick = { confirm = question to (label to {
+                    DataWiper.wipe(app.store, part, { path -> app.engine.deleteImageFile(path) },
+                        { app.engine.companionImages.all().map { it.path }.toSet() })
+                    note = "Done."
+                }) }) {
                     Text(label, color = MaterialTheme.colorScheme.error)
                 }
             }

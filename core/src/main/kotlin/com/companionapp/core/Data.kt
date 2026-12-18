@@ -138,11 +138,17 @@ object DataWiper {
         LifeRecords.K_FESTIVALS, LifeRecords.K_STATE, Evolution.K_SHARED, Evolution.K_PROPOSAL, Evolution.K_CHANGE, Evolution.K_DRAFT,
         Scout.K_FIND, Outreach.K_THREAD, Outreach.K_OPENING, ShapingEvents.KIND)
 
-    fun wipe(store: Store, part: String) {
+    fun wipe(store: Store, part: String, deleteFile: (String) -> Unit = {}, keepPaths: () -> Set<String> = { emptySet() }) {
         when (part) {
             CHAT -> {
+                val keep = keepPaths()
+                for (key in store.kvKeys(PictureTakes.KIND_PREFIX)) {
+                    PictureTakes.dropMessage(store, key.removePrefix(PictureTakes.KIND_PREFIX)) { path ->
+                        if (path !in keep) deleteFile(path)
+                    }
+                }
                 store.wipe("messages")
-                listOf("exchange.", "image.", "link.", "recall.").forEach { store.deleteKvPrefix(it) }
+                listOf("exchange.", "image.", "link.", "recall.", "picture_takes.", "picture_kept.").forEach { store.deleteKvPrefix(it) }
             }
             MEMORY -> { store.wipe("memory"); store.deleteKvPrefix("memory.") }
             LIFE -> {

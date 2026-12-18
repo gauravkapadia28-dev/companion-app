@@ -45,6 +45,7 @@ class CompanionImages(private val engine: CompanionEngine) {
     fun remove(id: String) {
         val image = get(id) ?: return
         engine.deleteImageFile(image.path)
+        PictureTakes.clearKeptByPath(store, image.path)
         store.putRecord(K_IMAGE, id, null)
         if (image.isMain) all().firstOrNull()?.let { save(it.copy(isMain = true)) }
         if (store.get(KEY_PICK)?.substringBefore('|') == id) store.put(KEY_PICK, null)
@@ -76,6 +77,7 @@ class CompanionImages(private val engine: CompanionEngine) {
     fun commitRemove(image: CompanionImage) {
         if (get(image.id) != null) return
         engine.deleteImageFile(image.path)
+        PictureTakes.clearKeptByPath(store, image.path)
     }
 
     @Synchronized
@@ -130,7 +132,10 @@ class CompanionImages(private val engine: CompanionEngine) {
     fun deleteAll() {
         for ((id, json) in store.records(K_IMAGE)) {
             store.putRecord(K_IMAGE, id, null)
-            decode(json)?.let { engine.deleteImageFile(it.path) }
+            decode(json)?.let {
+                engine.deleteImageFile(it.path)
+                PictureTakes.clearKeptByPath(store, it.path)
+            }
         }
         store.deleteKvPrefix(PREFIX)
     }
