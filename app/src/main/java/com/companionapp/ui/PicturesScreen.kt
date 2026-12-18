@@ -131,7 +131,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 val references = if (n == 1) emptyList() else listOfNotNull(keptMain).map { p ->
                     "data:image/jpeg;base64," + Base64.encodeToString(app.engine.imageBytes(p) ?: ByteArray(0), Base64.NO_WRAP)
                 }
-                val picture = maker.make(promptText, references, asked = true)
+                val picture = maker.make(promptText, references, asked = true, counted = false)
                 val notTried = picture.notTried
                 if (notTried != null && picture.takes.isEmpty()) {
                     // Off, or stopped before anything was tried: nothing to keep and no reason to go on.

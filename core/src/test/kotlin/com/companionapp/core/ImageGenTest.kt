@@ -98,6 +98,22 @@ class ImageGenTest {
         assertTrue(m.maySendUnasked(), "a new day, a new allowance")
     }
 
+    @Test fun theProfileSetMovesNeitherDailyCounter() = runTest {
+        val store = InMemoryStore()
+        val clock = FixedClock(start)
+        val m = maker(store, clock)
+        val profile = m.make("profile prompt", asked = true, counted = false)
+        assertEquals(2, profile.usable.size)
+        assertEquals(0, m.sentToday(true), "the profile set does not count toward the ten asked pictures")
+        assertEquals(0, m.sentToday(false))
+        m.make("chat prompt", asked = true)
+        assertEquals(1, m.sentToday(true), "a counted asked make still increments the asked counter")
+        assertEquals(0, m.sentToday(false))
+        m.make("outreach prompt", asked = false)
+        assertEquals(1, m.sentToday(true))
+        assertEquals(1, m.sentToday(false), "a counted unasked make still increments the unasked counter")
+    }
+
     @Test fun offMeansOff() = runTest {
         val p = maker(c = cfg.copy(enabled = false)).make("x")
         assertTrue(p.takes.isEmpty())

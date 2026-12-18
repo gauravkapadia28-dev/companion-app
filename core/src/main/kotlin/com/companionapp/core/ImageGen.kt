@@ -155,7 +155,8 @@ class ImageMaker(
      * Makes one picture as [ImageGenConfig.takes] takes, one model each. [prompt] must already be sanitised.
      * [asked] says whether he asked for it (it then doesn't use up the daily allowance of unasked pictures).
      */
-    suspend fun make(prompt: String, references: List<String> = emptyList(), asked: Boolean = false): ImagePicture {
+    suspend fun make(prompt: String, references: List<String> = emptyList(), asked: Boolean = false,
+                     counted: Boolean = true): ImagePicture {
         val c = config()
         if (!c.enabled) return ImagePicture(emptyList(), notTried = "Picture making is off.")
         stop()?.let { return ImagePicture(emptyList(), notTried = stopNotice(it)) }
@@ -181,11 +182,11 @@ class ImageMaker(
                 // Kept, logged, and nothing more is made until he turns it back on.
                 val s = Stop(clock.now(), model, cost, c.maxUsdPerImage)
                 store.put(KEY_STOP, lenientJson.encodeToString(Stop.serializer(), s))
-                count(asked, takes)
+                if (counted) count(asked, takes)
                 return ImagePicture(takes, stopNotice = stopNotice(s))
             }
         }
-        count(asked, takes)
+        if (counted) count(asked, takes)
         return ImagePicture(takes)
     }
 
