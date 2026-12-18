@@ -117,7 +117,7 @@
     {"id": "work_setup_shifts", "part": "setup", "label": "Rotating shifts", "text": "Their hours change week to week."},
     {"id": "work_setup_remote", "part": "setup", "label": "From home", "text": "They mostly work from home."},
     {"id": "work_setup_nine_to_five", "part": "setup", "label": "Nine to five", "text": "They work a plain nine-to-five week.", "far": ["work_setup_night_shifts", "work_setup_shifts"], "sets": {"sleepShift": "0"}},
-    {"id": "work_setup_night_shifts", "part": "setup", "label": "Night shifts", "text": "They work night shifts.", "aka": ["graveyard shift", "works nights"], "near": ["work_nurse", "work_commute_empty_roads"], "far": ["work_setup_nine_to_five"], "when": {"ageMin": 18, "ageMax": 70}, "sets": {"sleepShift": "6"}},
+    {"id": "work_setup_night_shifts", "part": "setup", "label": "Night shifts", "text": "They work night shifts.", "aka": ["graveyard shift", "works nights"], "near": ["work_nurse", "work_commute_empty_roads"], "far": ["work_setup_nine_to_five", "home_with_young_kids"], "when": {"ageMin": 18, "ageMax": 70}, "sets": {"sleepShift": "6"}},
     {"id": "work_setup_part_time", "part": "setup", "label": "Part-time hours", "text": "They work part-time hours.", "far": ["work_setup_nine_to_five"]},
     {"id": "work_setup_flexible", "part": "setup", "label": "Flexible hours", "text": "They choose their own hours as long as the work gets done.", "far": ["work_setup_nine_to_five"]},
     {"id": "work_setup_weekends", "part": "setup", "label": "Weekends too", "text": "They work most weekends.", "far": ["work_setup_mon_to_fri"]},
