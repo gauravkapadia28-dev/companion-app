@@ -434,3 +434,6 @@ All seven fixes from the checklist are on `claude/round-2-cline`; `behaviour/VER
 - **S6** (`42be868`, CI run 182 `success`): `OptionPicker` remembers which parts reported nothing unseen and clears that on a chip toggle or Clear; `SuggestField` tracks which of its two buttons is running so only the pressed one reads "Thinking…".
 
 
+
+## Behaviour version 24 (Dec 18)
+behaviour/VERSION 23 -> 24 and behaviour/MIN_APP_BUILD 149 -> 191 (the build this push makes), with Gaurav's yes on Dec 18. BehaviourVersionPinnedTest moved to 24. Not merged into main.
