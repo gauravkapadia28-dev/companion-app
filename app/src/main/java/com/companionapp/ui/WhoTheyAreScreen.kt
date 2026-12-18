@@ -38,6 +38,7 @@ import com.companionapp.core.TagText
 import com.companionapp.core.fillRest
 import com.companionapp.core.planTagPick
 import com.companionapp.core.suggestField
+import com.companionapp.core.writeFromPicks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -254,32 +255,40 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     SuggestField("City", card.city, { set(latest.copy(city = it)) }, hint = "Where they live", scope = scope, suggest = suggest("city"))
     FieldHistory(history["city"].orEmpty()) { set(latest.copy(city = it)) }
     SuggestField("Work", card.work, { set(latest.copy(work = it)) }, minLines = 2, scope = scope, suggest = suggest("work"))
+    PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["work"].orEmpty()) { set(latest.copy(work = it)) }
 
     Section("Personality")
     SuggestField("Personality", card.personality, { set(latest.copy(personality = it)) }, minLines = 3, scope = scope,
         suggest = suggest("personality"))
+    PickedField("personality", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["personality"].orEmpty()) { set(latest.copy(personality = it)) }
     PersonalityTags(app, card) { update -> set(latest.copy(tags = update(latest.tags))) }
     // A tag that sets a value says what it sets, under the picker.
     TagText.pickedLines(card, app.engine.behaviour().tags.tags).forEach { Note(it) }
     SuggestField("Values", card.values, { set(latest.copy(values = it)) }, minLines = 2, scope = scope, suggest = suggest("values"))
+    PickedField("values", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["values"].orEmpty()) { set(latest.copy(values = it)) }
     SuggestField("Interests", card.interests, { set(latest.copy(interests = it)) }, minLines = 2, scope = scope,
         suggest = suggest("interests"))
+    PickedField("interests", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["interests"].orEmpty()) { set(latest.copy(interests = it)) }
 
     Section("Their story")
     SuggestField("Life so far", card.biography, { set(latest.copy(biography = it)) }, minLines = 4, scope = scope,
         suggest = suggest("biography"))
+    PickedField("biography", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["biography"].orEmpty()) { set(latest.copy(biography = it)) }
     SuggestField("Home", card.home, { set(latest.copy(home = it)) }, minLines = 2, scope = scope, suggest = suggest("home"),
         hint = "Where and how they live: flat, flatmates, plants, the noisy street")
+    PickedField("home", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["home"].orEmpty()) { set(latest.copy(home = it)) }
     SuggestField("Family", card.family, { set(latest.copy(family = it)) }, minLines = 2, scope = scope, suggest = suggest("family"))
+    PickedField("family", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["family"].orEmpty()) { set(latest.copy(family = it)) }
     SuggestField("Friends", card.friends, { set(latest.copy(friends = it)) }, minLines = 2, scope = scope, suggest = suggest("friends"),
         hint = "Names and a line each. Their people grow on People too.")
+    PickedField("friends", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["friends"].orEmpty()) { set(latest.copy(friends = it)) }
     Note("Their usual hours live on Routine and hours.")
 }
