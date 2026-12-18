@@ -82,6 +82,7 @@ class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         runEvolution(app)
         // Then what it might text you first today, with its day and its finds in view.
         runOutreachPlan(app, midday = false)
+        runCatching { app.engine.pictureMoments.tidyOldTakes(app.clock.now()) { app.engine.companionImages.add(it) } }
         app.memoryScheduler.schedule()
         return Result.success()
     }

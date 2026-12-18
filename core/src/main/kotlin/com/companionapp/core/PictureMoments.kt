@@ -148,6 +148,29 @@ class PictureMoments(
     /** The kept file linked to message [id] after a reload, or null. */
     fun keptPath(id: String): String? = PictureTakes.kept(store, id)
 
+    /** Keeps the first usable take of every week-old chat picture nobody tapped, and deletes the rest. Never throws. */
+    fun tidyOldTakes(now: Long, add: (String) -> CompanionImage?, days: Int = 7) {
+        val cutoff = now - days * 86_400_000L
+        for (key in store.kvKeys(PictureTakes.KIND_PREFIX)) {
+            try {
+                val id = key.removePrefix(PictureTakes.KIND_PREFIX)
+                val messageId = id.toLongOrNull() ?: continue
+                val message = store.message(messageId)
+                if (message == null || message.deletedAt != null) {
+                    PictureTakes.dropMessage(store, id) { path -> delete(path) }
+                    continue
+                }
+                if (message.createdAt <= cutoff && PictureTakes.kept(store, id) == null) {
+                    keep(id, 0, add)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // One bad record never stops the rest.
+            }
+        }
+    }
+
     companion object {
         const val FULL = "No room left in their ten pictures."
         const val GONE = "The takes are gone; the picture wasn't kept."

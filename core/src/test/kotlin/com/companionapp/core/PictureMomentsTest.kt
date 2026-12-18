@@ -172,6 +172,54 @@ class PictureMomentsTest {
         assertTrue("the person" in out.prompt, out.prompt)
     }
 
+    @Test fun aWeekOldUntouchedPictureKeepsTheFirstTake() {
+        val store = InMemoryStore()
+        val now = start
+        val msgId = store.addMessage(Message(role = Role.COMPANION, text = "", createdAt = now - 7 * 86_400_000L,
+            kind = Message.KIND_PICTURE))
+        PictureTakes.save(store, msgId.toString(), listOf(StoredTake("m1", "a.jpg"), StoredTake("m2", "b.jpg")))
+        val deleted = mutableListOf<String>()
+        val added = mutableListOf<String>()
+        val m = moments(store = store, deleted = deleted)
+        m.tidyOldTakes(now, add = { path -> added += path; CompanionImage("ci1", path, now, isMain = true) })
+        assertEquals(listOf("a.jpg"), added, "the first usable take is added to the ten")
+        assertEquals(listOf("b.jpg"), deleted, "the other take file is deleted")
+        assertEquals("a.jpg", m.keptPath(msgId.toString()), "the kept link points at the first take")
+        assertTrue(PictureTakes.load(store, msgId.toString()).isEmpty(), "the record is cleared")
+    }
+
+    @Test fun youngTakesAreLeftAlone() {
+        val store = InMemoryStore()
+        val now = start
+        val msgId = store.addMessage(Message(role = Role.COMPANION, text = "", createdAt = now,
+            kind = Message.KIND_PICTURE))
+        PictureTakes.save(store, msgId.toString(), listOf(StoredTake("m1", "a.jpg"), StoredTake("m2", "b.jpg")))
+        PictureTakes.save(store, "profile_1", listOf(StoredTake("m1", "p.jpg")))
+        val deleted = mutableListOf<String>()
+        val added = mutableListOf<String>()
+        val m = moments(store = store, deleted = deleted)
+        m.tidyOldTakes(now, add = { path -> added += path; CompanionImage("ci1", path, now, isMain = true) })
+        assertTrue(added.isEmpty(), "nothing added")
+        assertTrue(deleted.isEmpty(), "nothing deleted")
+        assertEquals(2, PictureTakes.load(store, msgId.toString()).size, "the young record is untouched")
+        assertEquals(1, PictureTakes.load(store, "profile_1").size, "profile takes are left alone")
+        assertNull(m.keptPath(msgId.toString()))
+    }
+
+    @Test fun aFullTenStillLeavesNothingDangling() {
+        val store = InMemoryStore()
+        val now = start
+        val msgId = store.addMessage(Message(role = Role.COMPANION, text = "", createdAt = now - 8 * 86_400_000L,
+            kind = Message.KIND_PICTURE))
+        PictureTakes.save(store, msgId.toString(), listOf(StoredTake("m1", "a.jpg"), StoredTake("m2", "b.jpg")))
+        val deleted = mutableListOf<String>()
+        val m = moments(store = store, deleted = deleted)
+        m.tidyOldTakes(now, add = { null })
+        assertEquals(setOf("a.jpg", "b.jpg"), deleted.toSet(), "every take file is deleted")
+        assertTrue(PictureTakes.load(store, msgId.toString()).isEmpty(), "the record is cleared")
+        assertNull(m.keptPath(msgId.toString()))
+    }
+
     @Test fun aKeptPictureStaysLinkedToItsMessage() = runTest {
         val store = InMemoryStore()
         val m = moments(store = store)
