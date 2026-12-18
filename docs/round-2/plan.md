@@ -154,6 +154,12 @@ Left out, with the reason:
 - GLM 5.4, Step 5, MiniMax M4: smart enough (index 40 to 47) but $1.00 to $1.40 in and $2.70 to $4.40 out, seven to
   twenty times the ceiling.
 - Every non-zero-retention listing: the code refuses them outright, so "last resort" never comes up.
+- Abliterated and "uncensored" models: OpenRouter lists no abliterated model (checked 18 Dec 2026). Its two models
+  sold as uncensored, Venice: Uncensored (`cognitivecomputations/dolphin-mistral-24b-venice-edition`, $0.20 / $0.90,
+  Venice only) and Cydonia 24B V4.1 (`thedrummer/cydonia-24b-v4.1`, $0.30 / $0.50, Parasail only), are 2025 fine-tunes
+  of Mistral Small 24B, well below V4 Flash, each over the ceiling on at least one side, with no zero-retention mark
+  on their pages. If one ever qualifies, adding it is one line in the pool, and the nightly check would test its
+  zero retention and price before using it.
 
 The prices in this table are a snapshot. The app checks them itself every day (A5); nobody has to recheck them.
 
@@ -442,6 +448,13 @@ price right now. A model that fails is left out until its next check. Real calls
 checks: a pool model refused for price or for having no zero-retention provider is skipped for a day and comes back
 by itself after that. A key, credit or spending-cap problem never counts against a model. This replaces the
 round 1 idea of a script to run by hand (old step B9); B9 is now the screen that shows the pool's state.
+
+**What the check costs.** It runs in the app on the phone, on his OpenRouter key, and uses nothing of Claude Duet's.
+The endpoint lists are free. Each tiny call is about 20 tokens in and a word out, so nine models cost roughly a
+hundredth of a cent a night at the ceiling price, a few cents a year. The worst case, a model that insists on
+reasoning and uses its whole allowance, is under a cent a night. A weekly check would save almost nothing and
+leave a model that stopped working in rotation for up to six days, so it stays nightly (`recheckHours` 24, which a
+behaviour release can change without a new app).
 
 **What still needs a person.** Adding a new model to the candidate list is a behaviour change (a line in
 `models.json`), because a model's quality can't be measured from a price list. The scores in the file are a snapshot
