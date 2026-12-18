@@ -19,13 +19,35 @@ class PictureMoments(
 ) {
     sealed interface Decision { object Make : Decision; object AskFirst : Decision; object Nothing : Decision }
 
+    enum class Answer { YES, NO, OTHER }
+
+    /** Sorts a reply to the day's-ten question: a clear yes, a clear no, or anything else. */
+    fun answerTo(userMessage: String): Answer {
+        val normalised = userMessage.trim().lowercase()
+            .replace("'", "")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex(" +"), " ")
+            .trim()
+        val padded = " $normalised "
+        if (NO_ANSWERS.any { " $it " in padded }) return Answer.NO
+        if (YES_ANSWERS.any { " $it " in padded }) return Answer.YES
+        return Answer.OTHER
+    }
+
     /** Pure. [askedToday] = maker.sentToday(true); [pendingAsk] = an earlier AskFirst awaiting an answer. */
     fun decide(askedToday: Int, askAfter: Int, pendingAsk: Boolean, userMessage: String): Decision {
         if (pendingAsk) {
-            val answer = userMessage.trim().lowercase()
-            return if (answer in REFUSALS) Decision.Nothing else Decision.Make
+            return if (answerTo(userMessage) == Answer.YES) Decision.Make else Decision.Nothing
         }
         return if (askedToday < askAfter) Decision.Make else Decision.AskFirst
+    }
+
+    /** True only while a pending ask was set today; an ask from an earlier day is cleared and ends. */
+    fun pendingAskToday(date: String): Boolean {
+        val set = store.get("image.ask_pending") ?: return false
+        if (set == date) return true
+        store.put("image.ask_pending", null)
+        return false
     }
 
     /** The scene + sanitised prompt for one picture, or why it was refused. */
@@ -85,5 +107,10 @@ class PictureMoments(
         /** Plain refusals to an offer of one more picture after the tenth in a day. */
         val REFUSALS = setOf("no", "nope", "nah", "not now", "later", "stop", "don't", "dont", "i'm good", "im good",
             "that's enough", "thats enough")
+
+        /** Whole-word refusals and yeses on [answerTo]'s normalised text. */
+        val NO_ANSWERS = setOf("no", "nope", "nah", "not now", "later", "stop", "dont", "im good", "thats enough")
+        val YES_ANSWERS = setOf("yes", "yeah", "yep", "yup", "ok", "okay", "sure", "alright", "all right", "go on",
+            "go ahead", "please", "why not", "do it")
     }
 }

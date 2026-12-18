@@ -89,17 +89,19 @@ class ExchangeScheduler(private val app: CompanionApp) {
 
         /**
          * A picture the owner asked for (round 2, step B8): runs after a reply is delivered, reading the engine's
-         * image.request marker (cleared either way). Makes the picture from its current life and adds it right
-         * after the reply; after the day's ten asked pictures it offers one first and waits for anything but a no.
+         * image.request marker (cleared when set) or a pending question from the day's ten. Makes the picture from
+         * its current life and adds it right after the reply; after the day's ten asked pictures it offers one first
+         * and waits for a clear yes.
          */
         suspend fun askedPicture(app: CompanionApp, out: ExchangeOutcome.Replied) {
             val engine = app.engine
             val store = app.store
-            if (store.get("image.request") == null) return
-            store.put("image.request", null)
             val now = app.clock.now()
             val today = engine.life.dateOf(now).toString()
-            val pendingAsk = store.get("image.ask_pending") == today
+            val pendingAsk = engine.pictureMoments.pendingAskToday(today)
+            val requested = store.get("image.request") != null
+            if (!requested && !pendingAsk) return
+            if (requested) store.put("image.request", null)
             val userText = store.recentMessages(40).lastOrNull { it.role == Role.USER }?.text.orEmpty()
             val cfg = PictureSettings.config(app.settings(), app.behaviour.models.images)
             val maker = engine.imageMaker
@@ -123,9 +125,9 @@ class ExchangeScheduler(private val app: CompanionApp) {
                         val sent = engine.sendPicture("", exchangeId = reply?.exchangeId)
                         PictureTakes.save(store, sent.id.toString(), takes)
                         PictureTakes.clear(store, workingId)
-                        store.put("image.ask_pending", null)
                         deliver(app, listOf(sent))
                     }
+                    store.put("image.ask_pending", null)
                 }
             }
         }

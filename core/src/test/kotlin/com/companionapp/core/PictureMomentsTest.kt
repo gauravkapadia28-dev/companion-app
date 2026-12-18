@@ -50,6 +50,40 @@ class PictureMomentsTest {
         assertIs<PictureMoments.Decision.Nothing>(m.decide(10, 10, pendingAsk = true, userMessage = "  Not now "))
     }
 
+    @Test fun pendingAskAnswersAreSortedThreeWays() {
+        val m = moments()
+        assertEquals(PictureMoments.Answer.YES, m.answerTo("yes please"))
+        assertEquals(PictureMoments.Answer.YES, m.answerTo("Sure, go on."))
+        assertEquals(PictureMoments.Answer.YES, m.answerTo("ok"))
+        assertEquals(PictureMoments.Answer.NO, m.answerTo("no thanks"))
+        assertEquals(PictureMoments.Answer.NO, m.answerTo("No."))
+        assertEquals(PictureMoments.Answer.NO, m.answerTo("nah, maybe tomorrow"))
+        assertEquals(PictureMoments.Answer.OTHER, m.answerTo("guess who got the job"))
+    }
+
+    @Test fun aClearYesMakesAndEverythingElseClearsTheAsk() {
+        val m = moments()
+        assertEquals(PictureMoments.Decision.Make, m.decide(10, 10, pendingAsk = true, userMessage = "yes please"))
+        assertEquals(PictureMoments.Decision.Make, m.decide(10, 10, pendingAsk = true, userMessage = "sure, go on"))
+        assertEquals(PictureMoments.Decision.Make, m.decide(10, 10, pendingAsk = true, userMessage = "ok"))
+        assertEquals(PictureMoments.Decision.Nothing, m.decide(10, 10, pendingAsk = true, userMessage = "no thanks"))
+        assertEquals(PictureMoments.Decision.Nothing, m.decide(10, 10, pendingAsk = true, userMessage = "No."))
+        assertEquals(PictureMoments.Decision.Nothing, m.decide(10, 10, pendingAsk = true, userMessage = "guess who got the job"))
+    }
+
+    @Test fun aPendingAskEndsAtTheEndOfTheDay() {
+        val store = InMemoryStore()
+        val m = moments(store = store)
+        val today = "2027-01-15"
+        val yesterday = "2027-01-14"
+        store.put("image.ask_pending", yesterday)
+        assertFalse(m.pendingAskToday(today))
+        assertNull(store.get("image.ask_pending"), "an ask from an earlier day is cleared")
+        store.put("image.ask_pending", today)
+        assertTrue(m.pendingAskToday(today))
+        assertEquals(today, store.get("image.ask_pending"), "today's ask stays")
+    }
+
     @Test fun thePromptCarriesLooksAndASceneOnly() {
         val m = moments()
         val out = m.promptFor("at the market this morning")
