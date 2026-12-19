@@ -1,0 +1,30 @@
+id	field	label	old_text	new_primary_label	extra_assertion	status	category	hidden_fragment
+biography_grew_up_small_town	biography	A small town	They grew up in a small town and moved to the city for work.	Grew up in a small town	Moved to a city for work	SPLIT	narrow	moved to the city for work
+biography_grew_up_army_family	biography	An army family	They grew up in an army family and moved every two years.	Grew up in an army family	Moved every two years	SPLIT	narrow	moved every two years
+biography_grew_up_single_parent	biography	A single-parent home	They grew up with one parent doing everything.			REVEAL	relationship	one parent doing
+biography_grew_up_blended	biography	A blended family	They grew up in a house that merged two families.			REVEAL	number	two families
+biography_grew_up_mid_size_town	biography	A mid-sized town	They grew up in a mid-sized town with one cinema.			REVEAL	number	one cinema
+biography_school_tuition_heavy	biography	Tuition after school	They went to tuition after school every day.			REVEAL	schedule	every day
+biography_school_sports_captain	biography	Sports captain	They were sports captain two years running.			REVEAL	number	two years running
+biography_school_maths_whiz	biography	Good at maths	They were the one teachers called for maths.			REVEAL	schedule	one teachers called
+biography_turning_exam	biography	The exam they failed	Failing one exam set them on a different path.			REVEAL	number	one exam set
+biography_turning_hard_year	biography	A hard year	One hard year changed how they see everything.			REVEAL	number	One hard year
+biography_turning_book	biography	A book that landed	One book at the right age changed their mind.			REVEAL	number	One book at
+biography_turning_sports_injury	biography	An injury that ended a dream	An injury ended one dream and opened another.			REVEAL	number	one dream and
+biography_turning_small_win	biography	A small win	One small win at work gave them the nerve to keep going.			REVEAL	number	One small win
+biography_turning_health_scare	biography	A health scare	A health scare got them walking every day.			REVEAL	schedule	every day
+biography_moved_shared_flat	biography	Into a shared flat	They moved into a shared flat with three strangers.			REVEAL	number	three strangers
+biography_moved_five_cities	biography	Five cities	They've lived in five cities and count each one theirs.			REVEAL	number	one theirs
+biography_moved_each_year	biography	A move every year	They lived in a different place every year for five years.			REVEAL	number	five years
+biography_setback_shop_failed	biography	The shop that closed	A business they tried closed within two years.			REVEAL	number	two years
+biography_setback_visa_refused	biography	A visa refused	A visa was refused and the plan went back two years.			REVEAL	number	two years
+biography_setback_court_case	biography	A court case	A long court case about land took three years.			REVEAL	number	three years
+biography_proud_flat	biography	Their first place	They are proud of their first place of their own.			REVEAL	evaluative	proud
+biography_proud_saved_for_trip	biography	Saved for the trip	They saved for two years to see the sea.			REVEAL	number	two years to
+biography_proud_learned_to_swim	biography	Learned to swim as an adult	They learned to swim as a grown adult and are proud of it.			REVEAL	evaluative	proud
+biography_proud_volunteer_years	biography	Ten years volunteering	They've volunteered every month for ten years.			REVEAL	schedule	every month
+biography_relationship_cross_city	biography	Cross-city love	A relationship across two cities ended kindly.			REVEAL	number	two cities ended
+biography_relationship_met_online	biography	Met online	They met someone online and it lasted two years.			REVEAL	number	two years
+biography_relationship_lived_together	biography	Lived together first	They lived together for three years before deciding.			REVEAL	number	three years before
+biography_setback_failed_business	biography	A failed venture	One small business failed; now tests ideas before spending.			REVEAL	number	One small business
+biography_proud_cleared_debt	biography	Cleared a debt	Paid off a debt completely; still budgets every month.			REVEAL	schedule	every month

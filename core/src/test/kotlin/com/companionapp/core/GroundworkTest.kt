@@ -61,7 +61,8 @@ class GroundworkTest {
     private fun engine(client: OpenRouterClient): CompanionEngine {
         val clock = FixedClock(FixedClock(0).at(day, LocalTime.of(20, 0)))
         val b = repoBehaviour()
-        val settings = UserSettings()
+        // Golden prompt template test: keep the full-card context so the template itself is pinned.
+        val settings = UserSettings(selectiveContext = false)
         val store = InMemoryStore()
         val e = CompanionEngine(store, Router(client, store, { b }, { settings }, clock), { b }, { settings }, clock, Random(7))
         e.saveCharacter(TestCards.full())

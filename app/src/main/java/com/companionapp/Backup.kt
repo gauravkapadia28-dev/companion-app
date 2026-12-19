@@ -6,8 +6,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.system.Os
 import com.companionapp.core.CardExport
+import com.companionapp.core.CardImport
+import com.companionapp.core.CharacterCard
 import com.companionapp.core.ChatExport
+import com.companionapp.core.RestoreRecovery
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -47,69 +52,110 @@ object Backup {
         "Backed up the chat, memory, its life and settings" + (if (photos > 0) ", and $photos photos" else "") + "."
     }
 
-    /** Checks the zip, then replaces everything on the phone with it and restarts the app. */
-    suspend fun restore(app: CompanionApp, uri: Uri) {
-        withContext(Dispatchers.IO) {
-            val live = app.getDatabasePath(DB_ENTRY)
-            val parent = checkNotNull(live.parentFile)
-            check(parent.isDirectory || parent.mkdirs()) { "Couldn't open the database folder." }
-            // Stage next to each destination so that installing it only requires a rename.
-            val dbStage = stagingDir(parent)
-            try {
-                val db = File(dbStage, DB_ENTRY)
-                val images = Images.dir(app)
-                val photoStage = stagingDir(checkNotNull(images.parentFile))
-                val oldPhotos = File(photoStage, "old")
-                val newPhotos = File(photoStage, "new")
-                var installed = false
-                try {
-                    check(newPhotos.mkdir()) { "Couldn't stage the photos." }
-                    unpack(app, uri, db, newPhotos)
-                    validateDatabase(db)
-                    synchronized(app.store) {
-                        app.store.close()
-                        // Don't discard a recovery journal or a WAL that might still hold live data.
-                        for (suffix in listOf("-wal", "-journal", "-shm")) {
-                            val sidecar = File(live.path + suffix)
-                            if (sidecar.exists()) {
-                                check(suffix == "-shm" || sidecar.length() == 0L) { "The live database is still in use." }
-                                check(sidecar.delete()) { "Couldn't prepare the live database for restore." }
-                            }
-                        }
-                        var photosMoved = false
-                        try {
-                            if (images.exists()) Os.rename(images.path, oldPhotos.path)
-                            Os.rename(newPhotos.path, images.path)
-                            photosMoved = true
-                            // Atomic replacement: a failed rename leaves the original database in place.
-                            Os.rename(db.path, live.path)
-                            installed = true
-                        } catch (e: Exception) {
-                            try {
-                                if (photosMoved) Os.rename(images.path, newPhotos.path)
-                                if (oldPhotos.exists()) Os.rename(oldPhotos.path, images.path)
-                            } catch (rollback: Exception) {
-                                e.addSuppressed(rollback)
-                            }
-                            throw e
-                        }
-                    }
-                } finally {
-                    // If rollback itself failed, don't delete the only remaining copy of the old photos.
-                    if (installed || !oldPhotos.exists()) photoStage.deleteRecursively()
-                    else newPhotos.deleteRecursively()
-                }
-            } finally {
-                dbStage.deleteRecursively()
-            }
+    /** What a staged backup will replace, shown before anything live changes. */
+    data class StagedRestore(
+        val txId: String,
+        val databaseOk: Boolean,
+        val photoCount: Int,
+        val missingPhotos: List<String>,
+    )
+
+    /**
+     * Validates the zip and stages it next to its destinations behind a durable preview record.
+     * Live data is untouched; a failure or cancel removes the stage only.
+     */
+    suspend fun stage(app: CompanionApp, uri: Uri): StagedRestore = withContext(Dispatchers.IO) {
+        val paths = app.recoveryPaths
+        val txId = java.util.UUID.randomUUID().toString()
+        RestoreRecovery.beginPreview(paths, txId)
+        try {
+            unpack(app, uri, paths.dbStageFile, paths.photosNew)
+            validateDatabase(paths.dbStageFile)
+            val photos = paths.photosNew.listFiles()?.count { it.isFile } ?: 0
+            StagedRestore(txId, databaseOk = true, photoCount = photos, missingPhotos = missingPhotos(paths))
+        } catch (failure: Throwable) {
+            runCatching { RestoreRecovery.cancelPreview(paths) }
+            throw failure
         }
-        restart(app)
     }
 
-    private fun stagingDir(parent: File): File =
-        File.createTempFile("restore-", null, parent).apply {
-            check(delete() && mkdir()) { "Couldn't create a restore folder." }
+    /** Cancels a preview: the live database and photos are left exactly as they were. */
+    fun cancelStaged(app: CompanionApp) {
+        runCatching { RestoreRecovery.cancelPreview(app.recoveryPaths) }
+    }
+
+    /**
+     * Pauses workers, records the prepared phase, then swaps photos and database as one recoverable pair
+     * and restarts. A failure before the commit record rolls the previous pair back; cleanup never rolls
+     * a committed restore back. Process death at any step is finished by RestoreRecovery on next start.
+     */
+    suspend fun commit(app: CompanionApp, staged: StagedRestore) {
+        withContext(Dispatchers.IO) {
+            val paths = app.recoveryPaths
+            RestoreRecovery.prepare(paths, staged.txId, RestoreRecovery.hasPriorDb(paths), RestoreRecovery.hasPriorPhotos(paths))
+            var installed = false
+            withContext(NonCancellable) {
+                try {
+                    app.backgroundJobs.stopForRestore {
+                        runCatching { androidx.work.WorkManager.getInstance(app).cancelAllWork().result.get(30, TimeUnit.SECONDS) }
+                        OutreachAlarm.cancelAll(app)
+                        synchronized(app.store) {
+                            app.store.close()
+                            // Don't discard a recovery journal or a WAL that might still hold live data.
+                            for (suffix in listOf("-wal", "-journal", "-shm")) {
+                                val sidecar = File(paths.dbLive.path + suffix)
+                                if (sidecar.exists()) {
+                                    check(suffix == "-shm" || sidecar.length() == 0L) { "The live database is still in use." }
+                                    check(sidecar.delete()) { "Couldn't prepare the live database for restore." }
+                                }
+                            }
+                            RestoreRecovery.commit(paths)
+                            installed = true
+                        }
+                    }
+                } catch (failure: Throwable) {
+                    val outcome = runCatching { RestoreRecovery.recover(paths) }.getOrNull()
+                    if (outcome is RestoreRecovery.Outcome.Committed) {
+                        restart(app)
+                        return@withContext
+                    }
+                    // Before commit the original pair is back; resume the original schedules.
+                    runCatching {
+                        app.engine.dueAt()?.let { app.scheduler.schedule(it) }
+                        app.engine.pendingDelete()?.let { app.scheduler.scheduleDeleteCommit(it.second) }
+                        app.memoryScheduler.schedule()
+                        OutreachAlarm.schedule(app)
+                    }.exceptionOrNull()?.let { failure.addSuppressed(it) }
+                    throw failure
+                }
+            }
+            if (installed) restart(app)
         }
+    }
+
+    /** Checks the zip, then replaces everything on the phone with it and restarts the app. */
+    suspend fun restore(app: CompanionApp, uri: Uri) {
+        val staged = stage(app, uri)
+        commit(app, staged)
+    }
+
+    /** Photos the backup's messages refer to that aren't inside it, when the keys make that detectable. */
+    private fun missingPhotos(paths: RestoreRecovery.Paths): List<String> {
+        val present = paths.photosNew.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet().orEmpty()
+        val referenced = mutableSetOf<String>()
+        runCatching {
+            SQLiteDatabase.openDatabase(paths.dbStageFile.path, null, SQLiteDatabase.OPEN_READONLY).use { staged ->
+                staged.rawQuery("SELECT key, value FROM kv WHERE key LIKE 'image.path.%'", null).use { rows ->
+                    while (rows.moveToNext()) {
+                        val value = rows.getString(1) ?: continue
+                        val name = value.substringAfterLast('/').substringAfterLast('\\')
+                        if (name.isNotBlank()) referenced += name
+                    }
+                }
+            }
+        }
+        return referenced.filter { it !in present }.sorted()
+    }
 
     private fun unpack(app: CompanionApp, uri: Uri, db: File, photos: File) {
         val input = app.contentResolver.openInputStream(uri) ?: error("Couldn't open the file")
@@ -178,12 +224,12 @@ object Backup {
         "Saved the character as a card file."
     }
 
-    /** Reads a character card (this app's own, or a chara_card_v2 from another app) into the studio. */
-    suspend fun importCard(app: CompanionApp, uri: Uri): String = withContext(Dispatchers.IO) {
+    /** Decodes a character card without saving anything, for the import preview (A1 Import). */
+    suspend fun readCard(app: CompanionApp, uri: Uri): CardImport.Preview = withContext(Dispatchers.IO) {
         val asset = app.contentResolver.openAssetFileDescriptor(uri, "r") ?: error("Couldn't open the file")
         val text = asset.use {
             val tooLarge = "Character cards must be 5 MB or smaller."
-            require(it.length <= MAX_CARD_BYTES) { tooLarge }
+            require(it.length in 0..MAX_CARD_BYTES) { tooLarge }
             val bytes = ByteArrayOutputStream()
             // Providers may not know the file size, so enforce the same limit on the stream.
             it.createInputStream().use { stream ->
@@ -191,12 +237,26 @@ object Backup {
             }
             bytes.toByteArray().toString(Charsets.UTF_8)
         }
-        val card = CardExport.fromV2(text, app.engine.behaviour().tags.tags)
+        CardImport.preview(text, app.behaviour.tags.tags)
+    }
+
+    /**
+     * Applies a previewed card to an existing person only through the intentional replace path:
+     * their chat and life stay. Returns the line to show.
+     */
+    suspend fun applyImportedCard(app: CompanionApp, card: CharacterCard): String = withContext(Dispatchers.IO) {
         require(card.name.isNotBlank()) { "No character found in that file." }
         val before = runCatching { app.engine.character() }.getOrNull()
-        app.engine.saveCharacter(card)
+        check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
         if (before != null) app.engine.evolution.recordStudioEdit(before, card)
         "Loaded ${card.name}. The old card can be put back from History."
+    }
+
+    /** Reads a character card (this app's own, or a chara_card_v2 from another app) into the studio. */
+    suspend fun importCard(app: CompanionApp, uri: Uri): String {
+        val preview = readCard(app, uri)
+        require(preview.usable) { preview.error ?: "That file isn't a character card." }
+        return applyImportedCard(app, checkNotNull(preview.card))
     }
 
     suspend fun exportChat(app: CompanionApp, uri: Uri): String = withContext(Dispatchers.IO) {
@@ -215,6 +275,15 @@ object Backup {
         app.vault.set(null); app.webVault.set(null); app.githubVault.set(null)
         androidx.work.WorkManager.getInstance(app).cancelAllWork()
         OutreachAlarm.cancelAll(app)
+        // A fresh install has a new generation: no saved route, old grant or restore stage survives.
+        runCatching {
+            val paths = app.recoveryPaths
+            RestoreRecovery.cancelPreview(paths)
+            paths.dbOld.delete()
+            paths.dbStageRoot.deleteRecursively()
+            paths.photoStageRoot.deleteRecursively()
+            RestoreRecovery.writeGeneration(paths.generationFile, RestoreRecovery.readGeneration(paths.generationFile) + 1)
+        }
         restart(app)
     }
 

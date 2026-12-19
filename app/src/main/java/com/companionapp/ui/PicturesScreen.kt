@@ -49,13 +49,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.companionapp.CompanionApp
 import com.companionapp.Images
-import com.companionapp.core.AppearanceSheet
 import com.companionapp.core.AvatarCycle
 import com.companionapp.core.CompanionImage
 import com.companionapp.core.CompanionImages
 import com.companionapp.core.ImageMaker
 import com.companionapp.core.ImageSanitiser
 import com.companionapp.core.ModelNames
+import com.companionapp.core.PicturePrompt
 import com.companionapp.core.PictureSettings
 import com.companionapp.core.PictureTakes
 import com.companionapp.core.ProfilePictures
@@ -111,7 +111,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
         val maker = app.engine.imageMaker
         val capUsd = app.settings().dailyCapUsd ?: app.behaviour.models.dailyCapUsd
         val capLine = "Today's cap of $" + "%.2f".format(capUsd) + " is reached."
-        val sheet = AppearanceSheet.line(card, app.behaviour.options)
+        val castNames = app.engine.life.records.cast().map { it.name.trim() }.filter { it.isNotEmpty() }
         making = true
         makeNotes = emptyList()
         try {
@@ -119,9 +119,8 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
             for ((index, scene) in ProfilePictures.SCENES.withIndex()) {
                 val n = index + 1
                 makeProgress = if (n == 1) "Making the main picture…" else "Making picture $n of 4…"
-                val built = ProfilePictures.prompt(sheet, scene, card.age,
-                    listOf(card.name, card.userName) +
-                        app.engine.life.records.cast().map { it.name.trim() }.filter { it.isNotEmpty() })
+                // The same shared builder as chat pictures (repair F-04): safe visual traits and a minimal scene only.
+                val built = PicturePrompt.forCard(card, app.behaviour.options, scene, castNames)
                 if (built is ImageSanitiser.Outcome.Refused) {
                     makeNotes = makeNotes + built.reason
                     return
@@ -279,10 +278,16 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
             val prices = cfg.models.map { app.store.get(ImageMaker.KEY_PRICE + it)?.split('|')?.getOrNull(1)?.toDoubleOrNull() }
             Note("Four pictures: a main portrait and three more. Two takes each, so ${PictureSettings.estimateSetUsd(cfg, ProfilePictures.SCENES.size, prices)} at today's prices, from today's cap. You keep one take from each.")
             val picturesOn = cfg.enabled
+            if (!picturesOn) {
+                PicturesEnableOffer(onEnable = {
+                    choices.saveSettings { it.copy(imagesEnabled = true) }
+                    messages.show("Pictures are on.")
+                })
+            }
             val stopText = remember(version) { app.engine.imageMaker.stop()?.let { app.engine.imageMaker.stopNotice(it) } }
             val fullSet = pictures.size >= CompanionImages.MAX
             val cannotMake = when {
-                !picturesOn -> "Picture making is off. Turn it on in Settings > Pictures first."
+                !picturesOn -> "Picture making is off. Turn it on above first, or in Settings > Pictures."
                 stopText != null -> stopText
                 fullSet -> "Their ten picture places are full. Remove one to add new ones."
                 else -> null

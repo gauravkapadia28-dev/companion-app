@@ -24,10 +24,36 @@ object FirstRun {
     data class State(
         val step: Int = STEP_WELCOME,
         val card: CharacterCard = CharacterCard(relationship = "", relationshipKind = "close friend"),
+        /** Tag effect provenance for this draft, kept beside the card (Round 4, A2.2). */
+        val tagLedger: TagLedger = TagLedger(),
     )
 
     fun read(store: Store): State = store.get(KEY)
         ?.let { runCatching { lenientJson.decodeFromString(State.serializer(), it) }.getOrNull() } ?: State()
+
+    /** What is actually stored for the creation draft, keeping a corrupt one distinguishable from none. */
+    data class DraftReading(
+        val state: State,
+        val present: Boolean,
+        val corrupt: Boolean,
+        val real: Boolean,
+    )
+
+    fun readDraft(store: Store): DraftReading {
+        val raw = store.get(KEY) ?: return DraftReading(State(), present = false, corrupt = false, real = false)
+        val parsed = runCatching { lenientJson.decodeFromString(State.serializer(), raw) }.getOrNull()
+            ?: return DraftReading(State(), present = true, corrupt = true, real = false)
+        return DraftReading(parsed, present = true, corrupt = false, real = isRealDraft(parsed))
+    }
+
+    /**
+     * A draft is real when it has a character step or typed text. An old blank key step (step 0 or 1 with
+     * nothing typed) is recognized separately so Welcome does not offer Continue for it.
+     */
+    fun isRealDraft(state: State): Boolean {
+        if (state.step in STEP_BASICS..STEP_PHONE) return true
+        return state.card != State().card
+    }
 
     fun write(store: Store, state: State) =
         store.put(KEY, lenientJson.encodeToString(State.serializer(), state))
@@ -36,15 +62,14 @@ object FirstRun {
 
     /**
      * Where first run picks up, or null when it is over. A companion that already exists is never built
-     * again here: with the key missing (a restore on a new phone, say) only the key step is asked, and once
-     * a key is saved first run ends, so a new card can't overwrite the existing one. The phone step is the
-     * one step that still runs after the companion is saved.
+     * again here, with or without a key: the key only adds Connect to the chat. Without a person, a real
+     * draft resumes its own topic and anything else (including a blank old key step) opens Welcome.
      */
     fun resumeStep(saved: State, hasKey: Boolean, hasCharacter: Boolean): Int? = when {
-        hasCharacter && hasKey -> if (saved.step == STEP_PHONE) STEP_PHONE else null
-        hasCharacter -> STEP_KEY
-        hasKey && saved.step <= STEP_KEY -> STEP_BASICS
-        else -> saved.step
+        hasCharacter -> null
+        !isRealDraft(saved) -> STEP_WELCOME
+        saved.step in STEP_BASICS..STEP_HOW_TEXT -> saved.step
+        else -> STEP_BASICS
     }
 
     /** Which of the five character steps this screen is, 1 to 5; 0 when it isn't one of them. */
@@ -67,16 +92,33 @@ object FirstRun {
      * picked tag winning: a night owl or early bird shifts the seed hours the first routine is drafted from.
      */
     fun pickTags(engine: CompanionEngine, before: CharacterCard, draftWithTags: CharacterCard,
-                 added: List<String>, removed: List<String>): CharacterCard =
-        engine.planTagPick(before, draftWithTags, added, removed).card
+                 added: List<String>, removed: List<String>, ledger: TagLedger = TagLedger()): CharacterCard =
+        engine.planTagPick(before, draftWithTags, added, removed, ledger).card
+
+    /** The full tag pick plan (card, provenance ledger, preview lines) for one ordered edit. */
+    fun planTags(engine: CompanionEngine, before: CharacterCard, draftWithTags: CharacterCard,
+                 added: List<String>, removed: List<String>, ledger: TagLedger = TagLedger()): TagPickPlan =
+        engine.planTagPick(before, draftWithTags, added, removed, ledger)
 
     /**
-     * Creates the companion: the current data version is written first, so the one-time data move never
-     * runs on a new card made from scratch, and first run's saved state goes.
+     * Creates the companion in one store transaction: the card, the current data version (so the one-time
+     * data move never runs on a new card made from scratch) and retiring the draft all commit together.
+     * A blank name or a refused save ([save] returning false) rolls everything back and leaves the draft
+     * byte-for-byte intact. Returns true only when the commit succeeded.
      */
-    fun finish(store: Store, save: (CharacterCard) -> Unit, card: CharacterCard) {
-        store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
-        save(card)
-        clear(store)
+    fun finish(store: Store, save: (CharacterCard) -> Boolean, card: CharacterCard): Boolean {
+        if (card.name.trim().isEmpty()) return false
+        return try {
+            store.transaction {
+                if (!save(card)) throw SaveRefused()
+                store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
+                clear(store)
+            }
+            true
+        } catch (_: SaveRefused) {
+            false
+        }
     }
+
+    private class SaveRefused : Exception()
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +32,8 @@ import com.companionapp.CompanionApp
 import com.companionapp.OutreachAlarm
 import com.companionapp.core.ModelNames
 import com.companionapp.core.PictureSettings
+import com.companionapp.core.PressurePattern
+import com.companionapp.core.SafetyFloor
 import com.companionapp.core.SettingsText
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -79,7 +82,10 @@ fun PictureSettingsScreen(app: CompanionApp, onBack: () -> Unit) {
             if (on) {
                 Note("They can send 2 to 4 pictures a day, and you can ask for one in the chat. Each picture is made twice and you keep one take; about $0.02 a picture.")
             } else {
-                Note("Off for now. Turn it on and they can send a couple of pictures a day, and you can ask for one in the chat.")
+                PicturesEnableOffer(onEnable = {
+                    choices.saveSettings { it.copy(imagesEnabled = true) }
+                    messages.show("Pictures are on.")
+                })
             }
             Section("How they're made")
             Note("Two takes each: " + cfg.models.filter { it.isNotBlank() }.joinToString(", then ") { ModelNames.friendly(it) } + ". You keep one.")
@@ -129,6 +135,70 @@ fun ChatSettingsScreen(app: CompanionApp, onBack: () -> Unit) {
                 }
             }
             Note("How fast the typing dots turn into a message.")
+            Section("Reply context")
+            SwitchRow("Use only the right details in each reply", s.selectiveContext) { v ->
+                choices.saveSettings { it.copy(selectiveContext = v) }
+            }
+            Note("On keeps identity, voice and relationship always in view and picks the profile facts that fit the moment (with a small decision model when the choice is unclear). Off sends the whole profile every time.")
+            Section("Guilt-trip scan")
+            Note("Any sentence in a reply that matches a pattern is removed before it is sent. The compiled safety floor is always on and cannot be removed by a setting or behaviour update; the other patterns can be disabled, added to, or removed.")
+            SwitchRow("Scan the editable patterns", s.pressureScanEnabled) { v ->
+                choices.saveSettings { it.copy(pressureScanEnabled = v) }
+            }
+            Note("With this off, only the compiled safety floor is scanned.")
+            Text("Always on (compiled safety floor)", style = MaterialTheme.typography.labelLarge)
+            SafetyFloor.PRESSURE_PATTERNS.forEach { Note(it) }
+            Text("Behaviour patterns from this release", style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 8.dp))
+            SafetyFloor.editablePressure(b.voice).forEach { pattern ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(pattern, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val off = pattern in s.pressureDisabledPatterns
+                        choices.saveSettings {
+                            it.copy(pressureDisabledPatterns = if (off) it.pressureDisabledPatterns - pattern
+                                else (it.pressureDisabledPatterns + pattern).distinct())
+                        }
+                    }) { Text(if (pattern in s.pressureDisabledPatterns) "Enable" else "Disable") }
+                }
+            }
+            Text("Your patterns", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            s.pressureUserPatterns.forEach { pattern ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(pattern, style = MaterialTheme.typography.bodySmall)
+                        PressurePattern.problem(pattern)?.let { why -> Note("Saved but not scanned: $why") }
+                    }
+                    TextButton(onClick = {
+                        choices.saveSettings { it.copy(pressureUserPatterns = it.pressureUserPatterns - pattern) }
+                    }) { Text("Remove") }
+                }
+            }
+            if (s.pressureUserPatterns.isEmpty()) Note("None added.")
+            var newPattern by remember { mutableStateOf("") }
+            var asRegex by remember { mutableStateOf(false) }
+            var patternProblem by remember { mutableStateOf<String?>(null) }
+            OutlinedTextField(value = newPattern, onValueChange = { newPattern = it; patternProblem = null },
+                label = { Text("Add a phrase or pattern") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = !asRegex, onClick = { asRegex = false; patternProblem = null }, label = { Text("Plain phrase") })
+                FilterChip(selected = asRegex, onClick = { asRegex = true; patternProblem = null },
+                    label = { Text("Regular expression") }, modifier = Modifier.padding(start = 8.dp))
+            }
+            patternProblem?.let { Note(it) }
+            TextButton(enabled = newPattern.isNotBlank(), onClick = {
+                val typed = newPattern.trim()
+                val p = if (asRegex) typed else PressurePattern.literal(typed)
+                val problem = PressurePattern.problem(p)
+                if (problem != null) {
+                    patternProblem = problem
+                } else if (p.isNotEmpty() && p !in s.pressureUserPatterns) {
+                    choices.saveSettings { it.copy(pressureUserPatterns = (it.pressureUserPatterns + p).distinct()) }
+                    newPattern = ""
+                    patternProblem = null
+                }
+            }) { Text("Add pattern") }
+            Note("Plain phrases are added as literal text matched against a sentence, ignoring case. Existing saved patterns are kept exactly as they were, and any that can't be scanned are marked above. The card's own Words they never use list stays add-only on How they text.")
         }
     }
 }

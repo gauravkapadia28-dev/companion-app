@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -159,6 +160,27 @@ fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange
         horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+/**
+ * Round 3, E3: a clear, explicit offer to turn pictures on, with the cost and the hard stop in plain words.
+ * Shown at the end of first run (once appearance is set) and on the Pictures screens while pictures are off.
+ */
+@Composable
+fun PicturesEnableOffer(onEnable: () -> Unit, onDismiss: (() -> Unit)? = null) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Make pictures of their day?", style = MaterialTheme.typography.titleMedium)
+            Note("Pictures are off by default so nothing is paid for until you choose. Turn them on and they can " +
+                "send 2 to 4 pictures a day, and you can ask for one in the chat. Each picture is made twice and " +
+                "you keep one; about $0.02 a picture. Hard stop: if one picture costs more than $0.05, making " +
+                "stops until you turn it back on.")
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onEnable) { Text("Turn on pictures") }
+                if (onDismiss != null) TextButton(onClick = onDismiss) { Text("Not now") }
+            }
+        }
     }
 }
 

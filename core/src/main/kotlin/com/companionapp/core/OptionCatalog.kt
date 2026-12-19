@@ -42,16 +42,30 @@ data class OptionItem(
     @SerialName("when") val whenRule: OptionWhen = OptionWhen(),
     /** Voice or behaviour settings it implies, as Tags do (keys are checked by the validator). */
     val sets: Map<String, String> = emptyMap(),
+    /**
+     * Round 4, A4: kept only for saved/imported profiles (the old combined wording of a split choice, or a
+     * duplicate id). Never offered in browsing or search unless it is already selected.
+     */
+    val legacy: Boolean = false,
+    /** Round 4, A4: its label hides part of the assertion (number, schedule, cause, relationship, judgement). */
+    val qualify: Boolean = false,
+    /** Optional sub-heading inside a part (e.g. stress responses under Regains balance, Reaches out, Withdraws, Gets reactive). */
+    val group: String? = null,
 )
 
 @Serializable
 data class OptionPart(
     val id: String,
     val label: String,
-    /** How many to pick at least (0 means the part is optional). */
+    /** Advisory guidance shown in the picker, never a hard gate (J10). */
     val min: Int = 0,
-    /** How many may be picked at most. */
+    /** How many may be picked at most. 0 (or less) means no limit: every compatible pick is kept. */
     val max: Int = 1,
+    /**
+     * Round 4, A4: starts folded (behind More details / kept out of the way) unless it already has a saved
+     * pick or a search hit reveals it. Used for facial hair and Loss and setbacks.
+     */
+    val folded: Boolean = false,
 )
 
 @Serializable
@@ -77,20 +91,138 @@ object OptionCatalog {
 
     fun path(field: String) = "settings/options_$field.json"
 
+    /**
+     * Parts of [field] that the picker leaves out because they live elsewhere: Work's hours moved into the
+     * Life routine (the hours step / Routine and hours), so the profile does not ask a second time. Repair
+     * F-11: once a role is picked or the free-text answer already covers their work, the optional industry
+     * follow-up is not offered again as a duplicate Work question.
+     */
+    fun hiddenParts(
+        field: String,
+        file: OptionFile? = null,
+        picked: Set<String> = emptySet(),
+        prose: String = "",
+    ): Set<String> = buildSet {
+        if (field == "work") {
+            add("setup")
+            val jobChosen = file != null && file.options.any { it.part == "job" && it.id in picked }
+            if (file != null && (jobChosen || prose.isNotBlank())) add("field")
+        }
+    }
+
+    /** The per-field search wording (round 3, B5): Work gets "Search work ideas", the rest "Search <field> ideas". */
+    fun searchLabel(field: String): String = when (field) {
+        "work" -> "Search work ideas"
+        "appearance" -> "Search look ideas"
+        "biography" -> "Search life ideas"
+        else -> "Search $field ideas"
+    }
+
+    fun searchHint(field: String): String = when (field) {
+        "work" -> "college, tutoring, night shifts, caregiving…"
+        "appearance" -> "glasses, curls, freckles, tall…"
+        "biography" -> "exam, move, first job, proud…"
+        else -> "type a word or two"
+    }
+
+    /** The nine catalogue paths a behaviour release may carry. */
+    val OPTION_PATHS: Set<String> = FIELDS.map { path(it) }.toSet()
+
     /** Every catalogue [read] can find and parse; the rest are left out. */
     fun load(read: (String) -> String?): Map<String, OptionFile> = FIELDS.mapNotNull { f ->
         val text = read(path(f)) ?: return@mapNotNull null
-        runCatching { lenientJson.decodeFromString(OptionFile.serializer(), text) }.getOrNull()
-            ?.takeIf { it.field == f }?.let { f to it }
+        val file = runCatching { lenientJson.decodeFromString(OptionFile.serializer(), text) }.getOrNull()
+            ?.takeIf { it.field == f } ?: return@mapNotNull null
+        f to file
     }.toMap()
+
+    /**
+     * Round 4, A4: the catalogue is loaded exactly as shipped. Interests no longer get three generated
+     * depth options each; their frequency is stored per interest on the card. Old generated depth ids in
+     * imported profiles still resolve through [OptionInterest].
+     */
+    fun resolve(id: String, all: Map<String, OptionFile>): OptionItem? = OptionRules.find(id, all)
 }
 
 /** Which options to offer next, given what is already picked. Pure, so it can be tested. */
 object OptionFit {
+    /** Resolve the owning field even when a conflict is being removed from a different editor. */
+    fun togglePick(
+        picks: Map<String, List<String>>, id: String, all: Map<String, OptionFile>,
+    ): Map<String, List<String>> {
+        val file = all.values.firstOrNull { it.byId(id) != null } ?: return picks
+        val current = picks[file.field].orEmpty()
+        val selected = file.byId(id) ?: return picks
+        val legacyDependants = if (file.field == "interests" && selected.part != "depth")
+            OptionInterest.legacyIds(id).toSet() else emptySet()
+        val next = when {
+            id in current -> current.filterNot { other ->
+                // A frequency or detail for an interest no longer selected must not reach drafts or replies.
+                other == id || other in legacyDependants || (file.field == "interests" && file.byId(other)?.let {
+                    it.part == "depth" && it.whenRule.needsAny == listOf(id)
+                } == true)
+            }
+            file.field == "interests" && selected.part == "depth" && selected.whenRule.needsAny.size == 1 ->
+                current.filterNot { other -> file.byId(other)?.let {
+                    it.part == "depth" && it.whenRule.needsAny == selected.whenRule.needsAny
+                } == true } + id
+            else -> current + id
+        }
+        return picks + (file.field to next)
+    }
+
+    /** Round 4, A4: the outcome of a per-interest frequency or removal edit. */
+    data class InterestEdit(val picks: Map<String, List<String>>, val frequency: Map<String, String>)
+
+    /** The frequency shown for [interestId]: explicit first, else an old generated depth id's meaning. */
+    fun frequencyOf(picks: Map<String, List<String>>, frequency: Map<String, String>, interestId: String,
+                    all: Map<String, OptionFile>): String {
+        val file = all["interests"] ?: return frequency[interestId].orEmpty()
+        frequency[interestId]?.takeIf { it.isNotBlank() }?.let { return it }
+        return OptionInterest.frequencyFromLegacy(picks["interests"].orEmpty(), interestId, file)
+    }
+
     /**
-     * The options of [file] that fit: not already picked, not contradicted by a pick (either way round), inside the
-     * age window, with what they need picked, and right for the relationship kind. Options near a pick come first;
-     * the rest are shuffled by [seed] so each visit shows a different spread. [part] narrows to one part.
+     * Round 4, A4: set one interest's frequency (or clear it with [OptionInterest.UNSPECIFIED]). Only this
+     * interest changes; an old generated depth id for it is replaced, never kept alongside. Authored
+     * specific details (birdwatching at dawn) stay: only frequency variants replace one another.
+     */
+    fun setFrequency(
+        picks: Map<String, List<String>>, frequency: Map<String, String>, interestId: String, key: String,
+        all: Map<String, OptionFile>,
+    ): InterestEdit {
+        val file = all["interests"] ?: return InterestEdit(picks, frequency)
+        val auto = OptionInterest.legacyIds(interestId).toSet()
+        val nextPicks = picks + ("interests" to picks["interests"].orEmpty().filterNot { it in auto })
+        val nextFreq = if (key.isBlank()) frequency - interestId else frequency + (interestId to key)
+        return InterestEdit(nextPicks, nextFreq)
+    }
+
+    /**
+     * Round 4, A4: deselect one interest together with its frequency and any generated/legacy frequency
+     * ids. Used with Undo so both the picks and the frequency are restored as one action.
+     */
+    fun removeInterest(
+        picks: Map<String, List<String>>, frequency: Map<String, String>, interestId: String,
+        all: Map<String, OptionFile>,
+    ): InterestEdit {
+        val file = all["interests"]
+        if (file == null || file.byId(interestId) == null || file.byId(interestId)?.part == "depth")
+            return InterestEdit(togglePick(picks, interestId, all), frequency)
+        val auto = OptionInterest.legacyIds(interestId).toSet()
+        val nextPicks = picks + ("interests" to picks["interests"].orEmpty()
+            .filterNot { it == interestId || it in auto })
+        return InterestEdit(nextPicks, frequency - interestId)
+    }
+
+    /** The sentence an interest's frequency adds to its prose, or blank for none. */
+    fun frequencySentence(key: String): String = OptionInterest.sentence(key)
+
+    /**
+     * The options of [file] that fit: not already picked, not an exclusive state (only true exclusions
+     * block; a legacy far edge is a ranking hint and never hides), inside the age window, with what they
+     * need picked, and right for the relationship kind. Options near a pick come first, then the rest
+     * shuffled by [seed], then legacy far-adjacent options last. [part] narrows to one part.
      */
     fun fitting(
         file: OptionFile,
@@ -102,34 +234,144 @@ object OptionFit {
         allOptions: Map<String, OptionFile> = mapOf(file.field to file),
     ): List<OptionItem> {
         val pickedItems = allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }
-        val farOfPicks = pickedItems.flatMap { it.far }.toSet()
         val nearOfPicks = pickedItems.flatMap { it.near }.toSet()
         val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
         val ok = file.options.filter { o ->
-            o.id !in picked &&
+            o.id !in picked && !o.legacy &&
                 (part == null || o.part == part) &&
-                o.id !in farOfPicks && o.far.none { it in picked } &&
+                pickedItems.none { p -> OptionRules.exclusive(p.id, o.id, allOptions) } &&
                 (age == null || ((o.whenRule.ageMin ?: 0) <= age && age <= (o.whenRule.ageMax ?: Int.MAX_VALUE))) &&
                 (o.whenRule.needsAny.isEmpty() || o.whenRule.needsAny.any { it in picked }) &&
                 (o.whenRule.relationshipKinds.isEmpty() || o.whenRule.relationshipKinds.any { it.trim().lowercase() == kind })
         }
         val rnd = Random(seed)
-        val (near, rest) = ok.partition { it.id in nearOfPicks || it.near.any { n -> n in picked } }
-        return near.shuffled(rnd) + rest.shuffled(rnd)
+        val near = ok.filter { it.id in nearOfPicks || it.near.any { n -> n in picked } }
+        val nearIds = near.map { it.id }.toSet()
+        val farHint = ok.filter { it.id !in nearIds && pickedItems.any { p -> OptionRules.farHint(p.id, it.id, allOptions) } }
+        val farIds = farHint.map { it.id }.toSet()
+        val rest = ok.filter { it.id !in nearIds && it.id !in farIds }
+        return near.shuffled(rnd) + rest.shuffled(rnd) + farHint.shuffled(rnd)
     }
 
-    /** The field text for [ids], one sentence per pick, in the file's part order. Unknown ids are skipped. */
-    fun text(file: OptionFile, ids: List<String>): String {
+    /**
+     * The field text for [ids], one sentence per pick, in the file's part order. An interest's explicit
+     * frequency adds its sentence after the interest; an old generated depth id renders its old wording.
+     * Unknown ids are skipped.
+     */
+    fun text(
+        file: OptionFile,
+        ids: List<String>,
+        all: Map<String, OptionFile> = mapOf(file.field to file),
+        frequency: Map<String, String> = emptyMap(),
+    ): String {
         val order = file.parts.map { it.id }
-        return ids.mapNotNull { file.byId(it) }.distinctBy { it.id }
+        val interestFile = all["interests"]
+        fun resolve(id: String): OptionItem? = file.byId(id) ?: interestFile?.let { OptionInterest.legacyItem(id, it) }
+        return ids.mapNotNull { resolve(it) }.distinctBy { it.id }
             .sortedBy { order.indexOf(it.part).let { i -> if (i < 0) Int.MAX_VALUE else i } }
-            .joinToString(" ") { it.text.trim() }
+            .joinToString(" ") { item ->
+                val base = item.text.trim()
+                val freq = if (file.field == "interests" && item.part != "depth") {
+                    val key = frequency[item.id].orEmpty().ifBlank {
+                        OptionInterest.frequencyFromLegacy(ids, item.id, file)
+                    }
+                    OptionInterest.sentence(key).trim()
+                } else ""
+                listOf(base, freq).filter { it.isNotEmpty() }.joinToString(" ")
+            }
     }
 
-    /** Whether a part may take one more pick. */
+    /** Whether a part may take one more pick. A part with `max` of 0 has no limit. */
     fun roomIn(file: OptionFile, part: String, picked: Set<String>): Boolean {
         val p = file.part(part) ?: return false
-        return file.options.count { it.part == part && it.id in picked } < p.max.coerceAtLeast(1)
+        if (p.max <= 0) return true
+        return file.options.count { it.part == part && it.id in picked } < p.max
+    }
+
+    /** One option that cannot be combined with the current picks, and the picks that block it (repair F-07). */
+    data class OptionConflict(val option: OptionItem, val blocking: List<String>)
+
+    /**
+     * Options blocked by a true exclusive state (same or cross file), with the picks that block them.
+     * A legacy far edge never appears here: it is only an optional "Do both apply?" in View chosen and a
+     * ranking hint. The UI shows exact blockers, replacement and Cancel. Repair F-07 / round 4 A4.
+     */
+    fun conflicts(
+        file: OptionFile,
+        picked: Set<String>,
+        age: Int? = null,
+        relationshipKind: String = "",
+        part: String? = null,
+        allOptions: Map<String, OptionFile> = mapOf(file.field to file),
+    ): List<OptionConflict> {
+        val pickedItems = allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }
+        val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
+        return file.options.mapNotNull { o ->
+            if (o.legacy || o.id in picked || (part != null && o.part != part)) return@mapNotNull null
+            val eligible = (age == null || ((o.whenRule.ageMin ?: 0) <= age && age <= (o.whenRule.ageMax ?: Int.MAX_VALUE))) &&
+                (o.whenRule.needsAny.isEmpty() || o.whenRule.needsAny.any { it in picked }) &&
+                (o.whenRule.relationshipKinds.isEmpty() || o.whenRule.relationshipKinds.any { it.trim().lowercase() == kind })
+            if (!eligible) return@mapNotNull null
+            val blocking = pickedItems.filter { p -> OptionRules.exclusive(p.id, o.id, allOptions) }
+                .map { it.id }.distinct()
+            if (blocking.isEmpty()) null else OptionConflict(o, blocking)
+        }
+    }
+
+    /** Pairs of already-picked options (same or cross file) in a true exclusive state, for stored cards. */
+    fun pickedConflicts(
+        picked: Set<String>,
+        allOptions: Map<String, OptionFile>,
+    ): List<Pair<String, String>> {
+        val items = allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }
+        val out = linkedSetOf<Pair<String, String>>()
+        for (a in items) for (b in items) {
+            if (a.id < b.id && OptionRules.exclusive(a.id, b.id, allOptions)) out += a.id to b.id
+        }
+        return out.toList()
+    }
+
+    /**
+     * Pairs of already-picked options that a legacy far edge links: an optional "Do both apply?" prompt in
+     * View chosen, with Keep both. Never a forced replacement. Approved compatible pairs are absent.
+     */
+    fun reviewPairs(
+        picked: Set<String>,
+        allOptions: Map<String, OptionFile>,
+    ): List<Pair<String, String>> {
+        val ids = picked.toList()
+        val out = linkedSetOf<Pair<String, String>>()
+        for (i in ids.indices) for (j in i + 1 until ids.size) {
+            val a = ids[i]; val b = ids[j]
+            if (a < b) { if (OptionRules.asksDoBothApply(a, b, allOptions)) out += a to b }
+            else { if (OptionRules.asksDoBothApply(a, b, allOptions)) out += b to a }
+        }
+        return out.toList()
+    }
+
+    /**
+     * Picks from [ids] whose facts a short summary does not clearly carry, so a preview can say plainly that
+     * saved details were left out (repair F-03). Deterministic word-overlap check, never a rewrite.
+     */
+    fun omittedPicks(file: OptionFile, ids: List<String>, summary: String): List<OptionItem> {
+        val got = Words.tokens(summary).toSet()
+        return ids.mapNotNull { file.byId(it) }.distinctBy { it.id }.filter { o ->
+            val need = Words.tokens(o.text).toSet()
+            need.isNotEmpty() && need.count { it in got } * 2 < need.size
+        }
+    }
+
+    /** Search: a query's words may match the label, any "also known as" word, or the option's sentence in any order. */
+    fun matches(option: OptionItem, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        val hay = Words.tokens(option.label + " " + option.aka.joinToString(" ") + " " + option.text).toSet()
+        val wanted = Words.tokens(q)
+        if (wanted.isEmpty()) {
+            return option.label.contains(q, ignoreCase = true) ||
+                option.aka.any { it.contains(q, ignoreCase = true) } || option.text.contains(q, ignoreCase = true)
+        }
+        return wanted.all { it in hay }
     }
 }
 
@@ -151,7 +393,8 @@ object OptionValidator {
         if (file.status != OptionFile.STATUS_SEED && file.status != OptionFile.STATUS_COMPLETE) out += "status '${file.status}' is neither seed nor complete"
         val partIds = file.parts.map { it.id }
         partIds.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { out += "part '$it' appears twice" }
-        file.parts.filter { it.max < 1 || it.min < 0 || it.min > it.max }.forEach { out += "part '${it.id}' has bad min/max" }
+        file.parts.filter { it.min < 0 || (it.max != 0 && it.max < 1) || (it.max > 0 && it.min > it.max) }
+            .forEach { out += "part '${it.id}' has bad min/max" }
         val ids = file.options.map { it.id }
         ids.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { out += "id '$it' appears twice" }
         val known = ids.toSet() + otherIds
@@ -170,10 +413,13 @@ object OptionValidator {
             if (w.ageMin != null && w.ageMin < 18) out += "${o.id}: ageMin is under 18"
             if (w.ageMin != null && w.ageMax != null && w.ageMin > w.ageMax) out += "${o.id}: ageMin is above ageMax"
         }
-        // Labels in one part that say nearly the same thing make the picker feel repetitive.
+        // Labels in one part that say nearly the same thing make the picker feel repetitive. A legacy
+        // combined wording kept for old profiles is hidden unless selected, so it may repeat its narrow
+        // form's label without counting as a second near-identical option.
         for ((part, items) in file.options.groupBy { it.part }) {
             for (i in items.indices) for (j in i + 1 until items.size) {
                 val a = items[i]; val b = items[j]
+                if (a.legacy || b.legacy) continue
                 if (a.label.trim().equals(b.label.trim(), ignoreCase = true)) out += "$part: '${a.id}' and '${b.id}' share a label"
                 else if (similarity(a.label, b.label) >= 0.7) out += "$part: '${a.label}' and '${b.label}' are too alike"
             }

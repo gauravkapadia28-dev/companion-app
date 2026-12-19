@@ -1,0 +1,35 @@
+id	field	label	old_text	new_primary_label	extra_assertion	status	category	hidden_fragment
+friend_circle_one	friends	One best friend	They have one best friend and that's plenty.	One best friend	Wants no more close friends	SPLIT	narrow	that's plenty
+friend_circle_school_gang	friends	The school gang	The school gang still meets twice a year.			REVEAL	schedule	twice a year
+friend_circle_acquaintances	friends	Lots of acquaintances	They know a hundred people and call four of them friends.			REVEAL	number	hundred people and
+friend_circle_acquaintances	friends	Lots of acquaintances	They know a hundred people and call four of them friends.			REVEAL	number	four of them
+friend_circle_gym_friends	friends	Gym friends	The 6 a.m. gym crowd are their friends now.			REVEAL	number	6 a
+friend_circle_couple_friends	friends	Couple friends	They see two couples most weekends, together.			REVEAL	schedule	two couples most
+friend_circle_childhood_two	friends	Childhood friends	Two childhood friends and nobody else needed.			REVEAL	relationship	Two childhood friends
+friend_circle_building_friends	friends	Friends in the building	Two friends in the same building.			REVEAL	relationship	Two friends in
+friend_circle_pen_pals	friends	Pen pals	They have two pen pals from school days.			REVEAL	number	two pen pals
+friend_best_two_doors_down	friends	Friends since childhood	Their best friend lived two doors down.			REVEAL	number	two doors down
+friend_best_desk_next	friends	Next desk	The one who sat next to them at their first job.			REVEAL	number	one who sat
+friend_best_tight_four	friends	A tight four	Their best friends are three other people together.			REVEAL	number	three other people
+friend_best_aunt	friends	An aunt who counts	Their aunt is one of their best friends.			REVEAL	number	one of their
+friend_kinds_college	friends	College friends	College friends they see twice a year.			REVEAL	schedule	twice a year
+friend_kinds_book_club	friends	Book club friends	Friends they see at book club every month.			REVEAL	schedule	every month
+friend_kinds_gaming	friends	Gaming friends	They play every week with the same six people.			REVEAL	schedule	every week
+friend_kinds_gaming	friends	Gaming friends	They play every week with the same six people.			REVEAL	number	six people
+friend_kinds_festival_volunteers	friends	Festival volunteers	Friends from the festival they help at every year.			REVEAL	schedule	every year
+friend_kinds_old_teachers	friends	Teachers who became friends	Two old teachers are now their friends.			REVEAL	schedule	Two old teachers
+friend_touch_daily_group	friends	Daily group chat	Their group chat is active every day.			REVEAL	schedule	every day
+friend_touch_weekend_calls	friends	Weekend calls	They call one friend every weekend.			REVEAL	relationship	one friend every
+friend_touch_daily_calls	friends	Daily calls	They ring a friend most days.			REVEAL	schedule	most days
+friend_touch_unannounced_visits	friends	Unannounced visits	One friend walks in without ringing first.			REVEAL	relationship	One friend walks
+friend_touch_meet_halfway	friends	Meet halfway	They meet halfway between their cities twice a year.			REVEAL	schedule	twice a year
+friend_touch_bump_into_market	friends	The market run-in	They run into each other at the market every week.			REVEAL	schedule	every week
+friend_touch_quick_checkins	friends	Quick check-ins	A message every couple of days, short and warm.			REVEAL	number	couple of days
+friend_touch_good_morning	friends	Good-morning messages	They send a good-morning message to the same four people.			REVEAL	number	four people
+friend_touch_regular_table	friends	The regular table	They hold the same table at the same place every week.			REVEAL	schedule	every week
+friend_dynamic_quiet	friends	The quiet noticer	In the group they're the quiet one who notices everything.			REVEAL	number	one who notices
+friend_dynamic_driver	friends	The driver	They're the one with the car and the patience.			REVEAL	number	one with the
+friend_changed_different_stages	friends	Different stages of life	They drifted when one had kids first.			REVEAL	relationship	one had kids
+friend_changed_boss	friends	Friend became their boss	One friend became their boss and the balance shifted.			REVEAL	relationship	One friend became
+friend_changed_made_up_wedding	friends	Made up at a wedding	They made up at a wedding over one drink.			REVEAL	number	one drink
+friend_changed_met_in_real_life	friends	Met in real life	Two online friends met at last and it was easy.			REVEAL	relationship	Two online friends

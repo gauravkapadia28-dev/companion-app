@@ -10,7 +10,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,10 +24,13 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.companionapp.CompanionApp
+import com.companionapp.core.Entry
+import com.companionapp.core.RestoreRecovery
 
 object Screens {
     const val FIRST_RUN = "first_run"
     const val CHAT = "chat"
+    const val RECOVERY = "recovery"
     const val SETTINGS = "settings"
     const val MEMORY = "memory"
     const val MEMORY_ITEM = "memory_item"
@@ -116,18 +121,57 @@ data class Route(val screen: String, val arg: Long? = null, val text: String? = 
 
 @Composable
 fun Root(app: CompanionApp) {
-    val first = when {
-        !app.vault.hasKey() || !app.engine.hasCharacter() -> Route(Screens.FIRST_RUN)
-        else -> Route(Screens.CHAT)
+    // One readiness result decides the route (A1.1): recovery, unreadable person, chat, draft or welcome.
+    var destTick by remember { mutableIntStateOf(0) }
+    val destination = remember(destTick) {
+        Entry.decideFor(
+            app.store,
+            hasKey = app.vault.hasKey(),
+            restoreMarker = RestoreRecovery.hasPendingRecord(app.recoveryPaths),
+            hasStoredCard = app.engine.hasCharacter(),
+            cardUnreadable = app.engine.storedCardUnreadable(),
+        )
     }
+    val first = when (destination) {
+        is Entry.Destination.Recovery, is Entry.Destination.Unreadable -> Route(Screens.RECOVERY)
+        is Entry.Destination.Chat -> Route(Screens.CHAT)
+        is Entry.Destination.Draft, is Entry.Destination.Welcome -> Route(Screens.FIRST_RUN)
+    }
+    val personExists = app.engine.hasCharacter() && !app.engine.storedCardUnreadable()
+    val personKey = remember(destTick) { runCatching { if (personExists) app.engine.character().name else "" }.getOrDefault("") }
+    val meta = "meta:${app.installationGeneration}:${personKey}"
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Route>, String>(
-        save = { list -> list.map { it.encode() } },
-        restore = { saved -> saved.map { Route.decode(it) }.toMutableStateList() },
+        save = { list -> listOf(meta) + list.map { it.encode() } },
+        restore = { saved ->
+            val savedMeta = saved.firstOrNull()?.takeIf { it.startsWith("meta:") }
+            val restored = saved.drop(if (savedMeta != null) 1 else 0).map { Route.decode(it) }
+            // A remembered route cannot outrule a later recovery result or another person/generation.
+            val current = savedMeta == meta
+            val sanitized = when {
+                !current || restored.isEmpty() -> listOf(first)
+                personExists -> restored.map { if (it.screen == Screens.FIRST_RUN) Route(Screens.CHAT) else it }
+                restored.any { it.screen !in setOf(Screens.FIRST_RUN, Screens.RECOVERY) } -> listOf(first)
+                else -> restored
+            }
+            sanitized.toMutableStateList()
+        },
     )) { mutableStateListOf(first) }
     val messages = remember { BottomMessages() }
     fun push(route: Route) { stack.add(route) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun reset(route: Route) { stack.clear(); stack.add(route) }
+    // Leaving recovery or first run whenever the readiness result changes (person created, import, retry).
+    LaunchedEffect(destination) {
+        val currentScreen = stack.last().screen
+        val target = when (destination) {
+            is Entry.Destination.Recovery, is Entry.Destination.Unreadable -> Screens.RECOVERY
+            is Entry.Destination.Chat -> Screens.CHAT
+            is Entry.Destination.Draft, is Entry.Destination.Welcome -> Screens.FIRST_RUN
+        }
+        if (currentScreen == Screens.RECOVERY && target != Screens.RECOVERY) reset(Route(target))
+        else if (currentScreen != Screens.RECOVERY && target == Screens.RECOVERY) reset(Route(Screens.RECOVERY))
+        else if (currentScreen == Screens.FIRST_RUN && target == Screens.CHAT) reset(Route(Screens.CHAT))
+    }
     // After a draft is applied or dropped: back to their page, wherever Check was opened from.
     fun popToPage() {
         val idx = stack.indexOfLast { it.screen == Screens.THEIR_PAGE }
@@ -141,9 +185,16 @@ fun Root(app: CompanionApp) {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 when (current.screen) {
                     Screens.FIRST_RUN -> FirstRunScreen(app, onDone = { reset(Route(Screens.CHAT)) })
+                    Screens.RECOVERY -> when (destination) {
+                        is Entry.Destination.Unreadable -> UnreadableCardScreen(app,
+                            onRetry = { destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                        else -> InterruptedRestoreScreen(app,
+                            onRetry = { destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                    }
                     Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) })
                     Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
-                        onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })
+                        onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) },
+                        onShaping = { push(Route(Screens.THEIR_PAST)) })
                     Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.CHECK)) })
                     Screens.HOW_THEY_TEXT -> HowTheyTextScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })
@@ -218,6 +269,7 @@ fun Root(app: CompanionApp) {
                         onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
                         onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
                         onCap = { push(Route(Screens.MODELS, text = "cap")) },
+                        onConnect = { push(Route(Screens.KEYS)) },
                         focusMessage = current.arg)
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))

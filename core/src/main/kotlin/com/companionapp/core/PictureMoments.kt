@@ -5,8 +5,8 @@ import kotlinx.coroutines.CancellationException
 /**
  * Pictures in the chat (round 2, step B8): what to do when one is asked for, and how one is made and recorded.
  * Every picture goes through [ImageMaker] (the listed-price gate, the $0.05 hard stop, the daily cap and the
- * allowance) and every prompt through [ImageSanitiser] with the appearance sheet, the scene and nothing else:
- * never chat text, the user's name, memories or the companion's name.
+ * allowance) and every prompt through [ImageSanitiser] with the appearance sheet, the generated description
+ * (round 3, E2) and the scene only: never chat text, the user's name, memories or the companion's name.
  */
 class PictureMoments(
     private val store: Store,
@@ -104,12 +104,9 @@ class PictureMoments(
         return "$part, $what".replace(Regex("\\s+"), " ")
     }
 
-    /** The scene + sanitised prompt for one picture, or why it was refused. */
-    fun promptFor(scene: String): ImageSanitiser.Outcome {
-        val c = card()
-        return ImageSanitiser.clean(ImagePrompt.build(AppearanceSheet.line(c, options()), scene), c.age,
-            listOf(c.name, c.userName) + people())
-    }
+    /** The scene + sanitised prompt for one picture, or why it was refused. Shared builder (repair F-04). */
+    fun promptFor(scene: String): ImageSanitiser.Outcome =
+        PicturePrompt.forCard(card(), options(), scene, people())
 
     /** Makes one picture (asked or not), saves its takes and records them under [id]. Never throws. */
     suspend fun make(id: String, scene: String, asked: Boolean): ImagePicture {

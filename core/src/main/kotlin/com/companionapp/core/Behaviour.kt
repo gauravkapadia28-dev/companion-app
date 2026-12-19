@@ -21,6 +21,11 @@ data class JobConfig(
     val temperature: Double = 0.7,
     /** Passed through as OpenRouter's `reasoning` object; dropped on retry if a provider rejects it. */
     val reasoning: JsonObject? = null,
+    /**
+     * Decision model only (round 3, C2): an optional free non-ZDR fallback model. Blank means none; it
+     * receives the same limited profile-items payload, never raw chat, memories, images, keys or user details.
+     */
+    val nonZdrFallback: String? = null,
 )
 
 @Serializable
@@ -141,6 +146,8 @@ class Behaviour(
     val feelings: FeelingsConfig = FeelingsConfig(),
     /** Option catalogues by field (round 2): settings/options_<field>.json. Missing ones are simply absent. */
     val options: Map<String, OptionFile> = emptyMap(),
+    /** Their week content (round 4, A3): settings/week_content.json. Empty on older releases. */
+    val weekContent: WeekContent = WeekContent.EMPTY,
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -186,6 +193,7 @@ class Behaviour(
                 stance = parse("settings/stance.json", StanceConfig.serializer(), StanceConfig()),
                 feelings = parse("settings/feelings.json", FeelingsConfig.serializer(), FeelingsConfig()),
                 options = OptionCatalog.load(read),
+                weekContent = WeekContent.load(read),
             )
         }
     }

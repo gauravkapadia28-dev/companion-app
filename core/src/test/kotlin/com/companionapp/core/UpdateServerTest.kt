@@ -1,6 +1,10 @@
 package com.companionapp.core
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -30,8 +34,31 @@ class UpdateServerTest {
 
     @AfterTest fun done() { server.shutdown(); work.deleteRecursively() }
 
+    // Git for Windows ships Bash and OpenSSL outside the normal PATH. Keep discovery
+    // local to these child processes. The Windows Python installer provides python.exe.
+    private fun startTool(tool: String, vararg args: String): Process {
+        val windows = File.separatorChar == '\\'
+        val git = System.getenv("ProgramFiles")?.let { File(it, "Git") }
+            ?.takeIf { windows && it.isDirectory }
+        val gitTools = listOf("bin", "usr/bin", "mingw64/bin").mapNotNull { dir ->
+            git?.resolve(dir)?.takeIf { it.isDirectory }
+        }
+        val executable = when {
+            windows && tool == "python3" -> "python"
+            else -> gitTools.map { it.resolve("$tool.exe") }.firstOrNull { it.isFile }?.absolutePath ?: tool
+        }
+        val builder = ProcessBuilder(executable, *args).directory(work).redirectErrorStream(true)
+        if (gitTools.isNotEmpty()) {
+            val env = builder.environment()
+            val pathKeys = env.keys.filter { it.equals("Path", ignoreCase = true) }
+            val oldPath = pathKeys.mapNotNull { env.remove(it) }.distinct()
+            env["Path"] = (gitTools.map { it.absolutePath } + oldPath).joinToString(File.pathSeparator)
+        }
+        return builder.start()
+    }
+
     private fun run(vararg cmd: String) {
-        val p = ProcessBuilder(*cmd).directory(work).redirectErrorStream(true).start()
+        val p = startTool(cmd.first(), *cmd.drop(1).toTypedArray())
         val out = p.inputStream.bufferedReader().readText()
         check(p.waitFor() == 0) { "${cmd.joinToString(" ")} failed: $out" }
     }
@@ -131,7 +158,10 @@ class UpdateServerTest {
         assertTrue("behaviour-v${v0 + 2}" in phone.state().bad)
         // The next release carries the withdrawal over, and is taken.
         publish(v0 + 3)
-        assertTrue(File(work, "site/stable/manifest.json").readText().contains("\"revoked\": [\n    ${v0 + 2}\n  ]"))
+        // Semantic check of the expected revoked list, independent of line endings in the manifest (repair plan §5).
+        val manifest = lenientJson.parseToJsonElement(File(work, "site/stable/manifest.json").readText()).jsonObject
+        val revoked = (manifest["revoked"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }.orEmpty()
+        assertEquals(listOf(v0 + 2), revoked, "the withdrawal list carries the withdrawn version")
         assertEquals("Switched to behaviour-v${v0 + 3}.", phone.check())
     }
 
@@ -144,8 +174,8 @@ class UpdateServerTest {
         val bad = File(work, "behaviour-bad").apply { mkdirs() }
         File(bad, "VERSION").writeText("18")
         File(bad, "run.sh").writeText("echo hi")
-        val p = ProcessBuilder("python3", "-I", File(scripts, "publish_behaviour.py").absolutePath, "--key", "k1.private.pem",
-            "--out", "site", "--behaviour", bad.name).directory(work).redirectErrorStream(true).start()
+        val p = startTool("python3", "-I", File(scripts, "publish_behaviour.py").absolutePath, "--key", "k1.private.pem",
+            "--out", "site", "--behaviour", bad.name)
         assertTrue(p.waitFor() != 0)
         // And the phone won't take one that does, even when it's signed.
         publish(v0 + 1)

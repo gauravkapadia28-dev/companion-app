@@ -460,6 +460,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val dayStart = max(now + 10 * 60_000L, clock.at(d, hm(c.earliest) ?: LocalTime.of(8, 0)))
         val dayEnd = clock.at(d, hm(c.latest) ?: LocalTime.of(22, 45))
         val taken = (sentToday.mapNotNull { it.sentAt } + existing.filter { life.dateOf(it.sendAt) == d }.map { it.sendAt }).toMutableList()
+        val openLoops = engine.loops.open().take(12)
         val min = minScore()
         val chosen = mutableListOf<Choice>()
         val pool = ideas.filter { idea ->
@@ -483,7 +484,11 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
                     idea.tone == "serious" && f.stress > 0.7 -> 0.6
                     else -> 1.0
                 }
-                idea to (w.matters * idea.matters / 10.0 + w.timely * idea.timely + w.fresh * fresh + w.balance * balance + w.fit * fit)
+                // Round 3, D6: initiative prefers a real source in code too — a find or shared link, a cast
+                // member's life, or a due loop — so ties go to something with substance behind it.
+                val sourceBoost = sourcePreference(idea, openLoops)
+                idea to (w.matters * idea.matters / 10.0 + w.timely * idea.timely + w.fresh * fresh + w.balance * balance +
+                    w.fit * fit + sourceBoost)
             }.sortedByDescending { it.second }
             val (best, score) = scored.first()
             pool.remove(best)
@@ -496,6 +501,50 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             chosen += Choice(best, slot, stale, score)
         }
         return chosen.sortedBy { it.at }
+    }
+
+    /**
+     * Round 3, D6: a small code-side tie-breaker for initiative sources: a real link or find, a cast member,
+     * or a due loop outranks a bare idea when everything else is equal. All delivery gates stay unchanged.
+     */
+    private fun sourcePreference(idea: OutreachIdea, open: List<OpenLoop>): Double {
+        val raw = idea.topic + " " + idea.why
+        val lowerText = raw.lowercase()
+        val links = LinkPreviewer.urlsIn(raw).map(::normLink).toSet()
+        val hasLink = links.isNotEmpty()
+        val mentionsFind = engine.scout.finds().any { f ->
+            val url = f.url.trim()
+            // A blank URL never counts (F-12); links and names match as complete normalised entities.
+            val urlHit = url.isNotEmpty() && (normLink(url) in links || containsEntity(lowerText, normLink(url)))
+            urlHit || Words.overlap(f.topic.ifBlank { f.title }, idea.topic) >= 0.5
+        }
+        val cast = runCatching { life.records.cast() }.getOrDefault(emptyList())
+        val mentionsCast = cast.any { c ->
+            val name = c.name.trim()
+            name.length > 1 && containsEntity(raw, name)
+        }
+        val dueLoop = idea.kind == "followup" || open.any { l ->
+            Words.overlap(l.what, idea.topic) >= 0.4 && l.followUps.any { !it.done }
+        }
+        // F-12: an idea drawn from the companion's (possibly evolved) interests has substance even without a link.
+        val interests = runCatching { engine.character().interests }.getOrDefault("")
+        val mentionsInterest = interests.isNotBlank() && Words.overlap(interests, raw) >= 0.3
+        return when {
+            hasLink || mentionsFind -> 0.16
+            dueLoop || idea.kind == "followup" -> 0.14
+            mentionsCast -> 0.12
+            mentionsInterest -> 0.08
+            else -> 0.0
+        }
+    }
+
+    private fun normLink(url: String) = url.trim().trimEnd('/', '.', ',', ')').lowercase()
+
+    /** Whole-entity match: [needle] must not sit inside a longer word ("Al" never matches "also"). */
+    private fun containsEntity(haystack: String, needle: String): Boolean {
+        val n = needle.trim()
+        if (n.isEmpty()) return false
+        return Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(n) + "(?![\\p{L}\\p{N}])").containsMatchIn(haystack)
     }
 
     /**
@@ -637,6 +686,11 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val d = life.dateOf(now)
         if (!s.outreach) return "writing first is off"
         if (now >= o.staleAt) return "went stale"
+        // Round 3, D8: while something still hurts, no affectionate or initiating outreach goes out.
+        // F-18 review note: the current conservative default suppresses every opening kind (including factual
+        // its_news/share) while friction is active. Narrowing it to only affectionate kinds is an owner design
+        // choice; the safer default is kept and the exact gap is recorded in docs/round-3/repair-handoff.md.
+        if (engine.life.frictionNow(now) != null) return "things are still sore between you"
         if (paused()) return "waiting for you to reply to its last two"
         if (inQuietHours(now)) return "wait:${quietEndsAfter(now) + rnd.nextLong(5 * 60_000L)}"
         val sentToday = sentOn(d)

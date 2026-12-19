@@ -18,8 +18,9 @@ import com.companionapp.core.OpenRouterClient
 import com.companionapp.core.Router
 import com.companionapp.core.UserSettings
 import com.companionapp.core.lenientJson
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
+import com.companionapp.core.BackgroundJobs
+import com.companionapp.core.Entry
+import com.companionapp.core.RestoreRecovery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -39,11 +40,71 @@ class CompanionApp : Application() {
     lateinit var scheduler: ExchangeScheduler
     lateinit var memoryScheduler: MemoryScheduler
     val clock = Clock()
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val backgroundJobs = BackgroundJobs()
+    val scope get() = backgroundJobs.scope
+
+    lateinit var recoveryPaths: RestoreRecovery.Paths
+        private set
+    lateinit var recoveryOutcome: RestoreRecovery.Outcome
+        private set
+    /** Bumped by a committed restore; saved editor routes and background permission belong to one generation. */
+    var installationGeneration: Long = 1L
+        private set
+    /** Set when a restore marker could not be resolved: nothing on the live store is touched. */
+    var startupProblem: String? = null
+        private set
+    var initialized: Boolean = false
+        private set
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // The durable restore record is checked before the store, engine, migrations or any worker open.
+        recoveryPaths = RestoreRecovery.Paths(
+            dbLive = getDatabasePath("companion.db"),
+            photosLive = java.io.File(filesDir, "images"),
+            recordFile = java.io.File(noBackupFilesDir, "restore/recovery.json"),
+            generationFile = java.io.File(noBackupFilesDir, "install-generation"),
+        )
+        runStartupRecovery()
+    }
+
+    /** Finishes or rolls back an interrupted restore; only a verified outcome lets the live store open. */
+    private fun runStartupRecovery() {
+        val outcome = runCatching { RestoreRecovery.recover(recoveryPaths) }.getOrElse {
+            RestoreRecovery.Outcome.Unverifiable(it.message ?: "The restore couldn't be recovered.")
+        }
+        recoveryOutcome = outcome
+        if (outcome is RestoreRecovery.Outcome.Unverifiable) {
+            startupProblem = outcome.reason
+            return
+        }
+        startupProblem = null
+        initialize()
+    }
+
+    /** Safe retry from the recovery screen. Returns true once the app is ready. */
+    fun retryStartupRecovery(): Boolean {
+        if (initialized) return true
+        runStartupRecovery()
+        return initialized
+    }
+
+    /** Background provider work is allowed only for an opted-in installation of the current generation. */
+    fun backgroundAllowed(): Boolean =
+        runCatching { Entry.backgroundAllowed(store, installationGeneration) }.getOrDefault(false)
+
+    /** An explicit enable from Settings; schedules the local timers again for this installation. */
+    fun enableBackgroundWork() {
+        if (!initialized) return
+        Entry.enableBackground(store, installationGeneration)
+        memoryScheduler.schedule()
+        OutreachAlarm.schedule(this)
+        engine.dueAt()?.let { scheduler.schedule(it) }
+    }
+
+    private fun initialize() {
+        if (initialized) return
         store = SqliteStore(this)
         vault = KeyVault(this)
         githubVault = KeyVault(this, "companion-github", "github.")
@@ -67,6 +128,17 @@ class CompanionApp : Application() {
         // Move saved data to the new card shape once, before anything that reads the card is scheduled.
         // A restore restarts the app, so a restored older backup is moved here too.
         runCatching { engine.migrateData() }.onFailure { android.util.Log.e("CompanionApp", "Data move failed", it) }
+        val restored = recoveryOutcome is RestoreRecovery.Outcome.Committed
+        installationGeneration = RestoreRecovery.ensureGeneration(recoveryPaths.generationFile)
+        if (restored) {
+            // A restored database never carries the previous installation's grant or saved routes.
+            Entry.onRestoredInstallation(store)
+            if (engine.unresolvedWork()) Entry.markReviewPending(store)
+        } else {
+            val hadExisting = store.get(CompanionEngine.KEY_CHARACTER) != null || store.get(CompanionEngine.KEY_SETTINGS) != null
+            val legacyAllowed = settings().outreach || settings().imagesEnabled == true
+            Entry.migrateLegacyBackground(store, installationGeneration, hadExisting && legacyAllowed)
+        }
         webVault = KeyVault(this, "companion-deepseek", "deepseek.")
         val web = DeepSeekWeb({ webVault.get() })
         engine.web = { if (webVault.hasKey()) web else null }
@@ -81,16 +153,29 @@ class CompanionApp : Application() {
         nm.createNotificationChannel(
             NotificationChannel(Notifier.CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH)
         )
-        // If anything was planned while the app was closed, make sure it is still scheduled.
-        engine.dueAt()?.let { scheduler.schedule(it) }
-        // A delete held when the app closed still gets its chance to commit.
+        // Old queued provider work is suppressed unless this installation opted in for this generation.
+        if (!Entry.backgroundAllowed(store, installationGeneration)) {
+            runCatching { androidx.work.WorkManager.getInstance(this).cancelAllWork() }
+            OutreachAlarm.cancelAll(this)
+        }
+        if (restored) {
+            // Following a restore, unresolved work is offered as Review pending message and never replays.
+            if (!Entry.reviewPending(store)) engine.recoverPendingWork()
+        } else {
+            // recoverPendingWork resolves a turn cut off by process death without duplicating a persisted reply.
+            engine.recoverPendingWork()?.let { scheduler.schedule(it) }
+        }
+        // A delete held when the app closed still gets its chance to commit (local housekeeping).
         engine.pendingDelete()?.let { scheduler.scheduleDeleteCommit(it.second) }
-        memoryScheduler.schedule()
-        OutreachAlarm.schedule(this)
-        // Look for a newer behaviour release each time the app starts.
+        if (Entry.backgroundAllowed(store, installationGeneration)) {
+            memoryScheduler.schedule()
+            OutreachAlarm.schedule(this)
+        }
+        // Look for a newer behaviour release each time the app starts (no provider content or spend).
         scope.launch { checkBehaviour() }
         // The private module moved to Companion 2; clear what it left here. A no-op once done.
         scope.launch(Dispatchers.IO) { com.companionapp.share.clearRetiredModuleData(this@CompanionApp, store) }
+        initialized = true
     }
 
     /** Public keys that behaviour releases from the update server must be signed with (the .pem files in assets/update-keys). */

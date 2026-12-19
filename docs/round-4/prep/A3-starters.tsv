@@ -1,0 +1,9 @@
+row	kind	selected_facts	must_stay_absent_1	must_stay_absent_2
+Rebuilds models for architecture reviews	study	Study · architecture · rebuilds models before reviews	No architect job, hours or studio inferred	No grade, deadline, anxiety or timetable unless chosen
+Opens the café before the morning rush	job	Paid work · café · opens the café	No clock time set	No named employer, pay or fixed hours
+Edits wedding films for clients	independent	Independent · edits wedding films	No named employer, studio or client list	No hours or schedule
+Takes a parent to appointments	care	Care · a parent · appointments	No assumed diagnosis	Not implied that they are a parent or live with the person
+Practices interviews after a career break	search	Search · returning after a break · practice interviews	No target role or employer	No current job or submitted application implied
+Runs the neighbourhood book exchange	volunteer	Volunteer · neighbourhood group · book exchange	No shop ownership	No earnings or fixed weekly attendance
+Plans a week of meals around the budget	home	Household · plans meals within a budget	No income or pay amount	No hours, schedule or household composition
+Has started learning a language in retirement	break	Break · retired · learning a language	No pension or age claim (elderly)	Retirement does not mean they cannot work or are free all day

@@ -20,7 +20,11 @@ object SuggestFields {
     }
 
     /** The names from [NAMES] still empty on [card], in a fixed order. */
-    fun empty(card: CharacterCard): List<String> = NAMES.filter { value(card, it).isBlank() }
+    fun empty(card: CharacterCard): List<String> = NAMES.filter {
+        // Round 4, A4: "Prefer not to say" is an editor choice to leave the topic alone, so it is neither
+        // a completion reminder nor a field a generated fill suggestion touches.
+        it !in card.preferNotToSay && value(card, it).isBlank()
+    }
 
     /**
      * [card] with [field] set to [value]. Used when a Fill the rest draft is accepted: the screen passes

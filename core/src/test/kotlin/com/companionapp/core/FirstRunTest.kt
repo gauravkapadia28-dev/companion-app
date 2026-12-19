@@ -47,7 +47,7 @@ class FirstRunTest {
         val store = InMemoryStore()
         val e = engine(store)
         val draft = CharacterCard(name = "Asha", city = "Pune", relationship = "", relationshipKind = "partner")
-        FirstRun.finish(store, { e.saveCharacter(it) }, draft)
+        assertTrue(FirstRun.finish(store, { e.saveCharacter(it) }, draft))
         assertEquals(CardMigration.VERSION.toString(), store.get(CardMigration.KEY_DATA_VERSION))
         assertEquals("Asha", e.character().name)
         assertEquals("partner", e.character().relationshipKind)
@@ -86,15 +86,74 @@ class FirstRunTest {
         val fresh = FirstRun.State()
         val atBasics = FirstRun.State(step = FirstRun.STEP_BASICS)
         val atPhone = FirstRun.State(step = FirstRun.STEP_PHONE)
-        // A new install: the steps in order, skipping the key once one is saved.
+        // A new install opens Welcome with or without a key: a saved key never skips Welcome (A1.1).
         assertEquals(FirstRun.STEP_WELCOME, FirstRun.resumeStep(fresh, hasKey = false, hasCharacter = false))
-        assertEquals(FirstRun.STEP_BASICS, FirstRun.resumeStep(fresh, hasKey = true, hasCharacter = false))
+        assertEquals(FirstRun.STEP_WELCOME, FirstRun.resumeStep(fresh, hasKey = true, hasCharacter = false))
         assertEquals(FirstRun.STEP_BASICS, FirstRun.resumeStep(atBasics, hasKey = true, hasCharacter = false))
-        // A companion exists but the key is missing (restored on a new phone): only the key is asked.
-        assertEquals(FirstRun.STEP_KEY, FirstRun.resumeStep(fresh, hasKey = false, hasCharacter = true))
-        assertEquals(FirstRun.STEP_KEY, FirstRun.resumeStep(atBasics, hasKey = false, hasCharacter = true))
-        // Both there: first run is over, except the phone step after a new companion is saved.
+        assertEquals(FirstRun.STEP_BASICS, FirstRun.resumeStep(atBasics, hasKey = false, hasCharacter = false))
+        // A companion exists with or without the key: it opens Chat, never creation again.
+        assertEquals(null, FirstRun.resumeStep(fresh, hasKey = false, hasCharacter = true))
+        assertEquals(null, FirstRun.resumeStep(atBasics, hasKey = false, hasCharacter = true))
         assertEquals(null, FirstRun.resumeStep(atBasics, hasKey = true, hasCharacter = true))
-        assertEquals(FirstRun.STEP_PHONE, FirstRun.resumeStep(atPhone, hasKey = true, hasCharacter = true))
+        // Unfinished phone setup is no longer a first-run route; it lives in the settings row.
+        assertEquals(null, FirstRun.resumeStep(atPhone, hasKey = true, hasCharacter = true))
+    }
+
+    @Test fun anOldBlankKeyStepIsNotARealDraftButTypedTextIs() {
+        val store = InMemoryStore()
+        // An old blank key step: present, not corrupt, but not a real draft and never offered as Continue.
+        FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_KEY))
+        val blank = FirstRun.readDraft(store)
+        assertTrue(blank.present)
+        assertFalse(blank.corrupt)
+        assertFalse(blank.real)
+        // Typed text on the same step is a real draft.
+        FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_KEY, card = FirstRun.State().card.copy(name = "Asha")))
+        assertTrue(FirstRun.readDraft(store).real)
+        // A corrupt draft stays distinguishable from an absent one and is never silently read as blank.
+        store.put(FirstRun.KEY, "{not json")
+        val corrupt = FirstRun.readDraft(store)
+        assertTrue(corrupt.present && corrupt.corrupt && !corrupt.real)
+        assertEquals("{not json", store.get(FirstRun.KEY), "the corrupt draft is preserved until explicit replacement")
+        // Old saved steps map to their topics so drafts keep resuming in place (A1.1).
+        assertEquals(FirstRun.STEP_WELCOME, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_KEY), hasKey = false, hasCharacter = false))
+        assertEquals(FirstRun.STEP_BASICS, FirstRun.resumeStep(
+            FirstRun.State(FirstRun.STEP_KEY, FirstRun.State().card.copy(name = "Asha")), hasKey = false, hasCharacter = false))
+        assertEquals(FirstRun.STEP_STORY, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_STORY), hasKey = true, hasCharacter = false))
+        assertEquals(FirstRun.STEP_HOW_TEXT, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_HOW_TEXT), hasKey = false, hasCharacter = false))
+    }
+
+    @Test fun aRefusedSaveRollsBackTheCardTheVersionAndTheDraftTogether() {
+        val store = InMemoryStore()
+        val draft = FirstRun.State(step = FirstRun.STEP_BASICS, card = FirstRun.State().card.copy(name = "Asha"))
+        FirstRun.write(store, draft)
+        val rawBefore = store.get(FirstRun.KEY)
+        assertNotNull(rawBefore)
+        val finished = FirstRun.finish(store, { false }, draft.card)
+        assertFalse(finished)
+        assertEquals(rawBefore, store.get(FirstRun.KEY), "the draft survives a refused save byte-for-byte")
+        assertEquals(null, store.get(CardMigration.KEY_DATA_VERSION), "the version marker rolls back too")
+        assertEquals(null, store.get(CompanionEngine.KEY_CHARACTER), "no card is written")
+    }
+
+    @Test fun aBlankOrWhitespaceNameNeverCommits() {
+        val store = InMemoryStore()
+        FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_BASICS))
+        var saves = 0
+        assertFalse(FirstRun.finish(store, { saves++; true }, CharacterCard(name = "   ")))
+        assertEquals(0, saves)
+        assertNotNull(store.get(FirstRun.KEY))
+        assertEquals(null, store.get(CardMigration.KEY_DATA_VERSION))
+    }
+
+    @Test fun finishCommitsTheCardTheVersionAndDraftRetirementInOneStep() {
+        val store = InMemoryStore()
+        val e = engine(store)
+        FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_BASICS, card = CharacterCard(name = "Asha")))
+        assertTrue(FirstRun.finish(store, { e.saveCharacter(it) }, CharacterCard(name = "Asha")))
+        assertEquals(CardMigration.VERSION.toString(), store.get(CardMigration.KEY_DATA_VERSION))
+        assertEquals("Asha", e.character().name)
+        assertEquals(null, store.get(FirstRun.KEY), "the draft is retired in the same commit")
+        assertEquals(0, store.recentMessages(10).size, "no greeting or provider work is staged by finish")
     }
 }

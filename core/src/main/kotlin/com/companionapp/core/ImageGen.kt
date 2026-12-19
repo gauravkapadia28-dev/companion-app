@@ -30,14 +30,50 @@ data class ImageGenConfig(
     val priceHours: Int = 24,
 )
 
-/** Builds the picture prompt from its parts, always in the same order: looks, scene, style. */
+/**
+ * Builds the picture prompt from its parts, always in the same order: looks, description, scene, style.
+ * The description (round 3, E2) is the person's generated profile description, capped so the scene and
+ * style still fit inside the sanitiser's 120-word limit.
+ */
 object ImagePrompt {
     const val STYLE = "Candid phone photo, natural light, realistic."
+    /** Most words taken from the generated description, so looks, scene and style still fit. */
+    const val MAX_DESCRIPTION_WORDS = 30
+    const val MAX_APPEARANCE_WORDS = 45
+    const val MAX_SCENE_WORDS = 24
 
-    fun build(appearance: String, scene: String, style: String = STYLE): String {
-        val looks = appearance.trim().ifBlank { "An ordinary-looking adult." }
-        val where = scene.trim().ifBlank { "At home, relaxed." }
-        return "A photo of one adult. Looks: $looks Scene: $where Style: ${style.trim()}"
+    private fun words(s: String) = s.trim().replace(Regex("\\s+"), " ").split(' ').count { it.isNotBlank() }
+
+    private fun takeWords(s: String, max: Int): String {
+        val clean = s.trim().replace(Regex("\\s+"), " ")
+        if (max <= 0 || clean.isBlank()) return ""
+        val parts = clean.split(' ').filter { it.isNotBlank() }
+        return if (parts.size <= max) clean else parts.take(max).joinToString(" ")
+    }
+
+    /**
+     * Builds the prompt in its fixed order (looks, description, scene, style) while reserving words for the
+     * scene and style inside the sanitiser's limit (repair R-05), so a long appearance or description can
+     * never push Scene or Style out of the prompt.
+     */
+    fun build(appearance: String, scene: String, description: String = "", style: String = STYLE): String {
+        // Keep editable text from being parsed as prompt section boundaries.
+        fun section(text: String) = text.replace(Regex("""(Looks|Description|Scene|Style):"""), "$1 ")
+            .trim().replace(Regex("\\s+"), " ")
+        val looksAll = section(appearance).ifBlank { "An ordinary-looking adult." }
+        val whereAll = section(scene).ifBlank { "At home, relaxed." }
+        val aboutAll = section(description)
+        val fixed = words("A photo of one adult. Looks: ") + words(" Scene: ") + words(" Style: ") +
+            words(style.trim()) + if (aboutAll.isNotBlank()) words(" Description: ") else 0
+        var budget = (ImageSanitiser.MAX_WORDS - fixed).coerceAtLeast(8)
+        val where = takeWords(whereAll, minOf(MAX_SCENE_WORDS, budget / 3))
+        budget -= words(where)
+        val about = takeWords(aboutAll, minOf(MAX_DESCRIPTION_WORDS, budget * 2 / 5))
+        budget -= words(about)
+        val looks = takeWords(looksAll, minOf(MAX_APPEARANCE_WORDS, budget))
+            .ifBlank { "An ordinary-looking adult." }
+        val middle = if (about.isBlank()) "" else " Description: $about"
+        return "A photo of one adult. Looks: $looks$middle Scene: $where Style: ${style.trim()}"
     }
 }
 
@@ -65,20 +101,34 @@ object ImageSanitiser {
         "blood" to "", "bloody" to "", "gore" to "", "corpse" to "", "wound" to "", "bikini" to "swimwear",
     )
 
-    /** The first whole number in [age], or null. "29", "29 years", "about 30" all read. */
-    fun ageOf(age: String): Int? = Regex("\\d{1,3}").find(age)?.value?.toIntOrNull()
+    /**
+     * The first whole number in [age], or null. "29", "29 years", "about 30" all read. A birth year or
+     * "born ..." is refused as ambiguous (repair R-04: "born 2012" must never read as 201).
+     */
+    fun ageOf(age: String): Int? {
+        val t = age.trim().lowercase()
+        if (t.isEmpty()) return null
+        if (Regex("""\bborn\b|\b(?:19|20)\d{2}\b""").containsMatchIn(t)) return null
+        return Regex("""(?<!\d)(\d{1,3})(?!\d)""").find(t)?.value?.toIntOrNull()
+    }
 
     /**
      * Checks and cleans [prompt]: refuses when [age] doesn't read as 18 or over, or the prompt asks for anything on
-     * the refuse list; removes [names] (the companion's, the user's, its people's) and the replace list; caps length.
+     * the refuse list; removes contact details and names, keeps only visual wording in Looks and Description,
+     * applies the replace list and caps length.
      */
     fun clean(prompt: String, age: String, names: List<String> = emptyList()): Outcome {
         val years = ageOf(age)
         if (years == null || years < 18) return Outcome.Refused("Their age needs to read as 18 or over before pictures can be made.")
-        var p = " " + prompt.replace(Regex("\\s+"), " ").trim() + " "
+        val scrubbed = Privacy.scrubContact(prompt.replace(Regex("\\s+"), " ").trim())
+        var p = " " + scrubbed + " "
         val lower = p.lowercase()
         REFUSE.firstOrNull { Regex("(?<![a-z])" + Regex.escape(it) + "(?![a-z])").containsMatchIn(lower) }
             ?.let { return Outcome.Refused("The picture asked for something pictures never show.") }
+        val sectioned = cleanSections(scrubbed, names)
+        p = " $sectioned "
+        // Only known names (and names already detected/redacted inside Looks/Description) are replaced here,
+        // so fixed scene words like "Main portrait" are never mistaken for a name.
         for (n in names.map { it.trim() }.filter { it.length >= 2 }.distinct().sortedByDescending { it.length }) {
             p = p.replace(Regex("(?i)(?<![\\p{L}])" + Regex.escape(n) + "(?![\\p{L}])"), "the person")
         }
@@ -87,6 +137,36 @@ object ImageSanitiser {
         val words = p.split(' ')
         if (words.size > MAX_WORDS) p = words.take(MAX_WORDS).joinToString(" ")
         return Outcome.Ok(p)
+    }
+
+    /**
+     * Filters the assembled Looks/Description/Scene sections: Looks and Description keep visual, non-contact
+     * clauses only (and are omitted when nothing safe remains); Scene and Style keep only contact-free text.
+     * A prompt without these markers (direct units) is returned unchanged here.
+     */
+    private fun cleanSections(prompt: String, names: List<String>): String {
+        val looksAt = prompt.indexOf("Looks:")
+        val descAt = prompt.indexOf("Description:")
+        val sceneAt = prompt.indexOf("Scene:")
+        val styleAt = prompt.indexOf("Style:")
+        if (looksAt < 0 || sceneAt < 0 || styleAt < 0) return prompt
+        val before = prompt.substring(0, looksAt)
+        val looksEnd = listOf(descAt, sceneAt).filter { it > looksAt }.minOrNull() ?: sceneAt
+        val looksRaw = prompt.substring(looksAt + "Looks:".length, looksEnd).trim()
+        val descRaw = if (descAt in 0 until sceneAt) prompt.substring(descAt + "Description:".length, sceneAt).trim() else ""
+        val sceneRaw = prompt.substring(sceneAt + "Scene:".length, styleAt).trim()
+        val styleRaw = prompt.substring(styleAt + "Style:".length).trim()
+        val looks = Privacy.visualOnly(looksRaw, names).ifBlank { "An ordinary-looking adult." }
+        val desc = Privacy.descriptionTraits(Privacy.visualOnly(descRaw, names))
+        val scene = Privacy.redactNames(Privacy.scrubContact(sceneRaw), names)
+        val style = Privacy.redactNames(Privacy.scrubContact(styleRaw), names)
+        return buildString {
+            append(before.trim())
+            append(" Looks: ").append(looks)
+            if (desc.isNotBlank()) append(" Description: ").append(desc)
+            append(" Scene: ").append(scene)
+            append(" Style: ").append(style)
+        }.trim()
     }
 }
 
@@ -204,7 +284,9 @@ class ImageMaker(
         val savedPrice = saved?.getOrNull(1)?.toDoubleOrNull()
         if (savedAt != null && savedPrice != null && clock.now() - savedAt < c.priceHours.coerceAtLeast(1) * 3_600_000L) return savedPrice
         val fresh = try {
-            endpoints(model).filter { (it.status ?: 0) >= 0 }.mapNotNull { it.perImageUsd }.minOrNull()
+            // R-08: the endpoint `status` field is undocumented; never infer availability from it. Any listed
+            // per-image price counts, and when none can be read the price is unknown (no call).
+            endpoints(model).mapNotNull { it.perImageUsd }.minOrNull()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {

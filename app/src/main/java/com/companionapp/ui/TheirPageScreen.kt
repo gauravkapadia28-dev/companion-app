@@ -166,6 +166,9 @@ private fun Waiting(bigWaiting: Int, friction: String?, ready: Boolean, engine: 
 @Composable
 private fun Rows(row: (String) -> String, onOpen: (PageTarget) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
+        // Round 4, A1: their page always shows Edit details, opening the shared editor directly.
+        SummaryRow("Edit details", "Basics, week, looks, personality and tags, values, interests, life so far, home, family, friends, routine and how they text",
+            onClick = { onOpen(PageTarget.WHO) })
         Section("Their life")
         SummaryRow("Today", row("today"), onClick = { onOpen(PageTarget.TODAY) })
         SummaryRow("Routine and hours", row("routine"), onClick = { onOpen(PageTarget.ROUTINE_HOURS) })

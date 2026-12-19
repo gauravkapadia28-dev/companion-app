@@ -31,6 +31,11 @@ data class ExchangeDecision(
     val answeredAfter: Long? = null,
     /** This exchange re-answered messages after a retry; their side effects were already applied once. */
     val replay: Boolean = false,
+    /** Selective context (round 3, Phase C): mode, plain reasons and ids kept/left out. Never raw prompts. */
+    val contextMode: String = "",
+    val contextReasons: List<String> = emptyList(),
+    val contextIncluded: List<String> = emptyList(),
+    val contextExcluded: List<String> = emptyList(),
 )
 
 object DecisionText {
@@ -75,5 +80,6 @@ object DecisionText {
         }
         if (d.quietAck) add("It didn't need to reply; seeing it was enough.")
         if (d.replyTo != null) add("It replied to a specific message.")
+        for (r in d.contextReasons) if (r.isNotBlank()) add(r)
     }
 }

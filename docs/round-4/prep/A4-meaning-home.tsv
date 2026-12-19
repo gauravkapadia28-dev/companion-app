@@ -1,0 +1,27 @@
+id	field	label	old_text	new_primary_label	extra_assertion	status	category	hidden_fragment
+home_lives_alone	home	Lives alone	They live alone and like it.	Lives alone	Likes living alone	SPLIT	narrow	and like it
+home_place_shared	home	A shared flat	They share a flat with two others.	Shares a flat	Exactly two other people	SPLIT	narrow	with two others
+home_place_near_station	home	A place near the station	Their place is two minutes from the station.	Lives near a station	A two-minute walk	SPLIT	narrow	two minutes from the station
+home_with_young_kids	home	With their young kids	They live with their two young kids.	Lives with young children	Exactly two	SPLIT	narrow	two young kids
+home_with_flatmates	home	Lives with flatmates	They live with two flatmates.			REVEAL	number	two flatmates
+home_with_cousins	home	With cousins	They share with two cousins who moved to the city too.			REVEAL	relationship	two cousins who
+home_with_old_friends	home	With a batch of friends	They share a house with three old friends.			REVEAL	relationship	three old friends
+home_neighbourhood_festival_street	home	The festival street	Their street is the one that goes all out for festivals.			REVEAL	number	one that goes
+home_neighbourhood_near_metro	home	A metro stop away	They live six minutes from a metro stop.			REVEAL	number	six minutes from
+home_neighbourhood_school_road	home	School road	They live on the road with three schools on it.			REVEAL	number	three schools on
+home_how_long_two_flats_one_building	home	Two flats, one building	They've moved twice within the same building.			REVEAL	schedule	twice within the
+home_how_long_never_settled	home	Never settled	They've never settled anywhere for more than two years.			REVEAL	number	two years
+home_how_long_since_job	home	Since the job	They moved close to work three years ago.			REVEAL	number	three years ago
+home_how_long_same_landlord	home	Same landlord for years	They've had the same landlord for six years.			REVEAL	number	six years
+home_inside_wall_photos	home	A wall of photos	One wall is all family photos, in cheap frames.			REVEAL	number	One wall is
+home_inside_mismatched_chairs	home	Mismatched chairs	No two chairs at the table match.			REVEAL	number	two chairs at
+home_inside_balcony_chai	home	Chairs on the balcony	Two plastic chairs on the balcony for evening chai.			REVEAL	number	Two plastic chairs
+home_inside_bare_walls	home	Empty white walls	The walls are bare because the lease says so.			REVEAL	cause	because the lease says so
+home_pets_birds_window	home	Birds on the window	They feed the sparrows on the window ledge every morning.			REVEAL	schedule	every morning
+home_pets_neighbourhood_strays	home	Neighbourhood strays	They feed three strays that visit the gate.			REVEAL	number	three strays that
+home_pets_budgies	home	Budgies	They keep two budgies that chatter all day.			REVEAL	number	two budgies that
+home_pets_beehives	home	Beehives	They keep two beehives on the terrace.			REVEAL	number	two beehives on
+home_pets_too_small_flat	home	Too small a flat	No pets yet, because the flat is tiny.			REVEAL	cause	because the flat is tiny
+home_pets_guinea_pigs	home	Guinea pigs	They keep two guinea pigs that whistle at anyone.			REVEAL	number	two guinea pigs
+home_inside_music_corner	home	A music corner	One corner has a guitar and a speaker.			REVEAL	number	One corner has
+home_inside_work_desk	home	A cluttered work desk	A desk with a laptop and notes takes one wall.			REVEAL	number	one wall

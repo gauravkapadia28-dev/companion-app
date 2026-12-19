@@ -147,6 +147,30 @@ object ReplyLength {
         return kept
     }
 
+    /**
+     * Deterministic last resort once the bounded re-ask budget is spent: whole bubbles while they fit, then
+     * words of the next bubble up to [maxWords]. Never returns more than [maxWords] words.
+     */
+    fun cut(bubbles: List<String>, maxWords: Int): List<String> {
+        if (maxWords <= 0 || words(bubbles) <= maxWords) return bubbles
+        val out = mutableListOf<String>()
+        var used = 0
+        for (b in bubbles) {
+            val w = words(b)
+            if (used + w <= maxWords) {
+                out += b
+                used += w
+            } else {
+                val remain = maxWords - used
+                if (remain > 0 && out.isEmpty()) {
+                    out += b.split(Regex("\\s+")).filter { it.isNotBlank() }.take(remain).joinToString(" ")
+                }
+                break
+            }
+        }
+        return out.ifEmpty { bubbles }
+    }
+
     /** True when the bubble closes a thought: a full stop, !, ? or an ellipsis, even before a closing quote or bracket. */
     fun endsSentence(bubble: String): Boolean {
         val t = bubble.trimEnd().trimEnd('"', '\'', '”', '’', ')', ']')

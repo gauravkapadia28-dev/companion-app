@@ -1,7 +1,15 @@
 package com.companionapp.core
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -15,12 +23,17 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** One message to the model. [imageDataUrl] adds a picture (a data: URL) for models that read images. */
 data class ChatMessage(val role: String, val content: String, val imageDataUrl: String? = null)
@@ -90,12 +103,47 @@ open class OpenRouterClient(
     private val baseUrl: String = "https://openrouter.ai/api/v1",
     private val http: OkHttpClient = defaultHttp(),
 ) {
+    /** Zero retention is not a setting: every ordinary call hardcodes it on the wire. */
+    private fun providerJson(policy: ProviderPolicy): JsonObject = buildJsonObject {
+        put("zdr", true)
+        put("data_collection", "deny")
+        put("allow_fallbacks", policy.allowFallbacks)
+        policy.sort?.let { put("sort", it) }
+        // Dollars per million tokens: endpoints above it are skipped, and with none left the call fails.
+        policy.maxPrice?.let { mp ->
+            put("max_price", buildJsonObject { put("prompt", mp.prompt); put("completion", mp.completion) })
+        }
+    }
+
     open suspend fun chat(
         model: String,
         messages: List<ChatMessage>,
         maxTokens: Int,
         temperature: Double,
         policy: ProviderPolicy,
+        reasoning: JsonObject?,
+    ): LlmResult = executeChat(model, messages, maxTokens, temperature, providerJson(policy), reasoning)
+
+    /**
+     * Decision-model only (round 3, C2): the limited profile-items payload built by SelectiveContext may
+     * use a free non-zero-retention fallback when no ZDR decision model answers. Ordinary conversation never
+     * uses this method; the caller sends topic hints and shortlisted profile items only, never raw chat,
+     * memories, images, keys or the user's name.
+     */
+    open suspend fun chatNonZdr(
+        model: String,
+        messages: List<ChatMessage>,
+        maxTokens: Int,
+        temperature: Double,
+    ): LlmResult = executeChat(model, messages, maxTokens, temperature,
+        buildJsonObject { put("data_collection", "allow"); put("allow_fallbacks", true) }, null)
+
+    private suspend fun executeChat(
+        model: String,
+        messages: List<ChatMessage>,
+        maxTokens: Int,
+        temperature: Double,
+        provider: JsonObject,
         reasoning: JsonObject?,
     ): LlmResult = withContext(Dispatchers.IO) {
         val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
@@ -113,17 +161,7 @@ open class OpenRouterClient(
             })
             put("max_tokens", maxTokens)
             put("temperature", temperature)
-            put("provider", buildJsonObject {
-                // Zero retention is not a setting: a behaviour release can't turn it off.
-                put("zdr", true)
-                put("data_collection", "deny")
-                put("allow_fallbacks", policy.allowFallbacks)
-                policy.sort?.let { put("sort", it) }
-                // Dollars per million tokens: endpoints above it are skipped, and with none left the call fails.
-                policy.maxPrice?.let { mp ->
-                    put("max_price", buildJsonObject { put("prompt", mp.prompt); put("completion", mp.completion) })
-                }
-            })
+            put("provider", provider)
             if (reasoning != null) put("reasoning", reasoning)
         }
         val req = Request.Builder()
@@ -133,7 +171,23 @@ open class OpenRouterClient(
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
         val started = System.currentTimeMillis()
-        http.newCall(req).execute().use { resp ->
+        // Repair (F-16 / Codex real-timeout check): the request is awaited cancellably, so a timeout or a
+        // cancelled parent aborts the HTTP call immediately instead of leaving it running in the background.
+        val call = http.newCall(req)
+        val job = coroutineContext[Job]
+        val held = java.util.concurrent.atomic.AtomicReference<Response?>(null)
+        // A sibling watcher is cancelled immediately when this coroutine is cancelled (e.g. the decision
+        // deadline), even while the IO thread is blocked reading the response body; it cancels the call and
+        // closes the response so the read unblocks at once.
+        val watcher = CoroutineScope(coroutineContext).launch(start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } catch (e: CancellationException) {
+                runCatching { call.cancel() }
+                runCatching { held.getAndSet(null)?.close() }
+                throw e
+            }
+        }
+        try {
+        call.await(held).use { resp ->
             val text = resp.body?.string().orEmpty()
             val latency = System.currentTimeMillis() - started
             if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, model), resp.code, text)
@@ -172,7 +226,30 @@ open class OpenRouterClient(
                 latencyMs = latency,
             )
         }
+        } catch (e: IOException) {
+            // The parent was cancelled (e.g. the decision deadline fired): surface cancellation, not a fake IO error.
+            if (job?.isCancelled == true || watcher.isCancelled) throw CancellationException("The request was cancelled", e)
+            throw e
+        } finally {
+            watcher.cancel()
+        }
     }
+
+    /** Awaits one OkHttp call without blocking a thread; the watcher cancels the call on coroutine cancellation. */
+    private suspend fun Call.await(held: java.util.concurrent.atomic.AtomicReference<Response?>): Response =
+        suspendCancellableCoroutine { cont ->
+            enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    if (cont.isActive) {
+                        held.set(response)
+                        cont.resume(response)
+                    } else runCatching { response.close() }
+                }
+            })
+        }
 
     /** Embeds [inputs] with [model]; vectors come back in input order. */
     open suspend fun embed(model: String, inputs: List<String>, policy: ProviderPolicy): EmbedResult = withContext(Dispatchers.IO) {
@@ -452,7 +529,13 @@ class Router(
     private val behaviour: () -> Behaviour,
     private val settings: () -> UserSettings,
     private val clock: Clock,
+    /** Eligibility check for a configured non-ZDR decision fallback; null uses the compiled allowlist and zero price. */
+    private val nonZdrEligible: (suspend (String) -> Boolean)? = null,
 ) {
+    /** Total time allowed for the optional decision step, including retries and any fallback (repair F-16). */
+    @Volatile var decisionBudgetMs: Long = 8_000L
+    /** At most this many decision models tried in one step. */
+    @Volatile var maxDecisionTries: Int = 3
     fun jobConfig(job: String): JobConfig {
         val base = behaviour().models.jobs[job] ?: error("No model configured for job '$job'")
         val s = settings()
@@ -505,7 +588,9 @@ class Router(
         val since = clock.now() - 86_400_000L
         fun marked(prefix: String, id: String) = (store.get(prefix + id)?.toLongOrNull() ?: 0L) >= since
         val blocked = pool.models.map { it.id }.filter { marked(KEY_NO_PRIVATE, it) || marked(KEY_OVER_PRICE, it) }.toSet()
-        val seed = if (settings().cycleEach == "call") {
+        // Decision-model queries rotate eligible models on every query (round 3, C2); other jobs rotate on
+        // their configured cadence (default daily).
+        val seed = if (settings().cycleEach == "call" || job == "decide") {
             val k = PoolKeeper.KEY_TURN + job
             val c = (store.get(k)?.toLongOrNull() ?: -1L) + 1
             store.put(k, c.toString())
@@ -581,6 +666,68 @@ class Router(
     ): LlmResult {
         val cfg = jobConfig(job)
         return runChain(job, cfg, plan(job, modelOverride), messages, maxTokensOverride ?: cfg.maxTokens)
+    }
+
+    /**
+     * Decision-model call for selective context (round 3, C2): rotates eligible models per query through
+     * the usual zero-retention plan (pool first, under the price ceiling). Only if none answers and the
+     * decide job names a non-ZDR fallback does the same limited profile-items payload go to that fallback;
+     * SelectiveContext builds it without raw chat, memories, images, keys or the user's name.
+     */
+    suspend fun callDecision(messages: List<ChatMessage>): LlmResult {
+        val hasJob = behaviour().models.jobs.containsKey("decide")
+        // A release without a decide job must not inherit compose's non-ZDR setting (F-06).
+        val cfg = if (hasJob) jobConfig("decide")
+        else jobConfig("compose").copy(maxTokens = 200, temperature = 0.1, nonZdrFallback = null)
+        val tries = (if (hasJob) plan("decide") else plan("compose").take(1)).take(maxDecisionTries.coerceAtLeast(1))
+        val budgetMs = decisionBudgetMs.coerceAtLeast(1)
+        val startedAt = System.nanoTime()
+        var failure: Exception? = null
+        var timedOut = false
+        val zdr: LlmResult? = try {
+            val r = withTimeoutOrNull(budgetMs) { runChain("decide", cfg, tries, messages, cfg.maxTokens) }
+            if (r == null) { timedOut = true; null } else r
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CapReachedException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e
+            null
+        }
+        if (zdr != null) return zdr
+        // A timeout ends the optional step at once: no later fallback and no duplicate charge (F-16).
+        if (timedOut) throw LlmException("The decision model timed out")
+        val fallbackError = failure ?: LlmException("No decision model answered")
+        val fallback = cfg.nonZdrFallback?.trim()?.takeIf { it.isNotEmpty() } ?: throw fallbackError
+        val blockedByPolicy = LlmException("The non-zero-retention decision fallback '$fallback' isn't eligible")
+        val eligible = nonZdrEligible?.invoke(fallback)
+            ?: (NonZdrDecision.allowed(fallback) && NonZdrDecision.zeroPrice(client, fallback))
+        if (!eligible) throw blockedByPolicy
+        val remaining = budgetMs - (System.nanoTime() - startedAt) / 1_000_000L
+        if (remaining <= 0) throw LlmException("The decision model timed out")
+        val started = clock.now()
+        try {
+            return withTimeoutOrNull(remaining) {
+                budget.charge<LlmResult>(chatEstimate(messages, cfg.maxTokens), entry = { r ->
+                    CostEntry(at = started, job = "decide_non_zdr", model = r.model.ifBlank { fallback }, provider = r.provider,
+                        promptTokens = r.promptTokens, completionTokens = r.completionTokens, cachedTokens = r.cachedTokens,
+                        costUsd = r.costUsd, latencyMs = r.latencyMs, ok = true)
+                }) {
+                    client.chatNonZdr(fallback, messages, cfg.maxTokens, cfg.temperature)
+                }
+            } ?: throw LlmException("The decision fallback timed out")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CapReachedException) {
+            throw e
+        } catch (e: Exception) {
+            // A failed fallback attempt is cost-logged like any other attempt, with no payload stored.
+            store.addCost(CostEntry(at = started, job = "decide_non_zdr", model = fallback, provider = null,
+                promptTokens = 0, completionTokens = 0, cachedTokens = 0, costUsd = 0.0,
+                latencyMs = clock.now() - started, ok = false, error = e.message))
+            throw e
+        }
     }
 
     /** Tries each of [tries] in turn with [cfg], logging every attempt under [logJob]. */

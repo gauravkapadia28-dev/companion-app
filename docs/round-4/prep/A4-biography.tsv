@@ -1,0 +1,9 @@
+field	part_id	part_label	old_max	approved_selection_rule	representative_ids	exclusions	expected_new_behaviour
+biography	grew_up	Where they grew up	0	First group: Places they grew up	biography_grew_up_small_town;biography_grew_up_city;biography_grew_up_sea	biography_grew_up_city;biography_grew_up_small_town;biography_grew_up_hills	First group shown; preview full underlying assertion before selecting labels hiding age, event, loss or life change
+biography	school	Schooling path	0	Things they learned	biography_school_strict;biography_school_boarding;biography_school_moved_often	biography_school_boarding;biography_school_strict;biography_school_backbencher	Things they learned group
+biography	first_job	First job	0	First responsibilities	biography_first_job_shop;biography_first_job_calls;biography_first_job_internship	none	First responsibilities group; old first job does not create an active job; group duplicate tutoring IDs under one visible choice
+biography	turning	A turning point	0	Changes of direction	biography_turning_exam;biography_turning_teacher;biography_turning_hard_year	none	Changes of direction group
+biography	moved	A move	0	Changes of direction	biography_moved_city_22;biography_moved_for_love;biography_moved_back	none	Changes of direction group; hide a move at 22 for a known age of 20; unknown age cannot be assigned a date
+biography	setback	A loss or setback	0	Keep folded (Loss and setbacks); do not lead with tragedy	biography_setback_parent;biography_setback_job;biography_setback_illness	none	Keep folded; do not lead with tragedy
+biography	proud	Something they're proud of	0	Small wins	biography_proud_flat;biography_proud_sibling_fees;biography_proud_marathon	none	Small wins group
+biography	relationship	A past relationship	0	Relationships	biography_relationship_none;biography_relationship_long;biography_relationship_divorced	biography_relationship_long;biography_relationship_divorced;biography_relationship_none	Relationships group

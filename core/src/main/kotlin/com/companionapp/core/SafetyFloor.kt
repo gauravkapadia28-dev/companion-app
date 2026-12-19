@@ -72,12 +72,62 @@ object SafetyFloor {
 
     fun voice(v: VoiceConfig): VoiceConfig = v.copy(pressurePatterns = (PRESSURE_PATTERNS + v.pressurePatterns).distinct())
 
+    /** Patterns a behaviour release shipped in voice.json (not the compiled floor). */
+    fun editablePressure(v: VoiceConfig): List<String> = v.pressurePatterns.filter { it !in PRESSURE_PATTERNS }
+
+    /**
+     * The effective pressure scan for one settings snapshot (round 3, D4): the compiled floor is always
+     * present and can never be removed by a setting or a release; the behaviour patterns (minus disabled)
+     * and user-added patterns follow the user's choices when the editable scan is on.
+     */
+    fun effectivePressure(v: VoiceConfig, s: UserSettings): List<String> = buildList {
+        addAll(PRESSURE_PATTERNS)
+        if (s.pressureScanEnabled) {
+            addAll(editablePressure(v).filter { it !in s.pressureDisabledPatterns })
+            // R-07: only valid, bounded user patterns are scanned; saved ones are never rewritten, and the
+            // settings screen explains any that are skipped.
+            addAll(s.pressureUserPatterns.map { it.trim() }.filter { it.isNotEmpty() && PressurePattern.problem(it) == null })
+        }
+    }.distinct()
+
+    /** User-added patterns that are saved but won't be scanned, with a plain reason each. */
+    fun skippedUserPatterns(s: UserSettings): List<Pair<String, String>> =
+        s.pressureUserPatterns.map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { p ->
+            PressurePattern.problem(p)?.let { p to it }
+        }
+
     /** Why a release's own files would weaken a protection, or null. Read before the floor is applied. */
     fun weakens(rawModels: ModelsConfig?, rawGuardrails: GuardrailsConfig?): String? = when {
         rawModels != null && (!rawModels.provider.zdr || rawModels.provider.dataCollection != "deny") ->
             "it turns off zero retention"
+        rawModels != null && NonZdrDecision.problem(rawModels) != null -> NonZdrDecision.problem(rawModels)
         rawGuardrails != null && rawGuardrails.crisisResources.isBlank() -> "it removes the crisis line"
         rawGuardrails != null && rawGuardrails.crisisPatterns.isEmpty() -> "it removes the crisis signals"
         else -> null
     }
+}
+
+/**
+ * R-07: plain validation for user-added pressure patterns. New phrases default to literal text
+ * ([literal]); saved patterns are never changed silently, and a pathological pattern is refused rather
+ * than risking catastrophic backtracking on reply text.
+ */
+object PressurePattern {
+    const val MAX_LENGTH = 200
+
+    fun problem(pattern: String): String? {
+        val p = pattern.trim()
+        if (p.isEmpty()) return "It's empty."
+        if (p.length > MAX_LENGTH) return "It's longer than $MAX_LENGTH characters."
+        runCatching { Regex(p, RegexOption.IGNORE_CASE) }.onFailure { return "It isn't a valid regular expression." }
+        // Simple nested-quantifier shapes that can backtrack catastrophically on long sentences.
+        if (Regex("""\([^)]*[+*}][^)]*\)[+*{]""").containsMatchIn(p) ||
+            Regex("""(\[[^\]]*][+*])[+*]""").containsMatchIn(p)) {
+            return "It has nested repeats that could run very slowly."
+        }
+        return null
+    }
+
+    /** A plain phrase turned into a literal pattern for matching, never interpreted as regex syntax. */
+    fun literal(phrase: String): String = Regex.escape(phrase.trim()).take(MAX_LENGTH)
 }

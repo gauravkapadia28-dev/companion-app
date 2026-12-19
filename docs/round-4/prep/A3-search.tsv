@@ -1,0 +1,11 @@
+query	first_hit	first_hit_id	second_path	second_path_id	unwanted_result
+college	College student	work_job_student	Tutors alongside college	work_job_college_tutor	A city college as a place treated as their employer
+tutor	Tutors students	GAP	Tutors alongside college with both assertions shown	work_job_college_tutor	A specific subject or hourly pay inferred from tutoring
+school	School teacher	work_teacher	School runs under care or household	NEW (care + home; What do they help with?)	School runs presented as paid work
+WFH	Works from home	NEW (job; Where?)	Studying online	NEW (study; Where do they study?)	Online study presented as paid remote work
+books	Sells used books	work_side_used_books	Bookkeeping under accounts only on a suitable match	NEW (job; Field or industry)	Bookshop owner or bookshop job
+driving	Drives weekend shifts	work_side_driving	Commuting by car when an in-person activity exists	NEW (job; Where do they usually do this?)	Cab ownership, a named platform or every-Saturday driving inferred
+exams	Preparing for entrance exams	NEW (study; What kind?)	Marking papers for a teacher	NEW (job; What do they do?)	Exam preparation implies enrollment
+home	Runs a household	NEW (home; What falls to them?)	Online study	NEW (study; Where do they study?)	Running a household treated as paid work from home
+break	Between jobs	work_job_between_jobs	Taking a year out	NEW (break; What best describes it?)	An active job search proven by between jobs
+nurse	Nurse in paid work	work_nurse	Clinical placement under study	NEW (study; What takes up time?)	Studying nursing asserted as a paid nurse job

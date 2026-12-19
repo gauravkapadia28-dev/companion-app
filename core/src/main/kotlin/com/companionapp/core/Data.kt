@@ -13,6 +13,8 @@ import java.time.format.DateTimeFormatter
 /** The character as a V2 character card (chara_card_v2), which other companion apps can read. */
 object CardExport {
     fun toV2(c: CharacterCard, creator: String = "Companion app"): String {
+        // Round 4, A3: a portable card carries no archive, and old work picks only as an accurate projection.
+        val safe = WeekLegacy.portable(c)
         val description = buildString {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
             line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", c.work)
@@ -40,7 +42,7 @@ object CardExport {
                 put("creator", creator)
                 put("character_version", "")
                 put("extensions", buildJsonObject {
-                    put("companion_app", lenientJson.parseToJsonElement(lenientJson.encodeToString(CharacterCard.serializer(), c)))
+                    put("companion_app", lenientJson.parseToJsonElement(lenientJson.encodeToString(CharacterCard.serializer(), safe)))
                 })
             })
         }

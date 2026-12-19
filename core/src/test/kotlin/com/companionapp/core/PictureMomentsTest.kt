@@ -194,6 +194,46 @@ class PictureMomentsTest {
         assertTrue("the person" in namedOut.prompt, namedOut.prompt)
     }
 
+    @Test fun theSceneComesFromTheirLifeAndTimeOfDayNeverChat() {
+        val z = FixedClock(0)
+        val store = InMemoryStore()
+        store.addMessage(Message(role = Role.USER, text = "at the secret market", createdAt = z.at(LocalDate.of(2027, 1, 4), LocalTime.of(8, 0))))
+        val m = PictureMoments(store, z, maker(), { CharacterCard(name = "Asha", age = "29", appearance = "Tall.") },
+            { repoBehaviour().options }, save = { "p.jpg" }, delete = {})
+        val d = LocalDate.of(2027, 1, 4)
+        assertEquals("this morning, at work", m.sceneFor(z.at(d, LocalTime.of(8, 30)), "at work"))
+        assertEquals("this afternoon, heading home", m.sceneFor(z.at(d, LocalTime.of(13, 0)), "heading home"))
+        assertEquals("this evening, dinner", m.sceneFor(z.at(d, LocalTime.of(19, 0)), "dinner"))
+        assertEquals("tonight, free time", m.sceneFor(z.at(d, LocalTime.of(22, 0)), null))
+        assertEquals("tonight, free time", m.sceneFor(z.at(d, LocalTime.of(22, 0)), "   "))
+        assertFalse("secret" in m.sceneFor(z.at(d, LocalTime.of(22, 0)), null), "chat never reaches a scene")
+    }
+
+    @Test fun thePromptIsGroundedInTheGeneratedDescriptionWithinTheLimits() {
+        val profile = "Asha has hazel eyes. She teaches guitar in the evenings and bakes bread on Sundays with Priya. " +
+            (1..60).joinToString(" ") { "softly" }
+        val m = moments(card = CharacterCard(name = "Asha", userName = "Gopal", age = "29",
+            appearance = "Tall, short dark hair.", profileText = profile, work = "A secret job"),
+            people = { listOf("Priya") })
+        val out = m.promptFor("at home in the evening")
+        assertIs<ImageSanitiser.Outcome.Ok>(out)
+        val prompt = out.prompt
+        assertTrue(prompt.startsWith("A photo of one adult. Looks: Tall, short dark hair. Description: "), prompt)
+        assertTrue("hazel eyes" in prompt, "the visual description grounds the picture: $prompt")
+        assertFalse("teaches guitar" in prompt, "unrelated biography stays local")
+        assertTrue("Scene: at home in the evening" in prompt)
+        assertTrue(("Style: " + ImagePrompt.STYLE) in prompt)
+        assertTrue(prompt.split(' ').size <= ImageSanitiser.MAX_WORDS, "stays inside the 120-word cap")
+        assertFalse("Asha" in prompt || "Priya" in prompt || "Gopal" in prompt, "names are replaced: $prompt")
+        assertFalse("secret" in prompt.lowercase(), "unrelated card fields stay out: $prompt")
+
+        val longText = (1..80).joinToString(" ") { "trait$it" }
+        val built = ImagePrompt.build("Tall.", "at home", longText)
+        assertEquals(ImagePrompt.MAX_DESCRIPTION_WORDS,
+            built.substringAfter("Description: ").substringBefore(" Scene:").split(' ').size,
+            "the description is capped so the scene and style still fit")
+    }
+
     @Test fun everyNameOnThePeopleListIsRemoved() {
         val m = moments(card = CharacterCard(name = "Asha", userName = "G", age = "29",
             appearance = "Priya's favourite jumper, tall."), people = { listOf("Priya") })

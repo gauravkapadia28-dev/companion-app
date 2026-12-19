@@ -79,6 +79,16 @@ fun SettingsScreen(
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            // Round 4, A1.2: background life needs an explicit enable for this installation generation.
+            if (!app.backgroundAllowed()) {
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Background life", style = MaterialTheme.typography.titleMedium)
+                        Note("Messages it starts, memory capture, nightly life and pictures while the app is closed are off until you turn them on. Sending, Suggest and Write still work while the app is open. Keys and chats stay on this phone.")
+                        androidx.compose.material3.Button(onClick = { app.enableBackgroundWork() }) { Text("Turn on background life") }
+                    }
+                }
+            }
             warnings.forEachIndexed { i, w ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
                     when {

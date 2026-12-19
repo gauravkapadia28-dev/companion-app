@@ -1,0 +1,44 @@
+# A7 · Companion owns Allow and Sync
+
+Read local link-v2.md. Implement only the sender and main-app state. Peer is a fixture. Begin in ShareScreen, DataScreen, CompanionShare, IntimacyBridge, share/ShareAndroid, UserSettings and the Android manifest. Verify existing release certificate checks. Keep unrelated retired-module cleanup intact.
+
+**One screen** · Settings → Your data → Companion 2. One switch **Allow** and one button **Sync**. Explain once, above the switch, “Sync shares this person’s profile, routine, memories and visible chat text with Companion 2. Its chosen provider can use relevant details. Only changes you approve there can come back.” Off by default for new installs and upgrades from the old one-way permission. The wider permission requires a fresh Allow. No routine confirmation. Show closeable inline errors. No provider settings or approval inbox here.
+
+| State | Screen and consequence |
+|---|---|
+| Off | Sync disabled. “Turning this off stops new transfers. Remove an existing copy in Companion 2.” Old grants never reactivate. |
+| Allowed, no peer or wrong signer | Install Companion 2, Update Companion 2, or “These builds can't connect.” No fallback to generic sharing. |
+| Ready | Show destination name, last success and Sync. Tap once. Loading becomes Syncing, disabled until result. |
+| APPLIED / UNCHANGED / PARTIAL | Updated just now / Already up to date / Updated, N items skipped. A partial result remains visible until resolved. Retain last full-success time separately. |
+| LOCKED / WRONG_PERSON / STALE | Open Companion 2 to unlock or resolve the person, then sync again. Never claim success. |
+| BUSY / STORAGE / TOO_LARGE / INVALID / unknown | Explain wait, free space, profile too large, copy unreadable, or delivery not confirmed. Keep last success. The same Sync button retries. No “edited successfully” on a transport success alone. |
+
+**Ownership** · Persist a per-character UUID in the store outside portable card JSON. Rename keeps it. Creating a different card as a new person issues a new ID. Reset clears identity. Whole backup preserves identity, but grant activation is installation-local and disabled on restore. Keep the monotonically increasing sequence per person in the store. A new grant starts on Allow. Serialize sync, revocation and return commits. Disable immediately stops new access and closes any stream still open. Explain that bytes already delivered cannot be recalled.
+
+**Snapshot** · Read a coherent revision including effective facts, currentStage, resolved relationship kind, voice, boundaries, actual routine, active memories and visible text. Capture facts and writable values together. Generate a new field token on relevant saved-value or dependency change. Compare the captured value and dependencies again at apply. Do not invalidate every field when a chat arrives. Include additions permitted by the local contract. Use bounded reads for history. Avoid materializing an unlimited chat in RAM. Produce the documented transfer and acknowledge only a valid paired result.
+
+**Proof without another checkout** · Match the forward fixture and simulate all result statuses, duplicate taps, interrupted read, revocation, backup restore, repeated identical data, edited facts, deleted messages, posts scheduled in the future and unknown delivery. Confirm no release pin changes, no hidden chat text, grants cleaned and optional omissions counted. Test the provider with a test-only trusted client and an untrusted caller. A local mock cannot prove release pairing.
+
+## A7.1 · Build a coherent snapshot without stalling chat
+
+An exported copy represents one point in time. Capture the current person, grant, catalogue generation, field versions and a visibility cutoff together. The store's existing recentMessages(limit) is the wrong boundary. It takes a tail before filtering and cannot express a consistent paged snapshot by itself. Read visible text in stable pages with delivery time and stable ID as the cursor. Order active memories by importance, creation time and ID. Use one consistent read view or a captured generation with a final check. Do not mix the new name with yesterday's membership or memory list. Serialize outside the UI thread. Never hold a SQLite write transaction open waiting for Android, the recipient or the model.
+
+**Capacity algorithm** · Count escaped UTF-8 bytes of the final representation, including object punctuation, arrays, separators and the omission counters. Reserve the complete active profile first. Determine eligible history counts. Visit records in the documented priority order. For each candidate compute the size including the updated counter's digit length. If a row won't fit skip it whole and keep considering later shorter rows. Emit accepted messages in ascending time order. Two passes over a consistent view or a private bounded spool are acceptable. Avoid making a full-history list or serializing the entire payload once per candidate. Confirm the final length at handoff. A refusal for one oversized mandatory profile must leave the previous linked copy and last full success intact.
+
+**Exclusions before counting** · Use the existing visibility predicate at the captured time. Exclude unsent text, reactions as pseudo-messages, scheduled future bubbles, notices, system material, attachment paths, image bytes, provider error bodies, deleted and hidden rows. A revoked or forgotten memory cannot survive through an old summary. Do not count intentionally excluded items as skipped. An active memory and a visible old conversation mentioning it have different retention semantics. Do not claim that deleting a memory erased chat. Where existing correction or tombstone rules suppress evidence, apply them to shared retrieval inputs too.
+
+### A7.2 · Own the lifetime of the link
+
+Keep the persistent person identity separate from a short-lived transfer and a revocable grant. The database can retain the person's opaque identity and last allocated sequence. The installation must separately attest the current grant. A restored preference alone cannot authorize either direction. Reset, replacement as a new person and successful restore invalidate active transfers, URI access and late callbacks. A rename of this person keeps the identity. An intentional update of details may invalidate field versions without creating a new person.
+
+Each tap produces one current attempt. Record its grant, source revision, sequence, exact bytes' fingerprint and expiry before launch. Assign a short-lived content URI bound to that attempt. Verify the current [provider caller](https://developer.android.com/reference/android/content/ContentProvider#getCallingPackage()) and grant at open. No generic path access, prefix grant, persisted write access or chooser. Use a revocable stream. When cancelling close the producer and invalidate new reads. Closing a grant does not recall bytes already read. On process restart remove expired staging material even if no activity result arrived. Preserve the small unknown-delivery marker. If bytes are gone, the next manual Sync builds a new revision.
+
+A late status can update the screen only if the attempt is still current. Check grant, person and transfer before recording it. A duplicate result cannot advance the sequence twice. Treat PARTIAL as acknowledged for the intact profile and tokens, while retaining the skipped count and last full success. Unchanged content can still carry a new acknowledged base. Validate the actual status and result-code pair together. An Android cancellation without a recognized reason never proves nothing arrived.
+
+### A7.3 · Decide which controls can come back
+
+Create the edit capability map from the same read view used for display. A writable field has its own version including eligibility. Changing an unrelated memory does not invalidate a texting note. Changing the selected tags that own its setting does. A local edit away and back increments the version. Compare the current value, revision and dependencies at receipt as well as the token. Emit only supported capabilities for that grant. No tokens for a generated paragraph pending review or a field whose replacement would discard picks. Appending a detail can still be offered for a structured topic. A linked fact that requires an hours review stays read-only.
+
+## Mistral worksheet · A7
+
+Use local link-v2.md, link-cases L1/L2 and L4. Make a forward source table for fields, facts, edit, memories, messages and counters. For each name the existing reader, filtering point, stable ordering and one forbidden synthetic marker. Prepare F01–F10 as sender-side fixtures, plus one message on either side of the cutoff and one large history record followed by a short one. Include exact next UI state, acknowledged base and grant consequences. Copy the agreed status names exactly. Do not produce a giant padded file or inspect another repository.

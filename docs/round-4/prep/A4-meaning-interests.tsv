@@ -1,0 +1,38 @@
+id	field	label	old_text	new_primary_label	extra_assertion	status	category	hidden_fragment
+interests_making_baking	interests	Baking	They bake bread on weekends.			REVEAL	schedule	on weekends
+interests_moving_badminton	interests	Badminton	They play badminton most evenings.			REVEAL	schedule	most evenings
+interests_moving_yoga	interests	Yoga	They do yoga most mornings.			REVEAL	schedule	most mornings
+interests_moving_morning_runs	interests	Morning runs	They run five kilometres most mornings.			REVEAL	schedule	five kilometres most
+interests_moving_dance	interests	Dance class	They take a dance class twice a week.			REVEAL	schedule	twice a week
+interests_moving_stretching	interests	Stretching	They stretch for twenty minutes every night.			REVEAL	schedule	every night
+interests_moving_martial_arts	interests	Martial arts	They train in karate twice a week.			REVEAL	schedule	twice a week
+interests_moving_long_walks	interests	Long walks	They walk ten thousand steps a day, rain or shine.			REVEAL	number	ten thousand steps
+interests_moving_skiing	interests	Skiing	They save up for one skiing week a year.			REVEAL	number	one skiing week
+interests_moving_roller_skating	interests	Roller skating	They roller skate around the park on weekends.			REVEAL	schedule	on weekends
+interests_outdoors_treks	interests	Weekend treks	They go on weekend treks in the hills.			REVEAL	schedule	on weekend
+interests_outdoors_birdwatching	interests	Birdwatching	They carry binoculars on every morning walk.			REVEAL	schedule	every morning
+interests_outdoors_monsoon_walks	interests	Monsoon walks	They walk in the first rain every year, on purpose.			REVEAL	schedule	every year
+interests_outdoors_pond	interests	The pond	They feed the fish at the neighbourhood pond each morning.			REVEAL	schedule	each morning
+interests_screens_series	interests	Long series	They watch long series one episode at a time.			REVEAL	number	one episode at
+interests_screens_pc_games	interests	PC games	They play online games with a headset on weekends.			REVEAL	schedule	on weekends
+interests_screens_video_calls_family	interests	Video calls home	They video call family most evenings.			REVEAL	schedule	most evenings
+interests_screens_comfort_show	interests	Comfort show	They rewatch the same comfort show every year.			REVEAL	schedule	every year
+interests_music_concert_buddy	interests	Concert buddy	They have one friend they go to every concert with.			REVEAL	relationship	one friend they
+interests_music_local_bands	interests	Local bands	They follow three local bands around the city.			REVEAL	number	three local bands
+interests_music_silence	interests	Prefers silence	They'd rather have quiet than music most days.			REVEAL	schedule	most days
+interests_words_journal	interests	A journal	They keep a journal most nights.			REVEAL	schedule	most nights
+interests_words_letters	interests	Letter writing	They still write real letters to two people.			REVEAL	number	two people
+interests_words_self_improvement	interests	Habit books	They read books on habits and keep one idea from each.			REVEAL	number	one idea from
+interests_food_chai_stalls	interests	Chai stalls	They know the best chai stall within five kilometres.			REVEAL	number	five kilometres
+interests_food_tea_tasting	interests	Tea tasting	They can tell two teas apart blindfolded.			REVEAL	number	two teas apart
+interests_food_cheap_eats	interests	Finding cheap eats	They find great meals for very little money.			REVEAL	evaluative	great
+interests_food_local_sweets	interests	Local sweets	They drive across town for one good sweet shop.			REVEAL	number	one good sweet
+interests_collecting_local_crafts	interests	Local crafts	They bring back one handicraft from every trip.			REVEAL	number	one handicraft from
+interests_collecting_childrens_books	interests	Children's books	They keep their childhood storybooks for their own kids one day.			REVEAL	number	one day
+interests_learning_teaches_themselves	interests	Teaches themselves things	They teach themselves a new trick every month.			REVEAL	schedule	every month
+interests_people_gatherer	interests	The gatherer	They're the one who gathers everyone together.			REVEAL	number	one who gathers
+interests_people_hosting_dinners	interests	Hosts dinners	They host dinners for eight people at a time.			REVEAL	number	eight people at
+interests_people_festival_organiser	interests	Festival organiser	They help organise the neighbourhood festival every year.			REVEAL	schedule	every year
+interests_people_introduces_people	interests	Introduces people	They love introducing two friends who should know each other.			REVEAL	relationship	two friends who
+interests_people_clears_up	interests	Clears up after events	They're the one who helps clear up after family events.			REVEAL	number	one who helps
+interests_people_old_age_home	interests	Visits an old age home	They visit an old age home most months.			REVEAL	schedule	most months

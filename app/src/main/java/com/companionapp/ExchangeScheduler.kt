@@ -136,6 +136,11 @@ class ExchangeScheduler(private val app: CompanionApp) {
                                 kind = Message.KIND_NOTICE))
                         }
                     }
+                    // R-08: an unknown or over-limit cost stops further pictures and shows the warning with the picture.
+                    picture.stopNotice?.let { notice ->
+                        store.addMessage(Message(role = Role.SYSTEM, text = notice, createdAt = now,
+                            kind = Message.KIND_NOTICE))
+                    }
                     store.put("image.ask_pending", null)
                 }
                 PictureMoments.Plan.ASK_FIRST -> {
@@ -208,7 +213,11 @@ class ExchangeScheduler(private val app: CompanionApp) {
 class ExchangeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        ExchangeScheduler.runAndDeliver(app)
-        return Result.success()
+        // Work without the app open needs an explicit opt-in for this installation generation (A1.2).
+        if (!app.initialized || !app.backgroundAllowed()) return Result.success()
+        return app.backgroundJobs.runWorker {
+            ExchangeScheduler.runAndDeliver(app)
+            Result.success()
+        }
     }
 }

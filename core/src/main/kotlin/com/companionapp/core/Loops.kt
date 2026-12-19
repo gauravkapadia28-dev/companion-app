@@ -349,6 +349,8 @@ class Loops(
             val date = story.nextDate() ?: continue
             val who = story.who.trim()
             val self = who.isBlank() || who.equals("self", ignoreCase = true)
+            // Round 3, D8: duplicate asks are prevented at question time in dueFollowUp; loops stay distinct
+            // records so a storyline and a chat loop about the same thing never overwrite each other.
             saveNew(OpenLoop(
                 id = newId(),
                 owner = "companion",
@@ -450,8 +452,12 @@ class Loops(
         val window = (cfg().windowHours * HOUR_MS).toLong()
         val topicWords = topics.flatMap { words(it) }.toSet()
         val candidates = mutableListOf<Triple<OpenLoop, Int, Boolean>>()
-        for (l in all()) {
+        val allLoops = all()
+        val alreadyAsked = allLoops.filter { l -> l.followUps.any { it.done } }
+        for (l in allLoops) {
             if (l.state != "open" || l.needsReread) continue
+            // Round 3, D8: if a similar loop was already followed up on, don't ask the same thing again.
+            if (alreadyAsked.any { a -> a.id != l.id && Words.overlap(a.what, l.what) >= 0.6 }) continue
             for ((i, f) in l.followUps.withIndex()) {
                 if (f.done) continue
                 if (now >= f.at && now < f.at + window) {
