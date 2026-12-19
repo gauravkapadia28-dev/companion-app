@@ -180,13 +180,27 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
         store.put(KEY_LAST_RUN, now.toString())
         val card = engine.character()
         val name = engine.name(card)
+        // Round 4, A5a: the scout reads current interests/work signals through the same resolver, so a
+        // picked-only or typed-week companion is searchable while stale generated prose is left out.
+        val options = runCatching { engine.behaviour().options }.getOrDefault(emptyMap())
+        val content = runCatching { engine.behaviour().weekContent }.getOrDefault(WeekContent.EMPTY)
+        fun signal(field: String): String {
+            val raw = Facts.fieldValue(card, field)
+            if (options.isEmpty() || !Facts.hasStructuredField(card, field, content)) return raw
+            val active = Facts.fieldFacts(card, field, options, content).filter { it.active }
+                .map { it.text }.distinctBy { Facts.normalize(it) }.joinToString(" ")
+            if (active.isNotBlank()) return active
+            return if (Facts.draftState(card, field, options, content) == DraftState.NONE) raw else ""
+        }
+        val interests = signal("interests")
+        val work = signal("work")
         val life = engine.life
         val stories = life.records.storylines().filter { it.active && it.who == "self" }.joinToString("\n") { "- ${it.title}" }
         val recent = finds().take(15).joinToString("\n") { "- ${it.topic.ifBlank { it.title }}" }
         val sys = fill(engine.behaviour().prompt("scout_queries_system"), mapOf("name" to name))
         val user = buildString {
-            appendLine("$name's INTERESTS: ${card.interests.ifBlank { "(none written)" }}")
-            if (card.work.isNotBlank()) appendLine("$name's WORK: ${card.work}")
+            appendLine("$name's INTERESTS: ${interests.ifBlank { "(none written)" }}")
+            if (work.isNotBlank()) appendLine("$name's WORK: $work")
             appendLine("$name's OWN THINGS GOING ON:\n${stories.ifBlank { "(nothing in particular)" }}")
             appendLine("ALREADY FOUND RECENTLY (don't repeat):\n${recent.ifBlank { "(nothing yet)" }}")
             appendLine("Up to ${cfg().queriesPerRun} searches.")
@@ -226,7 +240,7 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
             .take(10).joinToString("\n") { "- ${it.text}" }
         val dsys = fill(engine.behaviour().prompt("scout_digest_system"), mapOf("name" to name, "user" to engine.userName(card)))
         val duser = buildString {
-            appendLine("$name's INTERESTS: ${card.interests}")
+            appendLine("$name's INTERESTS: $interests")
             appendLine("WHAT $name KNOWS ${engine.userName(card).uppercase()} LIKES:\n${prefs.ifBlank { "(not much yet)" }}")
             appendLine()
             pages.forEachIndexed { i, (_, rp) ->

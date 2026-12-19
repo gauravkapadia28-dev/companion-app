@@ -185,10 +185,12 @@ class CompanionEngine(
      * safe to run again. Returns true when it changed something.
      */
     fun migrateData(): Boolean = store.transaction {
+        // Round 4, A5b: translate the old after-midnight sleep convention once, independently of the data move.
+        val routineChanged = runCatching { life.translateLegacySleepOnce() }.getOrDefault(false)
         val version = store.get(CardMigration.KEY_DATA_VERSION)?.toIntOrNull() ?: 1
         val raw = store.get(KEY_CHARACTER)
         val cardNeeds = raw != null && CardMigration.needs(raw)
-        if (version >= CardMigration.VERSION && !cardNeeds) return@transaction false
+        if (version >= CardMigration.VERSION && !cardNeeds) return@transaction routineChanged
         if (raw != null && cardNeeds) {
             val result = runCatching { CardMigration.migrate(raw, behaviour().tags.tags) }.getOrNull()
             if (result != null) {
@@ -232,7 +234,18 @@ class CompanionEngine(
     }
 
     fun liveState(now: Long = clock.now()): LiveState {
-        val base = runCatching { life.liveState(now) }.getOrElse { Schedule.baseState(character().schedule, clock.zoned(now)) }
+        val base = try {
+            life.liveState(now)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Round 4, A5b: the fallback reads the same routine block the live read would, with exact times,
+            // so a failed live read never reports the seed's phantom weekday job. The seed is the last resort.
+            val name = runCatching { name(character()) }.getOrElse { "Sam" }
+            val routine = runCatching { life.routine() }.getOrNull()
+            val fallback = routine?.let { runCatching { routineState(it, clock.zoned(now), name) }.getOrNull() }
+            fallback ?: Schedule.baseState(runCatching { character().schedule }.getOrElse { SimpleSchedule() }, clock.zoned(now))
+        }
         val idleMs = behaviour().timing.conversationIdleMinutes * 60_000L
         val recent = store.recentMessages(30).filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE }
         val lastCompanion = recent.lastOrNull { it.role == Role.COMPANION }
@@ -818,19 +831,25 @@ class CompanionEngine(
             val afterAdd = loops.open().map { it.id }.toSet()
             if ((afterAdd - beforeAdd).isNotEmpty()) signals += Emotion.EXCITED
             val closing = mutableSetOf<String>()
+            // Round 4, A6: an opening written ahead follows its loop when that loop is moved or closed.
+            fun applyLoopUpdate(id: String, state: String, whenText: String?, outcome: String?) {
+                val before = loops.get(id)
+                val after = loops.update(id, state, whenText, outcome, noticeAt)
+                if (before != null && after != null) outreach.onLoopChanged(before, after, noticeAt)
+            }
             effects.loopUpdates.forEach { u ->
                 val id = loopMap[u.ref] ?: return@forEach
                 when (u.state) {
                     "done" -> {
-                        loops.update(id, "done", null, u.outcome, noticeAt)
+                        applyLoopUpdate(id, "done", null, u.outcome)
                         closing += id
                     }
                     "cancelled" -> {
-                        loops.update(id, "cancelled", null, null, noticeAt)
+                        applyLoopUpdate(id, "cancelled", null, null)
                         closing += id
                     }
-                    "moved" -> if (u.newWhen.isNotBlank()) loops.update(id, "moved", u.newWhen, null, noticeAt)
-                    "stop_asking" -> loops.update(id, "muted", null, null, noticeAt)
+                    "moved" -> if (u.newWhen.isNotBlank()) applyLoopUpdate(id, "moved", u.newWhen, null)
+                    "stop_asking" -> applyLoopUpdate(id, "muted", null, null)
                 }
             }
             val afterUpdate = loops.open().map { it.id }.toSet()
@@ -1514,28 +1533,48 @@ class CompanionEngine(
     fun name(card: CharacterCard) = card.name.ifBlank { "Sam" }
     fun userName(card: CharacterCard) = card.userName.ifBlank { "your person" }
 
-    private fun cardText(c: CharacterCard) = buildString {
-        fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
-        line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns); line("Lives in", c.city)
-        line("Work", c.work)
-        homeLines(c).forEach { appendLine(it) }
-        line("Personality", c.personality)
-        val tagLabels = tagVocab.parse(c.tags)
-        if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
-        line("Values", c.values)
-        line("Interests", c.interests); line("Life so far", c.biography)
-        line("How you look", c.appearance)
-        val effects = shaping.effectLines()
-        if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
-    }.trim()
+    private fun cardText(c: CharacterCard): String {
+        val b = behaviour()
+        val corrections = store.memories()
+            .filter { it.source == Memory.SOURCE_YOU || it.pinned || it.neverForget }
+            .map { it.text.trim() }.filter { it.isNotEmpty() }
+        val nameTokens = listOf(c.name, c.userName, c.city).flatMap { Words.tokens(it) }.toSet()
+        // Round 4, A6.1: the full-card path (selective context off) still never shows a stale generated draft
+        // or a fact a known correction superseded. Every other field is returned word for word, so the
+        // historical full-card prompt stays byte-identical.
+        fun shown(field: String, prose: String): String {
+            val draft = c.fieldDrafts.containsKey(field)
+            val stale = draft && Facts.draftState(c, field, b.options, b.weekContent) == DraftState.STALE
+            if (!stale && corrections.isEmpty()) return prose
+            val facts = Facts.fieldFacts(c, field, b.options, b.weekContent, corrections, nameTokens)
+            if (!stale && facts.none { it.superseded }) return prose
+            return facts.filter { it.active }.joinToString(" ") { it.text }.trim()
+        }
+        return buildString {
+            fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
+            line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns); line("Lives in", c.city)
+            line("Work", shown("work", c.work))
+            homeLines(c, shown("home", c.home), shown("family", c.family), shown("friends", c.friends))
+                .forEach { appendLine(it) }
+            line("Personality", shown("personality", c.personality))
+            val tagLabels = tagVocab.parse(c.tags)
+            if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
+            line("Values", shown("values", c.values))
+            line("Interests", shown("interests", c.interests)); line("Life so far", shown("biography", c.biography))
+            line("How you look", shown("appearance", c.appearance))
+            val effects = shaping.effectLines()
+            if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
+        }.trim()
+    }
 
     /**
      * Home, Family and Friends, then one line naming the people in its life and how each relates.
      * Kept to about [ADDED_TOKENS] tokens: when it runs over, the cast line gives up its last people
      * first, and only then are the three fields themselves shortened, longest first.
      */
-    private fun homeLines(c: CharacterCard): List<String> {
-        val fields = listOf("Home" to c.home, "Family" to c.family, "Friends" to c.friends)
+    private fun homeLines(c: CharacterCard, home: String = c.home, family: String = c.family,
+                          friends: String = c.friends): List<String> {
+        val fields = listOf("Home" to home, "Family" to family, "Friends" to friends)
             .filter { it.second.isNotBlank() }.map { "${it.first}: ${it.second.trim()}" }
         // A failure here (no life records yet, say) just leaves the cast line out.
         val people = runCatching {

@@ -33,12 +33,26 @@ class ProfileDraft(private val engine: CompanionEngine) {
         null
     }
 
-    /** The card part of the profile prompt: what the draft reads, and what [sourceOf] hashes. */
-    private fun cardBody(card: CharacterCard): String = "THE CARD\n" + engine.suggestContext(card)
+    /**
+     * The card part of the profile prompt: what the draft reads, and what [sourceOf] hashes. Canonical
+     * order keeps the hash stable when only week activities were reordered (profile lists every fact).
+     */
+    private fun cardBody(card: CharacterCard): String = "THE CARD\n" + engine.suggestContext(card, canonicalOrder = true)
 
-    /** Every field the profile prompt reads (the card text, the tags and the two names) as one string. */
-    fun sourceOf(card: CharacterCard): String =
-        cardBody(card) + "\n\nNAME: ${engine.name(card)}\nUSER: ${engine.userName(card)}"
+    /**
+     * Every field the profile prompt reads (the card text, the tags, the two names) as one string.
+     * Round 4, A5a: when the card carries structured facts (picks, active notes, grouped week, draft
+     * provenance) their IDs, resolved assertions and grouped week are included in a deterministic order
+     * that ignores map order, device locale and temporary activity IDs. A card with no structured facts
+     * keeps exactly the old prose-only source, so untouched legacy cards stay clean.
+     */
+    fun sourceOf(card: CharacterCard): String {
+        val legacy = cardBody(card) + "\n\nNAME: ${engine.name(card)}\nUSER: ${engine.userName(card)}"
+        if (!Facts.hasStructured(card)) return legacy
+        val options = runCatching { engine.behaviour().options }.getOrDefault(emptyMap())
+        val content = runCatching { engine.behaviour().weekContent }.getOrDefault(WeekContent.EMPTY)
+        return legacy + "\n\nFACTS:\n" + Facts.profileSource(card, options, content)
+    }
 
     /** What a card's `profileSource` holds after its profile was drafted: a hash of [sourceOf]. */
     fun sourceHash(card: CharacterCard): String =

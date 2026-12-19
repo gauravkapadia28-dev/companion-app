@@ -114,23 +114,6 @@ object SelectiveContext {
             "stress", "stressed", "worried", "excited"),
     )
 
-    /** Small domain slots used for deterministic correction supersession (repair R-09). */
-    private val SLOTS = listOf(
-        "study" to setOf("course", "studied", "study", "degree", "major", "subject", "class", "term", "college",
-            "university", "school", "biology", "history", "maths", "math", "science", "english"),
-        "work" to setOf("job", "work", "worked", "career", "role", "employer", "profession", "office", "shift", "salary"),
-        "home" to setOf("live", "lived", "living", "flat", "house", "home", "room", "apartment", "city", "town",
-            "neighbourhood", "rent"),
-        "relationship" to setOf("partner", "boyfriend", "girlfriend", "spouse", "husband", "wife", "married",
-            "dating", "relationship", "divorced"),
-        "name" to setOf("name", "named", "called", "nickname"),
-        "family" to setOf("sister", "brother", "mother", "father", "parent", "parents", "sibling", "cousin",
-            "uncle", "aunt", "family"),
-        "age" to setOf("age", "born", "birthday", "old"),
-        "colour" to setOf("colour", "color", "favourite", "favorite"),
-        "contact" to setOf("phone", "number", "email", "address"),
-    )
-
     /** Splits a prose field into its sentences (and lines) without changing any words. */
     fun sentences(text: String): List<String> = text.split('\n')
         .flatMap { Regex("""(?<=[.!?])\s+""").split(it.trim()) }
@@ -150,28 +133,6 @@ object SelectiveContext {
             if (words.any { w -> tokens.any { t -> t == w || Words.stem(w) == t } }) out += category
         }
         return out.toList()
-    }
-
-    private fun slotIds(text: String): Set<String> {
-        val tokens = Words.tokens(text).toSet()
-        return SLOTS.filter { (_, words) -> words.any { w -> tokens.any { t -> t == w || Words.stem(w) == t } } }
-            .map { it.first }.toSet()
-    }
-
-    /**
-     * Deterministic supersession (repair R-09): a correction hides a fact when they name the same domain slot
-     * (e.g. a course correction and a course sentence), or share at least two substantive tokens other than
-     * the companion/user names. No change-word heuristic and no single shared word can delete an unrelated fact.
-     */
-    private fun isSuperseded(factText: String, corrections: List<String>, nameTokens: Set<String>): Boolean {
-        val factTokens = Words.tokens(factText).toSet() - nameTokens
-        val factSlots = slotIds(factText)
-        for (c in corrections) {
-            val corrTokens = Words.tokens(c).toSet() - nameTokens
-            if (factSlots.isNotEmpty() && factSlots.intersect(slotIds(c)).isNotEmpty()) return true
-            if (factTokens.intersect(corrTokens).size >= 2) return true
-        }
-        return false
     }
 
     private fun render(
@@ -217,6 +178,7 @@ object SelectiveContext {
         cast: List<CastMember> = emptyList(), events: List<ShapingEvent> = emptyList(),
         loops: List<OpenLoop> = emptyList(), memories: List<Memory> = emptyList(), tagLine: String = "",
         options: Map<String, OptionFile> = emptyMap(),
+        weekContent: WeekContent = WeekContent.EMPTY,
     ): ContextSelection {
         val name = card.name; val age = card.age; val pronouns = card.pronouns; val city = card.city
         val personality = card.personality
@@ -234,14 +196,19 @@ object SelectiveContext {
                 emptyList(), listOf("Greeting: kept only identity and voice."), emptyList(), emptyList(), emptyList(), false, "")
         }
         if (read.picture) {
-            val appearance = sentences(card.appearance).mapIndexed { i, s ->
-                ContextFact("appearance:$i", "appearance", "How you look", s, Words.tokens(s).toSet(), 1)
-            }
+            // Round 4, A5a: the one resolver read gives appearance picks (and their custom answers) as well
+            // as authored notes; every other field stays out of a photo request.
+            val appearance = Facts.fieldFacts(card, "appearance", options, weekContent).filter { it.active }
+                .mapIndexed { i, f ->
+                    val id = if (f.origin == FactOrigin.NOTE) "appearance:$i" else f.sourceId
+                    ContextFact(id, "appearance", "How you look", f.text, Words.tokens(f.text).toSet(), 1,
+                        fromPick = f.origin != FactOrigin.NOTE)
+                }
             return render("photo", name, age, pronouns, city, personality, tagLine, appearance, "", emptyList(),
                 emptyList(), listOf("Photo request: kept appearance only."), appearance, appearance.map { it.id }, emptyList(), false,
                 displayHint(read.topics + read.query, Words.tokens(card.userName).toSet()))
         }
-        return selectByTopics(card, read, incoming, history, cast, events, loops, memories, tagLine, readTokens, userTokens, card, options)
+        return selectByTopics(card, read, incoming, history, cast, events, loops, memories, tagLine, readTokens, userTokens, card, options, weekContent)
     }
 
     private fun fieldValue(card: CharacterCard, field: String): String = when (field) {
@@ -254,7 +221,7 @@ object SelectiveContext {
         card: CharacterCard, read: ReadResult, incoming: List<Message>, history: List<Message>,
         cast: List<CastMember>, events: List<ShapingEvent>, loops: List<OpenLoop>, memories: List<Memory>,
         tagLine: String, readTokens: Set<String>, userTokens: Set<String>, sourceCard: CharacterCard,
-        options: Map<String, OptionFile>,
+        options: Map<String, OptionFile>, weekContent: WeekContent = WeekContent.EMPTY,
     ): ContextSelection {
         val name = card.name; val age = card.age; val pronouns = card.pronouns; val city = card.city
         val personality = card.personality
@@ -284,31 +251,16 @@ object SelectiveContext {
         val allFacts = mutableListOf<ContextFact>()
         val supersededIds = mutableListOf<String>()
         for ((field, label) in FIELDS) {
-            val prose = sentences(fieldValue(card, field))
-            val seen = prose.map { it.trim().lowercase() }.toMutableSet()
-            prose.forEachIndexed { i, s ->
-                val toks = Words.tokens(s).toSet()
-                val id = "$field:$i"
-                if (isSuperseded(s, relevantCorrections, nameTokens)) supersededIds += id
-                else allFacts += ContextFact(id, field, label, s, toks)
-            }
-            // F-03: selected picks resolve to facts by stable id, independent of the (possibly short) prose summary.
-            val file = options[field] ?: continue
-            val order = file.parts.map { it.id }
-            val picked = card.picks[field].orEmpty().mapNotNull { file.byId(it) }.distinctBy { it.id }
-                .sortedWith(compareBy({ o -> order.indexOf(o.part).let { i -> if (i < 0) Int.MAX_VALUE else i } },
-                    { o -> file.options.indexOf(o) }))
-            for (item in picked) {
-                val text = item.text.trim()
-                if (text.isBlank()) continue
-                val norm = text.lowercase()
-                val id = "$field:pick:${item.id}"
-                if (isSuperseded(text, relevantCorrections, nameTokens)) {
-                    if (seen.add(norm)) supersededIds += id
-                    continue
-                }
-                if (!seen.add(norm)) continue
-                allFacts += ContextFact(id, field, label, text, Words.tokens(text).toSet(), fromPick = true)
+            // Round 4, A5a: the one resolver read gives authored notes and picks (F-03), grouped week facts
+            // for work, excludes a stale generated draft, and flags superseded facts for correction supersession.
+            val resolved = Facts.fieldFacts(card, field, options, weekContent, relevantCorrections, nameTokens)
+            for (f in resolved) {
+                val id = if (f.origin == FactOrigin.NOTE && f.sourceId.startsWith("$field:note:"))
+                    "$field:" + f.sourceId.substringAfterLast(':')
+                else f.sourceId
+                if (f.superseded) { supersededIds += id; continue }
+                allFacts += ContextFact(id, field, label, f.text, Words.tokens(f.text).toSet(),
+                    fromPick = f.origin != FactOrigin.NOTE)
             }
         }
         val shapingAll = events.mapNotNull { e -> e.effectNow.trim().takeIf { it.isNotBlank() }?.let { "- $it" } }
@@ -473,6 +425,7 @@ fun CompanionEngine.selectiveContextLocal(
         memories = store.memories(),
         tagLine = tagLine,
         options = runCatching { behaviour().options }.getOrDefault(emptyMap()),
+        weekContent = runCatching { behaviour().weekContent }.getOrDefault(WeekContent.EMPTY),
     )
 }
 

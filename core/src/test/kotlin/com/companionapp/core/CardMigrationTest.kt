@@ -38,7 +38,11 @@ class CardMigrationTest {
         assertTrue("quick responder" in c.tags && "night owl" in c.tags && "banter" in c.tags)
         assertEquals("quick", c.replyPace, "quick responder sets a quick pace")
         assertEquals("sometimes", c.textsFirst); assertEquals("on", c.fixTypos); assertEquals("even", c.usualMood)
-        assertEquals(SimpleSchedule(), c.schedule, "sleepShift is not applied during the move")
+        // Round 4, A5b: the old default-looking work hours are already configured legacy hours and are kept;
+        // the new empty work-day defaults apply only to a new card. sleepShift is still not applied here.
+        assertEquals(SimpleSchedule(wake = "07:30", sleep = "23:45", workDays = "Mon,Tue,Wed,Thu,Fri",
+            workStart = "09:30", workEnd = "18:30", workPhone = "nearby"), c.schedule,
+            "configured legacy hours are preserved; sleepShift is not applied during the move")
         assertEquals("Asha", c.name); assertEquals("hahaha", c.voice.laugh)
         assertTrue(CardMigration.migrate(fixture, tags).profileWasInReplies)
     }

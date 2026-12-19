@@ -234,9 +234,13 @@ class TagEffectsTest {
         assertEquals("01:30", sleep.start)
         assertEquals("09:15", sleep.end)
         val after = life.ensureDay(today)
-        val tonight = after.blocks.last { it.kind == "sleep" }
-        assertEquals(at(today.plusDays(1), 1, 30), tonight.start)
-        assertEquals(at(today.plusDays(1), 9, 15), tonight.end)
+        // Round 4, A5b: weekday labels now name the day the commitment starts, so 01:30-09:15 runs in the
+        // early hours of each Mon-Fri day (today's morning is still in today's plan, not slipped to Sunday).
+        val thisMorning = after.blocks.single { it.kind == "sleep" && it.start == at(today, 1, 30) }
+        assertEquals(at(today, 9, 15), thisMorning.end)
+        val next = life.ensureDay(today.plusDays(1)).blocks.last { it.kind == "sleep" }
+        assertEquals(at(today.plusDays(1), 1, 30), next.start)
+        assertEquals(at(today.plusDays(1), 9, 15), next.end)
     }
 
     private companion object { const val WEEKDAYS = "Mon,Tue,Wed,Thu,Fri" }

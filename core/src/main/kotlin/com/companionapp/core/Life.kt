@@ -3,6 +3,7 @@ package com.companionapp.core
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import java.time.DayOfWeek
 
 /**
  * The records its life is made of (design doc, "What its days are made of"). Times of day are
@@ -35,6 +36,11 @@ data class RoutineBlock(
     val feel: String = "",
     val chance: Double = 1.0,
     val jitterMinutes: Int = 10,
+    /**
+     * Round 4, A5b: the persistent block ID an activity's hours link to. Blank on legacy blocks, which keep
+     * the old content-derived key; new blocks get "blk_n" once saved.
+     */
+    val id: String = "",
 )
 
 @Serializable
@@ -73,6 +79,65 @@ sealed class HoursResult {
     data object Ok : HoursResult()
     /** [what] names the block the edit would run into. */
     data class Clash(val what: String) : HoursResult()
+    /** Round 4, A5b: times that cannot be read or equal endpoints are rejected by name, changing nothing. */
+    data class Invalid(val reason: String) : HoursResult()
+}
+
+/**
+ * Round 4, A5b: the one local check every routine writer uses. Intervals include their start and exclude
+ * their end, so adjacent blocks are valid; an overnight block is compared on both local dates; equal
+ * endpoints and unreadable times are rejected with a plain reason instead of being stretched or ignored.
+ */
+object RoutineCheck {
+    private fun minutes(s: String): Int? =
+        runCatching { java.time.LocalTime.parse(s.trim().padStart(5, '0')) }.getOrNull()?.let { it.hour * 60 + it.minute }
+
+    fun daysOf(spec: String): Set<DayOfWeek> = spec.split(',', ' ').mapNotNull { s ->
+        val k = s.trim().take(3).lowercase(java.util.Locale.ROOT)
+        if (k == "all" || k == "dai") null else DayOfWeek.entries.firstOrNull { it.name.take(3).lowercase(java.util.Locale.ROOT) == k }
+    }.toSet().ifEmpty { DayOfWeek.entries.toSet() }
+
+    /** Null when the times are readable and different; otherwise a plain reason. */
+    fun timeProblem(start: String, end: String): String? {
+        val s = minutes(start) ?: return "Start time should look like 07:30."
+        val e = minutes(end) ?: return "End time should look like 07:30."
+        if (s == e) return "Start and end can't be the same time."
+        return null
+    }
+
+    private fun span(b: RoutineBlock): Pair<Int, Int>? {
+        val s = minutes(b.start) ?: return null
+        val e = minutes(b.end) ?: return null
+        if (s == e) return null
+        return s to (if (e < s) e + 1440 else e)
+    }
+
+    /**
+     * The first other block [candidate] overlaps on a day they both run (compared across midnight too), or
+     * null when it fits. [ignoredIndex] is the block being replaced in an edit.
+     */
+    fun clash(blocks: List<RoutineBlock>, candidate: RoutineBlock, ignoredIndex: Int = -1): String? {
+        timeProblem(candidate.start, candidate.end)?.let { return it }
+        val a = span(candidate) ?: return "Start time should look like 07:30."
+        val aDays = daysOf(candidate.days)
+        fun shifted(d: DayOfWeek, by: Int): DayOfWeek = DayOfWeek.of(((d.value - 1 + by) % 7 + 7) % 7 + 1)
+        for ((i, other) in blocks.withIndex()) {
+            if (i == ignoredIndex || other === candidate) continue
+            val b = span(other) ?: continue
+            val bDays = daysOf(other.days)
+            // An overnight block runs into the next morning's blocks too: compare each shift with the day
+            // labels aligned (0 = same day, +1440 = the other block on the next day, -1440 = the day before).
+            for (shift in listOf(0, 1440, -1440)) {
+                val aligned = when (shift) {
+                    0 -> aDays.any { it in bDays }
+                    1440 -> aDays.any { shifted(it, 1) in bDays }
+                    else -> aDays.any { shifted(it, -1) in bDays }
+                }
+                if (aligned && a.first < b.second + shift && b.first + shift < a.second) return other.what
+            }
+        }
+        return null
+    }
 }
 
 /** The routine and seed after a tag pick moves the usual hours, and the lines Check what this changes shows. */

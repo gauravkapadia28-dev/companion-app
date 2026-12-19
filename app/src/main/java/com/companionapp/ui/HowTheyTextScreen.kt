@@ -27,6 +27,7 @@ import com.companionapp.core.EditStyle
 import com.companionapp.core.Tag
 import com.companionapp.core.TagText
 import com.companionapp.core.VoiceProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -66,9 +67,18 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
         }
         saving = "Working out what else this touches…"
         app.scope.launch {
-            val draft = runCatching { ev.draftFromEdits(edits, "Edited in How they text", cardAfter = after) }.getOrNull()
+            val result = try {
+                Result.success(ev.draftFromEdits(edits, "Edited in How they text", cardAfter = after))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            val draft = result.getOrNull()
             saving = null
             when {
+                // Round 4, A5a: failed consequence analysis is not a silent unconditional save.
+                result.isFailure -> messages.show("Couldn't check what this changes. Nothing was saved.", "Retry") { save() }
                 draft == null -> {
                     val cs = runCatching { ev.saveCardAndRoutine(after, null, "", "How they text") }.getOrNull()
                     saveSettings()

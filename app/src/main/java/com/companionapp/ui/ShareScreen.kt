@@ -50,7 +50,9 @@ fun ShareScreen(app: CompanionApp, onBack: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val on = remember(version) { app.settings().intimacyModule }
     val share = remember {
-        val bridge = IntimacyBridge(app.store, app.clock, { app.settings() })
+        // Round 4, A5a: normal Sync sends the same resolved facts as export and replies.
+        val bridge = IntimacyBridge(app.store, app.clock, { app.settings() },
+            options = { app.behaviour.options }, weekContent = { app.behaviour.weekContent })
         CompanionShare(
             sharingOn = { app.settings().intimacyModule },
             receiver = { receiverState(context.applicationContext) },

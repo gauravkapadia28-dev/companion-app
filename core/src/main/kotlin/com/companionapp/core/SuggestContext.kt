@@ -3,6 +3,7 @@ package com.companionapp.core
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.Locale
 
 /** The card fields a model can suggest or fill, by their [CharacterCard] names. */
 object SuggestFields {
@@ -19,11 +20,15 @@ object SuggestFields {
         else -> ""
     }
 
-    /** The names from [NAMES] still empty on [card], in a fixed order. */
+    /**
+     * The names from [NAMES] still empty on [card], in a fixed order. Round 4, A5a: a picked-only field
+     * already has facts, so Fill the rest and the completion reminder treat it as filled.
+     */
     fun empty(card: CharacterCard): List<String> = NAMES.filter {
         // Round 4, A4: "Prefer not to say" is an editor choice to leave the topic alone, so it is neither
         // a completion reminder nor a field a generated fill suggestion touches.
-        it !in card.preferNotToSay && value(card, it).isBlank()
+        it !in card.preferNotToSay && value(card, it).isBlank() &&
+            card.picks[it].orEmpty().none { id -> id.isNotBlank() }
     }
 
     /**
@@ -53,28 +58,50 @@ private const val CONTEXT_TOKENS = 900
  * then the fields still empty by name. Past events are cut to those two lines, and the whole is capped.
  * [card] may be an unsaved draft: nothing here reads the saved card.
  */
-fun suggestContext(card: CharacterCard, tags: List<Tag>, cast: List<CastMember>, events: List<ShapingEvent>): String {
+fun suggestContext(
+    card: CharacterCard, tags: List<Tag>, cast: List<CastMember>, events: List<ShapingEvent>,
+    options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
+    canonicalOrder: Boolean = false,
+): String {
     val c = card
     val lines = mutableListOf<String>()
     fun flat(v: String) = v.trim().replace(Regex("\\s+"), " ")
     fun line(label: String, v: String) { if (v.isNotBlank()) lines += "$label: ${flat(v)}" }
+    // Round 4, A5a: one resolver read of the draft card: picked-only fields show their resolved facts,
+    // stale generated prose is excluded, and a card with no picks keeps exactly the prose-only context.
+    val facts = if (options.isEmpty()) emptyList() else Facts.resolveAll(c, options, weekContent)
+    fun fieldLine(label: String, name: String, raw: String) {
+        if (options.isEmpty() || !Facts.hasStructuredField(c, name, weekContent)) {
+            line(label, raw)
+            return
+        }
+        val active = facts.filter { it.field == name && it.active }.map { it.text }.distinctBy { Facts.normalize(it) }
+        // The profile hash must not change just because activities were reordered: for it, week facts are
+        // listed in a canonical order. Every other caller keeps the card's own order (so a lead still leads).
+        val shown = if (canonicalOrder && name == "work") active.sorted() else active
+        when {
+            shown.isNotEmpty() -> lines += "$label: ${flat(shown.joinToString(" "))}"
+            Facts.draftState(c, name, options, weekContent) == DraftState.NONE -> line(label, raw)
+        }
+    }
     line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns)
-    line("What they call you", c.userName); line("Lives in", c.city); line("Work", c.work)
-    line("Home", c.home); line("Family", c.family); line("Friends", c.friends)
-    line("Personality", c.personality); line("Values", c.values); line("Interests", c.interests)
-    line("Life so far", c.biography)
+    line("What they call you", c.userName); line("Lives in", c.city); fieldLine("Work", "work", c.work)
+    fieldLine("Home", "home", c.home); fieldLine("Family", "family", c.family); fieldLine("Friends", "friends", c.friends)
+    fieldLine("Personality", "personality", c.personality); fieldLine("Values", "values", c.values)
+    fieldLine("Interests", "interests", c.interests)
+    fieldLine("Life so far", "biography", c.biography)
     // Only when set, so the context (and the profile hash built from it) is unchanged for cards without it.
-    line("How they look", c.appearance)
+    fieldLine("How they look", "appearance", c.appearance)
     line("What they are to you", c.relationship)
-    val kind = c.relationshipKind.trim().lowercase().ifBlank { "close friend" }
-    val stage = c.stage.trim().lowercase().ifBlank { "middle" }
+    val kind = c.relationshipKind.trim().lowercase(Locale.ROOT).ifBlank { "close friend" }
+    val stage = c.stage.trim().lowercase(Locale.ROOT).ifBlank { "middle" }
     lines += "Talks like: $kind, $stage stage"
     lines += "How they text: " + voiceSummary(c)
-    val picked = c.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    val picked = c.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase(Locale.ROOT) }
     if (picked.isNotEmpty()) {
-        val byLabel = tags.associateBy { it.label.trim().lowercase() }
+        val byLabel = tags.associateBy { it.label.trim().lowercase(Locale.ROOT) }
         lines += "Personality tags: " + picked.joinToString("; ") { label ->
-            val sets = byLabel[label.lowercase()]?.sets.orEmpty().entries
+            val sets = byLabel[label.lowercase(Locale.ROOT)]?.sets.orEmpty().entries
                 .joinToString(", ") { (k, v) -> "$k ${v.content.trim()}" }
             if (sets.isBlank()) label else "$label (sets $sets)"
         }
@@ -114,7 +141,7 @@ private fun voiceSummary(c: CharacterCard): String {
     val v = c.voice
     val parts = mutableListOf<String>()
     parts += "${v.usualWordsMin} to ${v.usualWordsMax} words a message, up to ${v.maxBubbles} bubbles"
-    parts += when (v.casing.lowercase()) {
+    parts += when (v.casing.lowercase(Locale.ROOT)) {
         "lowercase" -> "all lowercase"
         "mostly-lowercase" -> "mostly lowercase"
         else -> "normal capitalisation"
@@ -131,11 +158,14 @@ private fun voiceSummary(c: CharacterCard): String {
     return parts.joinToString("; ")
 }
 
-/** The context block for [card] with the engine's own tag vocabulary, its people and its past events. */
-fun CompanionEngine.suggestContext(card: CharacterCard): String = suggestContext(
+/** The context block for [card] with the engine's own tag vocabulary, its people, its past events and its facts. */
+fun CompanionEngine.suggestContext(card: CharacterCard, canonicalOrder: Boolean = false): String = suggestContext(
     card, behaviour().tags.tags,
     runCatching { life.records.cast() }.getOrDefault(emptyList()),
     runCatching { shaping.all() }.getOrDefault(emptyList()),
+    runCatching { behaviour().options }.getOrDefault(emptyMap()),
+    runCatching { behaviour().weekContent }.getOrDefault(WeekContent.EMPTY),
+    canonicalOrder,
 )
 
 /**

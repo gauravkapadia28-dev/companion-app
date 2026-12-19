@@ -60,6 +60,8 @@ fun StableOptionPicker(
     onFrequencyChange: ((Map<String, String>) -> Unit)? = null,
     preferNotToSay: List<String> = emptyList(),
     onPreferNotToSay: ((List<String>) -> Unit)? = null,
+    /** Round 4, A5a: the field's authored notes, shown beside a pick change so they never look removed with it. */
+    ownNotes: List<String> = emptyList(),
 ) {
     if (file == null) return
     var visit by remember(field, file) {
@@ -313,6 +315,12 @@ fun StableOptionPicker(
                 Text("${inField.size} picked", modifier = Modifier.weight(1f))
                 TextButton(onClick = { confirmClear = true }) { Text("Clear") }
             }
+        }
+        if (ownNotes.isNotEmpty()) {
+            // Round 4, A5a: removing or replacing a choice never touches the field's own words; show them here.
+            val first = ownNotes.first().replace(Regex("\\s+"), " ").take(120)
+            Note("Your own words in this field stay when choices change: \u201c$first\u201d" +
+                (if (ownNotes.size > 1) " (+${ownNotes.size - 1} more)" else ""))
         }
         if (onWriteFromPicks != null && inField.isNotEmpty()) {
             OutlinedButton(

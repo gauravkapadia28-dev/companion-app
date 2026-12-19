@@ -219,7 +219,8 @@ object Backup {
     }
 
     suspend fun exportCard(app: CompanionApp, uri: Uri): String = withContext(Dispatchers.IO) {
-        val json = CardExport.toV2(app.engine.character())
+        val json = CardExport.toV2(app.engine.character(),
+            options = app.behaviour.options, weekContent = app.behaviour.weekContent)
         app.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) } ?: error("Couldn't open the file to write")
         "Saved the character as a card file."
     }

@@ -52,6 +52,8 @@ class StudentWeekScenarioTest {
         val card = ReplyContextHarness.studentCard.copy(
             schedule = SimpleSchedule(wake = "07:30", sleep = "23:45", workDays = "Mon,Tue,Wed,Thu,Fri,Sat",
                 workStart = "09:30", workEnd = "18:30", workPhone = "nearby"),
+            // Round 4, A6: the Friday thread, asserted on the captured prompt before the fake answers.
+            biography = ReplyContextHarness.studentCard.biography + "\nShe is rebuilding models for a studio critique on Friday.",
         )
         val e = engine(clock, script, card)
 
@@ -85,8 +87,20 @@ class StudentWeekScenarioTest {
             clock.time = at(monday.plusDays(d.toLong()), 20)
             script.read = readJson()
             script.compose = reply("sounds good")
-            val out = exchange(e, clock, "how was your day?")
+            if (d == 4) {
+                // Friday's review question: the studio project and the Friday critique thread reach the request.
+                script.read = readJson(listOf("critique", "studio", "project"))
+                script.compose = reply("mm, how did that go?")
+            }
+            val out = exchange(e, clock, if (d == 4) "how was the review?" else "how was your day?")
             assertTrue(out.messages.isNotEmpty(), "day $d got a reply")
+            if (d == 4) {
+                val sent = script.prompts.last()
+                assertTrue("rebuilding models for a studio critique" in sent, "the studio project reaches the reply request")
+                assertTrue("studio critique" in sent, "the Friday critique thread reaches the reply request")
+                assertFalse("failed an exam" in sent, "the exam biography is not dragged into the review")
+                assertFalse("round glasses" in sent, "unrelated appearance stays out on Friday too")
+            }
             clock.time = out.lastDeliverAt + 60_000
             if (d == 2) {
                 script.read = readJson(needsReply = true)

@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.DraftState
+import com.companionapp.core.Facts
 import com.companionapp.core.ImageSanitiser
 import com.companionapp.core.OptionCatalog
 import com.companionapp.core.OptionFile
@@ -251,6 +253,30 @@ fun PickedField(
     var previewBase by remember(field) { mutableStateOf("") }
     var previewPicks by remember(field) { mutableStateOf<List<String>>(emptyList()) }
     var editingDraft by remember(field) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    // One explicit "write from choices" action: it never changes picks or accepted types, and a late reply
+    // never overwrites newer edits (F-18 / A5a "protect newer edits from late drafts").
+    val writeDraft: suspend () -> String = {
+        val atTap = latest()
+        val typedBefore = SuggestFields.value(atTap, field)
+        val picksBefore = atTap.picks[field].orEmpty()
+        val text = write(atTap, field)
+        val now = latest()
+        if (SuggestFields.value(now, field) == typedBefore && now.picks[field].orEmpty() == picksBefore) {
+            keptOwnWords = false
+            if (text.isNotEmpty()) {
+                preview = text
+                previewBase = typedBefore
+                previewPicks = picksBefore
+                editingDraft = null
+            }
+        } else {
+            keptOwnWords = true
+            preview = null
+            editingDraft = null
+        }
+        text
+    }
     StableOptionPicker(
         field = field,
         file = all[field],
@@ -265,32 +291,13 @@ fun PickedField(
         onFrequencyChange = { next -> onCard(latest().copy(interestFrequency = next)) },
         preferNotToSay = card.preferNotToSay,
         onPreferNotToSay = { next -> onCard(latest().copy(preferNotToSay = next)) },
+        ownNotes = Facts.notes(latest(), field, all),
         onClear = {
             keptOwnWords = false
             val cur = latest()
             onCard(cur.copy(picks = cur.picks + (field to emptyList())))
         },
-        onWriteFromPicks = {
-            val atTap = latest()
-            val typedBefore = SuggestFields.value(atTap, field)
-            val picksBefore = atTap.picks[field].orEmpty()
-            val text = write(atTap, field)
-            val now = latest()
-            if (SuggestFields.value(now, field) == typedBefore && now.picks[field].orEmpty() == picksBefore) {
-                keptOwnWords = false
-                if (text.isNotEmpty()) {
-                    preview = text
-                    previewBase = typedBefore
-                    previewPicks = picksBefore
-                    editingDraft = null
-                }
-            } else {
-                keptOwnWords = true
-                preview = null
-                editingDraft = null
-            }
-            text
-        },
+        onWriteFromPicks = writeDraft,
     )
     preview?.let { draft ->
         val now = latest()
@@ -317,17 +324,18 @@ fun PickedField(
                     TextButton(
                         onClick = {
                             if (!stale) {
-                                onCard(SuggestFields.apply(latest(), field, draft))
+                                // Round 4, A5a: store the accepted draft's source IDs and meaning revision.
+                                onCard(Facts.acceptDraft(latest(), field, draft, previewPicks, all))
                                 preview = null
                                 editingDraft = null
                             }
                         },
                         enabled = !stale,
-                    ) { Text("Accept") }
+                    ) { Text("Use") }
                     TextButton(
                         onClick = { editingDraft = editing ?: draft },
                         enabled = !stale,
-                    ) { Text("Use and edit") }
+                    ) { Text("Edit") }
                     TextButton(onClick = { preview = null; editingDraft = null }) { Text("Discard") }
                 }
                 if (editing != null) {
@@ -335,16 +343,43 @@ fun PickedField(
                         TextButton(
                             onClick = {
                                 if (!stale) {
-                                    onCard(SuggestFields.apply(latest(), field, editing))
+                                    onCard(Facts.acceptDraft(latest(), field, editing, previewPicks, all, edited = true))
                                     preview = null
                                     editingDraft = null
                                 }
                             },
                             enabled = !stale,
-                        ) { Text("Save edited draft") }
+                        ) { Text("Use edited draft") }
                         TextButton(onClick = { editingDraft = null }) { Text("Cancel edit") }
+                        TextButton(onClick = {
+                            onCard(Facts.keepAsOwnWords(latest(), field))
+                            preview = null
+                            editingDraft = null
+                        }) { Text("Keep as my words") }
                     }
                 }
+            }
+        }
+    }
+    // Round 4, A5a: an accepted draft states its source link, omitted selections, and what happens if its
+    // choices changed since (stale generated text stays in history, never used as an active fact).
+    if (preview == null) {
+        val state = Facts.draftState(card, field, all)
+        if (state == DraftState.CURRENT) {
+            val stored = card.fieldDrafts[field]
+            Note("Drafted from these choices. Edit it, or keep it as your own words.")
+            val omitted = all[field]?.let { OptionFit.omittedPicks(it, stored?.sourceIds.orEmpty(), SuggestFields.value(card, field)) }.orEmpty()
+            if (omitted.isNotEmpty()) {
+                Note("Omitted selections, still kept: " + omitted.joinToString(", ") { it.label } + ".")
+            }
+            Row {
+                TextButton(onClick = { onCard(Facts.keepAsOwnWords(latest(), field)) }) { Text("Keep as my words") }
+            }
+        } else if (state == DraftState.STALE) {
+            Note("These words were drafted from choices that have since changed. The old text is kept, but it is not used as a fact until you write a new draft or keep it as your own words.")
+            Row {
+                TextButton(onClick = { scope.launch { writeDraft() } }) { Text("Update draft") }
+                TextButton(onClick = { onCard(Facts.keepAsOwnWords(latest(), field)) }) { Text("Edit as my words") }
             }
         }
     }

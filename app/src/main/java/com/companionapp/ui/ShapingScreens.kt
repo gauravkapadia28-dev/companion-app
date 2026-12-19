@@ -142,6 +142,8 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
     var askingBusy by remember(d.id) { mutableStateOf(false) }
     var dropping by remember(d.id) { mutableStateOf(false) }
     var problem by remember(d.id) { mutableStateOf<String?>(null) }
+    // Round 4, A5a: saved paths that changed since the draft was made must be reviewed again, never overwritten.
+    val conflicts = remember(d.id, version) { ev.draftConflicts(d.id) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Check what this changes", onBack = onBack) {
@@ -152,6 +154,29 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             d.notes.forEach { Note(it) }
             if (d.request.isNotBlank()) Note("You asked: ${d.request}")
             if (d.edits.isEmpty()) Note("No field would change. Drop this draft and try saying it another way.")
+            if (conflicts.isNotEmpty()) {
+                Section("Changed since this draft was made")
+                Note("These saved fields changed after the draft was made. Nothing is applied until you choose one for each.")
+                conflicts.forEach { c ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(HistoryText.fieldLabel(c.field), style = MaterialTheme.typography.labelLarge)
+                            Note("Saved now: ${c.saved.ifBlank { "(empty)" }}")
+                            Note("This draft: ${c.proposed.ifBlank { "(empty)" }}")
+                            Row {
+                                TextButton(enabled = !revising && !askingBusy, onClick = {
+                                    problem = null
+                                    ev.rebaseDraftField(d.id, c.field, keepProposed = true)
+                                }) { Text("Keep my edit") }
+                                TextButton(enabled = !revising && !askingBusy, onClick = {
+                                    problem = null
+                                    ev.rebaseDraftField(d.id, c.field, keepProposed = false)
+                                }) { Text("Use saved value") }
+                            }
+                        }
+                    }
+                }
+            }
             d.edits.forEach { (field, value) ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
@@ -198,14 +223,16 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             if (d.edits.isNotEmpty() && !hasKeptEdits) Note("Accept a field to apply a change, or drop this draft.")
             problem?.let { Note(it) }
         }
-        val hasKeptEdits = d.keptEdits().isNotEmpty()
+        val hasKeptEdits = d.keptEdits().isNotEmpty() || d.cardAfter.isNotBlank()
         val waiting = ev.unconfirmed(d).size
-        val ready = hasKeptEdits && waiting == 0 && editing == null && !revising && !askingBusy
+        val ready = hasKeptEdits && waiting == 0 && conflicts.isEmpty() && editing == null && !revising && !askingBusy
         Surface(tonalElevation = 3.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(enabled = ready, onClick = {
                     val cs = runCatching { ev.applyDraft(d.id) }.getOrNull()
-                    if (cs == null) problem = "Nothing to apply."
+                    if (cs == null) problem = if (ev.draftConflicts(d.id).isNotEmpty())
+                        "Some saved fields changed since this draft was made. Review them again before applying."
+                    else "Nothing to apply."
                     else {
                         messages.show("Changed", "See history") { onHistory() }
                         onApplied()

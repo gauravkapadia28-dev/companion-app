@@ -30,8 +30,18 @@ data class BlockRef(val index: Int, val key: String, val block: RoutineBlock) {
 }
 
 object WeekRoutine {
-    fun key(b: RoutineBlock) = "${b.days}|${b.start}-${b.end}|${b.what}"
+    /** A persistent block ID when it has one; legacy blocks keep the content-derived key so old links still match. */
+    fun key(b: RoutineBlock) = if (b.id.isNotBlank()) "id:${b.id}" else "${b.days}|${b.start}-${b.end}|${b.what}"
     fun label(b: RoutineBlock) = "${b.days.replace(",", " ")} ${b.start}\u2013${b.end} ${b.what}".trim()
+
+    /** Gives every block without an ID a persistent "blk_n" one, keeping existing IDs and order. */
+    fun ensureIds(routine: Routine): Routine {
+        if (routine.blocks.all { it.id.isNotBlank() }) return routine
+        var max = routine.blocks.mapNotNull { it.id.removePrefix("blk_").toIntOrNull() }.maxOrNull() ?: 0
+        return routine.copy(blocks = routine.blocks.map { b ->
+            if (b.id.isNotBlank()) b else b.copy(id = "blk_" + (++max))
+        })
+    }
 
     /** The routine blocks linked to [activityId]. */
     fun refs(activityId: String, routine: Routine?, links: WeekLinks): List<BlockRef> {

@@ -138,12 +138,20 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         }
         saving = "Working out what else this touches…"
         app.scope.launch {
-            val draft = runCatching {
-                ev.draftFromEdits(edits, "Edited in Who they are", cardAfter = after, routineAfter = plan.routine,
-                    extraLines = (plan.effectLines + plan.lines).distinct())
-            }.getOrNull()
+            val result = try {
+                Result.success(ev.draftFromEdits(edits, "Edited in Who they are", cardAfter = after,
+                    routineAfter = plan.routine, extraLines = (plan.effectLines + plan.lines).distinct()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            val draft = result.getOrNull()
             saving = null
             when {
+                // Round 4, A5a: a failed consequence analysis is never a silent unconditional save. Keep the
+                // form as it is, say nothing was saved, and offer Retry (the local edit is still on screen).
+                result.isFailure -> messages.show("Couldn't check what this changes. Nothing was saved.", "Retry") { save() }
                 draft == null -> {
                     val cs = runCatching { ev.saveCardAndRoutine(after, plan.routine, line, "Who they are") }.getOrNull()
                     if (cs == null) messages.show("Couldn't save that. Try again.")
