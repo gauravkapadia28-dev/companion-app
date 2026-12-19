@@ -71,21 +71,48 @@ class LifeTest {
     @Test fun routineComesFromTheTimetableUntilItHasItsOwn() {
         val (e, _) = engine(FakeClient(lifeReplies()))
         val life = e.life
+        // Round 4, A5b: a new card seeds only sleep; no weekday job, commute or lunch is invented.
         assertEquals(Availability.ASLEEP, life.liveState(at(monday, 3)).availability)
-        val work = life.liveState(at(monday, 11))
-        assertEquals("at work", work.activity)
-        assertEquals(Availability.BUSY_NEARBY, work.availability)
-        assertEquals("lunch", life.liveState(at(monday, 13, 20)).activity)
+        val workHours = life.liveState(at(monday, 11))
+        assertEquals(Availability.FREE, workHours.availability)
+        assertEquals("free time at home", workHours.activity)
         assertEquals(Availability.FREE, life.liveState(at(monday, 22)).availability)
         val saturday = monday.minusDays(2)
         assertTrue(life.ensureDay(saturday).blocks.none { it.kind == "work" }, "no work at the weekend")
+        assertTrue(life.ensureDay(monday).blocks.none { it.kind == "commute" || it.what == "lunch" },
+            "no fabricated commute or lunch")
         // The plan is stored, so asking twice gives the same day.
         assertEquals(life.ensureDay(monday), life.ensureDay(monday))
+        // Already configured seed hours keep one neutral commitment on those days, and once it has its own
+        // routine that routine replaces the seed.
+        val configured = LifeEngine.defaultRoutine(SimpleSchedule(workDays = "Mon,Tue,Wed,Thu,Fri",
+            workStart = "09:30", workEnd = "18:30", workPhone = "nearby"))
+        assertEquals(listOf("asleep", "Regular commitment"), configured.blocks.map { it.what })
+        assertTrue(configured.blocks.none { it.kind == "commute" || it.what == "lunch" })
+        life.records.saveRoutine(configured)
+        life.replanFrom(monday)
+        val work = life.liveState(at(monday, 11))
+        assertEquals("Regular commitment", work.activity)
+        assertEquals(Availability.BUSY_NEARBY, work.availability)
+        assertEquals(Availability.FREE, life.liveState(at(saturday, 11)).availability,
+            "no commitment on Saturday: the configured days are weekdays only")
     }
 
     @Test fun eventsComeAtRealisticRates() {
         val (e, _) = engine(FakeClient(lifeReplies()))
         val life = e.life
+        // Round 4, A5b: a new card seeds only sleep, so this test gives a typical configured day (the old
+        // default-shaped routine) to measure event rates against.
+        life.records.saveRoutine(Routine(listOf(
+            RoutineBlock(days = LifeEngine.ALL_DAYS, start = "23:45", end = "07:30", what = "asleep", phone = "asleep", kind = "sleep", jitterMinutes = 20),
+            RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "07:30", end = "08:20", what = "getting ready", phone = "nearby", kind = "morning", jitterMinutes = 10),
+            RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "08:50", end = "09:30", what = "on the way to work", phone = "nearby", kind = "commute", jitterMinutes = 10),
+            RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "09:30", end = "18:30", what = "at work", where = "work", phone = "nearby", kind = "work", jitterMinutes = 15),
+            RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "13:00", end = "13:45", what = "lunch", where = "work", phone = "free", kind = "meal", jitterMinutes = 10),
+            RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "18:30", end = "19:10", what = "heading home", phone = "nearby", kind = "commute", jitterMinutes = 10),
+            RoutineBlock(days = LifeEngine.ALL_DAYS, start = "20:45", end = "21:30", what = "dinner", where = "home", phone = "free", kind = "meal", jitterMinutes = 25),
+            RoutineBlock(days = "Sat,Sun", start = "12:00", end = "16:00", what = "out running errands", phone = "nearby", kind = "errand", chance = 0.6, jitterMinutes = 25),
+        )))
         life.records.saveCast(CastMember("c1", "Meera", "friend"))
         var texture = 0; var social = 0
         val days = 140
@@ -212,7 +239,10 @@ class LifeTest {
         val (e, _) = engine(client, clockAt = at(monday, 3, 30))
         val life = e.life
         life.records.saveCast(CastMember("c1", "Meera", "friend"))
-        life.records.saveRoutine(LifeEngine.defaultRoutine(SimpleSchedule()))
+        life.records.saveRoutine(Routine(listOf(
+            RoutineBlock(days = LifeEngine.ALL_DAYS, start = "23:45", end = "07:30", what = "asleep", phone = "asleep", kind = "sleep", jitterMinutes = 20),
+            RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "09:30", end = "18:30", what = "at work", kind = "work", jitterMinutes = 15),
+        )))
         life.records.saveClimate(puneClimate())
         life.records.saveFestivals(e.character().city, 2026, emptyList()); life.records.saveFestivals(e.character().city, 2027, emptyList())
         life.records.saveStory(Storyline("s1", "Meera's flat hunt", "Meera", "friend", 1, monday.toString(),
@@ -428,6 +458,8 @@ class LifeTest {
     @Test fun awayItsRoutinePausesAndItsWeatherFollowsThePlace() {
         val (e, _) = engine(FakeClient(lifeReplies()))
         val life = e.life
+        life.records.saveRoutine(LifeEngine.defaultRoutine(SimpleSchedule(workDays = "Mon,Tue,Wed,Thu,Fri",
+            workStart = "09:30", workEnd = "18:30", workPhone = "nearby")))
         life.records.saveClimate(Climate("Goa", List(12) { MonthClimate(24.0, 33.0, 0.0, listOf("sunny")) }))
         life.records.savePlace(LocationPeriod("p1", "Goa", monday.toString(), monday.plusDays(4).toString(), "cousin's wedding"))
         val plan = life.ensureDay(monday)

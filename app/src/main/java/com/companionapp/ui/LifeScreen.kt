@@ -43,6 +43,7 @@ import com.companionapp.core.MonthClimate
 import com.companionapp.core.OpenLoop
 import com.companionapp.core.Routine
 import com.companionapp.core.RoutineBlock
+import com.companionapp.core.RoutineCheck
 import com.companionapp.core.ShapingEvent
 import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.StoryStep
@@ -307,6 +308,14 @@ private fun UsualHoursSheet(app: CompanionApp, g: UsualHours, seed: SimpleSchedu
                     }
                     clash = "These hours clash with \"${result.what}\". Nothing was changed."
                 }
+                is HoursResult.Invalid -> {
+                    clashField = when {
+                        wake != initial[0] -> "wake"
+                        sleep != initial[1] -> "sleep"
+                        else -> "work"
+                    }
+                    clash = result.reason + " Nothing was changed."
+                }
             }
         },
     ) {
@@ -366,15 +375,26 @@ private fun BlockSheet(app: CompanionApp, routine: Routine, index: Int, messages
                 !okTime(start) || !okTime(end) -> error = "Times need to look like 07:30."
                 what.isBlank() -> error = "Say what they're doing."
                 else -> {
+                    // Round 4, A5b: one shared check rejects equal endpoints, unreadable times and overlaps
+                    // (including overnight blocks) with a named clash instead of silently painting over them.
+                    val nextId = if (index >= 0 && b.id.isNotBlank()) b.id else
+                        "blk_" + ((routine.blocks.mapNotNull { it.id.removePrefix("blk_").toIntOrNull() }.maxOrNull() ?: 0) + 1)
                     val nb = RoutineBlock(days = days.ifBlank { b.days }, start = normTime(start), end = normTime(end), what = what.trim(),
                         where = where, with = with, phone = phone.lowercase().takeIf { it in LifeEngine.PHONES } ?: "nearby",
                         kind = kind.trim().lowercase(), feel = b.feel, chance = chance.toDouble().coerceIn(0.05, 1.0),
-                        jitterMinutes = b.jitterMinutes)
-                    val list = routine.blocks.toMutableList()
-                    if (index >= 0) list[index] = nb else list += nb
-                    life.records.saveRoutine(Routine(list))
-                    life.replanFrom(life.dateOf(app.clock.now()))
-                    onDismiss()
+                        jitterMinutes = b.jitterMinutes, id = nextId)
+                    val problem = RoutineCheck.timeProblem(nb.start, nb.end)
+                        ?: RoutineCheck.clash(routine.blocks, nb, index).let { c ->
+                            if (c == null) null else "These times clash with \"$c\". Nothing was changed."
+                        }
+                    if (problem != null) error = problem
+                    else {
+                        val list = routine.blocks.toMutableList()
+                        if (index >= 0) list[index] = nb else list += nb
+                        life.records.saveRoutine(Routine(list))
+                        life.replanFrom(life.dateOf(app.clock.now()))
+                        onDismiss()
+                    }
                 }
             }
         },

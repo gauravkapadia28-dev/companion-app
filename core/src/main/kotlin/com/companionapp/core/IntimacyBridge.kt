@@ -21,6 +21,12 @@ class IntimacyBridge(
     private val settings: () -> UserSettings,
     private val memoryLines: Int = 40,
     private val transcriptLines: Int = 20,
+    /**
+     * Round 4, A5a: normal Sync uses the same resolved facts as every other consumer when the caller
+     * supplies the active catalogue; with no catalogue (older callers/tests) the authored prose is sent.
+     */
+    private val options: () -> Map<String, OptionFile> = { emptyMap() },
+    private val weekContent: () -> WeekContent = { WeekContent.EMPTY },
 ) {
 
     @Serializable
@@ -68,9 +74,16 @@ class IntimacyBridge(
             ?: return ""
         val msgs = store.recentMessages(transcriptLines)
             .filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE && it.role != Role.SYSTEM }
+        val opts = options()
+        val content = weekContent()
+        fun resolved(field: String, raw: String): String = Facts.publicText(card, field, opts, content)
+        val relationshipLabel = card.relationship.trim().ifBlank {
+            card.relationshipKind.trim().ifBlank { "close friend" }
+        }
         val persona = Persona(
-            name = card.name, userName = card.userName, relationship = card.relationship, stage = card.stage,
-            personality = card.personality, values = card.values, interests = card.interests,
+            name = card.name, userName = card.userName, relationship = relationshipLabel, stage = card.stage,
+            personality = resolved("personality", card.personality), values = resolved("values", card.values),
+            interests = resolved("interests", card.interests),
             voiceNotes = listOf(card.voice.notes, card.voice.petPhrases).filter { it.isNotBlank() }.joinToString("; "),
         )
         val relationship = Relationship(stage = card.stage)

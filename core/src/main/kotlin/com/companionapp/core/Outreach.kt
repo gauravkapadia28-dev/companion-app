@@ -14,6 +14,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -169,6 +170,71 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
 
     /** Why it wrote first, for the long-press view. */
     fun whyFor(exchangeId: Long?): String? = exchangeId?.let { store.get("$KEY_WHY$it") }
+
+    // ---- openings follow their loop (round 4, A6) ----
+
+    /** Whole-word day replacement, keeping the original capitalisation ("Monday" -> "Tuesday", "mon" -> "tue"). */
+    private fun retitleDay(text: String, from: LocalDate, to: LocalDate): String {
+        if (from == to) return text
+        val fromFull = from.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+        val toFull = to.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+        var out = text
+        fun swap(src: String, dst: String) {
+            out = Regex("\\b" + Regex.escape(src) + "\\b", RegexOption.IGNORE_CASE).replace(out) { m ->
+                val v = m.value
+                when {
+                    v == v.uppercase(Locale.ROOT) -> dst.uppercase(Locale.ROOT)
+                    v.first().isUpperCase() -> dst.replaceFirstChar { it.uppercaseChar() }
+                    else -> dst.lowercase(Locale.ROOT)
+                }
+            }
+        }
+        swap(fromFull, toFull)
+        swap(fromFull.take(3), toFull.take(3))
+        return out
+    }
+
+    /**
+     * Round 4, A6: a written-ahead opening that came from a loop follows that loop. When the loop's date
+     * moves, the opening moves to the same local time on the new date, is retitled from the old weekday to
+     * the new one, and points at the loop's rescheduled follow-up. When the loop is closed, cancelled or
+     * muted, its pending opening is dropped so a reminder can never revive a closed loop. Returns what
+     * happened to the linked pending openings; openings already sent are never touched.
+     */
+    fun onLoopChanged(before: OpenLoop, after: OpenLoop, now: Long = clock.now()): List<Opening> {
+        val linked = pending().filter { it.thread == after.id }
+        if (linked.isEmpty()) return emptyList()
+        val out = mutableListOf<Opening>()
+        fun drop(o: Opening): Opening = o.copy(status = "dropped", note = "the plan changed: ${after.what}")
+            .also { saveOpening(it); out += it }
+        if (after.state != "open") return linked.map(::drop)
+        val oldDate = before.dueAt?.let { life.dateOf(it) }
+        val dueDate = after.dueAt?.let { life.dateOf(it) } ?: return linked.map(::drop)
+        for (o in linked) {
+            // An evening opening stays after the event; a morning one stays before it.
+            val afterEvent = before.dueAt?.let { o.sendAt >= it } ?: true
+            val open = after.followUps.filter { !it.done }
+            val follow = (if (afterEvent) open.filter { it.kind == "after" } else open).minByOrNull { it.at }
+                ?: open.minByOrNull { it.at } ?: after.followUps.firstOrNull()
+            val localAt = clock.at(dueDate, clock.zoned(o.sendAt).toLocalTime())
+            val at = if (afterEvent && follow != null) maxOf(localAt, follow.at) else localAt
+            val stale = at + (o.staleAt - o.sendAt).coerceAtLeast(30 * 60_000L)
+            if (follow == null || at <= now || at >= stale) { drop(o); continue }
+            val from = oldDate ?: dueDate
+            val moved = o.copy(
+                date = dueDate.toString(), sendAt = at, staleAt = stale,
+                topic = retitleDay(o.topic, from, dueDate),
+                why = retitleDay(o.why, from, dueDate),
+                bubbles = o.bubbles.map { retitleDay(it, from, dueDate) },
+                followUpId = follow.id,
+                // Rewritten at the moment of the correction: only messages after it count as covering the new draft.
+                createdAt = now + 1,
+            )
+            saveOpening(moved)
+            out += moved
+        }
+        return out
+    }
 
     // ---- rules shared by planning and delivery ----
 

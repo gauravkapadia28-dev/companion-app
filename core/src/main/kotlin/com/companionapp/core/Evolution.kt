@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -111,6 +112,9 @@ data class CardPatch(val before: JsonObject, val after: JsonObject) {
 }
 
 data class UndoResult(val undone: Boolean, val skippedFields: Set<String> = emptySet())
+
+/** Round 4, A5a: a saved path that changed since a draft was made, with the saved and proposed values. */
+data class DraftConflict(val field: String, val saved: String, val proposed: String)
 
 internal fun legacyCardPatch(before: JsonObject, current: JsonObject, lines: List<String>, edits: Map<String, String>?): CardPatch {
     // Linked proposals and drafts still have the values they wrote.
@@ -223,6 +227,11 @@ data class ShapingDraft(
      * (the values a tag sets, the schedule seed). Blank for an ordinary draft, which applies [edits].
      */
     val cardAfter: String = "",
+    /**
+     * Round 4, A5a: the card revision (JSON) when this draft was made, so Apply compares the edited paths
+     * against the latest committed state instead of writing a stale serialized whole card over it.
+     */
+    val baseCard: String = "",
     /** The routine record to write with this draft (a tag that moves the usual hours or the phone away), as JSON. */
     val routineAfter: String = "",
     /** Extra lines Check what this changes shows: the values a tag set and the usual-hours change. */
@@ -767,7 +776,7 @@ class Evolution(private val engine: CompanionEngine) {
             }.orEmpty()
         val effects = if (edits.isEmpty()) emptyList() else impact(card, edits, extraTerms, request)
         val d = ShapingDraft(life.records.newId("sd"), request.trim(), o["summary"].asText().take(500), edits, effects, clock.now(),
-            before = before.filterKeys { it in edits }, notes = notes)
+            before = before.filterKeys { it in edits }, notes = notes, baseCard = undoCardJson(card).toString())
         saveDraft(d)
         return d
     }
@@ -788,6 +797,7 @@ class Evolution(private val engine: CompanionEngine) {
         val d = ShapingDraft(life.records.newId("sd"), request, "", changed, effects, clock.now(),
             before = changed.keys.associateWith { fieldOf(card, it) },
             cardAfter = cardAfter?.let { lenientJson.encodeToString(CharacterCard.serializer(), it) }.orEmpty(),
+            baseCard = undoCardJson(card).toString(),
             routineAfter = routineAfter?.let { lenientJson.encodeToString(Routine.serializer(), it) }.orEmpty(),
             extraLines = extraLines)
         saveDraft(d)
@@ -955,19 +965,24 @@ class Evolution(private val engine: CompanionEngine) {
     private fun applyDraftInTransaction(draftId: String): ChangeSet? {
         val d = draft(draftId)?.takeIf { it.status == "open" } ?: return null
         val edits = d.keptEdits()
-        if (edits.isEmpty()) {
+        if (edits.isEmpty() && d.cardAfter.isBlank()) {
             saveDraft(d.copy(status = "dropped"))
             return null
         }
         // Effects don't record their originating fields, so keep the existing confirmations.
         if (unconfirmed(d).isNotEmpty()) return null
         val card = engine.character()
+        // Round 4, A5a: compare again against the latest committed state; a changed path needs review again.
+        if (conflictsFor(d, card).isNotEmpty()) return null
         val tx = Tx("Studio: ${d.summary.ifBlank { d.request }.take(120)}", "shaping")
-        // A draft from a tag pick carries the whole card and the routine it moves; an ordinary one applies its edits.
-        val whole = d.cardAfter.takeIf { it.isNotBlank() }?.let {
-            runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), it) }.getOrNull()
-        }
-        if (whole != null) tx.setCard(whole) else tx.editCard(edits)
+        // A draft from a tag pick carries the whole card and the routine it moves; an ordinary one applies its
+        // edits. A whole-card draft writes only the paths that differ from its base revision onto the current
+        // card, so unrelated manual edits survive and a stale serialized card is never applied.
+        val whole = decodeCard(d.cardAfter)
+        if (whole != null) {
+            val base = decodeCard(d.baseCard)
+            if (base != null) tx.setCard(applyProposedCard(card, base, whole, d)) else tx.setCard(whole)
+        } else tx.editCard(edits)
         if (d.routineAfter.isNotBlank()) {
             runCatching { lenientJson.decodeFromString(Routine.serializer(), d.routineAfter) }.getOrNull()?.let { tx.putRoutine(it) }
         }
@@ -1018,6 +1033,99 @@ class Evolution(private val engine: CompanionEngine) {
         val cs = tx.commit()
         saveDraft(d.copy(status = "applied", changeId = cs.id))
         return cs
+    }
+
+    private fun decodeCard(json: String): CharacterCard? =
+        json.takeIf { it.isNotBlank() }?.let {
+            runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), it) }.getOrNull()
+        }
+
+    /**
+     * The fields one draft would write, as JSON values, honouring skipped and edited fields. For a whole-card
+     * draft only the paths that differ from its base revision are included.
+     */
+    private fun proposedValues(d: ShapingDraft, base: CharacterCard, after: CharacterCard): Map<String, JsonElement> {
+        val baseJson = undoCardJson(base)
+        val afterJson = undoCardJson(after)
+        val out = linkedMapOf<String, JsonElement>()
+        for (k in baseJson.keys + afterJson.keys) {
+            if (k in cfg().editableFields && k in d.edits) {
+                if (k in d.skipped) continue
+                val kept = d.keptEdits()[k]
+                if (kept != null) {
+                    if (kept != fieldOf(base, k)) out[k] = JsonPrimitive(kept)
+                    continue
+                }
+            }
+            val next = afterJson[k] ?: continue
+            if (baseJson[k] != next) out[k] = next
+        }
+        return out
+    }
+
+    /** Round 4, A5a: paths that changed since this draft was made, with the saved and proposed values. */
+    fun draftConflicts(draftId: String): List<DraftConflict> =
+        draft(draftId)?.takeIf { it.status == "open" }?.let { conflictsFor(it, engine.character()) }.orEmpty()
+
+    private fun conflictsFor(d: ShapingDraft, card: CharacterCard): List<DraftConflict> {
+        val out = mutableListOf<DraftConflict>()
+        val whole = decodeCard(d.cardAfter)
+        if (whole != null) {
+            val base = decodeCard(d.baseCard) ?: return emptyList()
+            val curJson = undoCardJson(card)
+            val baseJson = undoCardJson(base)
+            for ((k, proposed) in proposedValues(d, base, whole)) {
+                val saved = curJson[k].asText()
+                val baseText = baseJson[k].asText()
+                // A field already set to the proposed value is a true no-op: no invalidation, no conflict.
+                if (saved != baseText && saved != proposed.asText()) out += DraftConflict(k, saved, proposed.asText())
+            }
+            return out
+        }
+        for ((field, proposed) in d.keptEdits()) {
+            val base = d.before[field] ?: continue
+            val saved = fieldOf(card, field)
+            if (saved != base && saved != proposed) out += DraftConflict(field, saved, proposed)
+        }
+        return out
+    }
+
+    /** [current] with only the draft's proposed paths applied, so unrelated manual changes survive. */
+    private fun applyProposedCard(current: CharacterCard, base: CharacterCard, after: CharacterCard, d: ShapingDraft): CharacterCard {
+        val json = undoCardJson(current).toMutableMap()
+        for ((k, v) in proposedValues(d, base, after)) json[k] = v
+        return lenientJson.decodeFromString(CharacterCard.serializer(), JsonObject(json).toString())
+    }
+
+    private fun mutateCard(card: CharacterCard, change: (MutableMap<String, JsonElement>) -> Unit): CharacterCard {
+        val m = undoCardJson(card).toMutableMap()
+        change(m)
+        return lenientJson.decodeFromString(CharacterCard.serializer(), JsonObject(m).toString())
+    }
+
+    /**
+     * After a conflict, choose again on one path: keep the proposed value (rebase the draft's base to the
+     * saved card so it can apply), or use the saved value (drop that path from the draft).
+     */
+    fun rebaseDraftField(draftId: String, field: String, keepProposed: Boolean): ShapingDraft? {
+        val d = draft(draftId)?.takeIf { it.status == "open" } ?: return null
+        val card = engine.character()
+        val saved = fieldOf(card, field)
+        val whole = decodeCard(d.cardAfter)
+        val updated = if (whole != null) {
+            val base = decodeCard(d.baseCard) ?: return null
+            val curJson = undoCardJson(card)
+            val newBase = mutateCard(base) { it[field] = curJson.getValue(field) }
+            val newAfter = if (keepProposed) whole else mutateCard(whole) { it[field] = curJson.getValue(field) }
+            d.copy(baseCard = undoCardJson(newBase).toString(), cardAfter = undoCardJson(newAfter).toString(),
+                skipped = if (keepProposed) d.skipped - field else d.skipped + field)
+        } else d.copy(
+            before = d.before + (field to saved),
+            edits = if (keepProposed) d.edits else d.edits - field,
+            skipped = if (keepProposed) d.skipped - field else d.skipped + field,
+        )
+        saveDraft(updated)
+        return updated
     }
 
     /** A routine rewritten by the model, as a JSON array of blocks; null when nothing usable came back. */
@@ -1170,6 +1278,22 @@ class Evolution(private val engine: CompanionEngine) {
     fun withBible(card: CharacterCard, from: CharacterCard): CharacterCard {
         val edits = bibleEdits(card, from)
         return if (edits.isEmpty()) card else cardWith(edits, card)
+    }
+
+    /**
+     * Round 4, A5a: structural differences that are not configured text fields (picks, their frequency and
+     * provenance, the typed week, the schedule seed, appearance and the profile). [bibleEdits] stays the
+     * editable text fields only and can be empty while these changed; History/Undo still records one item.
+     */
+    fun structuralChanges(before: CharacterCard, after: CharacterCard): List<String> = buildList {
+        if (before.picks != after.picks) add("picks changed")
+        if (before.interestFrequency != after.interestFrequency) add("interest frequency changed")
+        if (before.preferNotToSay != after.preferNotToSay) add("Prefer not to say changed")
+        if (before.week != after.week) add("their week changed")
+        if (before.fieldDrafts != after.fieldDrafts) add("draft sources changed")
+        if (before.schedule != after.schedule) add("usual hours changed")
+        if (before.appearance != after.appearance) add("appearance changed")
+        if (before.profileText != after.profileText || before.profileSource != after.profileSource) add("profile changed")
     }
 
     /** Saves a shaping event as one change you can undo. A blank id gets a new one. */

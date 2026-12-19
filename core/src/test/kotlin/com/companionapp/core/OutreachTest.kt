@@ -298,4 +298,35 @@ class OutreachTest {
         assertEquals("dropped", e.outreach.openings().single { it.id == "op2" }.status)
         assertEquals(before, e.store.recentMessages(50).size, "no message is added without a picture")
     }
+
+    /** Round 4, A6 (J4): an opening planned from a loop follows the loop's new date, and never survives a closed loop. */
+    @Test fun movingOrClosingALoopMovesOrDropsItsPlannedOpening() {
+        val (e, _) = engine(FakeClient(replies()), at(7, 30, monday))
+        val loop = e.loops.add("user", "design interview", "event", "Monday 11:00", 5, emptyList(), at(20, 0, monday.minusDays(1)))
+        val tuesday = monday.plusDays(1)
+        e.outreach.saveOpening(Opening("o-int", monday.toString(), at(18, 30), at(22, 0), "followup",
+            "how the Monday design interview went", "the design interview was on Monday",
+            listOf("how did the Monday design interview go?"), 0.8, at(7, 0), "pending",
+            thread = loop.id, followUpId = loop.followUps.first { it.kind == "after" }.id))
+        val now = at(10, 0, monday)
+        val afterMove = assertNotNull(e.loops.update(loop.id, "moved", "Tuesday 11:00", null, now))
+        val moved = e.outreach.onLoopChanged(loop, afterMove, now)
+        assertEquals(1, moved.size)
+        val o = moved.single()
+        assertEquals("pending", o.status)
+        assertEquals(tuesday.toString(), o.date)
+        assertEquals(zc.at(tuesday, LocalTime.of(18, 30)), o.sendAt, "same local time on the new day")
+        assertTrue("Tuesday" in o.topic && "Monday" !in o.topic, o.topic)
+        assertTrue("Tuesday" in o.bubbles.single() && "Monday" !in o.bubbles.single(), o.bubbles.toString())
+        assertTrue("Tuesday" in o.why && "Monday" !in o.why, o.why)
+        assertEquals(afterMove.followUps.first { it.kind == "after" && !it.done }.id, o.followUpId)
+        assertEquals(o, e.outreach.openings().single { it.id == "o-int" }, "the moved opening is saved")
+
+        val closed = assertNotNull(e.loops.update(loop.id, "cancelled", null, null, now))
+        val dropped = e.outreach.onLoopChanged(afterMove, closed, now)
+        assertEquals("dropped", dropped.single().status)
+        assertTrue("plan changed" in dropped.single().note, dropped.single().note)
+        assertEquals("dropped", e.outreach.openings().single { it.id == "o-int" }.status)
+        assertTrue(e.outreach.onLoopChanged(closed, closed, now).isEmpty(), "no pending openings left to touch")
+    }
 }

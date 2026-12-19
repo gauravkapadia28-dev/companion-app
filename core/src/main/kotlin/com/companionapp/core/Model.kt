@@ -116,6 +116,13 @@ data class CharacterCard(
      * are referenced from outside this structure.
      */
     val week: WeekPlan? = null,
+    /**
+     * Round 4, A5a: provenance for field prose that was accepted from a "Write from choices" preview.
+     * Keyed by field name (work, interests, ...). A present entry means the field's text is a presentation
+     * of those picks, not an independent note; a missing entry means the prose is authored notes. When the
+     * recorded sources or their catalogue meaning change the draft is stale and excluded from active facts.
+     */
+    val fieldDrafts: Map<String, FieldDraft> = emptyMap(),
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
     /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */
@@ -140,6 +147,20 @@ data class CharacterCard(
     val schedule: SimpleSchedule = SimpleSchedule(),
 )
 
+/**
+ * Round 4, A5a: the provenance of one field's accepted generated draft. [sourceIds] are the ordered pick
+ * ids it was written from; [revision] is the meaning hash of those picks when accepted (assertions only,
+ * never labels), so a label correction with unchanged meaning leaves the draft current while a changed
+ * source or changed catalogue wording makes it stale. [edited] records that the person edited the
+ * generated text; it stays linked to its sources until they choose "Keep as my words".
+ */
+@Serializable
+data class FieldDraft(
+    val sourceIds: List<String> = emptyList(),
+    val revision: String = "",
+    val edited: Boolean = false,
+)
+
 @Serializable
 data class VoiceProfile(
     val usualWordsMin: Int = 2,
@@ -156,14 +177,18 @@ data class VoiceProfile(
     val notes: String = "",
 )
 
-/** The simple timetable its routine is worked out from until it has a routine of its own. Times are HH:mm, local. */
+/**
+ * The simple timetable its routine is worked out from until it has a routine of its own. Times are HH:mm,
+ * local. Round 4, A5b: a new card carries only sleep hours; work days, start and end stay blank until the
+ * person (or an older saved card) configures them, so the defaults no longer imply a weekday job.
+ */
 @Serializable
 data class SimpleSchedule(
     val wake: String = "07:30",
     val sleep: String = "23:45",
-    val workDays: String = "Mon,Tue,Wed,Thu,Fri",
-    val workStart: String = "09:30",
-    val workEnd: String = "18:30",
+    val workDays: String = "",
+    val workStart: String = "",
+    val workEnd: String = "",
     /** nearby or away: whether its phone is at hand while working. */
     val workPhone: String = "nearby",
 )

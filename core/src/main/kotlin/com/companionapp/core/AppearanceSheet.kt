@@ -9,14 +9,27 @@ object AppearanceSheet {
     const val FALLBACK = "An ordinary-looking adult."
     const val MAX_CHARS = 300
 
-    /** The stable trait line every image prompt starts with: their look text, with picked options folded in. */
+    /**
+     * The stable trait line every image prompt starts with: their look text, with picked options folded in.
+     * Round 4, A5a: resolved through the same fact reader as every other consumer, so a picked-only look
+     * reaches pictures, a stale generated draft is left out, and only appearance facts are ever read.
+     */
     fun line(card: CharacterCard, options: Map<String, OptionFile> = emptyMap()): String {
-        val typed = card.appearance.trim().replace(Regex("\\s+"), " ")
+        val hasCatalogue = options.isNotEmpty()
+        val state = if (hasCatalogue) Facts.draftState(card, "appearance", options) else DraftState.NONE
+        val typed = if (state == DraftState.NONE) card.appearance.trim().replace(Regex("\\s+"), " ") else ""
+        val facts = if (hasCatalogue) Facts.fieldFacts(card, "appearance", options).filter { it.active } else emptyList()
+        // Only approved catalogue picks and local custom details reach a picture; an unknown imported id
+        // stays an editable unverified detail in the editor and is never sent as a visual trait.
         val file = options["appearance"]
-        val ids = card.picks["appearance"].orEmpty()
-        val phrases = if (file != null && ids.isNotEmpty()) {
-            OptionFit.text(file, ids).split(". ").map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
+        val known = facts.filter { it.origin == FactOrigin.PICK && !it.sourceId.contains(":pick:custom:") }
+            .map { it.sourceId.substringAfterLast(":pick:") }
+        val custom = facts.filter { it.origin == FactOrigin.PICK && it.sourceId.contains(":pick:custom:") }
+            .flatMap { it.text.split(". ").map { p -> p.trim().trimEnd('.') } }
+        val catalogue = if (file != null && known.isNotEmpty()) {
+            OptionFit.text(file, known).split(". ").map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
         } else emptyList()
+        val phrases = catalogue + custom.filter { it.isNotEmpty() }
         val parts = mutableListOf<String>()
         if (typed.isNotBlank()) parts += typed.trimEnd('.')
         for (phrase in phrases) {

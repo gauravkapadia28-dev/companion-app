@@ -35,6 +35,17 @@ object Privacy {
         "colourful", "colorful", "patterned", "plain", "blue", "green", "hazel", "amber", "auburn",
         "silver", "brunette", "golden", "curls", "bobbed", "braids", "bangs", "fringe", "eyebrows",
         "lashes", "jawline", "cheekbones", "earrings", "rimmed", "wire",
+        // Round 4, A6 (J8): colour and texture words that start an appearance option ("Copper hair that catches the
+        // sun.") are not proper names; without these, a chosen hair colour was redacted to "the person" in pictures.
+        "copper", "chestnut", "auburn", "ash-brown", "henna", "henna-red", "jet", "salt-and-pepper", "pepper",
+        "golden-brown", "caramel-brown", "honey-toned", "white", "purple", "platinum", "almond", "angular", "broad",
+        "bushy", "coily", "curls", "frizzy", "silky", "thick", "thin", "fine", "fluffy", "heavy", "lank", "rough",
+        "wiry", "smooth", "soft", "softly", "warm", "pale", "dusky", "ruddy", "wheatish", "even-toned", "clean-shaven",
+        "shaved", "sideburns", "dimples", "freckles", "close-set", "deep-set", "heavy-lidded", "kohl-lined", "neat",
+        "tidy", "loose", "flowy", "large", "wide", "small", "sharp", "high", "low", "short", "longer", "shorter",
+        "bare", "brows", "chin", "hands", "feet", "clothes", "dresses", "denim", "handloom", "jhumkas", "salwar",
+        "saree", "sari", "shorts", "sneakers", "trackpants", "contacts", "sunglasses", "earphones", "teal", "navy",
+        "emerald", "saffron", "maroon", "maroons", "mustard", "muted", "forest", "ink",
     )
     // Profile prose is not a picture prompt. Extract known traits rather than sending an
     // entire clause just because it mentions a colour or contains no known sensitive words.

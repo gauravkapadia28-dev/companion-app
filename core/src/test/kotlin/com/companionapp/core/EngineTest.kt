@@ -291,6 +291,8 @@ class EngineTest {
             else """{"move":"reply","bubbles":["haha ok, quick one"]}"""
         }
         val (e, clock) = engine(client)
+        // Round 4, A5b: a new card no longer invents a weekday job, so this test gives the routine one.
+        e.life.records.saveRoutine(weekdayWorkRoutine())
         val monday = zoneClock.at(LocalDate.of(2026, 12, 14), LocalTime.of(11, 0))
         clock.time = monday
         e.receiveUserMessage("hey")
@@ -457,6 +459,16 @@ class EngineTest {
         assertEquals("in_reply", after.followUps.first().how)
     }
 
+    /** A plain weekday routine with a work block and lunch, for tests that need a busy working day. */
+    private fun weekdayWorkRoutine() = Routine(listOf(
+        RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri,Sat,Sun", start = "23:45", end = "07:30", what = "asleep",
+            phone = "asleep", kind = "sleep", jitterMinutes = 0),
+        RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "09:30", end = "18:30", what = "at work", where = "work",
+            phone = "nearby", kind = "work", jitterMinutes = 0),
+        RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "13:00", end = "13:45", what = "lunch", where = "work",
+            phone = "free", kind = "meal", jitterMinutes = 0),
+    ))
+
     @Test fun crisisExchangeCreatesNoLoop() = runTest {
         val client = FakeClient { _, msgs ->
             if (msgs.first().content.contains("You read the newest"))
@@ -478,6 +490,8 @@ class EngineTest {
                    else """{"move":"reply","bubbles":["ok back. so what happened"]}""" }
         }
         val (e, clock) = engine(client, settings = UserSettings(slipOneIn = 0.0))
+        // Round 4, A5b: a card does not invent a weekday job or a lunch; this test's routine has both.
+        e.life.records.saveRoutine(weekdayWorkRoutine())
         // A weekday at 11:00, at work.
         val monday = zoneClock.at(LocalDate.of(2026, 12, 14), LocalTime.of(11, 0))
         clock.time = monday

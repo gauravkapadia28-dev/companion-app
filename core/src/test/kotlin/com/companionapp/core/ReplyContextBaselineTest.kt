@@ -28,15 +28,20 @@ class ReplyContextBaselineTest {
 
     // Current full-card (selective = false) values measured on this tree with explicit mode, fixed clock and seed.
     // Pinned so an accidental context change fails the baseline test instead of silently rewriting a report (F-13).
+    // Round 4, A5b (deliberate update): a new card now seeds only sleep (no invented weekday job, commute or
+    // lunch), so the live state wording in every prompt is shorter by the same small amount; re-measured on
+    // this tree with explicit mode, fixed clock and seed.
     private val pinnedCurrentFullCard = mapOf(
-        "greeting" to (9936 to 9968),
-        "exam_followup" to (9944 to 9976),
-        "sibling_question" to (9940 to 9972),
-        "correction" to (10038 to 10070),
-        "photo_request" to (10002 to 10034),
-        "sensitive" to (10000 to 10032),
+        "greeting" to (9794 to 9826),
+        "exam_followup" to (9802 to 9834),
+        "sibling_question" to (9798 to 9830),
+        "correction" to (9896 to 9928),
+        "photo_request" to (9860 to 9892),
+        "sensitive" to (9858 to 9890),
     )
-    private val pinnedCurrentWireBytes = 10741 to 10351 // full-card to selective exam_followup wire bytes
+    // Round 4, A5a/A5b: the selective exam_followup wire bytes moved 10351 -> 10348 (A5a WeekFacts projection)
+    // and then 10348 -> 10202 (A5b sleep-only seed wording); updated deliberately with those changes.
+    private val pinnedCurrentWireBytes = 10595 to 10202 // full-card to selective exam_followup wire bytes
 
     private fun currentReport() = File("build/reports/round3-c4-current-context.txt").also { it.parentFile?.mkdirs() }
     private fun wireReport() = File("build/reports/round3-c4-wire.txt").also { it.parentFile?.mkdirs() }

@@ -41,11 +41,11 @@ object Schedule {
         }
         val ws = parse(s.workStart, LocalTime.of(9, 30))
         val we = parse(s.workEnd, LocalTime.of(18, 30))
-        if (at.dayOfWeek in days(s.workDays) && t >= ws && t < we) {
+        if (s.workDays.isNotBlank() && at.dayOfWeek in days(s.workDays) && t >= ws && t < we) {
             val away = s.workPhone.trim().equals("away", ignoreCase = true)
             return LiveState(
                 if (away) Availability.BUSY_AWAY else Availability.BUSY_NEARBY,
-                "at work",
+                "Regular commitment",
                 at.with(we).toInstant().toEpochMilli(),
             )
         }
@@ -53,6 +53,66 @@ object Schedule {
         if (!nextSleep.isAfter(at)) nextSleep = nextSleep.plusDays(1)
         return LiveState(Availability.FREE, "free time", nextSleep.toInstant().toEpochMilli())
     }
+}
+
+/**
+ * Round 4, A5b: the fallback read. It works the same block out from the routine alone (no plans, events or
+ * store) that the live read would pick for [at], with exact block times, so a failed live read never falls
+ * back to the plain seed's phantom weekday job. Blocks are expanded on the day their weekday label names;
+ * yesterday's block is checked for an overnight tail.
+ */
+fun routineState(routine: Routine, at: ZonedDateTime, seedName: String): LiveState? {
+    val zone = at.zone
+    val now = at.toInstant().toEpochMilli()
+    val date = at.toLocalDate()
+    fun parse(t: String): LocalTime? = runCatching { LocalTime.parse(t.trim().padStart(5, '0')) }.getOrNull()
+    fun expansion(b: RoutineBlock, index: Int, startDay: java.time.LocalDate): PlanBlock? {
+        if (startDay.dayOfWeek !in RoutineCheck.daysOf(b.days)) return null
+        val seed = listOf("block", startDay, index, b.what, b.start).joinToString("|") + "|" + seedName
+        val rnd = Random(seed.hashCode().toLong() * 2654435761L)
+        if (rnd.nextDouble() >= b.chance) return null
+        val st = parse(b.start) ?: return null
+        val en = parse(b.end) ?: return null
+        val j = b.jitterMinutes.coerceAtLeast(0)
+        val s0 = startDay.atTime(st).atZone(zone).toInstant().toEpochMilli()
+        val e0 = (if (!en.isAfter(st)) startDay.plusDays(1) else startDay).atTime(en).atZone(zone).toInstant().toEpochMilli()
+        var s = s0 + ((rnd.nextDouble() * 2 - 1) * j * 60_000).toLong()
+        var e = e0 + ((rnd.nextDouble() * 2 - 1) * j * 60_000).toLong()
+        if (e - s < 60_000L) e = s + 60_000L
+        s -= s % 60_000L; e -= e % 60_000L
+        val phone = b.phone.trim().lowercase().let { if (it in LifeEngine.PHONES) it else "nearby" }
+        return PlanBlock(s, e, b.what, b.where, b.with, phone, b.kind, b.feel)
+    }
+    val all = listOf(date.minusDays(1), date, date.plusDays(1)).flatMap { day ->
+        routine.blocks.withIndex().mapNotNull { (i, b) -> expansion(b, i, day) }
+    }
+    val cur = all.filter { now >= it.start && now < it.end }.minByOrNull { it.end }
+    val nextMidnight = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    if (cur == null) {
+        // No block covers this moment: the plan fills it with free time at home, until the next block
+        // that changes the phone situation today, or today's midnight (the end of the planned local day).
+        val nextNonFree = all.filter { it.start >= now && it.phone != "free" && it.start < nextMidnight }.minOfOrNull { it.start }
+        return LiveState(Availability.FREE, "free time at home", nextNonFree ?: nextMidnight)
+    }
+    val avail = when (cur.phone) {
+        "asleep" -> Availability.ASLEEP
+        "away" -> Availability.BUSY_AWAY
+        "people" -> Availability.WITH_PEOPLE
+        "free" -> Availability.FREE
+        else -> Availability.BUSY_NEARBY
+    }
+    var until = cur.end
+    if (cur.phone == "free") {
+        // Free time runs through the plan's free gaps up to the next block that changes the phone situation
+        // today, or today's midnight, exactly as the planned day does.
+        val nextNonFree = all.filter { it.start >= cur.end && it.phone != "free" && it.start < nextMidnight }.minOfOrNull { it.start }
+        until = nextNonFree ?: nextMidnight
+    } else {
+        for (x in all.filter { it.start >= cur.end }.sortedBy { it.start }) {
+            if (x.start <= until && x.phone == cur.phone) until = x.end else break
+        }
+    }
+    return LiveState(avail, cur.what, until)
 }
 
 /** When it notices a message and how long each bubble takes to type. All results in epoch ms. */

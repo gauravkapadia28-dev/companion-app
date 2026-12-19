@@ -12,15 +12,26 @@ import java.time.format.DateTimeFormatter
 
 /** The character as a V2 character card (chara_card_v2), which other companion apps can read. */
 object CardExport {
-    fun toV2(c: CharacterCard, creator: String = "Companion app"): String {
-        // Round 4, A3: a portable card carries no archive, and old work picks only as an accurate projection.
+    /**
+     * Round 4, A3/A5a: a portable card carries no archive, and old work picks only as an accurate projection.
+     * The public description uses the same resolved facts as every other consumer when a catalogue is
+     * supplied ([options]); with no catalogue the authored prose stays exactly as before. The scenario uses
+     * the actual relationship kind when the custom label is blank, and the extension keeps the full card.
+     */
+    fun toV2(
+        c: CharacterCard, creator: String = "Companion app",
+        options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
+    ): String {
         val safe = WeekLegacy.portable(c)
+        fun text(field: String): String = Facts.publicText(safe, field, options, weekContent)
+        val relationship = c.relationship.trim().ifBlank { c.relationshipKind.trim().ifBlank { "close friend" } }
         val description = buildString {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
-            line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", c.work)
-            line("Home", c.home); line("Family", c.family); line("Friends", c.friends)
-            line("Values", c.values); line("Interests", c.interests); line("Appearance", c.appearance)
-            if (c.biography.isNotBlank()) { appendLine(); appendLine(c.biography.trim()) }
+            line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", text("work"))
+            line("Home", text("home")); line("Family", text("family")); line("Friends", text("friends"))
+            line("Values", text("values")); line("Interests", text("interests")); line("Appearance", text("appearance"))
+            val biography = text("biography").trim()
+            if (biography.isNotBlank()) { appendLine(); appendLine(biography) }
         }.trim()
         val examples = c.samples.lines().map { it.trim() }.filter { it.isNotEmpty() }
             .joinToString("\n") { "<START>\n{{char}}: " + it.replace(Regex("""^\[[^\]]+]\s*"""), "") }
@@ -31,7 +42,7 @@ object CardExport {
                 put("name", c.name)
                 put("description", description)
                 put("personality", c.personality)
-                put("scenario", "{{char}} is {{user}}'s ${c.relationship.ifBlank { "close friend" }}, and the two of them text each other.")
+                put("scenario", "{{char}} is {{user}}'s $relationship, and the two of them text each other.")
                 put("first_mes", "")
                 put("mes_example", examples)
                 put("creator_notes", "Exported from the companion app. The extension holds the full card, including its voice and hours.")

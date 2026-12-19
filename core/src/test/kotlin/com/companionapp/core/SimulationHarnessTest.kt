@@ -78,7 +78,10 @@ class SimulationHarnessTest {
         line("awake at 03:00 on $awakeAt3/$days days; asleep at 14:00 on $asleepAt14/$days days")
         line("blocks missing activity or phone: ${missingFields.size}")
         save()
-        assertTrue(pct(waking, .5) in 4.0..10.0, "waking blocks per day")
+        // Round 4, A5b: a new card now seeds only sleep and unknown commitments are flexible time (no
+        // fabricated commute, morning or lunch), so the default routine has one waking block; richer
+        // routines measured elsewhere still give 4-10. The old 4-10 floor assumed the invented routine.
+        assertTrue(pct(waking, .5) in 1.0..10.0, "waking blocks per day")
         assertTrue((byCategory["texture"] ?: 0) / days.toDouble() in 0.3..2.0, "texture events 0-2/day")
         assertTrue((byCategory["social"] ?: 0) / weeks in 0.5..3.0, "social 1-3/week")
         assertTrue(awakeAt3 == 0, "never awake at 3am on an ordinary routine")
