@@ -1,0 +1,64 @@
+﻿HEAD: 3a16204a899733d1b0f5d8bc4d84327173c0cb7ed6837ac9d5c2decc2ab3af9d
+Date: 2026-12-19T11:04:36.0851545+05:30
+--- status ---
+ M app/src/main/java/com/companionapp/ui/ChatScreen.kt
+ M app/src/main/java/com/companionapp/ui/Common.kt
+ M app/src/main/java/com/companionapp/ui/FirstRunScreen.kt
+ M app/src/main/java/com/companionapp/ui/OptionPicker.kt
+ M app/src/main/java/com/companionapp/ui/PicturesScreen.kt
+ M app/src/main/java/com/companionapp/ui/Root.kt
+ M app/src/main/java/com/companionapp/ui/SettingsPages.kt
+ M app/src/main/java/com/companionapp/ui/WhoTheyAreScreen.kt
+ M behaviour/settings/models.json
+ M behaviour/settings/options_appearance.json
+ M behaviour/settings/options_biography.json
+ M behaviour/settings/options_family.json
+ M behaviour/settings/options_friends.json
+ M behaviour/settings/options_home.json
+ M behaviour/settings/options_interests.json
+ M behaviour/settings/options_personality.json
+ M behaviour/settings/options_values.json
+ M behaviour/settings/options_work.json
+ M behaviour/settings/stance.json
+ M core/src/main/kotlin/com/companionapp/core/Behaviour.kt
+ M core/src/main/kotlin/com/companionapp/core/Decision.kt
+ M core/src/main/kotlin/com/companionapp/core/Engine.kt
+ M core/src/main/kotlin/com/companionapp/core/FieldFromPicks.kt
+ M core/src/main/kotlin/com/companionapp/core/ImageGen.kt
+ M core/src/main/kotlin/com/companionapp/core/LifeEngine.kt
+ M core/src/main/kotlin/com/companionapp/core/Loops.kt
+ M core/src/main/kotlin/com/companionapp/core/OpenRouter.kt
+ M core/src/main/kotlin/com/companionapp/core/OptionCatalog.kt
+ M core/src/main/kotlin/com/companionapp/core/Outreach.kt
+ M core/src/main/kotlin/com/companionapp/core/PictureMoments.kt
+ M core/src/main/kotlin/com/companionapp/core/ProfilePictures.kt
+ M core/src/main/kotlin/com/companionapp/core/SafetyFloor.kt
+ M core/src/main/kotlin/com/companionapp/core/Stance.kt
+ M core/src/main/kotlin/com/companionapp/core/UserSettings.kt
+ M core/src/test/kotlin/com/companionapp/core/FieldFromPicksTest.kt
+ M core/src/test/kotlin/com/companionapp/core/GroundworkTest.kt
+ M core/src/test/kotlin/com/companionapp/core/OptionCatalogTest.kt
+ M core/src/test/kotlin/com/companionapp/core/PictureMomentsTest.kt
+ M core/src/test/kotlin/com/companionapp/core/ProfilePicturesTest.kt
+?? core/src/main/kotlin/com/companionapp/core/SelectiveContext.kt
+?? core/src/test/kotlin/com/companionapp/core/BehaviourScenariosTest.kt
+?? core/src/test/kotlin/com/companionapp/core/DecisionModelTest.kt
+?? core/src/test/kotlin/com/companionapp/core/InitiativeAndEvolutionTest.kt
+?? core/src/test/kotlin/com/companionapp/core/LoopsDedupeTest.kt
+?? core/src/test/kotlin/com/companionapp/core/PersonalityExpressionTest.kt
+?? core/src/test/kotlin/com/companionapp/core/ProfileDurabilityTest.kt
+?? core/src/test/kotlin/com/companionapp/core/RelationshipDepthTest.kt
+?? core/src/test/kotlin/com/companionapp/core/RepairAndOutreachGateTest.kt
+?? core/src/test/kotlin/com/companionapp/core/ReplyContextBaselineTest.kt
+?? core/src/test/kotlin/com/companionapp/core/ReplyContextComparisonTest.kt
+?? core/src/test/kotlin/com/companionapp/core/ReplyContextHarness.kt
+?? core/src/test/kotlin/com/companionapp/core/ReplyControlTest.kt
+?? core/src/test/kotlin/com/companionapp/core/SafetyFloorTest.kt
+?? core/src/test/kotlin/com/companionapp/core/SelectiveContextTest.kt
+?? core/src/test/kotlin/com/companionapp/core/StudentWeekScenarioTest.kt
+?? docs/round-3/
+--- behaviour/VERSION ---
+VERSION: 24
+
+MIN_APP_BUILD: 191
+

@@ -1,0 +1,9 @@
+id	field	label	old_text	new_primary_label	extra_assertion	status	category	hidden_fragment
+personality_stress_calls_a_friend	personality	Calls a friend	Under stress they ring one friend and talk it out.			REVEAL	relationship	one friend and
+personality_stress_says_too_much	personality	Says too much	Under stress they say too much and regret it after.			REVEAL	evaluative	regret
+personality_habits_same_breakfast	personality	Same breakfast	They eat the same breakfast every day.			REVEAL	schedule	every day
+personality_habits_news_at_eight	personality	News at eight	They read the news at the same time each morning.			REVEAL	schedule	each morning
+personality_habits_midnight_tea	personality	Midnight tea	They make one last cup of tea around midnight.			REVEAL	number	one last cup
+personality_contradictions_scared_change	personality	Scared of change, keeps changing	They fear change and change things every month.			REVEAL	schedule	every month
+personality_contradictions_thrift_shoes	personality	Thrift in everything but shoes	They save hard and buy one pair of very good shoes.			REVEAL	number	one pair of
+personality_contradictions_up_early_night	personality	Up early, thrives at night	They're up at five and do their best thinking at midnight.			REVEAL	number	five and do

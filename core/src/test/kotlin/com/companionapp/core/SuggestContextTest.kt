@@ -166,8 +166,9 @@ class SuggestContextTest {
                 OptionItem("w_blocked", "a", "Blocked", "Hidden.", far = listOf("w_b1")),
             ))
         val lines = seedOptions(mapOf("work" to file), "work", setOf("w_b1"), 30, "close friend")
-        assertEquals(6, lines.size)
-        assertTrue(lines.none { "Hidden" in it }, "the option contradicted by a pick is never a seed: $lines")
+        // Round 4, A4: a legacy far edge no longer hides an option, so the far-linked one is still a seed.
+        assertEquals(7, lines.size)
+        assertTrue(lines.any { "Hidden." in it }, "a legacy far edge only ranks lower; it never hides a seed: $lines")
         assertTrue(lines.none { "B one." in it }, "the picked option itself is never a seed: $lines")
         val parts = lines.map { l -> file.options.first { l.contains(it.label) }.part }
         assertEquals(setOf("a", "b"), parts.take(2).toSet(), "every part is taken from before any part repeats: $parts")

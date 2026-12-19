@@ -12,14 +12,26 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.companionapp.ui.Root
+import com.companionapp.ui.StartupRecoveryScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { CompanionTheme { Root(CompanionApp.instance) } }
+        setContent {
+            CompanionTheme {
+                val app = CompanionApp.instance
+                // A restore that can't be verified stops before the store opens: only recovery and Retry show.
+                var ready by remember { mutableStateOf(app.initialized) }
+                if (ready) Root(app) else StartupRecoveryScreen(app) { ready = true }
+            }
+        }
     }
 
     override fun onResume() {

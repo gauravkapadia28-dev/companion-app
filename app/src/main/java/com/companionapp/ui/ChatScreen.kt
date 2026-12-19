@@ -49,6 +49,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,9 +106,15 @@ private sealed interface ChatRow {
 
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
+/** The outgoing text kept as a local unsent draft until a usable key exists (Round 4, A1.2). */
+const val KEY_COMPOSER_DRAFT = "chat.unsent_draft"
+/** Set once the one-time "Tap their name" hint under the header has been dismissed (A1). */
+const val KEY_WAY_BACK = "chat.way_back_seen"
+
 @Composable
 fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
-               onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, focusMessage: Long? = null) {
+               onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, onConnect: () -> Unit = onSettings,
+               focusMessage: Long? = null) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -119,6 +126,9 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val all = remember(version) { app.store.recentMessages(400) }
     val settings = remember(version) { app.settings() }
     val card = remember(version) { app.engine.character() }
+    val hasKey = remember(now / 1_000) { app.vault.hasKey() }
+    val reviewPending = remember(version) { app.engine.reviewPending() }
+    val showWayBack = remember(version, card.name) { card.name.isNotBlank() && app.store.get(KEY_WAY_BACK) == null }
     // A message held for deletion is hidden while its five seconds run.
     val pendingDeleteId = app.engine.pendingDelete()?.first
     val visible = all.filter { it.visibleAt(now) && it.id != pendingDeleteId }
@@ -129,13 +139,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     }
     val state = remember(stateBucket, version) { app.engine.liveState(now) }
     val lifeStatus = remember(stateBucket, version) { runCatching { app.engine.life.statusLine(now) }.getOrDefault(state.activity) }
-    val status = when {
-        typing -> "typing…"
-        state.availability == Availability.IN_CONVERSATION -> "online"
-        else -> lifeStatus
-    }
     val lastUserId = visible.lastOrNull { it.role == Role.USER }?.id
-    var draft by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf(app.store.get(KEY_COMPOSER_DRAFT).orEmpty()) }
     val scope = rememberCoroutineScope()
     var photoError by remember { mutableStateOf<String?>(null) }
     var pendingPhoto by remember { mutableStateOf<String?>(null) }
@@ -146,6 +151,33 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     var firstUnseenId by remember { mutableStateOf<Long?>(null) }
     var lastNewest by remember { mutableStateOf<Long?>(null) }
     val newestId = visible.lastOrNull()?.id
+    // Get reply now: acknowledged at once, latched against a second tap, and shown as progress until a reply
+    // or a recoverable error lands. Simulated waiting (a future due time) reads differently from generating.
+    var forcedAt by remember { mutableStateOf<Long?>(null) }
+    var sawReplying by remember { mutableStateOf(false) }
+    val replying = app.engine.replying()
+    val dueNow = app.engine.dueAt()
+    // Progress is derived from durable engine state too (pending turn / forced turn), not only from catching
+    // `replying` in a recomposition, so a fast finish or cancellation can never leave the latch stuck (F-18).
+    val stateTick = now / 200
+    val turnInProgress = remember(version, stateTick) { app.engine.turnInProgress() }
+    val forcedWaiting = remember(version, stateTick) { app.engine.forcedWaitingNow(now) }
+    val gettingReply = replying || turnInProgress || forcedWaiting
+    LaunchedEffect(replying) { if (replying) sawReplying = true }
+    LaunchedEffect(version, now, replying) {
+        if (forcedAt != null && !gettingReply) {
+            forcedAt = null
+            sawReplying = false
+        }
+    }
+    val showProgress = gettingReply || forcedAt != null
+    val status = when {
+        typing -> "typing…"
+        showProgress -> "getting their reply…"
+        dueNow != null && dueNow > now -> "reply around " + hhmm.format(Date(dueNow))
+        state.availability == Availability.IN_CONVERSATION -> "online"
+        else -> lifeStatus
+    }
     // Date dividers (Today, Yesterday, then the date) and, opening with unread messages, the Unread divider above the first one.
     val today = remember(now / 60_000) { app.engine.life.dateOf(now) }
     val openUnreadId = remember { app.engine.firstUnreadFromThem(now) }
@@ -308,6 +340,39 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             }
         }
         HorizontalDivider()
+        // Round 4, A1: a restored database's unresolved work is offered here; nothing replays by itself.
+        if (reviewPending) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Column(Modifier.padding(8.dp)) {
+                    Text("Review pending message", style = MaterialTheme.typography.titleSmall)
+                    Note("A message in this restored chat was waiting for a reply. Nothing is sent unless you choose.")
+                    Row {
+                        TextButton(onClick = {
+                            app.engine.retryPendingReview()?.let { app.scheduler.schedule(it) }
+                        }) { Text("Retry") }
+                        TextButton(onClick = { app.engine.discardPendingReview() }) { Text("Discard") }
+                    }
+                }
+            }
+        }
+        // Round 4, A1: shown once under the chat header; their page is always the way back to editing.
+        if (showWayBack) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Tap ${card.name}'s name to add or change details.", style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).clickable { app.store.put(KEY_WAY_BACK, "1") })
+                TextButton(onClick = { app.store.put(KEY_WAY_BACK, "1") }) { Text("Close") }
+            }
+            HorizontalDivider()
+        }
+        // Round 4, A1: a missing key only means Connect; the chat and typing stay local until then.
+        if (!hasKey) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Connect a key to send. You can type here and your message is kept until then.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = onConnect) { Text("Connect") }
+            }
+            HorizontalDivider()
+        }
         // The hard stop notice (round 2, step B6): a slim card under the header until he turns pictures back on.
         val imageStop = remember(version) { app.engine.imageMaker.stop() }
         if (imageStop != null) {
@@ -387,12 +452,23 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 }
             }
             val due = app.engine.dueAt()
-            if (due != null && due > now && !typing) {
+            if (due != null && due > now && !typing && !gettingReply && forcedAt == null) {
                 AssistChip(
-                    onClick = { app.engine.replyNow()?.let { app.scheduler.schedule(it) } },
+                    onClick = {
+                        if (forcedAt == null) {
+                            forcedAt = now
+                            app.engine.replyNow()?.let { app.scheduler.schedule(it) }
+                        }
+                    },
                     label = { Text(if (state.availability == Availability.ASLEEP) "Wake them" else "Get reply now") },
                     modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
                 )
+            } else if (showProgress) {
+                Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Text("getting their reply…", style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(start = 6.dp))
+                }
             }
             if (far || unseen > 0) {
                 Surface(
@@ -445,23 +521,34 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 Text("Photo")
             }
             OutlinedTextField(
-                value = draft, onValueChange = { draft = it },
+                value = draft, onValueChange = {
+                    draft = it
+                    // Keep the user's own words locally through navigation and process death.
+                    app.store.put(KEY_COMPOSER_DRAFT, it.ifBlank { null })
+                },
                 placeholder = { Text("Message") },
                 modifier = Modifier.weight(1f), maxLines = 5,
             )
             Button(
                 enabled = draft.isNotBlank() || pendingPhoto != null,
                 onClick = {
-                    val photo = pendingPhoto
-                    val due = if (photo != null) {
-                        app.engine.receiveUserImage(photo, draft)
+                    if (!hasKey) {
+                        // No usable key: keep the message as an unsent local draft, never send or charge.
+                        app.store.put(KEY_COMPOSER_DRAFT, draft.ifBlank { null })
+                        messages.show("Connect a key to send. Your message stays here.")
                     } else {
-                        app.engine.receiveUserMessage(draft, replyingTo?.id)
+                        val photo = pendingPhoto
+                        val due = if (photo != null) {
+                            app.engine.receiveUserImage(photo, draft)
+                        } else {
+                            app.engine.receiveUserMessage(draft, replyingTo?.id)
+                        }
+                        draft = ""
+                        app.store.put(KEY_COMPOSER_DRAFT, null)
+                        pendingPhoto = null
+                        replyingTo = null
+                        app.scheduler.schedule(due)
                     }
-                    draft = ""
-                    pendingPhoto = null
-                    replyingTo = null
-                    app.scheduler.schedule(due)
                 },
                 modifier = Modifier.padding(start = 6.dp),
             ) { Text("Send") }

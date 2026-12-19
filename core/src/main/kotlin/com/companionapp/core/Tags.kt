@@ -45,45 +45,40 @@ data class TagSetChanges(
     val phoneAway: String? = null,
     /** Which tag set each value, by its key in tags.json (replyPace, textsFirst, fixTypos, usualMood, emojiRate, usualWordsMax, sleepShift, phoneAway). */
     val setBy: Map<String, String> = emptyMap(),
-    /** Says that removing a tag changed nothing; blank when nothing was removed. */
+    /** Explains what a removal kept, restored or left alone; blank when nothing was removed. */
     val note: String = "",
+    /** The tag effect provenance after this change (Round 4, A2.2), kept beside the card. */
+    val ledger: TagLedger = TagLedger(),
+    /** Concrete effect lines shared by both editors' previews, e.g. "Reply pace · steady → quick". */
+    val effectLines: List<String> = emptyList(),
 )
 
 /**
  * The card changes the picked tags imply. [added] is in pick order, so the most recently picked tag wins
- * when two set the same value; [removed] only produces [TagSetChanges.note], because removing a tag leaves
- * the values it set as they are. Never writes anything: the screens decide when and how to save.
+ * when two set the same value. Removing a tag restores the previous applicable value unless a later manual
+ * edit intervened (Round 4, A2.2). Never writes anything: the screens decide when and how to save.
  */
-fun applyTagSets(card: CharacterCard, added: List<String>, removed: List<String>, tags: List<Tag>): TagSetChanges {
+fun applyTagSets(card: CharacterCard, added: List<String>, removed: List<String>, tags: List<Tag>,
+                 ledger: TagLedger = TagLedger()): TagSetChanges {
     val byLabel = tags.associateBy { it.label.trim().lowercase() }
+    val effects = TagEffects.apply(card, tags, added, removed, ledger)
     val setBy = linkedMapOf<String, String>()
-    var out = card
-    var sleepShift: Int? = null
-    var phoneAway: String? = null
+    setBy.putAll(effects.setBy)
+    var sleepShift = effects.sleepShift
+    var phoneAway = effects.phoneAway
     for (label in added) {
         val tag = byLabel[label.trim().lowercase()] ?: continue
         for ((key, raw) in tag.sets) {
             val value = raw.content.trim().lowercase()
             when (key) {
-                "replyPace" -> if (value in TAG_PACES) out = out.copy(replyPace = value)
-                "textsFirst" -> if (value in TAG_FIRSTS) out = out.copy(textsFirst = value)
-                "fixTypos" -> if (value == "on" || value == "off") out = out.copy(fixTypos = value)
-                "usualMood" -> if (value in TAG_MOODS) out = out.copy(usualMood = value)
-                "emojiRate" -> raw.doubleOrNull?.takeIf { it.isFinite() }?.let {
-                    out = out.copy(voice = out.voice.copy(emojiRate = it.coerceIn(0.0, 1.0)))
-                }
-                "usualWordsMax" -> raw.intOrNull?.takeIf { it >= 1 }?.let {
-                    out = out.copy(voice = out.voice.copy(usualWordsMax = it, usualWordsMin = out.voice.usualWordsMin.coerceAtMost(it)))
-                }
-                "sleepShift" -> raw.intOrNull?.let { sleepShift = it }
-                "phoneAway" -> if (value == "evening" || value == "random") phoneAway = value
+                "sleepShift" -> { raw.intOrNull?.let { sleepShift = it }; setBy[key] = tag.label }
+                "phoneAway" -> if (value == "evening" || value == "random") { phoneAway = value; setBy[key] = tag.label }
+                "replyPace", "textsFirst", "fixTypos", "usualMood", "emojiRate", "usualWordsMax" -> Unit
                 else -> continue
             }
-            setBy[key] = tag.label
         }
     }
-    val note = if (removed.isEmpty()) "" else "Removing a tag changes nothing: the values it set stay as they are."
-    return TagSetChanges(out, sleepShift, phoneAway, setBy, note)
+    return TagSetChanges(effects.card, sleepShift, phoneAway, setBy, effects.note, effects.ledger, effects.lines)
 }
 
 private val TAG_PACES = setOf("quick", "steady", "slow", "patchy")

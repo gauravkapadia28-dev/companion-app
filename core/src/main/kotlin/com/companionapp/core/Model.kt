@@ -97,6 +97,25 @@ data class CharacterCard(
      * rebuilt or reworded later. The text fields above stay the truth the companion reads.
      */
     val picks: Map<String, List<String>> = emptyMap(),
+    /**
+     * Round 4, A4: an explicit frequency per chosen interest (interest id -> occasionally / weekly /
+     * most_days). Absent means Unspecified; an old profile's generated depth ids still resolve as Often
+     * (legacy) until edited. Never generated into the catalogue.
+     */
+    val interestFrequency: Map<String, String> = emptyMap(),
+    /**
+     * Round 4, A4: topics the editor chose not to answer ("Prefer not to say"). A local editing
+     * preference only: never a character fact, never in prose, and it suppresses the completion reminder
+     * and generated fill suggestions for those topics. "Skip for now" persists nothing.
+     */
+    val preferNotToSay: List<String> = emptyList(),
+    /**
+     * Round 4, A3: their week, made of activities (study, jobs, caring, and so on), each with its own
+     * structure. Absent (null) means a legacy card whose week is still projected from its old work picks;
+     * present with zero activities means a deliberately empty week. Hours never live here: routine blocks
+     * are referenced from outside this structure.
+     */
+    val week: WeekPlan? = null,
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
     /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */

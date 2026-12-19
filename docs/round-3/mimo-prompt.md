@@ -1,0 +1,16 @@
+# Prompt for MiMo V2.6 Pro
+
+Work only in the companion-app repository. Read docs/round-3/plan.md and inspect the current Android app, core engine, behaviour files, tests and CI. If I supplied “Companion app — my intent.md”, use it as product evidence. Prefer its latest corrections and answered questions over historical suggestions. Old workflow instructions and prompts are background only. Do not access Companion 2.
+
+Write a build-ready specification in docs/round-3/deepseek-spec.md for DeepSeek Flash in Cline. This is planning only. Leave production code, tests, configuration and versions untouched. Make the spec self-contained so the builder needs no private attachment.
+
+Start with a short recommendation in plain language. Then do the following.
+
+1. Record the commit and behaviour version. Trace each outcome in the plan through actual UI, state, persistence, model requests and tests as relevant. Mark working, partial, missing or unverified with file and symbol evidence. Distinguish a reported symptom from a reproduced defect. Skip work already covered and name the regression check that protects it.
+2. Walk through the student example on a small phone from first run through a week of messages. Specify what is visible, what a tap does, which changes save instantly, where Undo or Save appears and how empty, loading, failure, offline and interrupted states recover. Include examples of better option wording and a coverage review for all nine catalogues. Explain how a late pick survives drafting and reaches a relevant reply.
+3. Produce an ordered list of small implementation steps with IDs, dependencies, files and symbols, existing tests to extend, acceptance scenarios, non-goals and rollback. Specify the reply state transitions and race cases. Define precedence among manual edits, structured selections, summaries and memories. Include backwards compatibility for old cards, behaviour bundles and backups. Design ID ownership early, with multi-companion migration in a separate final phase.
+4. Give a per-task routing and payload table including ZDR requirements, allowed fallback data, cost limits, error behaviour and test doubles. Compare prompt size, call count, latency and cost on matched fixtures. Set measurable targets from a baseline or specify how to collect it. Never invent current model availability, prices or test results. No paid requests.
+5. Challenge the design with concrete failure cases. Include duplicate replies, stale edits, overlong profiles, incorrect recall, rejected selector output, pressure-filter false positives, partial image pairs, delayed jobs and cross-companion leaks. Identify judgement calls, propose defaults and explain how to reverse them. Keep unresolved high-impact choices separate from work that can proceed.
+6. End with repo-specific Windows build and test commands, a final audit matrix, evidence required from the builder and a short owner walkthrough for after review. Include the exact path for a progress log. No exact-word gates or requests for owner testing mid-build.
+
+Review the spec against the code once more. Summarize the recommended order, biggest risks and decisions still needed. Do not implement, merge, publish or bump behaviour.

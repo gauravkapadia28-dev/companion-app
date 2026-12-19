@@ -18,6 +18,8 @@ import java.util.concurrent.TimeUnit
  */
 class MemoryScheduler(private val app: CompanionApp) {
     fun schedule() {
+        // Capture, nightly and catch-up are background provider work: only with an explicit opt-in.
+        if (!app.backgroundAllowed()) return
         val now = app.clock.now()
         val wm = WorkManager.getInstance(app)
         val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -54,11 +56,14 @@ class MemoryScheduler(private val app: CompanionApp) {
 class CaptureWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        val ok = runCatching { app.engine.memory.capture() }.isSuccess
-        // Reschedule either way; a failed capture is simply tried again later.
-        if (!ok) app.store.put(LAST_ERROR, "capture failed at ${app.clock.now()}")
-        app.memoryScheduler.schedule()
-        return Result.success()
+        if (!app.backgroundAllowed()) return Result.success()
+        return app.backgroundJobs.runWorker {
+            val ok = runCatching { app.engine.memory.capture() }.isSuccess
+            // Reschedule either way; a failed capture is simply tried again later.
+            if (!ok) app.store.put(LAST_ERROR, "capture failed at ${app.clock.now()}")
+            app.memoryScheduler.schedule()
+            Result.success()
+        }
     }
 
     companion object { const val LAST_ERROR = "memory.last_error" }
@@ -67,24 +72,27 @@ class CaptureWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        // A newer behaviour release, if there is one, before the night's work.
-        runCatching { app.checkBehaviour() }
-        // Then the model pool's daily check (round 2 item 5): which pool models are up, zero-retention and under the
-        // price ceiling today. It never throws, and does nothing when the pool is off or was checked within a day.
-        runCatching { app.router.refreshPoolIfDue() }
-        val report = app.engine.memory.nightly()
-        app.store.put(LAST_NIGHTLY, "${app.clock.now()}|${report.summaries}|${report.curated}|${report.errors.joinToString("; ")}")
-        // Its life comes after memory, so yesterday's diary can use yesterday's summary.
-        runLife(app)
-        // Then a look around the web for its own interests, every couple of days.
-        runScout(app)
-        // Then how it changes: closeness, shared history, due changes, the weekly review and the monthly check.
-        runEvolution(app)
-        // Then what it might text you first today, with its day and its finds in view.
-        runOutreachPlan(app, midday = false)
-        runCatching { app.engine.pictureMoments.tidyOldTakes(app.clock.now(), add = { app.engine.companionImages.add(it) }) }
-        app.memoryScheduler.schedule()
-        return Result.success()
+        if (!app.backgroundAllowed()) return Result.success()
+        return app.backgroundJobs.runWorker {
+            // A newer behaviour release, if there is one, before the night's work.
+            runCatching { app.checkBehaviour() }
+            // Then the model pool's daily check (round 2 item 5): which pool models are up, zero-retention and under the
+            // price ceiling today. It never throws, and does nothing when the pool is off or was checked within a day.
+            runCatching { app.router.refreshPoolIfDue() }
+            val report = app.engine.memory.nightly()
+            app.store.put(LAST_NIGHTLY, "${app.clock.now()}|${report.summaries}|${report.curated}|${report.errors.joinToString("; ")}")
+            // Its life comes after memory, so yesterday's diary can use yesterday's summary.
+            runLife(app)
+            // Then a look around the web for its own interests, every couple of days.
+            runScout(app)
+            // Then how it changes: closeness, shared history, due changes, the weekly review and the monthly check.
+            runEvolution(app)
+            // Then what it might text you first today, with its day and its finds in view.
+            runOutreachPlan(app, midday = false)
+            runCatching { app.engine.pictureMoments.tidyOldTakes(app.clock.now(), add = { app.engine.companionImages.add(it) }) }
+            app.memoryScheduler.schedule()
+            Result.success()
+        }
     }
 
     companion object { const val LAST_NIGHTLY = "memory.last_nightly" }
@@ -124,8 +132,11 @@ suspend fun runEvolution(app: CompanionApp): String {
 class LifeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        runLife(app)
-        if (!app.engine.outreach.plannedToday()) runOutreachPlan(app, midday = false)
-        return Result.success()
+        if (!app.backgroundAllowed()) return Result.success()
+        return app.backgroundJobs.runWorker {
+            runLife(app)
+            if (!app.engine.outreach.plannedToday()) runOutreachPlan(app, midday = false)
+            Result.success()
+        }
     }
 }

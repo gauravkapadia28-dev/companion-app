@@ -13,6 +13,8 @@ data class StanceRule(
     val mattersMin: Int = 0,
     val mattersMax: Int = 5,
     val stage: List<String> = emptyList(),
+    /** Relationship kind filter (friend, close friend, partner); empty means any. */
+    val relationshipKinds: List<String> = emptyList(),
     val availability: List<String> = emptyList(),
     /** Inclusive local hour bounds. A descending window crosses midnight. */
     val hourFrom: Int? = null,
@@ -48,6 +50,8 @@ data class StanceFacts(
     val friction: Boolean,
     val mood: String = "",
     val needs: Set<CompanionNeed> = emptySet(),
+    /** friend, close friend or partner (blank reads as close friend). */
+    val relationshipKind: String = "",
 )
 
 object StancePicker {
@@ -77,7 +81,9 @@ object StancePicker {
         val from = hourFrom ?: 0
         val to = hourTo ?: 23
         val inWindow = if (from <= to) f.hour in from..to else f.hour >= from || f.hour <= to
-        return (situation.isEmpty() || f.situation in situation) &&
+        val kind = f.relationshipKind.trim().lowercase().ifBlank { "close friend" }
+        return (relationshipKinds.isEmpty() || relationshipKinds.any { it.trim().lowercase() == kind }) &&
+            (situation.isEmpty() || f.situation in situation) &&
             (tone.isEmpty() || f.tone in tone) &&
             f.matters in mattersMin..mattersMax &&
             (stage.isEmpty() || f.stage in stage) &&

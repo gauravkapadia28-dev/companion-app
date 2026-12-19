@@ -1,0 +1,47 @@
+id	original_label	original_text	approved_group	approved_label	legacy_meaning	search_aliases	expected_absence
+work_job_student	College student	They're a college student.	study	College student	Study, college		No employer, seniority, teaching or promotion
+work_job_student_weekends	Student who works weekends	They study during the week and work weekends.	study + job	Student who works weekends	Study plus paid work on weekends. Do not infer which days or times.	college student; working student; weekend job	No specific days or times for the weekend work
+work_job_college_tutor	Tutors alongside college	They tutor schoolkids alongside their own college course.	study + job	Tutors alongside college	Study plus tutoring. Preserve the old timing where stated.	tutor; college student	No specific subject, hourly pay or employer
+work_job_weekend_tutor	Weekend tutor	They tutor on weekends, and study through the week.	study + job	Weekend tutor	Study plus tutoring. Preserve the old timing where stated.	tutoring; teacher	No days or times beyond weekends (tutoring) and weekdays (study); no subject
+work_job_graduate_student	Postgraduate student	They're doing a master's or PhD and teaching a little.	study	Postgraduate student	Preserve teaching as a separately removable detail for this old combined pick. New postgraduate selection makes no teaching claim.	grad student; masters; phd	New postgraduate selection makes no teaching claim; no stipend or campus attendance
+work_job_caregiver	Cares for family	They look after a parent or relative at home.	care	Cares for family	Care	caregiver; carer; care	No diagnosis; not necessarily a parent or living together; not unemployed
+work_job_looking_for_work	Looking for work	They're looking for work right now.	search	Looking for work	Search	unemployed; job hunting; between jobs	No target role, employer or timeline
+work_job_between_jobs	Between jobs	They're between jobs and figuring out the next step.	break	Between jobs	Break. Between jobs does not prove an active search.	unemployed; career break	Does not prove an active search
+work_job_career_break	Time off	They're taking time off from work for now.	break	Time off	Break	career break; gap year; sabbatical	No reason, schedule or return date
+work_job_freelancer	Freelance work	They take freelance projects and set their own hours.	independent	Freelance work	Independent	freelance; self-employed	No named client, platform or employer
+work_job_volunteer	Volunteers part-time	They volunteer a few days a week and work the rest.	volunteer	Volunteers part-time	Old copy also asserts work. Preserve that as a separate removable activity. A new volunteer selection stands alone.	volunteering; charity	New volunteer selection asserts no paid work; old work assertion stays a separate removable activity
+work_baker	Baker	They run the early shift at a neighbourhood bakery.	job	Baker	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_nurse	Nurse	They are a nurse on a busy hospital ward.	job	Nurse	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_architect	Architect	They design homes at a small architecture studio.	job	Architect	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_teacher	School teacher	They teach history to secondary school classes.	job	School teacher	Paid work with the actual label		No college teaching; ageMin 22 is a visibility guard, not a saved fact
+work_job_pastry_cook	Pastry cook	They bake at a small café kitchen.	job	Pastry cook	Paid work with the actual label	baker; dessert chef	No implied schedule or employer beyond the original text
+work_job_accountant	Chartered accountant	They work as a chartered accountant.	job	Chartered accountant	Paid work with the actual label	CA; finance	No implied schedule or employer beyond the original text
+work_job_auto_driver	Auto-rickshaw driver	They drive an auto-rickshaw around the city.	job	Auto-rickshaw driver	Paid work with the actual label	rickshaw; driver	No implied schedule or employer beyond the original text
+work_job_software_dev	Software developer	They write software for a living.	job	Software developer	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_family_doctor	Family doctor	They run a busy neighbourhood practice.	job	Family doctor	Paid work with the actual label		No hospital employment; ageMin 28 is a visibility guard, not a saved fact
+work_job_lawyer	Lawyer	They argue cases for a living.	job	Lawyer	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_journalist	Reporter	They report for a city newspaper.	job	Reporter	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_chef	Restaurant chef	They run the kitchen of a busy restaurant.	job	Restaurant chef	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_tailor	Tailor	They stitch and alter clothes from a small shop.	job	Tailor	Paid work with the actual label	darzi; stitching	No implied schedule or employer beyond the original text
+work_job_electrician	Electrician	They wire and repair houses for a living.	job	Electrician	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_plumber	Plumber	They fix people's taps and pipes.	job	Plumber	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_carpenter	Carpenter	They build furniture and fit kitchens.	job	Carpenter	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_mechanic	Motor mechanic	They fix cars at a roadside garage.	job	Motor mechanic	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_shopkeeper	Shopkeeper	They run a small general store.	job	Shopkeeper	Paid work with the actual label	kirana; store owner	No implied schedule or employer beyond the original text
+work_job_farmer	Farmer	They farm a few acres outside the city.	job	Farmer	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_school_counsellor	School counsellor	They counsel students at a local school.	job	School counsellor	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_librarian	Librarian	They look after a college library.	job	Librarian	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_flight_attendant	Flight attendant	They work cabin crew on domestic flights.	job	Flight attendant	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_train_driver	Train driver	They drive suburban trains on fixed routes.	job	Train driver	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_call_agent	Call centre agent	They answer customer calls all day.	job	Call centre agent	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_sales_exec	Sales executive	They sell tiles and hardware to local builders.	job	Sales executive	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_hr_manager	HR manager	They handle hiring and people's problems at work.	job	HR manager	Paid work with the actual label	human resources	No implied schedule or employer beyond the original text
+work_job_data_analyst	Data analyst	They turn spreadsheets into charts and answers.	job	Data analyst	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_graphic_designer	Graphic designer	They design posters and logos for clients.	job	Graphic designer	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_physio	Physiotherapist	They help patients move again after injury.	job	Physiotherapist	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_pharmacist	Pharmacist	They dispense medicine at a neighbourhood pharmacy.	job	Pharmacist	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_vet	Vet	They treat pets at a small clinic.	job	Vet	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_real_estate	Real estate agent	They show flats and houses to buyers.	job	Real estate agent	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_bank_clerk	Bank clerk	They work the counter at a bank branch.	job	Bank clerk	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_yoga_instructor	Yoga instructor	They teach yoga classes in the mornings.	job	Yoga instructor	Paid work with the actual label		No implied schedule or employer beyond the original text
+work_job_wedding_photographer	Wedding photographer	They shoot weddings and portraits on weekends.	job	Wedding photographer	Paid work with the actual label		No implied schedule or employer beyond the original text

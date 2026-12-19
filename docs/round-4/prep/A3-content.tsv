@@ -1,0 +1,157 @@
+kind	question	approved_wording	existing_id_or_NEW	search_aliases
+study	What fills their week?	Studying	NEW	study; studying; student
+job	What fills their week?	Working	NEW	
+job	What do they do?	Clinic receptionist	NEW	
+job	What do they do?	school teacher	work_teacher	
+job	What do they do?	café shift worker	NEW	cafe shift worker
+job	What do they do?	wedding photographer	work_job_wedding_photographer	
+job	What do they do?	baker	work_baker	
+job	What do they do?	nurse	work_nurse	
+job	What do they do?	software developer	work_job_software_dev	
+job	What do they do?	mechanic	GAP	Motor mechanic
+independent	What fills their week?	Freelancing or running something	NEW	freelance; self-employed
+independent	What do they offer?	Edits wedding films	NEW	
+independent	What do they offer?	teaches music	NEW	
+independent	What do they offer?	sells baked goods	NEW	
+independent	What do they offer?	designs packaging	NEW	
+independent	What do they offer?	runs a repair shop	NEW	
+independent	What do they offer?	translates documents	work_side_translation	Translating on the side
+independent	What fills a busy week?	Repeat clients	NEW	
+independent	What fills a busy week?	quotes	NEW	
+independent	What fills a busy week?	deliveries	NEW	
+independent	What fills a busy week?	chasing invoices	NEW	
+independent	How’s it going?	Enjoys the freedom	NEW	
+independent	How’s it going?	hates the uncertainty	NEW	
+independent	How’s it going?	wants fewer clients	NEW	
+care	What fills their week?	Caring for someone	NEW	care; caregiver; carer
+care	Who needs them?	A parent	NEW	parent
+care	Who needs them?	a child	NEW	child
+care	Who needs them?	a relative	NEW	relative
+care	Who needs them?	a friend	NEW	friend
+care	What do they help with?	School runs	NEW	
+care	What do they help with?	hospital visits	NEW	
+care	What do they help with?	cooking in batches	NEW	
+care	What do they help with?	overnight care	NEW	
+care	How does that feel?	Glad to be there	NEW	
+care	How does that feel?	misses time alone	NEW	
+care	How does that feel?	finally has help	NEW	
+search	What fills their week?	Looking for work	work_job_looking_for_work	unemployed; job hunting
+search	What are they aiming for?	First role	NEW	
+search	What are they aiming for?	switching fields	NEW	
+search	What are they aiming for?	returning after a break	NEW	
+search	How are they going about it?	Reworking a portfolio	NEW	
+search	How are they going about it?	preparing for interviews	NEW	
+search	How are they going about it?	taking a short course	NEW	
+search	How’s it going?	Hopeful after a callback	NEW	
+search	How’s it going?	tired of applications	NEW	
+search	How’s it going?	being selective	NEW	
+home	What fills their week?	Running a household	NEW	
+home	What falls to them?	Planning meals	NEW	
+home	What falls to them?	repairs	NEW	
+home	What falls to them?	school runs	NEW	
+home	What falls to them?	managing bills	NEW	
+home	What falls to them?	tending a garden	NEW	
+home	What do they enjoy or wish they could change?	Enjoys a quiet morning	NEW	
+home	What do they enjoy or wish they could change?	wants a fairer split	NEW	
+home	What do they enjoy or wish they could change?	likes having people over	NEW	
+volunteer	What fills their week?	Volunteering	NEW	volunteering; charity
+volunteer	Where do they help?	Community kitchen	NEW	
+volunteer	Where do they help?	library	NEW	
+volunteer	Where do they help?	animal shelter	NEW	
+volunteer	Where do they help?	neighbourhood group	NEW	
+volunteer	What do they do?	Sorts donations	NEW	
+volunteer	What do they do?	walks dogs	NEW	
+volunteer	What do they do?	keeps the accounts	NEW	
+volunteer	What do they do?	reads with learners	NEW	
+volunteer	How does it feel?	Likes the regulars	NEW	
+volunteer	How does it feel?	finds it draining	NEW	
+volunteer	How does it feel?	wants more responsibility	NEW	
+break	What fills their week?	Taking time out	NEW	career break; gap year; sabbatical; retired
+break	What best describes it?	Between jobs	work_job_between_jobs	unemployed; career break
+break	What best describes it?	on leave	NEW	
+break	What best describes it?	retired	NEW	
+break	What best describes it?	recovering	NEW	
+break	What best describes it?	taking a year out	NEW	
+break	What shapes the week now?	Catching up with friends	NEW	
+break	What shapes the week now?	learning a language	NEW	
+break	What shapes the week now?	slow mornings	NEW	
+break	What shapes the week now?	no fixed plans	NEW	
+break	How does it feel?	Relieved	NEW	
+break	How does it feel?	misses the routine	NEW	
+break	How does it feel?	undecided	NEW	
+study	What kind?	College	NEW	
+study	What kind?	postgraduate	NEW	
+study	What kind?	doctorate	NEW	
+study	What kind?	professional qualification	NEW	
+study	What kind?	trade training	NEW	
+study	What kind?	entrance exams	NEW	
+study	What kind?	evening course	NEW	
+study	What kind?	self-directed	NEW	
+study	Subject	Architecture	NEW	
+study	Subject	nursing	NEW	
+study	Subject	accounting	NEW	
+study	Subject	computer science	NEW	
+study	Subject	law	NEW	
+study	Subject	literature	NEW	
+study	Subject	music	NEW	
+study	Subject	mechanical engineering	NEW	
+study	Subject	psychology	NEW	
+study	Subject	design	NEW	
+study	Subject	teaching	NEW	
+study	Subject	languages	NEW	
+study	Where?	Campus	NEW	
+study	Where?	online from home	NEW	
+study	Where?	teaching hospital	NEW	
+study	Where?	training workshop	NEW	
+study	Where?	design studio	NEW	
+study	Where?	coaching centre	NEW	
+study	Where?	library	NEW	
+study	Where?	a mix	NEW	mix
+study	What takes up time?	Rebuilding models before reviews	NEW	
+study	What takes up time?	clinical placements	NEW	
+study	What takes up time?	lab reports	NEW	
+study	What takes up time?	practice exams	NEW	
+study	What takes up time?	rehearsals	NEW	
+study	What takes up time?	group projects	NEW	
+study	What takes up time?	reading for seminars	NEW	
+study	What takes up time?	collecting research data	NEW	
+study	What takes up time?	a dissertation	NEW	dissertation
+study	What takes up time?	preparing a portfolio	NEW	
+study	How’s the course going?	Loves the studio	NEW	
+study	How’s the course going?	dreads critiques	NEW	
+study	How’s the course going?	likes practicals more than lectures	NEW	
+study	How’s the course going?	feels behind	NEW	
+study	How’s the course going?	surprised by how much they enjoy it	NEW	
+study	How’s the course going?	considering a different course	NEW	
+study	How’s the course going?	proud of a recent result	NEW	
+study	How’s the course going?	struggling with group work	NEW	
+study	How’s the course going?	impatient to graduate	NEW	
+study	How’s the course going?	just getting started	NEW	
+job	What do they do? (Café)	Opens the café	NEW	Opens the cafe
+job	What do they do? (Café)	handles the breakfast rush	NEW	
+job	What do they do? (Café)	trains new starters	NEW	
+job	What do they do? (Café)	closes up	NEW	
+job	What do they do? (Clinic)	Books appointments	NEW	
+job	What do they do? (Clinic)	deals with walk-ins	NEW	
+job	What do they do? (Clinic)	sorts insurance forms	NEW	
+job	What do they do? (School)	Plans lessons	NEW	
+job	What do they do? (School)	runs a club	NEW	
+job	What do they do? (School)	marks papers	NEW	
+job	What do they do? (Other jobs)	Helps customers	NEW	
+job	What do they do? (Other jobs)	manages a team	NEW	
+job	What do they do? (Other jobs)	works with tools	NEW	
+job	What do they do? (Other jobs)	solves technical problems	NEW	
+job	What do they do? (Other jobs)	travels between sites	NEW	
+job	What do they do? (Other jobs)	works mostly alone	NEW	
+job	How do they feel about it?	Likes the regulars	NEW	
+job	How do they feel about it?	enjoys getting better at it	NEW	
+job	How do they feel about it?	ready to leave	NEW	
+job	How do they feel about it?	worries about making mistakes	NEW	
+job	How do they feel about it?	proud of the team	NEW	
+job	How do they feel about it?	bored by repetition	NEW	
+job	How do they feel about it?	values the stability	NEW	
+job	How do they feel about it?	wants shorter shifts	NEW	
+location	Where?	At home	NEW	
+location	Where?	In person	NEW	
+location	Where?	A mix	NEW	mix
+location	Where?	Varies	NEW	

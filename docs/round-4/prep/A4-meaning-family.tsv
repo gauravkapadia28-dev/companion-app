@@ -1,0 +1,43 @@
+id	field	label	old_text	new_primary_label	extra_assertion	status	category	hidden_fragment
+family_parents_nearby	family	Parents nearby	Their parents live nearby and they see them most weeks.	Parents live nearby	Visits most weeks	SPLIT	narrow	see them most weeks
+family_parents_divorced	family	Divorced parents	Their parents divorced and stayed civil.	Parents divorced	The separation stayed civil	SPLIT	narrow	stayed civil
+family_parents_strict	family	Strict parents	Their parents were strict and they turned out fine.	Parents were strict	Turned out fine is a judgement. Omit from new choices.	SPLIT	narrow	turned out fine
+family_parents_remarried	family	A step-parent	One parent remarried and they like the step-parent.			REVEAL	relationship	One parent remarried
+family_parents_army	family	A parent in the army	One parent was in the army and moved the family often.			REVEAL	relationship	One parent was
+family_parents_illness	family	A parent who needs help	One parent is unwell and needs help most weeks.			REVEAL	relationship	One parent is
+family_parents_illness	family	A parent who needs help	One parent is unwell and needs help most weeks.			REVEAL	schedule	most weeks
+family_siblings_step	family	Step-siblings	They picked up two step-siblings along the way.			REVEAL	number	two step
+family_siblings_four_sisters	family	Four sisters	They have four sisters and one bathroom.			REVEAL	number	one bathroom
+family_siblings_close_in_age	family	Siblings close in age	They have two siblings close in age and plenty of old fights.			REVEAL	relationship	two siblings close
+family_siblings_half_siblings	family	Half-siblings	They have two half-siblings they see at festivals.			REVEAL	number	two half
+family_siblings_adopted	family	Adopted sibling	They were adopted into a family with two older siblings.			REVEAL	relationship	two older siblings
+family_siblings_honorary	family	An honorary sibling	Their best friend is treated as one of the siblings.			REVEAL	number	one of the
+family_siblings_scattered	family	Siblings scattered	Their siblings are scattered across three countries.			REVEAL	number	three countries
+family_close_mother_daily	family	Calls their mother daily	They call their mother every day, without exception.			REVEAL	schedule	every day
+family_close_two_calls	family	Two families, two calls	They do two family calls every weekend, one for each side.			REVEAL	schedule	every weekend
+family_close_two_calls	family	Two families, two calls	They do two family calls every weekend, one for each side.			REVEAL	schedule	one for each
+family_role_peace	family	The peacemaker	They're the one who calms things down.			REVEAL	number	one who calms
+family_role_rebel	family	The rebel	They're the one who asked why.			REVEAL	number	one who asked
+family_role_mediator	family	Between the siblings	They're the one the siblings call to mediate.			REVEAL	relationship	one the siblings
+family_role_second_in_charge	family	Second-in-charge	They're the second child and the one everyone asks.			REVEAL	schedule	one everyone asks
+family_extended_local_uncles	family	Uncles on the next street	Three uncles live on the same street as their parents.			REVEAL	relationship	Three uncles live
+family_extended_cousin_group	family	A pack of cousins	Ten cousins grew up together like siblings.			REVEAL	relationship	Ten cousins grew
+family_extended_aunts_network	family	Aunts who organise	The aunts run the family calendar from three cities.			REVEAL	number	three cities
+family_extended_holiday_home	family	A shared holiday home	The extended family shares one small house in the hills.			REVEAL	number	one small house
+family_extended_cousins_as_friends	family	Cousins as best friends	Two cousins are their closest friends.			REVEAL	relationship	Two cousins are
+family_extended_aunts_kitchen	family	The aunts' kitchen	No one leaves the aunts' kitchen without eating.			REVEAL	number	one leaves the
+family_extended_no_politics	family	Politics is off limits	Family dinners have one rule: no politics.			REVEAL	number	one rule
+family_extended_big_reunion	family	A big reunion	Their whole clan has a reunion every two years.			REVEAL	number	two years
+family_extended_elders_rift	family	Elders not speaking	Two elder relatives haven't spoken in years.			REVEAL	relationship	Two elder relatives
+family_obligations_parents_medicines	family	Buys parents' medicines	They buy their parents' medicines every month.			REVEAL	schedule	every month
+family_obligations_weekly_visits	family	Weekly visits	They visit their parents every weekend without fail.			REVEAL	schedule	every weekend
+family_obligations_grandmother_care	family	Caring for a grandmother	They take their grandmother to her appointments every month.			REVEAL	schedule	every month
+family_obligations_repair_family_house	family	Fixes the family house	Roof, wiring, paint: they're the one who arranges it.			REVEAL	number	one who arranges
+family_obligations_wedding_season	family	Wedding season	Wedding season costs them a month's pay every year.			REVEAL	schedule	every year
+family_obligations_weekends_shop	family	Weekends at the shop	They help at the family shop on weekends.			REVEAL	schedule	on weekends
+family_obligations_wedding_gifts	family	Wedding gifts	They're the reliable one for a large wedding gift.			REVEAL	number	one for a
+family_obligations_monthly_errands	family	Monthly errands	They run the family's errands one Sunday in every month.			REVEAL	number	one Sunday in
+family_obligations_monthly_errands	family	Monthly errands	They run the family's errands one Sunday in every month.			REVEAL	schedule	every month
+family_tension_favourite	family	Favourite child	One sibling is the favourite and it's noticed.			REVEAL	relationship	One sibling is
+family_tension_money_expected	family	Expected to pay	Being the one who earns makes them the bank.			REVEAL	number	one who earns
+family_tension_drink	family	Drink at home	One relative drinks and everyone tiptoes around it.			REVEAL	relationship	One relative drinks

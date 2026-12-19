@@ -19,7 +19,7 @@ class OptionCatalogTest {
             val field = f.name.removePrefix("options_").removeSuffix(".json")
             assertTrue(field in OptionCatalog.FIELDS, "${f.name} isn't a known field")
             val file = b.options[field] ?: error("${f.name} didn't load")
-            assertEquals(emptyList(), OptionValidator.problems(file, field, allIds), f.name)
+            assertEquals(emptyList(), OptionValidator.problems(file, field, allIds, allowedSets = emptySet()), f.name)
             assertTrue(UpdateSignature.ALLOWED_PATH.matches(OptionCatalog.path(field)), "the update server carries ${f.name}")
         }
     }
@@ -43,16 +43,18 @@ class OptionCatalogTest {
 
     @Test fun contradictionsAgeKindAndNeedsAreRespected() {
         val ids = OptionFit.fitting(file, setOf("a_short"), age = 29, relationshipKind = "friend").map { it.id }
-        assertFalse("a_long" in ids, "contradicts a pick")
+        // Round 4, A4: a legacy far edge is only a ranking hint; it never hides or disables a value.
+        assertTrue("a_long" in ids, "a legacy far edge no longer hides an option")
+        assertEquals("a_formal", ids.first(), "near a pick, so it comes first")
+        assertTrue(ids.indexOf("a_long") > ids.indexOf("a_formal"), "far-adjacent options rank last")
         assertFalse("a_grey" in ids, "too young")
         assertFalse("a_partner" in ids, "not a partner")
         assertFalse("a_needs" in ids, "needs a pick that isn't there")
-        assertEquals("a_formal", ids.first(), "near a pick, so it comes first")
         assertTrue("a_needs" in OptionFit.fitting(file, setOf("a_formal")).map { it.id })
         assertTrue("a_grey" in OptionFit.fitting(file, emptySet(), age = 40).map { it.id })
         assertTrue("a_partner" in OptionFit.fitting(file, emptySet(), relationshipKind = "Partner").map { it.id })
-        // Contradiction works both ways round.
-        assertFalse("a_short" in OptionFit.fitting(file, setOf("a_long")).map { it.id })
+        // Both tap orders stay available (the hint is resolved in both directions).
+        assertTrue("a_short" in OptionFit.fitting(file, setOf("a_long")).map { it.id })
     }
 
     @Test fun textFollowsThePartOrderAndRoomIsChecked() {
@@ -78,46 +80,65 @@ class OptionCatalogTest {
         }
     }
 
-    /** Step B2: every pair from the spec's "cross-file far links that matter most" exists and hides the other. */
-    @Test fun theMustExistOptionsAndFarLinksHold() {
+    /**
+     * Round 4, A4: only true exclusive states block, in both tap orders. A legacy far edge is a ranking
+     * hint and never hides a value; the approved compatible pairs stay available.
+     */
+    @Test fun approvedExclusionsBlockInBothDirectionsAndLegacyFarEdgesDoNotHide() {
         val options = repoBehaviour().options
-        val pairs = listOf(
-            "home_with_parents" to "family_parents_died",
+        fun fileOf(id: String) = options.values.firstOrNull { f -> f.options.any { it.id == id } }
+        val exclusive = listOf(
+            "home_lives_alone_only" to "home_with_partner",
+            "home_lives_alone_only" to "home_with_young_kids_only",
             "home_lives_alone" to "home_with_partner",
-            "home_lives_alone" to "home_with_young_kids",
-            "work_setup_night_shifts" to "work_setup_nine_to_five",
-            "work_setup_night_shifts" to "home_with_young_kids",
-            "work_seniority_retired" to "work_seniority_early",
-            "work_seniority_retired" to "work_job_student",
             "family_siblings_only" to "family_siblings_one",
             "family_siblings_only" to "family_siblings_three",
             "home_pets_none" to "home_pets_dog",
             "home_pets_none" to "home_pets_cats",
-            "home_how_long_new" to "home_how_long_years",
-            "biography_relationship_none" to "biography_relationship_long",
-            "biography_relationship_none" to "biography_relationship_divorced",
-            "family_close_estranged" to "family_close_daily",
-            "work_side_none" to "work_side_business",
-            "interests_depth_deep" to "interests_depth_dabbler",
-            "family_big_joint" to "home_lives_alone",
-            "work_feel_love" to "work_feel_leaving",
-            "appearance_hair_short_dark" to "appearance_hair_long_curly",
-            "appearance_hair_short_dark" to "appearance_hair_shaved",
-            "appearance_hair_long_curly" to "appearance_hair_shaved",
+            "home_pets_none" to "home_pets_fish",
+            "home_pets_none" to "home_pets_turtle",
         )
-        fun fileOf(id: String) = options.values.firstOrNull { f -> f.options.any { it.id == id } }
-        for ((a, b) in pairs) {
+        for ((a, b) in exclusive) {
             val fa = fileOf(a) ?: error("$a is missing from the catalogues")
             val fb = fileOf(b) ?: error("$b is missing from the catalogues")
+            assertTrue(OptionRules.exclusive(a, b, options), "$a and $b are exclusive")
+            assertTrue(OptionRules.exclusive(b, a, options), "exclusion works in reverse too")
             assertFalse(a in OptionFit.fitting(fa, setOf(b), allOptions = options).map { it.id }, "$a is offered with $b picked")
             assertFalse(b in OptionFit.fitting(fb, setOf(a), allOptions = options).map { it.id }, "$b is offered with $a picked")
+            assertTrue(OptionFit.conflicts(fb, setOf(a), allOptions = options).any { it.option.id == b },
+                "$b is explained as blocked when $a is picked")
+        }
+        val offered = listOf(
+            "home_with_parents" to "family_parents_died",
+            "work_setup_night_shifts" to "work_setup_nine_to_five",
+            "work_setup_night_shifts" to "home_with_young_kids_only",
+            "work_seniority_retired" to "work_seniority_early",
+            "work_seniority_retired" to "work_job_student",
+            "home_how_long_new" to "home_how_long_years",
+            "biography_relationship_none" to "biography_relationship_long",
+            "family_close_estranged" to "family_close_daily",
+            "family_big_joint" to "home_lives_alone_only",
+            "work_feel_love" to "work_feel_leaving",
+            "work_feel_love" to "work_feel_stuck",
+            "friend_touch_voice_notes" to "friend_touch_monthly",
+            "home_inside_spare" to "home_inside_plants",
+            "home_pets_none" to "home_pets_street_dogs",
+            "values_matters_honesty" to "values_matters_status",
+            "appearance_hair_short_dark" to "appearance_hair_long_curly",
+        )
+        for ((a, b) in offered) {
+            val fa = fileOf(a) ?: error("$a is missing from the catalogues")
+            val fb = fileOf(b) ?: error("$b is missing from the catalogues")
+            assertTrue(a in OptionFit.fitting(fa, setOf(b), allOptions = options).map { it.id }, "$a stays offered with $b picked")
+            assertTrue(b in OptionFit.fitting(fb, setOf(a), allOptions = options).map { it.id }, "$b stays offered with $a picked")
         }
         assertEquals("They live with their parents.", options.getValue("home").byId("home_with_parents")!!.text)
         assertEquals("They live with their two young kids.", options.getValue("home").byId("home_with_young_kids")!!.text)
         assertEquals(25, options.getValue("home").byId("home_with_young_kids")!!.whenRule.ageMin)
         assertEquals("They work night shifts.", options.getValue("work").byId("work_setup_night_shifts")!!.text)
-        assertEquals("6", options.getValue("work").byId("work_setup_night_shifts")!!.sets["sleepShift"])
-        assertEquals("They're still studying.", options.getValue("work").byId("work_job_student")!!.text)
+        assertTrue(options.getValue("work").byId("work_setup_night_shifts")!!.sets.isEmpty(),
+            "dead option-level sets are retired (F-10); schedules move only through tags")
+        assertEquals("They're a college student.", options.getValue("work").byId("work_job_student")!!.text)
     }
 
     /** Audit fix C-1: the appearance catalogue names its ids after its field, and no build word sits in Height. */
@@ -144,5 +165,142 @@ class OptionCatalogTest {
             }
             assertEquals(emptyList(), short, "$field has parts under their floor of $floor: $short")
         }
+    }
+
+    /** B1: the arbitrary single/two-pick limits the owner objected to are gone where choices coexist. */
+    @Test fun noArbitraryPickLimitsRemainWhereChoicesCoexist() {
+        val options = repoBehaviour().options
+        fun max(field: String, part: String) = options.getValue(field).part(part)!!.max
+        for (part in listOf("job", "field", "workplace", "seniority", "feeling", "commute", "side")) {
+            assertEquals(0, max("work", part), "work.$part")
+        }
+        for (part in listOf("first_impression", "stress", "habits", "contradictions", "care")) {
+            assertEquals(0, max("personality", part), "personality.$part")
+        }
+        for (part in listOf("matters", "wont", "money", "ambition", "duty", "outlook")) {
+            assertEquals(0, max("values", part), "values.$part")
+        }
+        assertEquals(0, max("appearance", "face"), "face: multiple can be true")
+        assertEquals(0, max("appearance", "eyes"), "eyes: multiple can be true")
+        for (part in listOf("siblings", "extended", "obligations", "tension")) {
+            assertEquals(0, max("family", part), "family.$part")
+        }
+        assertEquals(0, max("friends", "kinds"), "circle kinds are multi-pick")
+        // Round 4, A4: only the overall circle size is single; best friends, touch, dynamic and changes are multi.
+        assertEquals(1, max("friends", "circle"), "the current overall circle size stays singular")
+        for (part in listOf("best", "touch", "dynamic", "changed")) {
+            assertEquals(0, max("friends", part), "friends.$part")
+        }
+        for (part in options.getValue("interests").parts.map { it.id }) assertEquals(0, max("interests", part), "interests.$part")
+        for (part in options.getValue("biography").parts.map { it.id }) assertEquals(0, max("biography", part), "biography.$part")
+
+        val stress = options.getValue("personality")
+        val many = stress.options.filter { it.part == "stress" }.take(8).map { it.id }.toSet()
+        assertTrue(OptionFit.roomIn(stress, "stress", many), "stress takes as many compatible picks as wanted")
+        val biography = options.getValue("biography")
+        val bioMany = biography.options.filter { it.part == "grew_up" }.take(15).map { it.id }.toSet()
+        assertTrue(OptionFit.roomIn(biography, "grew_up", bioMany))
+    }
+
+    /** B3: Work is asked once, with any-age student options and no required follow-up. */
+    @Test fun workIsAskedOnceWithAnyAgeStudentOptionsAndNoRequiredFollowUp() {
+        val work = repoBehaviour().options.getValue("work")
+        val job = work.part("job")!!
+        assertEquals("What fills their week?", job.label)
+        assertEquals(0, job.min, "min is advisory and never a hard gate")
+        assertTrue(work.parts.all { it.min == 0 }, "no Work part requires a second answer")
+        assertEquals(setOf("setup"), OptionCatalog.hiddenParts("work"), "hours live on Routine and hours")
+        assertTrue(work.part("field")!!.label.contains("optional"))
+
+        val student = work.byId("work_job_student")!!
+        assertEquals(null, student.whenRule.ageMax, "no student age cap (J3)")
+        val offeredAt34 = OptionFit.fitting(work, emptySet(), age = 34, relationshipKind = "close friend")
+        assertTrue("work_job_student" in offeredAt34.map { it.id }, "a 34-year-old sees college options")
+        assertTrue("work_job_student_weekends" in offeredAt34.map { it.id })
+        assertTrue("work_job_weekend_tutor" in offeredAt34.map { it.id })
+        assertTrue(work.options.any { "care" in it.aka || "caregiver" in it.aka }, "care offered")
+        assertTrue(work.options.any { "unemployed" in it.aka || "job hunting" in it.aka }, "looking for work offered")
+        assertTrue(work.options.any { "career break" in it.aka || "gap year" in it.aka }, "time off offered")
+        for (id in listOf("work_seniority_intern", "work_seniority_fresh_graduate", "work_seniority_apprentice")) {
+            assertEquals(null, work.byId(id)!!.whenRule.ageMax, id)
+        }
+        assertTrue(OptionCatalog.searchLabel("work") == "Search work ideas")
+        assertTrue("college" in OptionCatalog.searchHint("work"))
+    }
+
+    /** B4: quality additions across the catalogues (positive stress, per-interest depth, biography, home). */
+    @Test fun catalogueQualityAdditionsArePresent() {
+        val options = repoBehaviour().options
+        val stress = options.getValue("personality")
+        val positive = listOf("personality_stress_stays_calm", "personality_stress_rises", "personality_stress_asks_help",
+            "personality_stress_small_steps", "personality_stress_keeps_light")
+        for (id in positive) assertTrue(stress.byId(id) != null, "missing positive stress option $id")
+        val mixed = setOf("personality_stress_shuts_down", "personality_stress_stays_calm")
+        assertTrue(OptionFit.text(stress, mixed.toList()).contains("Under stress"), "difficult and positive combine")
+
+        val interests = options.getValue("interests")
+        // Round 4, A4: the global depth list is gone; the 32 authored specifics stay as separately visible details.
+        assertEquals("Specific details", interests.part("depth")!!.label)
+        assertEquals(null, interests.byId("interests_depth_deep"), "the generic depth options are gone")
+        assertTrue(interests.options.none { it.id.startsWith(OptionInterest.LEGACY_PREFIX) },
+            "no generated per-interest depth options are created on load")
+        val depth = interests.options.filter { it.part == "depth" }
+        assertEquals(32, depth.size)
+        assertTrue(depth.all { it.whenRule.needsAny.isNotEmpty() }, "every specific detail attaches to a picked interest")
+        val guitar = OptionFit.fitting(interests, setOf("interests_music_guitar"), allOptions = options).map { it.id }
+        assertTrue("interests_depth_guitar_weekly" in guitar, "picking guitar offers its own depth")
+        val cricket = OptionFit.fitting(interests, setOf("interests_moving_cricket"), allOptions = options).map { it.id }
+        assertTrue("interests_depth_cricket_weekends" in cricket)
+        assertFalse("interests_depth_guitar_weekly" in cricket, "another interest's depth isn't offered")
+
+        val bio = options.getValue("biography")
+        val consequence = bio.options.filter { it.id.startsWith("biography_setback_") || it.id.startsWith("biography_proud_") }
+            .count { "still" in it.text || "now " in it.text }
+        assertTrue(consequence >= 10, "biography additions carry present consequences")
+        assertTrue(bio.byId("biography_setback_retake_year") != null)
+
+        val home = options.getValue("home")
+        assertTrue(home.options.size >= 205)
+        assertTrue(home.byId("home_pets_fish") != null && home.byId("home_inside_music_corner") != null)
+    }
+
+    /** B5: search matches label, aka and text; wording is per field. */
+    @Test fun searchMatchesLabelAkaAndText() {
+        val work = repoBehaviour().options.getValue("work")
+        val accountant = work.byId("work_job_accountant")!!
+        assertTrue(OptionFit.matches(accountant, "CA"), "aka matches")
+        assertTrue(OptionFit.matches(accountant, "chartered"), "label matches")
+        assertTrue(OptionFit.matches(accountant, "finance"), "text maps to finance")
+        assertFalse(OptionFit.matches(accountant, "guitar"))
+        assertTrue(OptionFit.matches(accountant, "  "), "blank matches everything")
+        assertEquals("Search look ideas", OptionCatalog.searchLabel("appearance"))
+        assertEquals("Search life ideas", OptionCatalog.searchLabel("biography"))
+        assertTrue(OptionCatalog.searchLabel("interests").startsWith("Search interests ideas"))
+    }
+
+    /** B8: unknown pick ids survive a store round-trip unchanged and remain recoverable. */
+    @Test fun unknownPickIdsSurviveAStoreRoundTrip() {
+        val store = InMemoryStore()
+        val b = repoBehaviour()
+        val settings = UserSettings()
+        val client = FakeClient { _, _ -> "" }
+        fun newEngine() = CompanionEngine(store, Router(client, store, { b }, { settings }, FixedClock(0)),
+            { b }, { settings }, FixedClock(0), kotlin.random.Random(5))
+        val picks = mapOf(
+            "work" to listOf("work_baker", "work_from_a_future_catalogue_427", "work_removed_id"),
+            "appearance" to listOf("appearance_old_look_that_went_away", "appearance_hair_short_dark"),
+        )
+        val card = CharacterCard(name = "Mira", work = "college student and weekend tutor",
+            appearance = "short dark hair", picks = picks)
+        assertTrue(newEngine().saveCharacter(card))
+        val loaded = newEngine().character()
+        assertEquals(picks, loaded.picks, "every pick id, known or unknown, is kept exactly")
+        assertEquals("college student and weekend tutor", loaded.work, "prose is kept too")
+        val text = OptionFit.text(b.options.getValue("work"), picks.getValue("work"))
+        assertTrue(text.isNotBlank(), "known picks still produce text")
+        assertFalse("future_catalogue" in text, "unknown ids are skipped in text, never dropped from picks")
+        assertEquals(picks, store.get(CompanionEngine.KEY_CHARACTER)?.let {
+            lenientJson.decodeFromString(CharacterCard.serializer(), it).picks
+        })
     }
 }

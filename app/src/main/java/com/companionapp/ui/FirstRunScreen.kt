@@ -32,14 +32,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.companionapp.Backup
 import com.companionapp.CompanionApp
 import com.companionapp.Notifier
 import com.companionapp.OutreachAlarm
 import com.companionapp.core.CapReachedException
+import com.companionapp.core.CardImport
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.Entry
 import com.companionapp.core.FirstRun
 import com.companionapp.core.KeyCheckText
+import com.companionapp.core.TagLedger
+import com.companionapp.core.PictureSettings
 import com.companionapp.core.SuggestFields
+import com.companionapp.core.WorkHoursCopy
 import com.companionapp.core.fillRest
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
@@ -48,86 +54,181 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * First run (step 25, flow F1): Welcome, Your key, the five character steps (The basics, How they look,
- * Their personality, Their story, Their hours), How they text and So they can text you first. Back works on
- * every step and keeps what was typed; leaving the app comes back to the same step. Finish creates the
- * companion and drafts its first routine from the hours given; Set up notifications is asked in the last
- * step only.
+ * First run (Round 4, A1): Welcome offers three genuine local choices (create, import a card, restore a
+ * backup) with a saved draft leading with Continue. Create asks only for a trimmed name and a few optional
+ * details; Add details opens topics in any order with the same primary action, Start chatting. Finishing is
+ * one atomic save, never launches life drafting on its own, and returns straight to the chat.
  */
 @Composable
 fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
-    val version by app.store.changes.collectAsState()
-    val messages = LocalBottomMessages.current
     val scope = rememberCoroutineScope()
-    // Where the person was, unless the key is already saved (then the key step is behind them).
-    // A companion that already exists is never built again here (see FirstRun.resumeStep).
-    val resume = remember {
-        FirstRun.read(app.store).let { st ->
-            FirstRun.resumeStep(st, app.vault.hasKey(), app.engine.hasCharacter())?.let { st.copy(step = it) }
-        }
-    }
-    if (resume == null) {
-        LaunchedEffect(Unit) { FirstRun.clear(app.store); onDone() }
+    val initialDraft = remember { FirstRun.readDraft(app.store) }
+    if (remember { app.engine.hasCharacter() }) {
+        LaunchedEffect(Unit) { onDone() }
         return
     }
-    var state by remember { mutableStateOf(resume) }
-    fun leave() { FirstRun.clear(app.store); onDone() }
+    var draftReading by remember { mutableStateOf(initialDraft) }
+    var state by remember { mutableStateOf(if (initialDraft.real && !initialDraft.corrupt) initialDraft.state else FirstRun.State()) }
+    var mode by remember { mutableStateOf(WelcomeMode) }
+    var topic by remember { mutableStateOf(Entry.Topic.BASICS) }
+    var finishing by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var importPreview by remember { mutableStateOf<CardImport.Preview?>(null) }
+    var stagedRestore by remember { mutableStateOf<Backup.StagedRestore?>(null) }
+    var confirmCreate by remember { mutableStateOf(false) }
+    var tagPreview by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    val outreach = remember(version) { app.settings().outreach }
     fun update(new: FirstRun.State) {
+        if (finishing) return
         state = new
         FirstRun.write(app.store, new)
+        draftReading = FirstRun.readDraft(app.store)
     }
     fun setCard(card: CharacterCard) = update(state.copy(card = card))
-    fun back() = update(state.copy(step = FirstRun.back(state.step, outreach)))
-
+    fun openTopic(t: Entry.Topic) {
+        topic = t
+        update(state.copy(step = t.legacyStep))
+        mode = TopicMode
+    }
     fun finishCharacter() {
-        val card = state.card
-        FirstRun.finish(app.store, { app.engine.saveCharacter(it) }, card)
-        // The hours given seed the routine through life setup; it runs in the background.
-        app.scope.launch { runCatching { app.engine.life.draftLife() } }
-        if (outreach) {
-            update(FirstRun.State(step = FirstRun.STEP_PHONE, card = card))
-        } else {
-            onDone()
+        if (finishing) return
+        val card = state.card.copy(name = state.card.name.trim())
+        if (card.name.isEmpty()) { notice = "Add their name first."; return }
+        finishing = true
+        notice = null
+        val ok = try {
+            // Round 4, A3: the accepted save writes the typed week (materializing a legacy preview once) in
+            // the same transaction that retires the draft.
+            FirstRun.finish(app.store, { draft ->
+                app.engine.saveCharacter(com.companionapp.core.WeekLegacy.prepareForSave(
+                    draft, app.behaviour.weekContent, app.behaviour.options))
+            }, card)
+        } catch (_: Exception) {
+            false
+        }
+        if (!ok) {
+            finishing = false
+            notice = "Couldn't save your companion. Your draft is still here; try Start chatting again."
+            return
+        }
+        // Start chatting opens the chat directly: no life drafting, greeting or phone setup runs here.
+        onDone()
+    }
+
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            notice = null
+            runCatching { Backup.readCard(app, uri) }
+                .onSuccess { importPreview = it }
+                .onFailure { notice = "Couldn't read that card: ${it.message}" }
+        }
+    }
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            notice = "Checking the backup\u2026"
+            runCatching { Backup.stage(app, uri) }
+                .onSuccess { stagedRestore = it; notice = null }
+                .onFailure { notice = "Couldn't restore: ${it.message}"; Backup.cancelStaged(app) }
         }
     }
 
-    when (state.step) {
-        FirstRun.STEP_WELCOME -> WelcomeStep(onStart = { update(state.copy(step = FirstRun.STEP_KEY)) })
-        FirstRun.STEP_KEY -> KeyStep(app = app, messages = messages,
-            onDone = { if (app.engine.hasCharacter()) leave() else update(state.copy(step = FirstRun.STEP_BASICS)) })
-        FirstRun.STEP_BASICS -> BasicsStep(app, scope, state.card, outreach, onBack = ::back,
-            onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_LOOKS)) })
-        FirstRun.STEP_LOOKS -> LooksStep(app, scope, state.card, onBack = ::back,
-            onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_PERSONALITY)) })
-        FirstRun.STEP_PERSONALITY -> PersonalityStep(app, scope, state.card, outreach, onBack = ::back,
-            onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_STORY)) })
-        FirstRun.STEP_STORY -> StoryStep(app, scope, state.card, outreach, onBack = ::back,
-            onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_HOURS)) })
-        FirstRun.STEP_HOURS -> HoursStep(state.card, outreach, onBack = ::back,
-            onCard = ::setCard, onNext = { update(state.copy(step = FirstRun.STEP_HOW_TEXT)) })
-        FirstRun.STEP_HOW_TEXT -> HowTheyTextStep(state.card, outreach, onBack = ::back,
-            onCard = ::setCard, onFinish = ::finishCharacter)
-        else -> PhoneFirstRunStep(app = app, onBack = ::back, onDone = ::leave)
+    when (mode) {
+        WelcomeMode -> WelcomeStep(
+            draft = draftReading.state.takeIf { draftReading.real && !draftReading.corrupt },
+            corruptDraft = draftReading.corrupt, notice = notice,
+            onContinue = {
+                val st = draftReading.state
+                val t = Entry.Topic.entries.firstOrNull { it.legacyStep == st.step }
+                if (t != null) { topic = t; state = st; mode = TopicMode }
+                else { state = st.copy(step = FirstRun.STEP_BASICS); mode = BasicsMode }
+            },
+            onCreate = {
+                if (draftReading.present) confirmCreate = true
+                else { state = FirstRun.State(step = FirstRun.STEP_BASICS); mode = BasicsMode }
+            },
+            onImport = { importPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+            onRestore = { restorePicker.launch(arrayOf("application/zip", "application/octet-stream")) },
+        )
+        BasicsMode -> BasicsStep(
+            app, scope, state.card, onBack = { mode = WelcomeMode }, onCard = ::setCard,
+            onAddDetails = {
+                notice = null
+                if (state.card.name.isNotBlank()) { update(state.copy(step = FirstRun.STEP_BASICS)); mode = TopicsMode }
+                else { notice = "Add their name first." }
+            },
+            onStart = ::finishCharacter,
+            startEnabled = state.card.name.trim().isNotEmpty() && !finishing,
+            finishing = finishing, notice = notice,
+        )
+        TopicsMode -> TopicsStep(
+            name = state.card.name.trim(), notice = notice, finishing = finishing,
+            onBack = { mode = WelcomeMode }, onOpen = ::openTopic, onStart = ::finishCharacter,
+        )
+        else -> TopicEditor(
+            app = app, scope = scope, card = state.card, topic = topic,
+            onBack = { notice = null; tagPreview = emptyList(); mode = TopicsMode }, onCard = ::setCard, onStart = ::finishCharacter,
+            startEnabled = state.card.name.trim().isNotEmpty() && !finishing,
+            finishing = finishing, notice = notice,
+            ledger = state.tagLedger,
+            previewLines = tagPreview,
+            onTagsPicked = { newCard, newLedger, lines ->
+                update(state.copy(card = newCard, tagLedger = newLedger))
+                tagPreview = lines
+            },
+        )
+    }
+
+    confirmCreate.takeIf { it }?.let {
+        NewCompanionConfirmDialog(draftName = draftReading.state.card.name.trim(),
+            onCancel = { confirmCreate = false },
+            onConfirm = { confirmCreate = false; state = FirstRun.State(step = FirstRun.STEP_BASICS); mode = BasicsMode })
+    }
+    importPreview?.let { p ->
+        ImportPreviewDialog(preview = p, hasDraft = draftReading.present,
+            draftName = draftReading.state.card.name.trim(),
+            onDismiss = { importPreview = null },
+            onOpen = { ok ->
+                importPreview = null
+                // The preview is the explicit replacement point; only a usable card reaches here.
+                state = FirstRun.State(step = FirstRun.STEP_BASICS, card = checkNotNull(ok.card))
+                FirstRun.write(app.store, state)
+                draftReading = FirstRun.readDraft(app.store)
+                notice = null
+                mode = BasicsMode
+            })
+    }
+    stagedRestore?.let { s ->
+        RestoreConfirmDialog(staged = s,
+            onCancel = { stagedRestore = null; Backup.cancelStaged(app) },
+            onConfirm = { st ->
+                stagedRestore = null
+                notice = "Restoring\u2026"
+                scope.launch { runCatching { Backup.commit(app, st) }.onFailure { notice = "Couldn't restore: ${it.message}" } }
+            })
     }
 }
 
-/** One screen of first run: Back (when there is one), the title with the step count under it, an action and Next. */
+private const val WelcomeMode = "welcome"
+private const val BasicsMode = "basics"
+private const val TopicsMode = "topics"
+private const val TopicMode = "topic"
+
+/** One screen of first run: Back, the title and an optional action on the right. */
 @Composable
 private fun StepScaffold(
-    title: String, count: String?, onBack: (() -> Unit)?, nextLabel: String, nextEnabled: Boolean = true,
-    onNext: () -> Unit, extra: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+    title: String, onBack: (() -> Unit)? = null, nextLabel: String? = null, nextEnabled: Boolean = true,
+    onNext: (() -> Unit)? = null, startLabel: String? = null, startEnabled: Boolean = true,
+    onStart: (() -> Unit)? = null, extra: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
                 Text(title, style = MaterialTheme.typography.titleLarge)
-                if (count != null) Note(count)
             }
             extra()
-            Button(enabled = nextEnabled, onClick = onNext) { Text(nextLabel) }
+            if (nextLabel != null && onNext != null) OutlinedButton(enabled = nextEnabled, onClick = onNext) { Text(nextLabel) }
+            if (startLabel != null && onStart != null) Button(enabled = startEnabled, onClick = onStart) { Text(startLabel) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp),
             content = content)
@@ -135,17 +236,76 @@ private fun StepScaffold(
 }
 
 @Composable
-private fun WelcomeStep(onStart: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally) {
+private fun WelcomeStep(
+    draft: FirstRun.State?, corruptDraft: Boolean, notice: String?,
+    onContinue: () -> Unit, onCreate: () -> Unit, onImport: () -> Unit, onRestore: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
         Text("Companion", style = MaterialTheme.typography.headlineMedium)
         Text("Text with someone who has a life of their own.", style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
-        Button(onClick = onStart) { Text("Get started") }
+            modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
+        notice?.let { Note(it) }
+        if (corruptDraft) Note("A saved draft couldn't be read. It is kept until you explicitly open a card, restore or start someone new.")
+        if (draft != null) {
+            val name = draft.card.name.trim().ifBlank { "them" }
+            Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Continue setting up $name") }
+            Note("Resumes the last topic, position and what you typed.")
+        }
+        Text("Create someone", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+        Note("Just a name to start. Chat opens straight away; details can wait.")
+        OutlinedButton(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("Create someone") }
+        Text("Import character card (.json)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+        Note("Read a Companion card or another app's card. You see what was found before anything opens.")
+        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("Import character card (.json)") }
+        Text("Restore backup (.zip)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+        Note("Bring back a backup made on this phone. You see what it replaces before it is restored.")
+        OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text("Restore backup (.zip)") }
     }
 }
 
 /** Your key: Save and check asks OpenRouter about the key, then the reply model, and moves on by itself once the key works; a refusal shows why, with Continue anyway. */
+/** Add details: a short list of topics in any order, each with what it changes; same primary action. */
+@Composable
+private fun TopicsStep(
+    name: String, notice: String?, finishing: Boolean,
+    onBack: () -> Unit, onOpen: (Entry.Topic) -> Unit, onStart: () -> Unit,
+) {
+    StepScaffold(title = if (name.isBlank()) "Add details" else "Add details for $name", onBack = onBack,
+        startLabel = "Start chatting", startEnabled = name.isNotBlank() && !finishing, onStart = onStart) {
+        Note("Open any topic in any order. Choices save on this phone as you go; nothing is finished or scored.")
+        notice?.let { Note(it) }
+        Entry.Topic.entries.forEach { t ->
+            SummaryRow(t.title, t.example, onClick = { onOpen(t) })
+        }
+        TextButton(onClick = onStart, enabled = name.isNotBlank() && !finishing) { Text("Start chatting") }
+    }
+}
+
+@Composable
+private fun TopicEditor(
+    app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard, topic: Entry.Topic,
+    onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+    startEnabled: Boolean, finishing: Boolean, notice: String?,
+    ledger: TagLedger, previewLines: List<String>,
+    onTagsPicked: (CharacterCard, TagLedger, List<String>) -> Unit,
+) {
+    when (topic) {
+        Entry.Topic.BASICS -> BasicsTopic(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.WEEK -> WeekTopic(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.LOOKS -> LooksStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.PERSONALITY -> PersonalityStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice,
+            ledger, previewLines, onTagsPicked)
+        Entry.Topic.VALUES -> ValuesStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.INTERESTS -> InterestsStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.LIFE_SO_FAR -> LifeSoFarStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.HOME -> HomeStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.FAMILY -> FamilyStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.FRIENDS -> FriendsStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.ROUTINE -> HoursStep(card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.HOW_THEY_TEXT -> HowTheyTextStep(app, card, onBack, onCard, onStart, startEnabled, finishing, notice)
+    }
+}
+
 @Composable
 private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> Unit) {
     var key by remember { mutableStateOf("") }
@@ -169,7 +329,7 @@ private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> U
         }
     }
 
-    StepScaffold(title = "Your key", count = null, onBack = null,
+    StepScaffold(title = "Your key", onBack = null,
         nextLabel = if (checking) "Checking\u2026" else "Save and check",
         nextEnabled = key.trim().length > 10 && !checking, onNext = { saveAndCheck() }) {
         Note("Paste your OpenRouter key. It stays on this phone, locked by Android, and is only sent to OpenRouter. " +
@@ -184,63 +344,111 @@ private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> U
     }
 }
 
-/** Step 1 of 5, The basics: Name, Age, Pronouns, What they are to you, What they call you, City, Work, each with Suggest. */
+/**
+ * Create someone (A1): only a trimmed name is required; pronouns, what they call you and relationship
+ * (with Close friend default) are offered. Start chatting saves once; Add details opens topics.
+ */
 @Composable
-private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard, outreachOn: Boolean,
-                       onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
+private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                       onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onAddDetails: () -> Unit,
+                       onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
     fun suggest(field: String): suspend (List<String>) -> List<String> =
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
-    StepScaffold(title = "The basics", count = "1 of 5", onBack = onBack, nextLabel = "Next",
-        nextEnabled = FirstRun.canGoNext(FirstRun.STEP_BASICS, card), onNext = onNext) {
-        TextButton(onClick = {
-            // Every step is filled with a sample character to rewrite.
-            onCard(ExampleCharacter.card.copy(relationship = "", relationshipKind = "close friend"))
-        }) { Text("Start from an example") }
+    StepScaffold(title = "Create someone", onBack = onBack, nextLabel = "Add details", onNext = onAddDetails,
+        startLabel = if (finishing) "Saving\u2026" else "Start chatting", startEnabled = startEnabled, onStart = onStart) {
+        Note("Only a name is needed. Chat opens straight away; everything else can wait or be changed later.")
+        notice?.let { Note(it) }
+        SuggestField("Name", card.name, { set(latest.copy(name = it)) }, scope = scope, suggest = suggest("name"))
+        SuggestField("Pronouns", card.pronouns, { set(latest.copy(pronouns = it)) }, scope = scope, suggest = suggest("pronouns"))
+        RelationshipChoice(card) { set(it) }
+        SuggestField("What they call you", card.userName, { set(latest.copy(userName = it)) }, scope = scope, suggest = suggest("userName"))
+    }
+}
+
+@Composable
+private fun BasicsTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                        onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                        startEnabled: Boolean, finishing: Boolean, notice: String?) {
+    val engine = app.engine
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    StepScaffold(title = "Basics", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         SuggestField("Name", card.name, { set(latest.copy(name = it)) }, scope = scope, suggest = suggest("name"))
         SuggestField("Age", card.age, { set(latest.copy(age = it)) }, scope = scope, suggest = suggest("age"))
         SuggestField("Pronouns", card.pronouns, { set(latest.copy(pronouns = it)) }, scope = scope, suggest = suggest("pronouns"))
         RelationshipChoice(card) { set(it) }
         SuggestField("What they call you", card.userName, { set(latest.copy(userName = it)) }, scope = scope, suggest = suggest("userName"))
         SuggestField("City", card.city, { set(latest.copy(city = it)) }, hint = "Where they live", scope = scope, suggest = suggest("city"))
-        SuggestField("Work", card.work, { set(latest.copy(work = it)) }, minLines = 2, scope = scope, suggest = suggest("work"))
-        PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     }
 }
 
-/**
- * Step 2 of 5, How they look: a line or two on how they look, with Suggest, the appearance option picker
- * and Write it from my picks. It grounds their pictures later, and Skip for now is fine.
- */
+/** Their week: the free-text week and work picks, before the structured two-activity editor (A3). */
 @Composable
-private fun LooksStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
-                      onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
+private fun WeekTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                      onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                      startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
     fun suggest(field: String): suspend (List<String>) -> List<String> =
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
-    StepScaffold(title = "How they look", count = "2 of 5", onBack = onBack, nextLabel = "Next", onNext = onNext) {
-        Note("A line or two on how they look. It grounds their pictures later. You can skip this and fill it in from their page.")
+    StepScaffold(title = "Their week", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
+        Note("What fills their week, in your words. No employer or explanation is assumed.")
+        SuggestField("What fills their week? (in their own words)", card.work, { set(latest.copy(work = it)) }, minLines = 2,
+            hint = "College, a job, caring, looking for work, or a mix", scope = scope, suggest = suggest("work"))
+        if (app.behaviour.weekContent.isUsable) {
+            // Round 4, A3: their week made of activities; prose above stays independent and is never rewritten.
+            WeekSection(app = app, card = card, latest = { latest }, onCard = { set(it) })
+        } else {
+            PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+        }
+    }
+}
+
+/** Looks: a line or two for their pictures; empty is a real answer and never marked overdue. */
+@Composable
+private fun LooksStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                      onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                      startEnabled: Boolean, finishing: Boolean, notice: String?) {
+    val engine = app.engine
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    StepScaffold(title = "Looks", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
+        Note("A line or two on how they look. It grounds their pictures later. Leaving it empty is fine.")
         SuggestField("How they look", card.appearance, { set(latest.copy(appearance = it)) }, minLines = 2, scope = scope,
             suggest = suggest("appearance"))
         PickedField("appearance", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
-        TextButton(onClick = onNext) { Text("Skip for now") }
     }
 }
 
-/** Step 3 of 5, Their personality: Personality, the tag picker (a tag says what it sets), Values and Interests. */
+/** Personality and tags: the personality text and the tag picker (a tag says what it sets). */
 @Composable
-private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard, outreachOn: Boolean,
-                            onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
+private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                            onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                            startEnabled: Boolean, finishing: Boolean, notice: String?,
+                            ledger: TagLedger, previewLines: List<String>,
+                            onTagsPicked: (CharacterCard, TagLedger, List<String>) -> Unit) {
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
     fun suggest(field: String): suspend (List<String>) -> List<String> =
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
-    StepScaffold(title = "Their personality", count = "3 of 5", onBack = onBack, nextLabel = "Next", onNext = onNext) {
+    StepScaffold(title = "Personality and tags", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         SuggestField("Personality", card.personality, { set(latest.copy(personality = it)) }, minLines = 3, scope = scope,
             suggest = suggest("personality"))
         PickedField("personality", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
@@ -250,24 +458,56 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
             val after = engine.tagVocab.parse(newTags)
             val added = after.filter { t -> before.none { it.equals(t, true) } }
             val removed = before.filter { t -> after.none { it.equals(t, true) } }
-            // First run writes directly: the tag's values and the hours it moves land straight in the draft.
-            val picked = FirstRun.pickTags(engine, FirstRun.State().card, card.copy(tags = newTags), added, removed)
-            set(picked)
-            picked.tags
+            // Same preview and plan as the later editor (A2 §6): the ledger records prior values and source.
+            val plan = FirstRun.planTags(engine, card, card.copy(tags = newTags), added, removed, ledger)
+            onTagsPicked(plan.card, plan.ledger, plan.effectLines + listOfNotNull(plan.note.takeIf { it.isNotBlank() }))
+            plan.card.tags
         }
-        // A tag that sets a value says what it sets, under the picker.
+        previewLines.forEach { Note(it) }
         com.companionapp.core.TagText.pickedLines(card, app.behaviour.tags.tags).forEach { Note(it) }
+        Note("A tag with no setting only guides how they write.")
+    }
+}
+
+@Composable
+private fun ValuesStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                       onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                       startEnabled: Boolean, finishing: Boolean, notice: String?) {
+    val engine = app.engine
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    StepScaffold(title = "Values", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         SuggestField("Values", card.values, { set(latest.copy(values = it)) }, minLines = 2, scope = scope, suggest = suggest("values"))
         PickedField("values", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    }
+}
+
+@Composable
+private fun InterestsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                          onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                          startEnabled: Boolean, finishing: Boolean, notice: String?) {
+    val engine = app.engine
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    StepScaffold(title = "Interests", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         SuggestField("Interests", card.interests, { set(latest.copy(interests = it)) }, minLines = 2, scope = scope, suggest = suggest("interests"))
         PickedField("interests", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     }
 }
 
-/** Step 4 of 5, Their story: Life so far, Home, Family, Friends; Skip for now; Fill the rest, each draft Accept or Skip. */
+/** Life so far: the story, with Fill the rest drafting only empty fields and each draft Accept or Skip. */
 @Composable
-private fun StoryStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard, outreachOn: Boolean,
-                      onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
+private fun LifeSoFarStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                          onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                          startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
@@ -296,10 +536,12 @@ private fun StoryStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
             else if (restNote == null) restNote = if (SuggestFields.empty(latest).isEmpty()) "Every field is filled in already." else "Couldn't draft the empty fields this time."
         }
     }
-    StepScaffold(title = "Their story", count = "4 of 5", onBack = onBack, nextLabel = "Next", onNext = onNext, extra = {
-        TextButton(enabled = !restBusy, onClick = { fillRest() }) { Text(if (restBusy) "Filling\u2026" else "Fill the rest") }
-    }) {
-        Note("This step can wait: these can be filled in later from their page.")
+    StepScaffold(title = "Life so far", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart, extra = {
+            TextButton(enabled = !restBusy, onClick = { fillRest() }) { Text(if (restBusy) "Filling\u2026" else "Fill the rest") }
+        }) {
+        notice?.let { Note(it) }
+        Note("A few lines of their story. Leaving this empty is fine; nothing is marked overdue.")
         restNote?.let { Note(it) }
         if (restDrafts.isNotEmpty()) {
             Section("Fill the rest")
@@ -325,48 +567,109 @@ private fun StoryStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
         SuggestField("Life so far", card.biography, { set(latest.copy(biography = it)) }, minLines = 4, scope = scope,
             suggest = suggest("biography"))
         PickedField("biography", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    }
+}
+
+@Composable
+private fun HomeStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                     onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                     startEnabled: Boolean, finishing: Boolean, notice: String?) {
+    val engine = app.engine
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    StepScaffold(title = "Home", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         SuggestField("Home", card.home, { set(latest.copy(home = it)) }, minLines = 2, scope = scope, suggest = suggest("home"),
             hint = "Where and how they live: flat, flatmates, plants, the noisy street")
         PickedField("home", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    }
+}
+
+@Composable
+private fun FamilyStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                       onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                       startEnabled: Boolean, finishing: Boolean, notice: String?) {
+    val engine = app.engine
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    StepScaffold(title = "Family", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         SuggestField("Family", card.family, { set(latest.copy(family = it)) }, minLines = 2, scope = scope, suggest = suggest("family"))
         PickedField("family", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    }
+}
+
+@Composable
+private fun FriendsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                        onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
+                        startEnabled: Boolean, finishing: Boolean, notice: String?) {
+    val engine = app.engine
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    fun suggest(field: String): suspend (List<String>) -> List<String> =
+        { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    StepScaffold(title = "Friends", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         SuggestField("Friends", card.friends, { set(latest.copy(friends = it)) }, minLines = 2, scope = scope, suggest = suggest("friends"),
             hint = "Names and a line each")
         PickedField("friends", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
-        TextButton(onClick = onNext) { Text("Skip for now") }
     }
 }
 
-/** Step 5 of 5, Their hours: time pickers for waking, sleeping and work, work days and the phone, seeding the routine. */
+/** Routine and hours: time pickers for waking, sleeping and work, work days and the phone, seeding the routine. */
 @Composable
-private fun HoursStep(card: CharacterCard, outreachOn: Boolean, onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onNext: () -> Unit) {
+private fun HoursStep(card: CharacterCard, onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
+                      onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val s = card.schedule
+    val copy = WorkHoursCopy.forCard(card)
     fun setSchedule(updated: com.companionapp.core.SimpleSchedule) = onCard(card.copy(schedule = updated))
-    StepScaffold(title = "Their hours", count = "5 of 5", onBack = onBack, nextLabel = "Next", onNext = onNext) {
+    StepScaffold(title = "Routine and hours", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         Note("These become their routine, which can be changed later in Routine and hours. A night owl or early bird tag has already moved them.")
         TimeField("Wakes at", s.wake) { setSchedule(s.copy(wake = it)) }
         TimeField("Sleeps at", s.sleep) { setSchedule(s.copy(sleep = it)) }
-        Field("Work days", s.workDays, { setSchedule(s.copy(workDays = it)) }, hint = "Mon,Tue,Wed,Thu,Fri")
-        TimeField("Work starts", s.workStart) { setSchedule(s.copy(workStart = it)) }
-        TimeField("Work ends", s.workEnd) { setSchedule(s.copy(workEnd = it)) }
-        Text("Phone at work", style = MaterialTheme.typography.labelLarge)
+        Field(copy.daysLabel, s.workDays, { setSchedule(s.copy(workDays = it)) }, hint = "Mon,Tue,Wed,Thu,Fri")
+        TimeField(copy.startLabel, s.workStart) { setSchedule(s.copy(workStart = it)) }
+        TimeField(copy.endLabel, s.workEnd) { setSchedule(s.copy(workEnd = it)) }
+        Text(copy.phoneLabel, style = MaterialTheme.typography.labelLarge)
         ChipGroup {
-            listOf("nearby" to "Phone nearby at work", "away" to "Phone away at work").forEach { (p, label) ->
+            listOf("nearby" to "Phone nearby", "away" to "Phone away").forEach { (p, label) ->
                 FilterChip(selected = s.workPhone == p, onClick = { setSchedule(s.copy(workPhone = p)) }, label = { Text(label) })
             }
         }
-        Note("Leave Work days blank if they don't work. The times above seed their first routine, drafted from these hours.")
+        Note(copy.note)
     }
 }
 
-/** How they text: the defaults already chosen, with Add more (optional) for samples and the two Never fields; Finish creates the companion. */
+/** How they text: the defaults already chosen, with Add more (optional) for samples and the two Never fields. */
 @Composable
-private fun HowTheyTextStep(card: CharacterCard, outreachOn: Boolean, onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onFinish: () -> Unit) {
+private fun HowTheyTextStep(app: CompanionApp, card: CharacterCard, onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
+                            onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val v = card.voice
     fun setVoice(updated: com.companionapp.core.VoiceProfile) = onCard(card.copy(voice = updated))
     var more by remember { mutableStateOf(false) }
-    StepScaffold(title = "How they text", count = null, onBack = onBack, nextLabel = "Finish", onNext = onFinish) {
+    val version by app.store.changes.collectAsState()
+    val choices = rememberChoices(app)
+    val picturesOn = remember(version) { PictureSettings.config(app.settings(), app.behaviour.models.images).enabled }
+    var offerDismissed by remember { mutableStateOf(false) }
+    StepScaffold(title = "How they text", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
+        notice?.let { Note(it) }
         Note("Use these: everything has a sensible start picked. Change anything you like; it can all be changed later on How they text.")
+        if (card.appearance.isNotBlank() && !picturesOn && !offerDismissed) {
+            PicturesEnableOffer(
+                onEnable = { choices.saveSettings { it.copy(imagesEnabled = true) } },
+                onDismiss = { offerDismissed = true },
+            )
+        }
         Text("Casing", style = MaterialTheme.typography.labelLarge)
         ChipGroup {
             listOf("normal", "mostly-lowercase", "lowercase").forEach { cs ->

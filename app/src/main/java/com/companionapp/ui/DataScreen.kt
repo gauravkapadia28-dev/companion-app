@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.companionapp.Backup
 import com.companionapp.CompanionApp
+import com.companionapp.core.CardImport
 import com.companionapp.core.DataWiper
 import com.companionapp.core.ShareContract
 import com.companionapp.core.SettingsText
@@ -56,6 +57,8 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, Pair<String, () -> Unit>>?>(null) }
+    var stagedRestore by remember { mutableStateOf<Backup.StagedRestore?>(null) }
+    var cardPreview by remember { mutableStateOf<CardImport.Preview?>(null) }
     fun run(block: suspend () -> String) {
         note = "Working\u2026"
         scope.launch { note = runCatching { block() }.getOrElse { "Couldn't: ${it.message}" } }
@@ -76,18 +79,27 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
         }
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) confirm = "Replace everything with this backup? The app will restart." to ("Restore" to {
-            note = "Restoring\u2026"
-            scope.launch { runCatching { Backup.restore(app, uri) }.onFailure { note = "Couldn't restore: ${it.message}" } }
-        })
+        if (uri != null) {
+            note = "Checking the backup\u2026"
+            scope.launch {
+                runCatching { Backup.stage(app, uri) }
+                    .onSuccess { stagedRestore = it; note = null }
+                    .onFailure { note = "Couldn't restore: ${it.message}"; Backup.cancelStaged(app) }
+            }
+        }
     }
     val exportCard = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) run { Backup.exportCard(app, uri) }
     }
     val importCard = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) confirm = "This replaces who they are. Their memories and life stay." to ("Load a character card" to {
-            run { Backup.importCard(app, uri) }
-        })
+        if (uri != null) {
+            note = "Reading the card\u2026"
+            scope.launch {
+                runCatching { Backup.readCard(app, uri) }
+                    .onSuccess { cardPreview = it; note = null }
+                    .onFailure { note = "Couldn't load a character card: ${it.message}" }
+            }
+        }
     }
     val exportChat = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) run { Backup.exportChat(app, uri) }
@@ -163,6 +175,34 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
         }
     }
 
+    stagedRestore?.let { s ->
+        RestoreConfirmDialog(staged = s,
+            onCancel = { stagedRestore = null; Backup.cancelStaged(app) },
+            onConfirm = { st ->
+                stagedRestore = null
+                note = "Restoring\u2026"
+                scope.launch { runCatching { Backup.commit(app, st) }.onFailure { note = "Couldn't restore: ${it.message}" } }
+            })
+    }
+    cardPreview?.let { p ->
+        ImportPreviewDialog(preview = p, hasDraft = false, draftName = "",
+            onDismiss = { cardPreview = null },
+            onOpen = { ok ->
+                cardPreview = null
+                val card = checkNotNull(ok.card)
+                if (card.name.isBlank()) {
+                    note = "That card has no name. Add one in the file and try again."
+                } else {
+                    val current = app.engine.character().name.trim()
+                    val different = current.isNotBlank() && current != card.name.trim()
+                    val question = "Replace details for ${card.name}, keep chat and life?" +
+                        if (different) " (This is someone different from $current.) To start fresh instead, use Back up now, then Delete everything below." else ""
+                    confirm = question to ("Replace details for ${card.name}" to {
+                        run { Backup.applyImportedCard(app, card) }
+                    })
+                }
+            })
+    }
     confirm?.let { (question, action) ->
         AlertDialog(
             onDismissRequest = { confirm = null },

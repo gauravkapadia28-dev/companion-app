@@ -16,9 +16,15 @@ data class TagPickPlan(
     val lines: List<String>,
     /** Named when a shift would run into another block; nothing about the hours changes then. */
     val clash: String? = null,
+    /** Tag effect provenance after the pick (Round 4, A2.2), kept beside the card. */
+    val ledger: TagLedger = TagLedger(),
+    /** Concrete effect lines such as "Reply pace · steady → quick", shared by both editors. */
+    val effectLines: List<String> = emptyList(),
+    /** Why a removal restored or kept a value. */
+    val note: String = "",
 ) {
     /** True when the pick sets values or moves the hours, so Check what this changes has something to show. */
-    val hasImplied: Boolean get() = setBy.isNotEmpty() || routine != null || clash != null
+    val hasImplied: Boolean get() = setBy.isNotEmpty() || routine != null || clash != null || effectLines.isNotEmpty()
 }
 
 /**
@@ -28,9 +34,9 @@ data class TagPickPlan(
  * draft or saveCardAndRoutine.
  */
 fun CompanionEngine.planTagPick(before: CharacterCard, draftWithTags: CharacterCard, added: List<String>,
-                                removed: List<String>): TagPickPlan {
+                                removed: List<String>, ledger: TagLedger = TagLedger()): TagPickPlan {
     val tags = behaviour().tags.tags
-    val changes = applyTagSets(draftWithTags, added, removed, tags)
+    val changes = applyTagSets(draftWithTags, added, removed, tags, ledger)
     val hours = life.tagRoutinePlan(changes)
     val after = hours?.let { changes.card.copy(schedule = it.seed) } ?: changes.card
     return TagPickPlan(
@@ -39,5 +45,8 @@ fun CompanionEngine.planTagPick(before: CharacterCard, draftWithTags: CharacterC
         routine = hours?.routine,
         lines = TagText.valueLines(before, changes.card, changes.setBy) + hours?.lines.orEmpty(),
         clash = hours?.clash,
+        ledger = changes.ledger,
+        effectLines = changes.effectLines,
+        note = changes.note,
     )
 }

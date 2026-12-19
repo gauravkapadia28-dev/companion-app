@@ -1,0 +1,21 @@
+id	field	label	old_text	new_primary_label	extra_assertion	status	category	hidden_fragment
+appearance_brows_unruly	appearance	Unruly brows	One brow always sits higher than the other.			REVEAL	number	One brow always
+appearance_brows_one_raised	appearance	A permanently raised brow	One brow is permanently raised.			REVEAL	number	One brow is
+appearance_hair_length_side_sweep	appearance	A side sweep	Long on one side and swept across.			REVEAL	number	one side and
+appearance_hairstyle_centre_part	appearance	A centre parting	A centre parting with two braids.			REVEAL	number	two braids
+appearance_hairstyle_ponytail	appearance	A ponytail	A quick ponytail most mornings.			REVEAL	schedule	most mornings
+appearance_hairstyle_daily_braid	appearance	A daily braid	A braid down the back, redone every morning.			REVEAL	schedule	every morning
+appearance_facial_stubble	appearance	Stubble	A day's stubble most days.			REVEAL	schedule	most days
+appearance_facial_designer_stubble	appearance	Designer stubble	Stubble kept at exactly three days.			REVEAL	number	three days
+appearance_facial_scruffy	appearance	Scruffy beard	A scruffy beard they trim twice a month.			REVEAL	schedule	twice a month
+appearance_facial_mutton_chops	appearance	Mutton chops	Mutton chops they're proud of.			REVEAL	evaluative	proud
+appearance_detail_tattoo	appearance	Small tattoo	A small tattoo on one wrist.			REVEAL	number	one wrist
+appearance_detail_mole	appearance	A mole on the cheek	A small mole on one cheek.			REVEAL	number	one cheek
+appearance_detail_pierced_ears	appearance	Pierced ears	Three earrings in one ear.			REVEAL	number	Three earrings in
+appearance_detail_pierced_ears	appearance	Pierced ears	Three earrings in one ear.			REVEAL	number	one ear
+appearance_detail_ink_hand	appearance	Ink on the hand	Ink stains on the side of one hand.			REVEAL	number	one hand
+appearance_detail_scarred_knee	appearance	A scarred knee	A childhood scar on one knee.			REVEAL	number	one knee
+appearance_detail_gold_tooth	appearance	A gold tooth	One gold tooth that shows when they laugh.			REVEAL	number	One gold tooth
+appearance_accessory_rings	appearance	Silver rings	A couple of silver rings.			REVEAL	number	couple of silver
+appearance_accessory_belt	appearance	A good leather belt	One good leather belt, worn daily.			REVEAL	number	One good leather
+appearance_carry_restless_leg	appearance	Restless legs	One leg always jiggling.			REVEAL	number	One leg always

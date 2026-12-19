@@ -75,6 +75,18 @@ data class UserSettings(
     val imagesEnabled: Boolean? = null,
     /** The per-image limit in dollars; null means the behaviour's maxUsdPerImage. It can only make it lower. */
     val imagesMaxUsdPerImage: Double? = null,
+    /**
+     * Selective reply context (round 3, Phase C): keep identity, voice and relationship stable and shortlist
+     * specific profile facts per reply (with a decision model for ambiguous choices). Off keeps the full card
+     * in every compose; the setting is reversible.
+     */
+    val selectiveContext: Boolean = true,
+    /** Scan replies for guilt-trip and pressure lines using the editable behaviour/user patterns. */
+    val pressureScanEnabled: Boolean = true,
+    /** Extra pressure patterns the user added (regexes; matched case-insensitively against a sentence). */
+    val pressureUserPatterns: List<String> = emptyList(),
+    /** Behaviour-layer pressure patterns the user turned off. The compiled floor can never be disabled. */
+    val pressureDisabledPatterns: List<String> = emptyList(),
 )
 
 @Serializable

@@ -45,6 +45,16 @@ class ProfilePicturesTest {
         assertEquals(emptyList(), ProfilePictures.references(2, null) { bytes }, "nothing kept yet, nothing sent")
     }
 
+    @Test fun theGeneratedDescriptionGroundsTheProfilePrompt() {
+        val out = ProfilePictures.prompt("Tall.", ProfilePictures.SCENES.first(), "29", listOf("Asha"),
+            description = "Asha has brown eyes. She bakes bread on Sundays.")
+        assertTrue(out is ImageSanitiser.Outcome.Ok)
+        val prompt = (out as ImageSanitiser.Outcome.Ok).prompt
+        assertTrue("Description: brown eyes" in prompt, prompt)
+        assertFalse("bakes bread" in prompt, prompt)
+        assertFalse("Asha" in prompt, prompt)
+    }
+
     @Test fun namesAreReplacedWithThePerson() {
         val out = ProfilePictures.prompt("Asha's usual look, tall.", ProfilePictures.SCENES.first(), "29", listOf("Asha"))
         assertTrue(out is ImageSanitiser.Outcome.Ok)

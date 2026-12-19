@@ -92,14 +92,17 @@ class CompanionEngine(
     private val rnd: Random = Random.Default,
 ) {
     val timing = TimingModel({ behaviour().timing }, rnd)
-    private val polisher = VoicePolisher { behaviour().voice }
+    private val polisher = VoicePolisher {
+        val v = behaviour().voice
+        v.copy(pressurePatterns = SafetyFloor.effectivePressure(v, settings()))
+    }
     private val variety = VarietyTracker { behaviour().voice.variety }
     private val slips = Slips({ behaviour().voice.slips }, rnd)
     val guardrails = Guardrails { behaviour().guardrails }
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
     val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
     val feelings = InnerLife(life.records, clock, ::feelingsConfig,
-        { at -> life.frictionNow(at) != null }, { behaviour().voice.pressurePatterns }, { character().usualMood })
+        { at -> life.frictionNow(at) != null }, { SafetyFloor.effectivePressure(behaviour().voice, settings()) }, { character().usualMood })
     val reactions = Reactions(store)
     val loops = Loops(store, clock, { behaviour().loops }, rnd)
     val shaping = ShapingEvents(store) { behaviour().shaping }
@@ -241,13 +244,159 @@ class CompanionEngine(
 
     fun dueAt(): Long? = store.get(KEY_DUE)?.toLongOrNull()
 
-    /** Asks for the reply now instead of at its due time. Returns the new due time, or null if nothing is due. */
+    /** True while an exchange is actually generating a reply, so the chat can show progress rather than a button. */
+    private val inFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun replying(): Boolean = inFlight.get()
+
+    /**
+     * Asks for the reply now instead of at its due time. Returns the new due time, or null if nothing is due.
+     * Synchronized and idempotent, so a double tap can never queue a second exchange.
+     */
+    @Synchronized
     fun replyNow(): Long? {
         dueAt() ?: return null
         val now = clock.now()
-        store.put(KEY_DUE, now.toString())
-        store.put(KEY_FORCE, "1")
+        store.transaction {
+            store.put(KEY_DUE, now.toString())
+            store.put(KEY_FORCE, "1")
+            // The force is turn-scoped: remember which pending input it applies to (repair F-02).
+            store.put(KEY_FORCE_TURN, currentForceTarget())
+        }
         return now
+    }
+
+    /** The pending input a forced reply is for: the newest unanswered message, else the reaction cue. */
+    private fun currentForceTarget(): String {
+        val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
+        val pendingUser = store.messagesAfter(lastAnswered).filter { it.role == Role.USER }
+        pendingUser.lastOrNull()?.let { return "m:${it.id}" }
+        pendingReaction()?.let { return "c:${it.first}" }
+        return "any"
+    }
+
+    private fun clearForce() {
+        store.put(KEY_FORCE, null)
+        store.put(KEY_FORCE_TURN, null)
+    }
+
+    private fun forceStillValid(target: String?, pendingUsers: List<Message>, cue: Pair<Long, String>?): Boolean = when {
+        target == null || target == "any" -> pendingUsers.isNotEmpty() || cue != null
+        target.startsWith("m:") -> {
+            val id = target.removePrefix("m:").toLongOrNull()
+            id != null && pendingUsers.any { it.id == id }
+        }
+        target.startsWith("c:") -> {
+            val id = target.removePrefix("c:").toLongOrNull()
+            id != null && cue?.first == id
+        }
+        else -> false
+    }
+
+    /** True while a forced reply is still waiting to answer its intended turn (durable progress signal). */
+    fun forcedTurnPending(): Boolean {
+        if (store.get(KEY_FORCE) != "1") return false
+        val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
+        val pending = store.messagesAfter(lastAnswered).filter { it.role == Role.USER }
+        return forceStillValid(store.get(KEY_FORCE_TURN), pending, pendingReaction())
+    }
+
+    /** True while an exchange is actively running or durably marked in progress (survives missed UI states). */
+    fun turnInProgress(): Boolean = inFlight.get() || store.get(KEY_PENDING_TURN) != null
+
+    /** True when a forced turn is due now (so the chat can show progress even if it missed `replying`). */
+    fun forcedWaitingNow(now: Long = clock.now()): Boolean {
+        val due = dueAt() ?: return false
+        if (due > now) return false
+        return forcedTurnPending()
+    }
+
+    private fun clearPendingCue(cueId: Long?) {
+        if (cueId == null) return
+        val cue = pendingReaction()
+        if (cue != null && cue.first == cueId) store.put(KEY_REACTION_CUE, null)
+    }
+
+    private fun reconcileOrphanForce() {
+        if (store.get(KEY_FORCE) != "1") return
+        val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
+        val pending = store.messagesAfter(lastAnswered).filter { it.role == Role.USER }
+        if (!forceStillValid(store.get(KEY_FORCE_TURN), pending, pendingReaction())) clearForce()
+    }
+
+    /**
+     * Startup recovery (repair F-02): resolves a turn interrupted by process death using the durable
+     * pending-turn record only. If its reply was already persisted the turn is committed (no duplicate);
+     * otherwise the turn runs again now with its force/cue records intact. Returns the due time to schedule.
+     */
+    fun recoverPendingWork(): Long? = store.transaction { recoverPendingTurn() }
+
+    private fun recoverPendingTurn(): Long? {
+        val raw = store.get(KEY_PENDING_TURN)
+        if (raw == null) {
+            reconcileOrphanForce()
+            return dueAt()
+        }
+        val p = PendingTurn.decode(raw)
+        val replies = if (p == null) emptyList() else store.messagesAfter(p.turnLastId ?: p.cueId ?: 0L)
+            .filter { it.exchangeId == p.exchangeId && it.role == Role.COMPANION && it.deletedAt == null }
+        if (p != null && replies.isNotEmpty()) {
+            val currentLast = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
+            p.turnLastId?.let { if (it > currentLast) store.put(KEY_LAST_ANSWERED, it.toString()) }
+            store.put(KEY_HELD, null)
+            store.put(KEY_RETRY, null)
+            store.put(KEY_RETRY_NOTE, null)
+            clearPendingCue(p.cueId)
+            clearForce()
+            store.put(KEY_PENDING_TURN, null)
+            return dueAt()
+        }
+        store.put(KEY_PENDING_TURN, null)
+        val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
+        val hasWork = store.messagesAfter(lastAnswered).any { it.role == Role.USER } || pendingReaction() != null
+        if (!hasWork) {
+            clearForce()
+            return dueAt()
+        }
+        reconcileOrphanForce()
+        val now = clock.now()
+        val due = dueAt()?.let { minOf(it, now) } ?: now
+        store.put(KEY_DUE, due.toString())
+        return due
+    }
+
+    /**
+     * Round 4, A1.2: unresolved provider work left in a restored database. A key on this phone is not
+     * permission to replay it automatically; the chat offers Review pending message with Retry or Discard.
+     */
+    fun unresolvedWork(): Boolean {
+        if (store.get(KEY_PENDING_TURN) != null) return true
+        if (pendingReaction() != null) return true
+        val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
+        return store.messagesAfter(lastAnswered).any { it.role == Role.USER && it.deletedAt == null }
+    }
+
+    fun reviewPending(): Boolean = Entry.reviewPending(store)
+
+    /** Review pending message: Retry resolves the interrupted turn (or makes it due now) and returns the due time. */
+    fun retryPendingReview(): Long? = store.transaction {
+        Entry.clearReviewPending(store)
+        recoverPendingTurn()
+    }
+
+    /** Review pending message: Discard clears the durable turn markers so no provider work replays. */
+    fun discardPendingReview() = store.transaction {
+        store.put(KEY_PENDING_TURN, null)
+        store.put(KEY_HELD, null)
+        store.put(KEY_RETRY, null)
+        store.put(KEY_RETRY_NOTE, null)
+        store.put(KEY_DUE, null)
+        clearForce()
+        store.put(KEY_REACTION_CUE, null)
+        // Mark what was waiting as dealt with so it is not picked up as a new unanswered message.
+        val newest = store.recentMessages(Int.MAX_VALUE).maxOfOrNull { it.id } ?: 0L
+        val answered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
+        if (newest > answered) store.put(KEY_LAST_ANSWERED, newest.toString())
+        Entry.clearReviewPending(store)
     }
 
     // ---- incoming ----
@@ -531,26 +680,46 @@ class CompanionEngine(
         val due = dueAt() ?: return@withLock ExchangeOutcome.Nothing
         val now = clock.now()
         if (now < due) return@withLock ExchangeOutcome.NotYet(due)
-        store.put(KEY_DUE, null)
         runExchangeNow(now, due)
     }
 
     private suspend fun runExchangeNow(now: Long, due: Long): ExchangeOutcome {
-        store.put(KEY_DUE, null)
+        // Persist the intended turn (identity, due, pending input, reaction cue, force) before clearing scheduling
+        // information, so process death during the exchange can be recovered without duplicating work (F-02).
+        val lastAnsweredStart = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
+        val pendingLast = store.messagesAfter(lastAnsweredStart).lastOrNull { it.role == Role.USER }?.id
+        val pending = PendingTurn(exchangeId = now, due = due, turnLastId = pendingLast, cueId = pendingReaction()?.first)
+        store.transaction {
+            store.put(KEY_PENDING_TURN, pending.encode())
+            store.put(KEY_DUE, null)
+        }
+        inFlight.set(true)
         return try {
-            exchange(now)
+            val out = exchange(now)
+            store.put(KEY_PENDING_TURN, null)
+            out
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Cancelled mid-exchange (e.g. the app's job was replaced): not a failure. Put the due time back so it
-            // runs again, keeping whichever is earlier if a newer one was set meanwhile.
+            // runs again, keeping whichever is earlier if a newer one was set meanwhile. Force and cue stay durable.
             val current = dueAt()
             store.put(KEY_DUE, (if (current != null) minOf(due, current) else due).toString())
+            store.put(KEY_PENDING_TURN, null)
             throw e
         } catch (e: CapReachedException) {
             notice("Daily spending cap reached ($" + "%.2f".format(e.cap) + "). It will answer once the cap resets at midnight or you raise it in Settings.")
-            ExchangeOutcome.Failed(e.message ?: "cap", deferCappedExchange(store, clock))
+            // A message received while this exchange ran keeps its earlier due time; the cap only defers to midnight.
+            val existing = dueAt()
+            val capped = deferCappedExchange(store, clock)
+            val next = if (existing != null && existing < capped) existing.also { store.put(KEY_DUE, it.toString()) } else capped
+            store.put(KEY_PENDING_TURN, null)
+            ExchangeOutcome.Failed(e.message ?: "cap", next)
         } catch (e: Exception) {
             notice("Couldn't get a reply: ${e.message}. Send another message to try again.")
-            ExchangeOutcome.Failed(e.message ?: e.toString(), null, byBehaviour = e !is java.io.IOException)
+            // A message received while this exchange ran is still waiting: keep the due time it set.
+            store.put(KEY_PENDING_TURN, null)
+            ExchangeOutcome.Failed(e.message ?: e.toString(), dueAt(), byBehaviour = isBehaviourFailure(e))
+        } finally {
+            inFlight.set(false)
         }
     }
 
@@ -562,16 +731,19 @@ class CompanionEngine(
         // A held delete goes through before anything is read, even inside its Undo window, so it never
         // leaks into a reply: the exchange is about to read, and Undo after that would be too late anyway.
         commitDueDeleteLocked(force = true)
-        val forced = store.get(KEY_FORCE) == "1"
-        store.put(KEY_FORCE, null)
         val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
         val incoming = store.messagesAfter(lastAnswered).filter { it.role == Role.USER }
-        // A reaction alone is something to answer too; it is taken as a one-shot cue, never as a message.
+        // A reaction alone is something to answer too; it stays a durable one-shot cue until this turn succeeds.
         val pendingCue = pendingReaction()
-        if (pendingCue != null) store.put(KEY_REACTION_CUE, null)
         // A cue on a message that has gone since (deleted, or discarded by a retry) has nothing left to answer.
         val reactionCue = pendingCue?.takeIf { (id, _) -> store.message(id)?.let { it.deletedAt == null } == true }
-        if (incoming.isEmpty() && reactionCue == null) return ExchangeOutcome.Nothing
+        if (incoming.isEmpty() && reactionCue == null) {
+            if (store.get(KEY_FORCE) == "1") clearForce() // orphan force with no matching turn is ignored
+            return ExchangeOutcome.Nothing
+        }
+        val forcedRaw = store.get(KEY_FORCE) == "1"
+        val forced = forcedRaw && forceStillValid(store.get(KEY_FORCE_TURN), incoming, reactionCue)
+        if (forcedRaw && !forced) clearForce()
         store.markSeen(incoming.map { it.id }, noticeAt)
         // After a retry, messages up to here were already read once: their side effects stay counted once.
         val retryUpTo = store.get(KEY_RETRY)?.toLongOrNull()
@@ -603,6 +775,7 @@ class CompanionEngine(
             else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads)
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
 
+        var brushOffCause: String? = null
         if (crisis) {
             // Nothing from a crisis exchange is kept as a memory unless they ask, and no picture follows one.
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
@@ -616,7 +789,12 @@ class CompanionEngine(
                 "difficult" -> signals += Emotion.WORRIED
             }
             val previousFriction = life.frictionNow(noticeAt)
-            val repaired = life.applyFriction(effects.friction, effects.frictionCause, effects.repairQuality, fresh.map { it.id }, noticeAt)
+            // A brush-off can never be counted as a full repair, whatever the read says (round 3, D3).
+            val brushOff = previousFriction != null && effects.repairQuality == "full" &&
+                RepairCheck.isBrushOff(fresh.joinToString(" ") { it.text })
+            if (brushOff) brushOffCause = previousFriction!!.cause
+            val repaired = life.applyFriction(effects.friction, effects.frictionCause,
+                if (brushOff) "none" else effects.repairQuality, fresh.map { it.id }, noticeAt)
             val currentFriction = life.frictionNow(noticeAt)
             if (currentFriction != null && (previousFriction == null ||
                     currentFriction.since != previousFriction.since || currentFriction.level > previousFriction.level)) {
@@ -663,8 +841,8 @@ class CompanionEngine(
             loops.lapse(noticeAt)
         }
 
-        // A retry asked for an answer, so it never answers with silence.
-        val quietAck = retryUpTo == null && !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5
+        // A retry or a forced reply asked for an answer, so neither ever answers with silence.
+        val quietAck = retryUpTo == null && !forced && !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5
         val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
         val canReact = !quietAck && reactAllowed(noticeAt, read, crisis, aiQuestion)
         val canBringUpContext = !quietAck && !crisis && !aiQuestion
@@ -680,7 +858,7 @@ class CompanionEngine(
         val stance = if (!quietAck && !crisis && !aiQuestion && stanceConfig.enabled) {
             val facts = StanceFacts(read.situation, read.tone, read.matters, card.stage,
                 state.availability.name, clock.zoned(noticeAt).hour, followUp != null, raisingFriction,
-                feelingWords.mood, feelingWords.needs)
+                feelingWords.mood, feelingWords.needs, card.relationshipKind.trim().lowercase().ifBlank { "close friend" })
             val id = StancePicker.pick(stanceConfig, facts, recentStances(), noticeAt xor rnd.nextLong())
             stanceConfig.stances.firstOrNull { it.id == id }
         } else null
@@ -696,14 +874,28 @@ class CompanionEngine(
             answeredAfter = lastAnswered, replay = replay,
         )
         if (decision.quietAck) {
-            // A closing "ok" or thumbs up: it has seen it, and that is the whole answer.
-            incoming.lastOrNull()?.let { store.put(KEY_LAST_ANSWERED, it.id.toString()) }
-            store.put(KEY_HELD, null)
-            saveDecision(decision)
-            return ExchangeOutcome.Replied(emptyList(), noticeAt, null)
+            // A closing "ok" or thumbs up: it has seen it, and that is the whole answer. A message that
+            // arrived while this exchange ran keeps its due time, as on the success path.
+            return store.transaction {
+                incoming.lastOrNull()?.let { store.put(KEY_LAST_ANSWERED, it.id.toString()) }
+                store.put(KEY_HELD, null)
+                clearPendingCue(pendingCue?.first)
+                saveDecision(decision)
+                store.put(KEY_PENDING_TURN, null)
+                ExchangeOutcome.Replied(emptyList(), noticeAt, dueAt())
+            }
         }
 
         val pickedById = picked.associateBy { it.id }
+        val contextSelection = if (settings().selectiveContext) selectiveContext(card, read, incoming, history) else null
+        if (contextSelection != null) {
+            decision = decision.copy(
+                contextMode = contextSelection.mode,
+                contextReasons = contextSelection.reasons,
+                contextIncluded = contextSelection.included,
+                contextExcluded = contextSelection.excluded,
+            )
+        }
         val stanceExtra = stance?.let {
             "\nHow to answer this time: " + fill(it.card, mapOf("user" to userName(card), "name" to name(card)))
         }.orEmpty()
@@ -718,6 +910,9 @@ class CompanionEngine(
             if (decision.busy && !decision.held && !decision.crisis && !decision.forced) append("\nYou're busy right now. If a proper answer needs time and it matters, a short holding line is fine (move \"holding\"); otherwise keep it brief.")
             if (raisingFriction) {
                 append("\nSomething still bothers you: ${decision.frictionCause}. If the moment allows, bring it up lightly and honestly, without a lecture; if it doesn't, leave it.")
+            }
+            if (brushOffCause != null) {
+                append("\nThey brushed past what hurt: $brushOffCause. It still stings; keep this reply light and don't bring it up right now unless it fits.")
             }
             if (decision.canReact) append("\nIf a tapback fits better than (or alongside) words, you may react to one message with an emoji: set \"react\": {\"to\": <#n>, \"emoji\": \"…\"}. At most one.")
             if (decision.followUpLoopId != null) {
@@ -762,49 +957,68 @@ class CompanionEngine(
             recalled.map { it.line }))
 
         val exchangeMap = (history.takeLast(18).filter { it.role != Role.SYSTEM } + incoming).mapIndexed { i, m -> i + 1 to m.id }.toMap()
-        var composed = compose(card, state, history, incoming, read, extra, null, memories, stanceExtra)
+        var composed = compose(card, state, history, incoming, read, extra, null, memories, stanceExtra, contextSelection)
         if (!decision.canReact) composed = composed.copy(react = null)
         if (decision.crisis) composed = composed.copy(react = null, replyTo = null)
         var bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !decision.crisis)
-
-        // Continuity: what it says about its own day has to fit its day, its diary and its people.
-        if (!decision.crisis && !decision.aiQuestion && composed.move != "none" && life.talksAboutItsLife(bubbles)) {
-            val problem = try { life.continuityProblem(bubbles, noticeAt, memories) }
-            catch (e: CapReachedException) { throw e } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                null
-            }
-            if (problem != null) {
-                store.put(KEY_LAST_CONTINUITY, "${noticeAt}|$problem")
-                composed = compose(card, state, history, incoming, read, extra +
-                    "\nA first draft said something that doesn't fit your own life: $problem. Say only what fits what actually happened.",
-                    null, memories, stanceExtra)
-                bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt))
-            }
+        var composes = 1
+        // Bound every extra compose across the whole turn (repair F-01).
+        suspend fun recompose(extraLine: String, keepStance: String = stanceExtra): Boolean {
+            if (composes >= MAX_COMPOSE_CALLS) return false
+            composes++
+            composed = compose(card, state, history, incoming, read, extra + extraLine, null, memories, keepStance, contextSelection)
+            if (!decision.canReact) composed = composed.copy(react = null)
+            if (decision.crisis) composed = composed.copy(react = null, replyTo = null)
+            bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !decision.crisis)
+            return true
         }
-
-        // Length: a reply over twice its usual length is cut at a bubble boundary; if that would cut a
-        // thought (one bubble, or a bubble ending mid-sentence), the model is asked once for a shorter
-        // reply instead. Crisis replies, honesty replies and holding lines are never trimmed or asked again.
         val maxWords = 2 * card.voice.usualWordsMax
-        if (!decision.crisis && !decision.aiQuestion && composed.move != "none" && composed.move != "holding") {
-            val trimmed = ReplyLength.trim(bubbles, maxWords, composed.bubbles)
-            if (trimmed != null) {
-                bubbles = trimmed
-            } else if (ReplyLength.words(bubbles) > maxWords) {
-                composed = compose(card, state, history, incoming, read, extra +
-                    "\nYour last reply ran to ${ReplyLength.words(bubbles)} words. Say it again in at most $maxWords words.",
-                    null, memories, stanceExtra)
-                if (!decision.canReact) composed = composed.copy(react = null)
-                bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt))
+        // Continuity and length run on every candidate (including a forced re-compose), never bypassed.
+        suspend fun shapeCandidate() {
+            if (!decision.crisis && !decision.aiQuestion && composed.move != "none" && life.talksAboutItsLife(bubbles)) {
+                val problem = try { life.continuityProblem(bubbles, noticeAt, memories) }
+                catch (e: CapReachedException) { throw e } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    null
+                }
+                if (problem != null) {
+                    store.put(KEY_LAST_CONTINUITY, "${noticeAt}|$problem")
+                    recompose("\nA first draft said something that doesn't fit your own life: $problem. Say only what fits what actually happened.")
+                }
+            }
+            if (!decision.crisis && !decision.aiQuestion && composed.move != "none" && composed.move != "holding") {
+                val trimmed = ReplyLength.trim(bubbles, maxWords, composed.bubbles)
+                if (trimmed != null) {
+                    bubbles = trimmed
+                } else if (ReplyLength.words(bubbles) > maxWords) {
+                    val asked = recompose("\nYour last reply ran to ${ReplyLength.words(bubbles)} words. Say it again in at most $maxWords words.")
+                    if (asked) {
+                        val again = ReplyLength.trim(bubbles, maxWords, composed.bubbles)
+                        if (again != null) bubbles = again
+                    }
+                    if (ReplyLength.words(bubbles) > maxWords) bubbles = ReplyLength.cut(bubbles, maxWords)
+                }
             }
         }
 
-        if (decision.aiQuestion && composed.move != "none" && !guardrails.isHonestAboutAi(bubbles)) {
-            composed = compose(card, state, history, incoming, read, extra + "\n" + behaviour().prompt("honesty_retry") +
-                " This is required.", null, memories)
-            bubbles = polisher.polish(composed.bubbles, card, tired = false)
-            if (!guardrails.isHonestAboutAi(bubbles)) bubbles = listOf(behaviour().guardrails.honestFallback) + bubbles
+        shapeCandidate()
+
+        // A forced turn must never end in silence: a model move of "none", a reaction-only answer, or
+        // post-processing that left no words gets one bounded re-compose asking for a written reply. The
+        // resulting candidate then goes through the same final checks as every other reply (repair F-01).
+        if (decision.forced && !decision.crisis && (composed.move == "none" || bubbles.isEmpty())) {
+            val asked = recompose("\n${userName(card)} asked for a reply now. Answer in words this time: no silence, no reaction alone.")
+            if (asked) shapeCandidate()
+            if (composed.move == "none" || bubbles.isEmpty()) {
+                notice("Couldn't get a reply: the reply came back empty.")
+                return ExchangeOutcome.Failed("empty reply", dueAt(), byBehaviour = true)
+            }
+        }
+
+        // Crisis and AI-honesty stay separate: in a crisis the care reply is never re-composed by the
+        // honesty retry or replaced by the honesty fallback (round 3, D9).
+        if (!decision.crisis && decision.aiQuestion && !guardrails.isHonestAboutAi(bubbles)) {
+            recompose("\n" + behaviour().prompt("honesty_retry") + " This is required.", keepStance = "")
         }
         // In a crisis it always says something of its own first, never the helpline alone.
         if (decision.crisis && bubbles.none { b -> crisisNumbers().none { it in b } && b.isNotBlank() }) {
@@ -816,6 +1030,18 @@ class CompanionEngine(
         }
 
         bubbles = scout.guardLinks(bubbles, noticeAt)
+        // Check what will actually be delivered. A silent retry would otherwise discard even the
+        // fallback during scheduling. Never append a contradictory model denial to the fallback.
+        if (!decision.crisis && decision.aiQuestion &&
+            (composed.move == "none" || !guardrails.isHonestAboutAi(bubbles))) {
+            composed = composed.copy(move = "reply", reaction = null, react = null, toldStory = false)
+            bubbles = listOf(behaviour().guardrails.honestFallback)
+        }
+        // Filtering (e.g. stripping a link-only reply) must never turn a forced turn back into silence.
+        if (decision.forced && !decision.crisis && bubbles.isEmpty()) {
+            notice("Couldn't get a reply: the reply came back empty.")
+            return ExchangeOutcome.Failed("empty reply", dueAt(), byBehaviour = true)
+        }
         if (settings().evolution) runCatching { evolution.noteSharedUse(bubbles, noticeAt) }
 
         var correction: String? = null
@@ -827,47 +1053,55 @@ class CompanionEngine(
             correction = s.correction
         }
 
-        if (!replay) memory.markUsed(recalled, bubbles)
-        life.noteMentions(bubbles, noticeAt)
-        if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
+        // Commit the whole set of bubbles, delivery bookkeeping and completion together.
+        // No provider calls or suspension inside this transaction.
+        return store.transaction {
+            if (!replay) memory.markUsed(recalled, bubbles)
+            life.noteMentions(bubbles, noticeAt)
+            if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
 
-        val isHolding = composed.move == "holding" && decision.busy && !decision.held &&
-            !decision.crisis && !decision.forced && state.until != null
-        val scheduled = schedule(noticeAt, incoming, bubbles, correction, composed, decision.crisis,
-            isHolding, decision.forced, exchangeMap, decision.canReact, decision.replay)
-        val out = scheduled.messages
-        decision = decision.copy(move = composed.move, holding = isHolding, replyTo = scheduled.replyTo, reacted = scheduled.reacted)
-        saveDecision(decision)
-        // A picture the read asked for is marked only now that the reply is saved, so an exchange that fails or
-        // ends in a quiet acknowledgment leaves no marker behind for a later, unrelated reply to pick up. A retry
-        // answers the same messages again, so a picture they already had is never asked for twice, and a crisis
-        // reply is never followed by a picture at all.
-        if (read.picture && !replay && !decision.crisis) store.put("image.request", clock.now().toString())
-        // A holding line ("at work, talk later") doesn't count as asking; the follow-up waits for the real reply.
-        if (followUp != null && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
-            val (loop, index) = followUp
-            loops.markDone(loop.id, index, "in_reply", noticeAt, expected = loop.followUps[index])
-        }
-        if (composed.toldStory && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
-            picked.filter { !it.sharedWithUser }.forEach { e ->
-                shaping.save(e.copy(sharedWithUser = true, updatedAt = noticeAt))
+            val isHolding = composed.move == "holding" && decision.busy && !decision.held &&
+                !decision.crisis && !decision.forced && state.until != null
+            val scheduled = schedule(noticeAt, incoming, bubbles, correction, composed, decision.crisis,
+                isHolding, decision.forced, exchangeMap, decision.canReact, decision.replay)
+            val out = scheduled.messages
+            decision = decision.copy(move = composed.move, holding = isHolding, replyTo = scheduled.replyTo, reacted = scheduled.reacted)
+            saveDecision(decision)
+            // A picture the read asked for is marked only now that the reply is saved, so an exchange that fails or
+            // ends in a quiet acknowledgment leaves no marker behind for a later, unrelated reply to pick up. A retry
+            // answers the same messages again, so a picture they already had is never asked for twice, and a crisis
+            // reply is never followed by a picture at all.
+            if (read.picture && !replay && !decision.crisis) store.put("image.request", clock.now().toString())
+            // A holding line ("at work, talk later") doesn't count as asking; the follow-up waits for the real reply.
+            if (followUp != null && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
+                val (loop, index) = followUp
+                loops.markDone(loop.id, index, "in_reply", noticeAt, expected = loop.followUps[index])
             }
-        }
-        if (isHolding) {
-            val followUp = state.until!! + (60_000L + rnd.nextLong(240_000L))
-            store.put(KEY_HELD, "1")
-            // A reaction alone has no message to come back to, so its cue waits for the follow-up instead.
-            if (incoming.isEmpty() && reactionCue != null && pendingReaction() == null) {
-                store.put(KEY_REACTION_CUE, "${reactionCue.first}|${reactionCue.second}")
+            if (composed.toldStory && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
+                picked.filter { !it.sharedWithUser }.forEach { e ->
+                    shaping.save(e.copy(sharedWithUser = true, updatedAt = noticeAt))
+                }
             }
-            store.put(KEY_DUE, minOf(followUp, dueAt() ?: Long.MAX_VALUE).toString())
-        } else {
-            store.put(KEY_HELD, null)
-            incoming.lastOrNull()?.let { store.put(KEY_LAST_ANSWERED, it.id.toString()) }
-            store.put(KEY_RETRY, null)
-            store.put(KEY_RETRY_NOTE, null)
+            if (isHolding) {
+                val followUp = state.until!! + (60_000L + rnd.nextLong(240_000L))
+                store.put(KEY_HELD, "1")
+                // A reaction alone has no message to come back to, so its cue waits for the follow-up instead.
+                if (incoming.isEmpty() && reactionCue != null && pendingReaction() == null) {
+                    store.put(KEY_REACTION_CUE, "${reactionCue.first}|${reactionCue.second}")
+                }
+                store.put(KEY_DUE, minOf(followUp, dueAt() ?: Long.MAX_VALUE).toString())
+            } else {
+                store.put(KEY_HELD, null)
+                incoming.lastOrNull()?.let { store.put(KEY_LAST_ANSWERED, it.id.toString()) }
+                store.put(KEY_RETRY, null)
+                store.put(KEY_RETRY_NOTE, null)
+                // The turn is committed: consume its reaction cue and its forcedness exactly once.
+                clearPendingCue(pendingCue?.first)
+                if (forced) clearForce()
+            }
+            store.put(KEY_PENDING_TURN, null)
+            ExchangeOutcome.Replied(out, out.lastOrNull()?.deliverAt ?: noticeAt, dueAt())
         }
-        return ExchangeOutcome.Replied(out, out.lastOrNull()?.deliverAt ?: noticeAt, dueAt())
     }
 
     private fun crisisNumbers() = Regex("""\d[\d\- ]{3,}\d""").findAll(behaviour().guardrails.crisisResources).map { it.value }.toList()
@@ -880,19 +1114,21 @@ class CompanionEngine(
         exchangeMap: Map<Int, Long> = emptyMap(), canReact: Boolean = false, immediate: Boolean = false,
     ): ScheduledReply {
         val now = clock.now()
-        // A retry (immediate) answers straight away, with no read-and-think wait and no typing delay.
-        val paced = settings().pacing && !crisis && !immediate
+        // A retry (immediate) and a forced "Get reply now" answer straight away: no read-and-think wait, no
+        // typing delay and no between-bubble waits (Codex immediate-delivery check). Normal pacing resumes next turn.
+        val immediateDelivery = forced || immediate
+        val paced = settings().pacing && !crisis && !immediateDelivery
         val wpm = settings().wordsPerMinute
         val chars = incoming.sumOf { it.text.length }
-        var t = if (forced || immediate) noticeAt
+        var t = if (immediateDelivery) noticeAt
                 else if (paced) maxOf(now, noticeAt + timing.readAndThinkMs(chars, heavy = false))
                 else now
         val exchangeId = noticeAt
         val out = mutableListOf<Message>()
         fun add(text: String, kind: String) {
             val typing = when {
+                immediateDelivery -> 0L
                 crisis -> (behaviour().timing.crisisTypingSeconds * 1000).toLong()
-                immediate -> 0L
                 !paced -> 300L
                 kind == Message.KIND_REACTION -> 600L
                 else -> timing.typingMs(text, wpm)
@@ -901,7 +1137,7 @@ class CompanionEngine(
             val m = Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = deliver,
                 typingMs = typing, kind = kind, exchangeId = exchangeId)
             out += m.copy(id = store.addMessage(m))
-            t = deliver + if (paced) timing.betweenBubblesMs() else 200L
+            t = deliver + if (paced) timing.betweenBubblesMs() else if (immediateDelivery) 0L else 200L
         }
         // A reaction to one message, when code allowed it and the #n points at a message in this exchange.
         val reactTarget = composed.react?.takeIf { canReact && !crisis }?.let { (n, emoji) ->
@@ -1122,9 +1358,9 @@ class CompanionEngine(
     suspend fun compose(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>,
         read: ReadResult, extra: String, modelOverride: String?, memories: String = "(nothing yet)",
-        stanceExtra: String = "",
+        stanceExtra: String = "", selection: ContextSelection? = null,
     ): ComposeResult {
-        val msgs = composeMessages(card, state, history, incoming, read, extra, memories, stanceExtra)
+        val msgs = composeMessages(card, state, history, incoming, read, extra, memories, stanceExtra, selection)
         val r = router.call("compose", msgs, modelOverride = modelOverride)
         return parseCompose(r.text)
     }
@@ -1132,12 +1368,14 @@ class CompanionEngine(
     fun composeMessages(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>,
         read: ReadResult, extra: String, memories: String = "(nothing yet)", stanceExtra: String = "",
+        selection: ContextSelection? = null,
     ): List<ChatMessage> {
         val b = behaviour()
         val never = neverLists(card)
+        val ctx = selection ?: if (settings().selectiveContext) selectiveContextLocal(card, read, incoming, history) else null
         val system = fill(b.prompt("compose_system"), mapOf(
             "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
-            "card" to cardText(card), "voice" to voiceText(card),
+            "card" to (ctx?.card ?: cardText(card)), "voice" to voiceText(card),
             "register" to register(card.relationshipKind, currentStage(card)),
             "never_words" to never.first, "never_do" to never.second,
         ))
@@ -1211,7 +1449,9 @@ class CompanionEngine(
         val recalled = runCatching { memory.recallFor(text, history.takeLast(18).firstOrNull()?.id ?: Long.MAX_VALUE, embed = false) }
             .onFailure { it.rethrowIfCancellation() }.getOrDefault(emptyList())
         val memories = recalled.joinToString("\n") { it.line }.ifBlank { "(nothing that seems relevant)" }
-        val composed = compose(card, liveState(now), history, incoming, ReadResult(), "", model, memories)
+        // The try-a-message sandbox deliberately uses the full card: it exists to show the edited character.
+        val full = ContextSelection("full", cardText(card), emptyList(), emptyList(), emptyList(), emptyList(), false)
+        val composed = compose(card, liveState(now), history, incoming, ReadResult(), "", model, memories, selection = full)
         return polisher.polish(composed.bubbles, card, isTired(card, now)).ifEmpty {
             listOfNotNull(composed.reaction?.let { "(reacts $it)" } ?: "(no reply)")
         }
@@ -1492,6 +1732,12 @@ class CompanionEngine(
         const val KEY_RETRY = "exchange.retry_up_to"
         const val KEY_RETRY_NOTE = "exchange.retry_note"
         const val KEY_FORCE = "exchange.force"
+        /** The pending input a force was asked for: "m:<messageId>", "c:<cueMessageId>" or "any". */
+        const val KEY_FORCE_TURN = "exchange.force_turn"
+        /** Durable in-progress turn marker: survives process death and drives startup recovery (F-02). */
+        const val KEY_PENDING_TURN = "exchange.pending_turn"
+        /** Most compose calls in one exchange, including forced/honesty/continuity/length re-asks. */
+        const val MAX_COMPOSE_CALLS = 6
         /** The reaction waiting to be answered, as "messageId|emoji"; a one-shot cue, never a message. */
         const val KEY_REACTION_CUE = "exchange.reaction_cue"
         /** When the app started recording which of their messages you have read. */
@@ -1527,4 +1773,44 @@ internal fun shortenLine(line: String, keep: Int): String {
     val cut = if (line.getOrNull(keep)?.isLetterOrDigit() == true) head.substringBeforeLast(' ', "") else head
     if (cut.isBlank()) return ""
     return cut.trimEnd().trimEnd(',', ';', '-', ' ') + "…"
+}
+
+/** A durable record of the exchange in progress, so process death can be recovered without duplicates (F-02). */
+internal data class PendingTurn(val exchangeId: Long, val due: Long, val turnLastId: Long?, val cueId: Long?) {
+    fun encode(): String = "$exchangeId|$due|${turnLastId ?: ""}|${cueId ?: ""}"
+    companion object {
+        fun decode(s: String): PendingTurn? {
+            val p = s.split('|')
+            if (p.size < 4) return null
+            val id = p[0].toLongOrNull() ?: return null
+            val due = p[1].toLongOrNull() ?: return null
+            return PendingTurn(id, due, p[2].toLongOrNull(), p[3].toLongOrNull())
+        }
+    }
+}
+
+/**
+ * Repair F-15: which failures a behaviour release or its prompts could cause, so repeated ones roll the
+ * release back. Network/transport IO, authentication/credit, rate limits, outages, caps and cancellation
+ * are excluded; empty replies (EMPTY_REPLY), protocol/validation (4xx) and model/endpoint errors count.
+ */
+internal fun isBehaviourFailure(e: Throwable): Boolean = when (e) {
+    is kotlinx.coroutines.CancellationException -> false
+    is CapReachedException -> false
+    is LlmException -> {
+        val status = e.status
+        val lower = (e.message.orEmpty() + " " + e.body.orEmpty()).lowercase()
+        when {
+            status == OpenRouterClient.EMPTY_REPLY -> true
+            status == 0 -> false
+            status in setOf(401, 402, 403, 429) -> false
+            status >= 500 -> false
+            status == 404 && ("no zero-retention" in lower || "no endpoints" in lower || "data policy" in lower ||
+                "zdr" in lower || "rate limit" in lower) -> false
+            status in 400..499 -> true
+            else -> false
+        }
+    }
+    is java.io.IOException -> false
+    else -> true
 }

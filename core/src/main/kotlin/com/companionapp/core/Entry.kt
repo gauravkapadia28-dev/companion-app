@@ -1,0 +1,118 @@
+package com.companionapp.core
+
+/**
+ * One readiness result for Root, First Run and a restored navigation stack (Round 4, A1.1).
+ * The order is fixed: an interrupted restore is recovered first, then an unreadable saved person,
+ * then a valid saved person, and only then the creation draft.
+ */
+object Entry {
+    /** The installation-local permission for work without the app open (A1.2). Holds the generation it was granted for. */
+    const val KEY_BACKGROUND_OPTIN = "install.background_optin"
+    /** Set after a committed restore when the restored database holds unresolved provider work (A1.2). */
+    const val KEY_REVIEW_PENDING = "startup.review_pending"
+
+    /** The editable topics, each mapped to a legacy saved step so old drafts keep resuming in place. */
+    enum class Topic(val legacyStep: Int, val title: String, val example: String) {
+        BASICS(FirstRun.STEP_BASICS, "Basics", "Name, pronouns, what they call you and what they are to you"),
+        WEEK(FirstRun.STEP_BASICS, "Their week", "What fills their week: work, study, caring, looking for work"),
+        LOOKS(FirstRun.STEP_LOOKS, "Looks", "A line or two for their pictures; can be left empty"),
+        PERSONALITY(FirstRun.STEP_PERSONALITY, "Personality and tags", "How they come across and the tags that shape their voice"),
+        VALUES(FirstRun.STEP_PERSONALITY, "Values", "What matters to them"),
+        INTERESTS(FirstRun.STEP_PERSONALITY, "Interests", "What they are into"),
+        LIFE_SO_FAR(FirstRun.STEP_STORY, "Life so far", "Their story in a few lines"),
+        HOME(FirstRun.STEP_STORY, "Home", "Where and how they live"),
+        FAMILY(FirstRun.STEP_STORY, "Family", "Who is in their family"),
+        FRIENDS(FirstRun.STEP_STORY, "Friends", "Names and a line each"),
+        ROUTINE(FirstRun.STEP_HOURS, "Routine and hours", "When they wake, sleep and work, and their phone at work"),
+        HOW_THEY_TEXT(FirstRun.STEP_HOW_TEXT, "How they text", "Casing, usual words, emoji, samples and never-use words"),
+    }
+
+    /** Where the app opens, decided once from the stored state. */
+    sealed interface Destination {
+        /** A restore record is present: finish recovery before touching the live store. */
+        data class Recovery(val reason: String) : Destination
+        /** A card is stored but cannot be decoded: Recovery with Retry and Restore, never Create over it. */
+        data class Unreadable(val hasKey: Boolean) : Destination
+        /** A valid saved person: Chat. A missing key only adds Connect. */
+        data class Chat(val hasKey: Boolean) : Destination
+        /** A creation draft: resume its last topic directly. */
+        data class Draft(val state: FirstRun.State, val topic: Topic) : Destination
+        /** No person and no real draft: Welcome, leading with Continue when a real draft exists. */
+        data class Welcome(
+            val draft: FirstRun.State?,
+            val continueTopic: Topic?,
+            val corrupt: Boolean,
+            val hasKey: Boolean,
+        ) : Destination
+    }
+
+    fun decide(
+        restoreMarker: Boolean,
+        hasStoredCard: Boolean,
+        cardUnreadable: Boolean,
+        draft: FirstRun.DraftReading,
+        hasKey: Boolean,
+    ): Destination = when {
+        restoreMarker -> Destination.Recovery("A restore was interrupted. Finishing it first.")
+        hasStoredCard && cardUnreadable -> Destination.Unreadable(hasKey)
+        hasStoredCard -> Destination.Chat(hasKey)
+        draft.corrupt -> Destination.Welcome(null, null, corrupt = true, hasKey = hasKey)
+        !draft.present || !draft.real -> Destination.Welcome(null, null, corrupt = false, hasKey = hasKey)
+        else -> {
+            val topic = Topic.entries.firstOrNull { it.legacyStep == draft.state.step }
+            if (topic != null) Destination.Draft(draft.state, topic)
+            else Destination.Welcome(draft.state, Topic.BASICS, corrupt = false, hasKey = hasKey)
+        }
+    }
+
+    fun decideFor(
+        store: Store,
+        hasKey: Boolean,
+        restoreMarker: Boolean,
+        hasStoredCard: Boolean,
+        cardUnreadable: Boolean,
+    ): Destination = decide(restoreMarker, hasStoredCard, cardUnreadable, FirstRun.readDraft(store), hasKey)
+
+    /** A saved navigation stack belongs to one person and installation generation; anything else is stale. */
+    fun stackIsCurrent(savedGeneration: Long?, currentGeneration: Long): Boolean =
+        savedGeneration != null && savedGeneration == currentGeneration
+
+    /** A person other than the one the screen was saved for: stale editor routes are dropped. */
+    fun stackMatchesPerson(savedPerson: String?, currentPerson: String?): Boolean =
+        savedPerson != null && currentPerson != null && savedPerson == currentPerson
+
+    // ---- background permission (A1.2) ----
+
+    /** Work without the app open is allowed only on an opted-in installation with the current generation. */
+    fun backgroundAllowed(store: Store, generation: Long): Boolean =
+        generation > 0 && store.get(KEY_BACKGROUND_OPTIN) == generation.toString()
+
+    /** An explicit enable from the settings beside their existing controls. */
+    fun enableBackground(store: Store, generation: Long) {
+        check(generation > 0) { "Unknown installation generation" }
+        store.put(KEY_BACKGROUND_OPTIN, generation.toString())
+    }
+
+    /**
+     * One-time migration for active users: an installation that already had background work switched on
+     * keeps it for its current generation. A fresh installation has nothing to migrate and stays off.
+     */
+    fun migrateLegacyBackground(store: Store, generation: Long, legacyAllowed: Boolean) {
+        if (generation <= 0) return
+        if (store.get(KEY_BACKGROUND_OPTIN) == null && legacyAllowed)
+            store.put(KEY_BACKGROUND_OPTIN, generation.toString())
+    }
+
+    /** After a committed restore: the restored data never carries the previous installation's permission. */
+    fun onRestoredInstallation(store: Store) {
+        store.put(KEY_BACKGROUND_OPTIN, null)
+        store.put(KEY_REVIEW_PENDING, null)
+    }
+
+    /** Marks unresolved provider work found in a restored database for Review pending message. */
+    fun markReviewPending(store: Store) = store.put(KEY_REVIEW_PENDING, "1")
+
+    fun reviewPending(store: Store): Boolean = store.get(KEY_REVIEW_PENDING) == "1"
+
+    fun clearReviewPending(store: Store) = store.put(KEY_REVIEW_PENDING, null)
+}

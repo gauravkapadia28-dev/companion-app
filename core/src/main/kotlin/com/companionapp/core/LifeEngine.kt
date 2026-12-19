@@ -25,6 +25,21 @@ import kotlin.random.Random
 data class LifeReport(val steps: List<String>, val errors: List<String>)
 
 /**
+ * Round 3, D3: a brush-off ("whatever", "get over it", "sorry lol") must never count as a full repair in
+ * applyFriction, whatever the read model labeled it.
+ */
+object RepairCheck {
+    private val brushOff = Regex(
+        """\b(whatever|get over it|chill( out)?|calm down|move on|let it go|no big deal|it was (just )?a joke|""" +
+            """you'?re (overreacting|too sensitive|being dramatic)|stop being (dramatic|sensitive)|""" +
+            """sorry not sorry|lol sorry|sorry lol)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isBrushOff(text: String): Boolean = brushOff.containsMatchIn(text)
+}
+
+/**
  * Its life (design doc, "What its days are made of" and "Its mood and energy"). Code does almost
  * all of it: it expands the weekly routine into each day's plan, draws the day's events from the
  * tables, guesses the weather from the climate profile, and keeps the four mood numbers. Models are

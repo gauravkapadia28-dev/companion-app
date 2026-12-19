@@ -18,6 +18,19 @@
         "enabled": false
       }
     },
+    "decide": {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "fallback": "deepseek/deepseek-v4.1-flash-1017",
+      "fallbacks": [
+        "minimax/minimax-m3.1-flash",
+        "thinkingmachines/inkling-2-small"
+      ],
+      "maxTokens": 200,
+      "temperature": 0.1,
+      "reasoning": {
+        "enabled": false
+      }
+    },
     "capture": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",

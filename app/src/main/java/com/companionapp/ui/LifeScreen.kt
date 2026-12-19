@@ -1080,7 +1080,7 @@ private fun LoopSheet(app: CompanionApp, loop: OpenLoop?, messages: BottomMessag
                     val imp = importance.trim().toIntOrNull()?.coerceIn(1, 5) ?: 3
                     loops.add(o, what.trim(), k, whenText.trim(), imp, emptyList(), app.clock.now())
                     onDismiss()
-                } else if (loop != null) {
+                } else {
                     val now = app.clock.now()
                     // Each step re-reads the record, so a moved date isn't overwritten by the older copy.
                     if (whenText.trim() != loop.dueText.trim()) loops.update(loop.id, "moved", whenText.trim(), null, now)

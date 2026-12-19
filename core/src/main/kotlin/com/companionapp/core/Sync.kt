@@ -121,7 +121,16 @@ class BehaviourSync(
 
     fun bundledVersion(): Int = bundled("VERSION")?.trim()?.toIntOrNull() ?: 0
 
-    private fun loadFiles(f: Map<String, String>): Behaviour = Behaviour.load { f[it] }
+    /**
+     * Round 4, A4: a release that omits an optional catalogue file falls back to the applicable bundled
+     * copy, so all nine catalogues are always one atomic active set (candidate files plus bundled
+     * fallbacks) and references resolve against that active set only.
+     */
+    private fun activeRead(f: Map<String, String>): (String) -> String? = { path ->
+        f[path] ?: if (path in OptionCatalog.OPTION_PATHS) bundled(path) else null
+    }
+
+    private fun loadFiles(f: Map<String, String>): Behaviour = Behaviour.load(activeRead(f))
 
     /** The behaviour to run: the synced release if it's newer than the copy inside the app, else the app's own. */
     fun current(): Behaviour {
@@ -161,17 +170,36 @@ class BehaviourSync(
         }
         val s = state()
         val current = maxOf(bundledVersion(), s.active?.let { versionOf(it) } ?: 0)
-        val newest = tags.filter { TAG.matches(it) && it !in s.bad }.maxByOrNull { versionOf(it) }
-            ?: return note(rolled ?: "No releases yet.")
-        if (versionOf(newest) <= current) return note(rolled ?: "Up to date ($current).")
-        val needs = runCatching { src.minAppBuild(newest) }.onFailure { it.rethrowIfCancellation() }.getOrNull()
-        if (needs != null && needs > appBuild) return note("$newest needs app build $needs or later; this is $appBuild.")
-        val f = try { src.files(newest) } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            return note("Couldn't download $newest: ${e.message}")
+        val known = tags.filter { TAG.matches(it) }
+        if (known.isEmpty()) return note(rolled ?: "No releases yet.")
+        // Repair F-09: consider eligible releases newest first and take the newest compatible one. A release
+        // that needs a newer app is skipped (not marked bad) instead of blocking older compatible releases.
+        val newer = known.filter { it !in s.bad && versionOf(it) > current }.sortedByDescending { versionOf(it) }
+        if (newer.isEmpty()) return note(rolled ?: "Up to date ($current).")
+        var waitNote: String? = null
+        var tag: String? = null
+        var downloaded: Map<String, String>? = null
+        for (candidate in newer) {
+            val needs = runCatching { src.minAppBuild(candidate) }.onFailure { it.rethrowIfCancellation() }.getOrNull()
+            if (needs != null && needs > appBuild) {
+                waitNote = "$candidate needs app build $needs or later; this is $appBuild."
+                continue
+            }
+            val files = try { src.files(candidate) } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                return note(rolled ?: "Couldn't download $candidate: ${e.message}")
+            }
+            val minApp = files["MIN_APP_BUILD"]?.trim()?.toIntOrNull()
+            if (minApp != null && minApp > appBuild) {
+                waitNote = "$candidate needs app build $minApp or later; this is $appBuild."
+                continue
+            }
+            tag = candidate
+            downloaded = files
+            break
         }
-        val minApp = f["MIN_APP_BUILD"]?.trim()?.toIntOrNull()
-        if (minApp != null && minApp > appBuild) return note("$newest needs app build $minApp or later; this is $appBuild.")
+        val newest = tag ?: return note(rolled ?: waitNote ?: "Up to date ($current).")
+        val f = downloaded!!
         val problem = validate(f, newest)
         return store.transaction {
             // Downloads can overlap a switch, a rollback, or a withdrawal.
@@ -206,6 +234,30 @@ class BehaviourSync(
         val have = Behaviour.load(bundled)
         val missing = have.models.jobs.keys - b.models.jobs.keys
         if (missing.isNotEmpty()) return "it has no model for ${missing.joinToString(", ")}"
+        // Repair F-17 / round 4 A4: option catalogues present in a release are validated; a malformed or
+        // wrong-field file is refused rather than silently disappearing. An absent optional catalogue falls
+        // back to the bundled copy. References are checked against the resulting active set only, never
+        // against a discarded old file: a reference valid only in an old file must not pass.
+        val knownOptionPaths = OptionCatalog.OPTION_PATHS
+        f.keys.firstOrNull { it.startsWith("settings/options_") && it !in knownOptionPaths }
+            ?.let { return "it has an unknown option catalogue $it" }
+        val activeOptions = linkedMapOf<String, OptionFile>()
+        for (field in OptionCatalog.FIELDS) {
+            val path = OptionCatalog.path(field)
+            val raw = f[path]
+            val file = if (raw != null) {
+                val parsed = runCatching { lenientJson.decodeFromString(OptionFile.serializer(), raw) }.getOrNull()
+                    ?: return "its ${path.removePrefix("settings/")} doesn't parse"
+                if (parsed.field != field) return "its ${path.removePrefix("settings/")} has field '${parsed.field}'"
+                b.options[field] ?: return "its ${path.removePrefix("settings/")} didn't load"
+            } else have.options[field] ?: continue
+            activeOptions[field] = file
+        }
+        val activeIds = activeOptions.values.flatMap { opt -> opt.options.map { it.id } }.toSet()
+        for ((field, file) in activeOptions) {
+            val invalid = OptionValidator.problems(file, field, activeIds, allowedSets = emptySet())
+            if (invalid.isNotEmpty()) return "its ${OptionCatalog.path(field).removePrefix("settings/")} is invalid: ${invalid.first()}"
+        }
         if (b.prompts.any { it.value.isBlank() }) return "a prompt is empty"
         // A prompt that asks for a {{field}} this app never fills would reach the model with the braces still in it.
         for ((name, text) in b.prompts) {
@@ -220,6 +272,9 @@ class BehaviourSync(
         val s = state()
         val at = s.switchedAt ?: return@transaction null
         if (s.active == null || clock.now() - at > watchHours * 3_600_000L) return@transaction null
+        // An equal-or-older cached release is ignored in favour of the bundled copy; failures belong to
+        // whatever is actually running, so the ignored release is never marked bad or rolled back (F-09).
+        if (versionOf(s.active) <= bundledVersion()) return@transaction null
         if (ok) {
             if (s.failuresSinceSwitch > 0) save(s.copy(failuresSinceSwitch = 0))
             return@transaction null

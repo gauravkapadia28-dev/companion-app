@@ -59,7 +59,8 @@ internal val whoFieldLabels = mapOf(
  * the edits have knock-on effects (or, from part 2, when a tag picked here sets values or moves the hours).
  */
 @Composable
-fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit, onHistory: () -> Unit) {
+fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit, onHistory: () -> Unit,
+                     onShaping: (() -> Unit)? = null) {
     val version by app.store.changes.collectAsState()
     val engine = app.engine
     val saved = remember(version) { engine.character() }
@@ -68,6 +69,8 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     val messages = LocalBottomMessages.current
     var c by remember { mutableStateOf(saved) }
     val currentCard by rememberUpdatedState(c)
+    // Tag effect provenance lives beside the card, not inside it (Round 4, A2.2).
+    var tagLedger by remember { mutableStateOf(com.companionapp.core.TagEffects.read(app.store)) }
     val dirty = c != saved
     var saving by remember { mutableStateOf<String?>(null) }
     var overflow by remember { mutableStateOf(false) }
@@ -111,21 +114,33 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         val afterTags = engine.tagVocab.parse(c.tags)
         val added = afterTags.filter { t -> beforeTags.none { it.equals(t, true) } }
         val removed = beforeTags.filter { t -> afterTags.none { it.equals(t, true) } }
-        val plan = engine.planTagPick(before, c, added, removed)
-        val after = plan.card
+        val ledgerBefore = tagLedger
+        val plan = engine.planTagPick(before, c, added, removed, tagLedger)
+        // Round 4, A3: the accepted save materializes a legacy week once and keeps only an accurate projection.
+        val after = com.companionapp.core.WeekLegacy.prepareForSave(plan.card, app.behaviour.weekContent, app.behaviour.options)
         val line = plan.lines.joinToString("; ")
         val edits = ev.bibleEdits(before, after)
+        fun keptLedger() { tagLedger = plan.ledger; com.companionapp.core.TagEffects.write(app.store, plan.ledger) }
         if (edits.isEmpty()) {
             val cs = runCatching { ev.saveCardAndRoutine(after, plan.routine, line, "Who they are") }.getOrNull()
             c = engine.character()
-            messages.show(if (cs == null) "Nothing to save." else "Saved", if (cs == null) null else "See history") { onHistory() }
+            if (cs == null) messages.show("Nothing to save.")
+            else {
+                keptLedger()
+                messages.show("Saved", "Undo") {
+                    if (ev.undo(cs.id)) {
+                        c = engine.character(); tagLedger = ledgerBefore
+                        com.companionapp.core.TagEffects.write(app.store, ledgerBefore)
+                    }
+                }
+            }
             return
         }
         saving = "Working out what else this touches…"
         app.scope.launch {
             val draft = runCatching {
                 ev.draftFromEdits(edits, "Edited in Who they are", cardAfter = after, routineAfter = plan.routine,
-                    extraLines = plan.lines)
+                    extraLines = (plan.effectLines + plan.lines).distinct())
             }.getOrNull()
             saving = null
             when {
@@ -134,7 +149,13 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     if (cs == null) messages.show("Couldn't save that. Try again.")
                     else {
                         c = engine.character()
-                        messages.show("Saved", "See history") { onHistory() }
+                        keptLedger()
+                        messages.show("Saved", "Undo") {
+                            if (ev.undo(cs.id)) {
+                                c = engine.character(); tagLedger = ledgerBefore
+                                com.companionapp.core.TagEffects.write(app.store, ledgerBefore)
+                            }
+                        }
                     }
                 }
                 // Check what this changes shows the effects, the values a tag set and the hours it moves.
@@ -144,7 +165,13 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     if (cs == null) messages.show("Couldn't save that. Try again.")
                     else {
                         c = engine.character()
-                        messages.show("Saved", "See history") { onHistory() }
+                        keptLedger()
+                        messages.show("Saved", "Undo") {
+                            if (ev.undo(cs.id)) {
+                                c = engine.character(); tagLedger = ledgerBefore
+                                com.companionapp.core.TagEffects.write(app.store, ledgerBefore)
+                            }
+                        }
                     }
                 }
             }
@@ -189,7 +216,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             )
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Fields(app, c, history, scope) { c = it }
+            Fields(app, c, history, scope, onShaping, saved = saved, tagLedger = tagLedger) { c = it }
         }
     }
     if (exampleAsk) {
@@ -237,7 +264,9 @@ private fun RestDrafts(drafts: Map<String, String>, current: (String) -> String,
 
 @Composable
 private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, List<FieldValue>>,
-                   scope: kotlinx.coroutines.CoroutineScope, onCard: (CharacterCard) -> Unit) {
+                   scope: kotlinx.coroutines.CoroutineScope, onShaping: (() -> Unit)? = null,
+                   saved: CharacterCard, tagLedger: com.companionapp.core.TagLedger,
+                   onCard: (CharacterCard) -> Unit) {
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
@@ -256,8 +285,14 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     SuggestField("What they call you", card.userName, { set(latest.copy(userName = it)) }, scope = scope, suggest = suggest("userName"))
     SuggestField("City", card.city, { set(latest.copy(city = it)) }, hint = "Where they live", scope = scope, suggest = suggest("city"))
     FieldHistory(history["city"].orEmpty()) { set(latest.copy(city = it)) }
-    SuggestField("Work", card.work, { set(latest.copy(work = it)) }, minLines = 2, scope = scope, suggest = suggest("work"))
-    PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    SuggestField("What fills their week? (in their own words)", card.work, { set(latest.copy(work = it)) }, minLines = 2,
+        hint = "College, a job, caring, looking for work, or a mix", scope = scope, suggest = suggest("work"))
+    if (app.behaviour.weekContent.isUsable) {
+        // Round 4, A3: their week made of activities; prose above stays independent and is never rewritten.
+        WeekSection(app = app, card = card, latest = { latest }, onCard = { set(it) })
+    } else {
+        PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    }
     FieldHistory(history["work"].orEmpty()) { set(latest.copy(work = it)) }
 
     Section("How they look")
@@ -272,8 +307,21 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     PickedField("personality", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["personality"].orEmpty()) { set(latest.copy(personality = it)) }
     PersonalityTags(app, card) { update -> set(latest.copy(tags = update(latest.tags))) }
+    // Same concrete preview as first run (A2 §6): what adding or removing the picked tags will change.
+    run {
+        val beforeTags = engine.tagVocab.parse(saved.tags)
+        val afterTags = engine.tagVocab.parse(card.tags)
+        val added = afterTags.filter { t -> beforeTags.none { it.equals(t, true) } }
+        val removed = beforeTags.filter { t -> afterTags.none { it.equals(t, true) } }
+        if (added.isNotEmpty() || removed.isNotEmpty()) {
+            val preview = engine.planTagPick(saved, card, added, removed, tagLedger)
+            preview.effectLines.forEach { Note(it) }
+            if (preview.note.isNotBlank()) Note(preview.note)
+        }
+    }
     // A tag that sets a value says what it sets, under the picker.
     TagText.pickedLines(card, app.engine.behaviour().tags.tags).forEach { Note(it) }
+    Note("A tag with no setting only guides how they write.")
     SuggestField("Values", card.values, { set(latest.copy(values = it)) }, minLines = 2, scope = scope, suggest = suggest("values"))
     PickedField("values", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     FieldHistory(history["values"].orEmpty()) { set(latest.copy(values = it)) }
@@ -286,6 +334,10 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     SuggestField("Life so far", card.biography, { set(latest.copy(biography = it)) }, minLines = 4, scope = scope,
         suggest = suggest("biography"))
     PickedField("biography", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    if (onShaping != null && card.picks["biography"].orEmpty().isNotEmpty()) {
+        Note("A chosen life event can shape how they are now: who was involved, how it was processed, and how often it still shows.")
+        TextButton(onClick = onShaping) { Text("Open the shaping editor") }
+    }
     FieldHistory(history["biography"].orEmpty()) { set(latest.copy(biography = it)) }
     SuggestField("Home", card.home, { set(latest.copy(home = it)) }, minLines = 2, scope = scope, suggest = suggest("home"),
         hint = "Where and how they live: flat, flatmates, plants, the noisy street")

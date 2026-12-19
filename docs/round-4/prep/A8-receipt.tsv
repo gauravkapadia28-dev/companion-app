@@ -1,0 +1,13 @@
+item	required	content	storage_today	evidence
+v	required envelope	exactly 2; unsupported major version -> UNSUPPORTED	n/a	SPEC link-v2.md return schema; L1
+person	required envelope	active character identity; per-person UUID prescribed (local fixed COMPANION_ID="companionapp.character" is v1 only)	kv has no person key	GAP
+grant	required envelope	active grant under which base was issued; revoke or replace invalidates pending operations	no grant storage anywhere	GAP
+transfer	required envelope	unique transfer ID (r1); same ID with different content is INVALID	no receipt store	GAP
+base	required envelope	last successful snapshot sequence acknowledged in this grant (7 after s7); a newer acknowledged snapshot invalidates the prior base	no sequence storage	GAP
+changes	required envelope	array; one change per field; empty array valid only together with memory and/or relationship	n/a	SPEC link-v2.md return schema
+memory	optional key	one nonblank string <=280 UTF-16 units	memories table via addByYou; no return caller exists	GAP
+relationship	optional key	exactly one of {"note": <=240 nonblank} or {"kind": friend|close friend|partner, "token"}	Closeness "About us" (absent) / card.relationshipKind	GAP
+receipt row (prescribed)	durable; committed in the same transaction as the changes and one History entry	transfer ID + payload fingerprint only, under the active-grant namespace, separate from chat/memory/life wipes; never raw content; retained through Undo	none exists (SqliteStore tables: messages, cost_log, kv, memories, summaries, tombstones, life)	GAP; prescribed by a8-apply.md section 4 and A8.2
+extra com.companion.link.CHANGES	required transport	String extra, UTF-8 JSON <=32 KiB serialized bytes including escaping and trailing whitespace; no URI or attachments	no receiver activity in AndroidManifest.xml	GAP; SPEC link-v2.md Transport approved-return row; L4 byte-boundary recipe
+extra com.companion.link.STATUS	result	RESULT_OK only with APPLIED or UNCHANGED (PARTIAL is forward only); RESULT_CANCELED with OFF, LOCKED, STALE, WRONG_PERSON, UNSUPPORTED, INVALID, TOO_LARGE, BUSY or STORAGE; no personal text in failure results	no receiver activity	GAP; SPEC link-v2.md Result section
+caller verification	required before reading extras	verify calling package and sole current release signer (launch UID on API 34+ when available); reject a contradictory UID	ShareAndroid.receiverState() checks only the forward peer com.companion2.app	GAP for the return caller; SPEC L1 order of checks; CODE ShareAndroid.kt receiverState

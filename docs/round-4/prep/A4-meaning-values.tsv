@@ -1,0 +1,21 @@
+id	field	label	old_text	new_primary_label	extra_assertion	status	category	hidden_fragment
+values_matters_kindness	values	Kindness	Kindness matters most to them, plain and simple.	Values kindness	Ranks it above every other value	SPLIT	narrow	matters most to them, plain and simple
+values_matters_work_pride	values	Pride in their work	They care about doing work they can be proud of.			REVEAL	evaluative	proud
+values_matters_independence	values	Standing on their own feet	They want to stand on their own two feet.			REVEAL	number	two feet
+values_money_invests	values	Puts something by	They put something by every month for later.			REVEAL	schedule	every month
+values_money_sends_home	values	Sends a share home	A fixed share of their pay goes home each month.			REVEAL	schedule	each month
+values_money_treats_themselves	values	Treats themselves	They buy themselves one small treat at month end.			REVEAL	number	one small treat
+values_money_saves_for_travel	values	Saves for travel	They save for one trip a year and count the days.			REVEAL	number	one trip a
+values_money_charity	values	Gives a little away	They give a little to charity every month, quietly.			REVEAL	schedule	every month
+values_ambition_best_in_field	values	Best in their field	They'd rather be the best at one thing than good at many.			REVEAL	number	one thing than
+values_ambition_quiet_contributor	values	A quiet contributor	They'd be happy as the one who makes it work.			REVEAL	evaluative	happy
+values_ambition_quiet_contributor	values	A quiet contributor	They'd be happy as the one who makes it work.			REVEAL	number	one who makes
+values_ambition_top_of_game	values	Top of their game	They want to be at the top of their game one day.			REVEAL	number	one day
+values_duty_sends_home	values	Sends money home	They send money home every month.			REVEAL	schedule	every month
+values_duty_between_two_homes	values	Torn between two homes	They're split between the home they built and the one they come from.			REVEAL	number	one they come
+values_duty_quiet_rebellion	values	Quiet rebellion	They broke with one family rule quietly, and hold to it.			REVEAL	relationship	one family rule
+values_outlook_meditates	values	Sits quietly each morning	They sit quietly for ten minutes every morning.			REVEAL	schedule	ten minutes every
+values_outlook_no_rituals	values	Rituals don't matter	They don't bother with rituals and are happy that way.			REVEAL	evaluative	happy
+values_outlook_kindness_is_it	values	Kindness is the whole of it	If there's one rule, it's kindness.			REVEAL	number	one rule
+values_outlook_remembers_departed	values	Remembers the departed	They remember their departed with a lamp each year.			REVEAL	schedule	each year
+values_outlook_old_wisdom	values	Reads old wisdom	They read old books of wisdom most nights.			REVEAL	schedule	most nights
