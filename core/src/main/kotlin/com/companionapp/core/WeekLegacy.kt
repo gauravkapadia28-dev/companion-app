@@ -29,6 +29,16 @@ object WeekLegacy {
         JOB_CAREGIVER, JOB_LOOKING_FOR_WORK, JOB_BETWEEN_JOBS, JOB_CAREER_BREAK, JOB_FREELANCER, JOB_VOLUNTEER,
     )
 
+    /**
+     * Round 4, A-D2: the distinct new job choices created by the reviewed SPLIT rows. The old combined ids
+     * above keep their authored legacy wording and are never offered as new choices; these are the new
+     * IDs old-reader paths and week projections must understand.
+     */
+    val SPLIT_JOB_IDS = linkedSetOf(
+        "work_job_college_student", "work_job_weekend_work", "work_job_tutor_only", "work_job_postgraduate_only",
+        "work_job_weekend_tutor_only", "work_job_care_only", "work_job_between_jobs_only", "work_job_volunteer_only",
+    )
+
     const val LEGACY_QUESTION_ID = "from_earlier"
     const val LEGACY_QUESTION = "From earlier setup"
 
@@ -42,7 +52,7 @@ object WeekLegacy {
         "work_job_hr_manager", "work_job_data_analyst", "work_job_graphic_designer", "work_job_physio",
         "work_job_pharmacist", "work_job_vet", "work_job_real_estate", "work_job_bank_clerk", "work_job_yoga_instructor",
         "work_job_wedding_photographer",
-    ) + MAPPED_JOB_IDS
+    ) + MAPPED_JOB_IDS + SPLIT_JOB_IDS
 
     private val FEELING_QUESTIONS = mapOf(
         WeekKinds.STUDY to "study_feeling", WeekKinds.JOB to "job_feeling", WeekKinds.INDEPENDENT to "ind_feeling",
@@ -109,8 +119,18 @@ object WeekLegacy {
                         choices = listOf(typedChoice(content, "week_break_what_retired", "break_what", actId, 0)),
                         legacyFrom = listOf(id),
                     )
+                    // Round 4, A-D2: the old seniority assertion stays a separate, removable legacy detail.
+                    unassigned += WeekDetail(
+                        id = key("legacy_detail_${id}"), text = item?.text?.ifBlank { null } ?: "They are retired and in no hurry.",
+                        question = "Other week details", source = id,
+                    )
                 }
-                id in MAPPED_JOB_IDS -> activities += mappedActivities(id, content, work, ::key)
+                id in MAPPED_JOB_IDS -> mappedActivities(id, content, work, ::key) { text, detailId ->
+                    unassigned += WeekDetail(
+                        id = key("legacy_detail_$detailId"), text = text, question = "Other week details", source = detailId,
+                    )
+                }.let { activities += it }
+                id in SPLIT_JOB_IDS -> splitActivities(id, content, work, ::key).let { activities += it }
                 item != null && part == "job" && id in KNOWN_JOB_IDS -> {
                     val actId = key("legacy_${id}_job")
                     activities += WeekActivity(
@@ -177,52 +197,66 @@ object WeekLegacy {
         WeekChoice(instanceId = instanceId, id = id, questionId = LEGACY_QUESTION_ID, question = LEGACY_QUESTION,
             label = label, meaning = meaning)
 
-    /** The fixed mapping for the old combined job picks. Each activity asserts only what its old text said. */
-    private fun mappedActivities(id: String, content: WeekContent, work: OptionFile?, key: (String) -> String): List<WeekActivity> {
+    /**
+     * The fixed mapping for the old combined job picks (Round 4, A-D2 editorial SPLIT rows). Each activity
+     * asserts only what its old text said: study is never duplicated in a job, new selections use the
+     * split ids, and the old combined assertion stays a separately removable legacy detail (never active
+     * facts, never re-synthesised into a new claim).
+     */
+    private fun mappedActivities(
+        id: String, content: WeekContent, work: OptionFile?, key: (String) -> String,
+        legacyDetail: (String, String) -> Unit,
+    ): List<WeekActivity> {
         val text = work?.byId(id)?.text.orEmpty()
         val label = work?.byId(id)?.label ?: id
-        fun study(actId: String, choiceId: String? = null, assertion: WeekChoice? = null): WeekActivity {
-            val choices = (if (choiceId != null) listOf(typedChoice(content, choiceId, "study_kind", actId, 0)) else emptyList()) +
-                listOfNotNull(assertion)
-            return WeekActivity(actId, WeekKinds.STUDY, "Study", choices = choices, legacyFrom = listOf(id))
-        }
+        fun study(actId: String, assertion: WeekChoice): WeekActivity =
+            WeekActivity(actId, WeekKinds.STUDY, "Study", choices = listOf(assertion), legacyFrom = listOf(id))
+        fun typedStudy(actId: String, choiceId: String): WeekActivity =
+            WeekActivity(actId, WeekKinds.STUDY, "Study",
+                choices = listOf(typedChoice(content, choiceId, "study_kind", actId, 0)), legacyFrom = listOf(id))
         fun job(actId: String, title: String, assertion: WeekChoice): WeekActivity =
             WeekActivity(actId, WeekKinds.JOB, title, choices = listOf(assertion), legacyFrom = listOf(id))
+        fun typedJob(actId: String, choiceId: String): WeekActivity {
+            val title = content.choiceDef(choiceId)?.label ?: choiceId
+            return WeekActivity(actId, WeekKinds.JOB, title,
+                choices = listOf(typedChoice(content, choiceId, "job_role", actId, 0)), legacyFrom = listOf(id))
+        }
+        fun oldDetail() { if (text.isNotBlank()) legacyDetail(text, "$id#combined") }
         return when (id) {
-            JOB_STUDENT -> listOf(study(key("legacy_${id}_study"), "week_study_kind_college"))
+            // Still studying, never silently college: the old id keeps its authored legacy meaning.
+            JOB_STUDENT -> listOf(study(key("legacy_${id}_study"),
+                legacyAssertion("legacy_${id}_study_old", id, "Still studying", "They're still studying.")))
             JOB_STUDENT_WEEKENDS -> {
                 val s = key("legacy_${id}_study"); val j = key("legacy_${id}_job")
+                oldDetail()
                 listOf(
-                    study(s, assertion = legacyAssertion("${s}_study", "$id#study", "Study", "They study.")),
-                    job(j, "Weekend work", legacyAssertion("${j}_work", id, label, text)),
+                    study(s, legacyAssertion("${s}_study", "$id#study", "Study", "They study during the week.")),
+                    typedJob(j, "work_job_weekend_work"),
                 )
             }
             JOB_COLLEGE_TUTOR -> {
                 val s = key("legacy_${id}_study"); val j = key("legacy_${id}_job")
-                listOf(
-                    study(s, "week_study_kind_college"),
-                    job(j, "Tutoring", legacyAssertion("${j}_tutoring", id, label, text)),
-                )
+                oldDetail()
+                listOf(typedStudy(s, "week_study_kind_college"), typedJob(j, "work_job_tutor_only"))
             }
             JOB_WEEKEND_TUTOR -> {
                 val s = key("legacy_${id}_study"); val j = key("legacy_${id}_job")
+                oldDetail()
                 listOf(
-                    study(s, assertion = legacyAssertion("${s}_study", "$id#study", "Study", "They study.")),
-                    job(j, "Weekend tutoring", legacyAssertion("${j}_tutoring", id, label, text)),
+                    study(s, legacyAssertion("${s}_study", "$id#study", "Study", "They study through the week.")),
+                    typedJob(j, "work_job_weekend_tutor_only"),
                 )
             }
             JOB_GRADUATE_STUDENT -> {
-                val s = key("legacy_${id}_study"); val j = key("legacy_${id}_job")
-                listOf(
-                    study(s, "week_study_kind_postgraduate"),
-                    job(j, "Teaching", legacyAssertion("${j}_teaching", "$id#teaching",
-                        "Teaching a little", "They teach a little alongside postgraduate study.")),
-                )
+                val s = key("legacy_${id}_study")
+                legacyDetail("They teach a little alongside postgraduate study.", "$id#teaching")
+                listOf(typedStudy(s, "work_job_postgraduate_only"))
             }
             JOB_CAREGIVER -> {
                 val a = key("legacy_${id}_care")
-                listOf(WeekActivity(a, WeekKinds.CARE, "Caring for family",
-                    choices = listOf(legacyAssertion("${a}_care", id, label, text)), legacyFrom = listOf(id)))
+                oldDetail()
+                listOf(WeekActivity(a, WeekKinds.CARE, "Caring for a relative",
+                    choices = listOf(typedChoice(content, "work_job_care_only", "care_who", a, 0)), legacyFrom = listOf(id)))
             }
             JOB_LOOKING_FOR_WORK -> {
                 val a = key("legacy_${id}_search")
@@ -231,8 +265,9 @@ object WeekLegacy {
             }
             JOB_BETWEEN_JOBS -> {
                 val a = key("legacy_${id}_break")
+                oldDetail()
                 listOf(WeekActivity(a, WeekKinds.BREAK, "Between jobs",
-                    choices = listOf(typedChoice(content, id, "break_what", a, 0)), legacyFrom = listOf(id)))
+                    choices = listOf(typedChoice(content, "work_job_between_jobs_only", "break_what", a, 0)), legacyFrom = listOf(id)))
             }
             JOB_CAREER_BREAK -> {
                 val a = key("legacy_${id}_break")
@@ -246,12 +281,33 @@ object WeekLegacy {
             }
             JOB_VOLUNTEER -> {
                 val v = key("legacy_${id}_volunteer"); val j = key("legacy_${id}_job")
+                oldDetail()
                 listOf(
                     WeekActivity(v, WeekKinds.VOLUNTEER, "Volunteering",
-                        choices = listOf(legacyAssertion("${v}_vol", id, label, text)), legacyFrom = listOf(id)),
+                        choices = listOf(typedChoice(content, "work_job_volunteer_only", "vol_do", v, 0)), legacyFrom = listOf(id)),
                     job(j, "Paid work", legacyAssertion("${j}_work", "$id#work", "Paid work", "Works the rest of the week.")),
                 )
             }
+            else -> emptyList()
+        }
+    }
+
+    /** The new split job choices when they appear as an old pick (each keeps its own kind and question). */
+    private fun splitActivities(id: String, content: WeekContent, work: OptionFile?, key: (String) -> String): List<WeekActivity> {
+        val item = work?.byId(id)
+        val label = content.choiceDef(id)?.label ?: item?.label ?: id
+        fun activity(kind: String, title: String, questionId: String): WeekActivity {
+            val actId = key("legacy_${id}_split")
+            return WeekActivity(actId, kind, title,
+                choices = listOf(typedChoice(content, id, questionId, actId, 0)), legacyFrom = listOf(id))
+        }
+        return when (id) {
+            "work_job_college_student", "work_job_postgraduate_only" -> listOf(activity(WeekKinds.STUDY, "Study", "study_kind"))
+            "work_job_weekend_work", "work_job_tutor_only", "work_job_weekend_tutor_only" ->
+                listOf(activity(WeekKinds.JOB, label, "job_role"))
+            "work_job_care_only" -> listOf(activity(WeekKinds.CARE, "Caring for a relative", "care_who"))
+            "work_job_volunteer_only" -> listOf(activity(WeekKinds.VOLUNTEER, "Volunteering", "vol_do"))
+            "work_job_between_jobs_only" -> listOf(activity(WeekKinds.BREAK, "Between jobs", "break_what"))
             else -> emptyList()
         }
     }
@@ -355,11 +411,20 @@ object WeekLegacy {
                         out += roles.single().id
                 }
                 WeekKinds.STUDY -> {
-                    val kinds = a.choices.filter { it.questionId == "study_kind" }
-                    if (kinds.map { it.id } == listOf("week_study_kind_college")) out += JOB_STUDENT
+                    val kinds = a.choices.filter { it.questionId == "study_kind" }.map { it.id }
+                    if (kinds == listOf("week_study_kind_college") || JOB_STUDENT in a.choices.map { it.id }) out += JOB_STUDENT
+                    else kinds.firstOrNull { it in setOf("work_job_college_student", "work_job_postgraduate_only") }?.let { out += it }
                 }
                 WeekKinds.BREAK -> {
-                    if (a.choices.any { it.questionId == "break_what" && it.id == JOB_BETWEEN_JOBS }) out += JOB_BETWEEN_JOBS
+                    val picked = a.choices.filter { it.questionId == "break_what" }.map { it.id }
+                    if (JOB_BETWEEN_JOBS in picked) out += JOB_BETWEEN_JOBS
+                    else if ("work_job_between_jobs_only" in picked) out += "work_job_between_jobs_only"
+                }
+                WeekKinds.CARE -> {
+                    if (a.choices.any { it.questionId == "care_who" && it.id == "work_job_care_only" }) out += "work_job_care_only"
+                }
+                WeekKinds.VOLUNTEER -> {
+                    if (a.choices.any { it.questionId == "vol_do" && it.id == "work_job_volunteer_only" }) out += "work_job_volunteer_only"
                 }
                 else -> Unit
             }

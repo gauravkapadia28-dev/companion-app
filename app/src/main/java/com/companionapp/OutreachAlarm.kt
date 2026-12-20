@@ -40,7 +40,7 @@ object OutreachAlarm {
 
     /** Sets the alarm for the next opening, or clears it when nothing is waiting. */
     fun schedule(app: CompanionApp) {
-        if (!app.backgroundAllowed()) { cancelAll(app); return }
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) { cancelAll(app); return }
         val am = app.getSystemService(AlarmManager::class.java)
         val next = app.engine.outreach.nextAt()
         val pi = intent(app)
@@ -107,7 +107,7 @@ suspend fun runOutreachPlan(app: CompanionApp, midday: Boolean): String {
 class OutreachPlanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        if (!app.backgroundAllowed()) return Result.success()
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return Result.success()
         return app.backgroundJobs.runWorker {
             val midday = inputData.getBoolean(MIDDAY, false)
             runOutreachPlan(app, midday)
@@ -122,7 +122,7 @@ class OutreachPlanWorker(context: Context, params: WorkerParameters) : Coroutine
 class OutreachReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as CompanionApp
-        if (!app.backgroundAllowed()) return
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return
         val done = goAsync()
         app.scope.launch { OutreachAlarm.deliver(app) }.invokeOnCompletion { done.finish() }
     }

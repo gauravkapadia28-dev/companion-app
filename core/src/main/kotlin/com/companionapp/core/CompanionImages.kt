@@ -150,8 +150,11 @@ class CompanionImages(private val engine: CompanionEngine) {
                 ChatMessage("system", system),
                 ChatMessage("user", "Describe this image.", imageDataUrl = url),
             ))
+            // Round 4, A-D3: a late image callback from before a restore boundary never writes to the new store.
+            if (!engine.generationIsCurrent()) return null
             val text = result.text.trim().removeSurrounding("\"").take(600).trim().ifBlank { return null }
             synchronized(this) {
+                if (!engine.generationIsCurrent()) return null
                 val latest = get(id)
                 // The record may have been removed while the model was working.
                 if (latest == null || latest.path != image.path || latest.addedAt != image.addedAt) return null
@@ -172,7 +175,8 @@ class CompanionImages(private val engine: CompanionEngine) {
             val card = engine.character()
             val user = buildString {
                 appendLine("HOW THEY LOOK")
-                appendLine(AppearanceSheet.line(card, engine.behaviour().options))
+                appendLine(AppearanceSheet.line(card, engine.behaviour().options,
+                    runCatching { ConflictLedger.read(engine.store) }.getOrDefault(emptySet())))
                 appendLine("Start from HOW THEY LOOK; use the descriptions only for what they agree on.")
                 appendLine("IMAGE DESCRIPTIONS")
                 descriptions.forEachIndexed { i, text -> appendLine("${i + 1}. $text") }

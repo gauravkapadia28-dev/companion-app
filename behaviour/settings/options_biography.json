@@ -55,7 +55,8 @@
                         "far":  [
                                     "biography_grew_up_city"
                                 ],
-                        "legacy":  true
+                        "legacy":  true,
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_city",
@@ -85,7 +86,8 @@
                         "id":  "biography_grew_up_farm",
                         "part":  "grew_up",
                         "label":  "On a farm",
-                        "text":  "They grew up on a family farm."
+                        "text":  "They grew up on a family farm.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_railway_town",
@@ -133,7 +135,8 @@
                         "id":  "biography_grew_up_border_town",
                         "part":  "grew_up",
                         "label":  "Near the border",
-                        "text":  "They grew up in a town near the border."
+                        "text":  "They grew up in a town near the border.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_dry_district",
@@ -176,13 +179,15 @@
                         "id":  "biography_grew_up_one_bus_village",
                         "part":  "grew_up",
                         "label":  "A village with one bus",
-                        "text":  "They grew up in a village with one bus a day."
+                        "text":  "They grew up in a village with one bus a day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_new_city",
                         "part":  "grew_up",
                         "label":  "A new city",
-                        "text":  "They grew up in a city their parents moved to."
+                        "text":  "They grew up in a city their parents moved to.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_old_town",
@@ -201,7 +206,8 @@
                         "id":  "biography_grew_up_behind_shop",
                         "part":  "grew_up",
                         "label":  "Behind the shop",
-                        "text":  "They grew up behind the family shop."
+                        "text":  "They grew up behind the family shop.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_music_house",
@@ -214,13 +220,15 @@
                         "part":  "grew_up",
                         "label":  "An army family",
                         "text":  "They grew up in an army family and moved every two years.",
-                        "legacy":  true
+                        "legacy":  true,
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_market_street",
                         "part":  "grew_up",
                         "label":  "A market street",
-                        "text":  "They grew up on a street that was a market by day."
+                        "text":  "They grew up on a street that was a market by day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_gated_colony",
@@ -267,6 +275,7 @@
                     },
                     {
                         "id":  "biography_school_moved_often",
+                        "qualify":  true,
                         "part":  "school",
                         "label":  "Changed schools often",
                         "text":  "They changed schools every few years."
@@ -334,25 +343,29 @@
                         "id":  "biography_school_arts",
                         "part":  "school",
                         "label":  "Arts stream",
-                        "text":  "They took arts at school and loved it."
+                        "text":  "They took arts at school and loved it.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_science_stream",
                         "part":  "school",
                         "label":  "Science stream",
-                        "text":  "They took science for the exams their family chose."
+                        "text":  "They took science for the exams their family chose.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_commerce",
                         "part":  "school",
                         "label":  "Commerce stream",
-                        "text":  "They took commerce and accounting at school."
+                        "text":  "They took commerce and accounting at school.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_scholarship",
                         "part":  "school",
                         "label":  "On a scholarship",
-                        "text":  "They won a scholarship to a good school."
+                        "text":  "They won a scholarship to a good school.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_girls",
@@ -376,7 +389,8 @@
                         "id":  "biography_school_hostel_town",
                         "part":  "school",
                         "label":  "Hostel in town",
-                        "text":  "They lived in a school hostel from class eight."
+                        "text":  "They lived in a school hostel from class eight.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_self_taught_exams",
@@ -394,13 +408,15 @@
                         "id":  "biography_school_left_and_returned",
                         "part":  "school",
                         "label":  "Left and went back",
-                        "text":  "They left school, then went back and finished."
+                        "text":  "They left school, then went back and finished.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_clubs",
                         "part":  "school",
                         "label":  "Every club going",
-                        "text":  "They signed up for every club at school."
+                        "text":  "They signed up for every club at school.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_maths_whiz",
@@ -419,13 +435,15 @@
                         "id":  "biography_school_bus",
                         "part":  "school",
                         "label":  "Long school bus rides",
-                        "text":  "They had an hour on the school bus each way."
+                        "text":  "They had an hour on the school bus each way.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_sports_day",
                         "part":  "school",
                         "label":  "Won the races",
-                        "text":  "They won the races every sports day."
+                        "text":  "They won the races every sports day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_english_medium",
@@ -437,7 +455,8 @@
                         "id":  "biography_school_local_language",
                         "part":  "school",
                         "label":  "A local-language school",
-                        "text":  "They learned everything in their mother tongue at school."
+                        "text":  "They learned everything in their mother tongue at school.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_art_teacher",
@@ -461,7 +480,8 @@
                         "text":  "Their first job was night shifts at a call centre.",
                         "near":  [
                                      "work_setup_night_shifts"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_internship",
@@ -470,49 +490,57 @@
                         "text":  "An internship turned into their first real job.",
                         "near":  [
                                      "work_seniority_early"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_delivery",
                         "part":  "first_job",
                         "label":  "Delivery rounds",
-                        "text":  "Their first job was delivery rounds on a cycle."
+                        "text":  "Their first job was delivery rounds on a cycle.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_tuition",
                         "part":  "first_job",
                         "label":  "Tutoring",
-                        "text":  "Their first job was tutoring school kids."
+                        "text":  "Their first job was tutoring school kids.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_typing",
                         "part":  "first_job",
                         "label":  "Typing pool",
-                        "text":  "Their first job was at a typing pool."
+                        "text":  "Their first job was at a typing pool.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_factory",
                         "part":  "first_job",
                         "label":  "Factory shift",
-                        "text":  "Their first job was a summer on a factory floor."
+                        "text":  "Their first job was a summer on a factory floor.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_cash_counter",
                         "part":  "first_job",
                         "label":  "Cash counter",
-                        "text":  "Their first job was at a supermarket cash counter."
+                        "text":  "Their first job was at a supermarket cash counter.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_waiter",
                         "part":  "first_job",
                         "label":  "Waiting tables",
-                        "text":  "Their first job was waiting tables at a hotel."
+                        "text":  "Their first job was waiting tables at a hotel.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_construction_helper",
                         "part":  "first_job",
                         "label":  "Mason\u0027s helper",
-                        "text":  "Their first job was carrying bricks for a mason."
+                        "text":  "Their first job was carrying bricks for a mason.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_repair_apprentice",
@@ -524,73 +552,85 @@
                         "id":  "biography_first_job_stockroom",
                         "part":  "first_job",
                         "label":  "Stockroom",
-                        "text":  "Their first job was in a shop stockroom."
+                        "text":  "Their first job was in a shop stockroom.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_cub_reporter",
                         "part":  "first_job",
                         "label":  "Cub reporter",
-                        "text":  "Their first job was as a cub reporter."
+                        "text":  "Their first job was as a cub reporter.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_cold_calls",
                         "part":  "first_job",
                         "label":  "Cold calls",
-                        "text":  "Their first job was cold calls all day."
+                        "text":  "Their first job was cold calls all day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_teaching_juniors",
                         "part":  "first_job",
                         "label":  "Teaching juniors",
-                        "text":  "Their first job was teaching small children."
+                        "text":  "Their first job was teaching small children.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_dispatch",
                         "part":  "first_job",
                         "label":  "Dispatch desk",
-                        "text":  "Their first job was at a dispatch desk."
+                        "text":  "Their first job was at a dispatch desk.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_courier",
                         "part":  "first_job",
                         "label":  "Courier runs",
-                        "text":  "Their first job was courier runs across town."
+                        "text":  "Their first job was courier runs across town.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_cafe_counter",
                         "part":  "first_job",
                         "label":  "Cafe counter",
-                        "text":  "Their first job was behind a cafe counter."
+                        "text":  "Their first job was behind a cafe counter.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_accounts_assistant",
                         "part":  "first_job",
                         "label":  "Accounts assistant",
-                        "text":  "Their first job was helping an accountant."
+                        "text":  "Their first job was helping an accountant.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_photo_studio",
                         "part":  "first_job",
                         "label":  "Photo studio",
-                        "text":  "Their first job was at a photo studio."
+                        "text":  "Their first job was at a photo studio.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_garage_helper",
                         "part":  "first_job",
                         "label":  "Garage helper",
-                        "text":  "Their first job was handing tools at a garage."
+                        "text":  "Their first job was handing tools at a garage.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_lab_assistant",
                         "part":  "first_job",
                         "label":  "Lab assistant",
-                        "text":  "Their first job was washing glass in a lab."
+                        "text":  "Their first job was washing glass in a lab.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_salon_assistant",
                         "part":  "first_job",
                         "label":  "Salon assistant",
-                        "text":  "Their first job was sweeping and mixing colour at a salon."
+                        "text":  "Their first job was sweeping and mixing colour at a salon.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_uncles_office",
@@ -602,7 +642,8 @@
                         "id":  "biography_first_job_hill_hotel",
                         "part":  "first_job",
                         "label":  "A hill hotel",
-                        "text":  "Their first job was a season at a hill hotel."
+                        "text":  "Their first job was a season at a hill hotel.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_hospital_helper",
@@ -614,25 +655,29 @@
                         "id":  "biography_first_job_tailors_table",
                         "part":  "first_job",
                         "label":  "Tailor\u0027s table",
-                        "text":  "Their first job was at a tailor\u0027s table."
+                        "text":  "Their first job was at a tailor\u0027s table.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_bus_conductor",
                         "part":  "first_job",
                         "label":  "Bus conductor",
-                        "text":  "Their first job was as a bus conductor."
+                        "text":  "Their first job was as a bus conductor.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_travel_agency",
                         "part":  "first_job",
                         "label":  "Travel agency",
-                        "text":  "Their first job was at a travel agency."
+                        "text":  "Their first job was at a travel agency.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_volunteering",
                         "part":  "first_job",
                         "label":  "Volunteering first",
-                        "text":  "Their first job was really volunteering, unpaid."
+                        "text":  "Their first job was really volunteering, unpaid.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_chai_shop",
@@ -670,10 +715,12 @@
                         "text":  "Moving away for the first time changed everything.",
                         "near":  [
                                      "biography_moved_city_22"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_loss",
+                        "qualify":  true,
                         "part":  "turning",
                         "label":  "A loss that changed things",
                         "text":  "A loss made them rethink what matters."
@@ -704,19 +751,22 @@
                         "id":  "biography_turning_volunteering",
                         "part":  "turning",
                         "label":  "A month volunteering",
-                        "text":  "A month volunteering changed what they wanted from work."
+                        "text":  "A month volunteering changed what they wanted from work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_accident",
                         "part":  "turning",
                         "label":  "A road accident",
-                        "text":  "A road accident slowed them down for a year and changed their pace."
+                        "text":  "A road accident slowed them down for a year and changed their pace.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_failure",
                         "part":  "turning",
                         "label":  "A failure they recovered from",
-                        "text":  "They failed publicly once and recovered, changed."
+                        "text":  "They failed publicly once and recovered, changed.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_wedding",
@@ -734,7 +784,8 @@
                         "id":  "biography_turning_friend_plainly",
                         "part":  "turning",
                         "label":  "A friend who spoke plainly",
-                        "text":  "A friend spoke plainly once and it worked."
+                        "text":  "A friend spoke plainly once and it worked.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_sports_injury",
@@ -762,7 +813,8 @@
                         "id":  "biography_turning_food_stall",
                         "part":  "turning",
                         "label":  "The stall that started it",
-                        "text":  "A borrowed stall at a festival started their business."
+                        "text":  "A borrowed stall at a festival started their business.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_job_offer",
@@ -777,7 +829,8 @@
                         "text":  "When a parent fell ill, they moved their plans home.",
                         "near":  [
                                      "family_obligations_elder_care"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_stray_dog",
@@ -786,7 +839,8 @@
                         "text":  "A stray dog at the door changed their mornings.",
                         "near":  [
                                      "home_pets_dog"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_online_friends",
@@ -811,7 +865,8 @@
                         "id":  "biography_turning_mentoring",
                         "part":  "turning",
                         "label":  "Mentoring someone",
-                        "text":  "Mentoring one person changed how they saw their own job."
+                        "text":  "Mentoring one person changed how they saw their own job.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_said_no",
@@ -833,7 +888,8 @@
                         "id":  "biography_turning_one_argument",
                         "part":  "turning",
                         "label":  "One long argument",
-                        "text":  "One long argument changed their mind about the family."
+                        "text":  "One long argument changed their mind about the family.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_friendship_ending",
@@ -848,7 +904,8 @@
                         "text":  "When the money ran out at home, they stepped in.",
                         "near":  [
                                      "values_duty_sends_home"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_new_language",
@@ -875,7 +932,8 @@
                         "text":  "They moved for love, and stayed after.",
                         "near":  [
                                      "biography_relationship_long"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_back",
@@ -912,7 +970,8 @@
                                  ],
                         "aka":  [
                                     "moved back home to help family"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_out_at_18",
@@ -934,7 +993,8 @@
                         "text":  "They lived abroad for a few years.",
                         "near":  [
                                      "biography_grew_up_abroad"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_suburbs",
@@ -950,6 +1010,7 @@
                     },
                     {
                         "id":  "biography_moved_back_to_town",
+                        "qualify":  true,
                         "part":  "turning",
                         "label":  "Back to a small town",
                         "text":  "They moved back to a small town and like it slower."
@@ -964,13 +1025,15 @@
                         "id":  "biography_moved_five_flats",
                         "part":  "turning",
                         "label":  "Five flats",
-                        "text":  "They\u0027re on their fifth flat in the city."
+                        "text":  "They\u0027re on their fifth flat in the city.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_flatmates_to_alone",
                         "part":  "turning",
                         "label":  "Flatmates, then alone",
-                        "text":  "They went from flatmates to living alone, and liked it."
+                        "text":  "They went from flatmates to living alone, and liked it.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_own_rented",
@@ -982,7 +1045,8 @@
                         "id":  "biography_moved_wrong_city",
                         "part":  "turning",
                         "label":  "Moved for a job that vanished",
-                        "text":  "They moved for a job that was gone when they arrived."
+                        "text":  "They moved for a job that was gone when they arrived.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_partner_city",
@@ -994,7 +1058,8 @@
                         "id":  "biography_moved_closer_to_hospital",
                         "part":  "turning",
                         "label":  "Closer to a good hospital",
-                        "text":  "They moved closer to a good hospital for family."
+                        "text":  "They moved closer to a good hospital for family.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_hostel_first",
@@ -1003,7 +1068,8 @@
                         "text":  "Their first move was to a college hostel.",
                         "near":  [
                                      "biography_school_hostel_town"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_work_anywhere",
@@ -1030,7 +1096,8 @@
                         "id":  "biography_moved_city_for_college",
                         "part":  "turning",
                         "label":  "College in the city",
-                        "text":  "They came to the city for college and made friends."
+                        "text":  "They came to the city for college and made friends.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_downsized",
@@ -1039,13 +1106,15 @@
                         "text":  "They sold the bigger place and moved smaller.",
                         "when":  {
                                      "ageMin":  30
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_two_suitcases",
                         "part":  "turning",
                         "label":  "Two suitcases",
-                        "text":  "They arrived in the city with two suitcases."
+                        "text":  "They arrived in the city with two suitcases.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_out_of_city",
@@ -1070,7 +1139,8 @@
                         "id":  "biography_moved_taken_in",
                         "part":  "turning",
                         "label":  "Taken in by relatives",
-                        "text":  "They moved in with relatives and lived there for years."
+                        "text":  "They moved in with relatives and lived there for years.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_parent",
@@ -1109,13 +1179,15 @@
                         "id":  "biography_setback_financial_loss",
                         "part":  "setback",
                         "label":  "Lost savings",
-                        "text":  "They lost most of their savings once and started over."
+                        "text":  "They lost most of their savings once and started over.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_breakup",
                         "part":  "setback",
                         "label":  "A bad breakup",
-                        "text":  "A bad breakup took them a year to get over."
+                        "text":  "A bad breakup took them a year to get over.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_debt",
@@ -1130,25 +1202,29 @@
                         "id":  "biography_setback_fire",
                         "part":  "setback",
                         "label":  "A house fire",
-                        "text":  "A fire at home took everything they\u0027d collected."
+                        "text":  "A fire at home took everything they\u0027d collected.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_eviction",
                         "part":  "setback",
                         "label":  "Moved out in a hurry",
-                        "text":  "They were asked to move out with a week\u0027s notice."
+                        "text":  "They were asked to move out with a week\u0027s notice.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_cheated",
                         "part":  "setback",
                         "label":  "Cheated by someone they trusted",
-                        "text":  "Someone they trusted cheated them of money."
+                        "text":  "Someone they trusted cheated them of money.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_accident_recovery",
                         "part":  "setback",
                         "label":  "A long recovery",
-                        "text":  "A road accident meant a year of recovery."
+                        "text":  "A road accident meant a year of recovery.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_promotion_past",
@@ -1160,7 +1236,8 @@
                         "id":  "biography_setback_loan_gone",
                         "part":  "setback",
                         "label":  "A loan that never came back",
-                        "text":  "They lent a friend money that never came back."
+                        "text":  "They lent a friend money that never came back.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_shop_failed",
@@ -1173,7 +1250,8 @@
                         "id":  "biography_setback_farm_drought",
                         "part":  "setback",
                         "label":  "A bad season",
-                        "text":  "A bad growing season took the year\u0027s income."
+                        "text":  "A bad growing season took the year\u0027s income.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_diagnosis",
@@ -1188,7 +1266,8 @@
                         "id":  "biography_setback_unfair_boss",
                         "part":  "setback",
                         "label":  "A boss who made work hard",
-                        "text":  "A boss made work hard for a year before they left."
+                        "text":  "A boss made work hard for a year before they left.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_family_quarrel",
@@ -1197,7 +1276,8 @@
                         "text":  "A family quarrel kept them apart for years.",
                         "near":  [
                                      "family_close_estranged"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_lost_friend",
@@ -1222,7 +1302,8 @@
                         "id":  "biography_setback_partner_left",
                         "part":  "setback",
                         "label":  "A partner who left",
-                        "text":  "A business partner left with the best clients."
+                        "text":  "A business partner left with the best clients.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_gap_year",
@@ -1308,7 +1389,8 @@
                         "text":  "They trained for a year and finished a marathon.",
                         "near":  [
                                      "interests_moving_gym"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_graduation",
@@ -1340,25 +1422,29 @@
                         "id":  "biography_proud_first_salary_gift",
                         "part":  "proud",
                         "label":  "First salary gift",
-                        "text":  "They spent their first salary on a gift for home."
+                        "text":  "They spent their first salary on a gift for home.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_own_business",
                         "part":  "proud",
                         "label":  "Running their own business",
-                        "text":  "They built a business from nothing and kept it going."
+                        "text":  "They built a business from nothing and kept it going.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_cooking_for_crowd",
                         "part":  "proud",
                         "label":  "Cooking for a crowd",
-                        "text":  "They cook for forty people at family weddings now."
+                        "text":  "They cook for forty people at family weddings now.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_fixed_up_house",
                         "part":  "proud",
                         "label":  "Fixed up the house",
-                        "text":  "They fixed up the house themselves, room by room."
+                        "text":  "They fixed up the house themselves, room by room.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_wrote_a_book",
@@ -1370,7 +1456,8 @@
                         "id":  "biography_proud_taught_someone_to_read",
                         "part":  "proud",
                         "label":  "Taught someone to read",
-                        "text":  "They taught a neighbour to read enough for a form."
+                        "text":  "They taught a neighbour to read enough for a form.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_helped_emergency",
@@ -1385,13 +1472,15 @@
                         "text":  "They passed a hard exam at thirty-five.",
                         "when":  {
                                      "ageMin":  30
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_made_peace",
                         "part":  "proud",
                         "label":  "Made peace with family",
-                        "text":  "They made peace with their family after years."
+                        "text":  "They made peace with their family after years.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_quit_smoking",
@@ -1400,7 +1489,8 @@
                         "text":  "They quit smoking after fifteen years and stayed off it.",
                         "when":  {
                                      "ageMin":  30
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_cleared_debts",
@@ -1409,7 +1499,8 @@
                         "text":  "They paid off every debt and keep the last slip.",
                         "near":  [
                                      "values_money_detests_debt"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_volunteer_years",
@@ -1434,7 +1525,8 @@
                         "text":  "They built the dining table with their own hands.",
                         "near":  [
                                      "interests_making_woodwork"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_started_club",
@@ -1455,13 +1547,15 @@
                         "text":  "They sang on a real stage once and loved it.",
                         "near":  [
                                      "interests_music_gigs"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_long_cycle_trip",
                         "part":  "proud",
                         "label":  "Long cycle trip",
-                        "text":  "They once cycled to another state over a week."
+                        "text":  "They once cycled to another state over a week.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_driving_licence",
@@ -1479,7 +1573,8 @@
                         "id":  "biography_proud_learned_english",
                         "part":  "proud",
                         "label":  "Learned English",
-                        "text":  "They learned English well enough to get the job."
+                        "text":  "They learned English well enough to get the job.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_learned_to_code",
@@ -1494,13 +1589,15 @@
                         "id":  "biography_proud_their_recipe",
                         "part":  "proud",
                         "label":  "Their recipe",
-                        "text":  "Their recipe is requested at every family dinner."
+                        "text":  "Their recipe is requested at every family dinner.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_degree_while_working",
                         "part":  "proud",
                         "label":  "Finished the degree while working",
-                        "text":  "They finished their degree while working full time."
+                        "text":  "They finished their degree while working full time.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_none",
@@ -1510,7 +1607,8 @@
                         "far":  [
                                     "biography_relationship_long",
                                     "biography_relationship_divorced"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_long",
@@ -1537,13 +1635,15 @@
                         "id":  "biography_relationship_school_sweetheart",
                         "part":  "relationship",
                         "label":  "School sweetheart",
-                        "text":  "They dated their school sweetheart for years."
+                        "text":  "They dated their school sweetheart for years.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_married_young",
                         "part":  "relationship",
                         "label":  "Married young",
-                        "text":  "They married at twenty-two, by choice."
+                        "text":  "They married at twenty-two, by choice.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_long_distance_ended",
@@ -1555,10 +1655,12 @@
                         "id":  "biography_relationship_short_ones",
                         "part":  "relationship",
                         "label":  "Short-lived ones",
-                        "text":  "They\u0027ve had a few short relationships and learned each time."
+                        "text":  "They\u0027ve had a few short relationships and learned each time.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_broken_engagement",
+                        "qualify":  true,
                         "part":  "relationship",
                         "label":  "A broken engagement",
                         "text":  "An engagement broke off and they were relieved later."
@@ -1588,7 +1690,8 @@
                         "id":  "biography_relationship_betrayal",
                         "part":  "relationship",
                         "label":  "Betrayal",
-                        "text":  "A partner cheated and they walked away clear."
+                        "text":  "A partner cheated and they walked away clear.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_left_good_one",
@@ -1603,7 +1706,8 @@
                         "text":  "Their divorce was quiet and they stayed friends.",
                         "when":  {
                                      "ageMin":  26
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_remarried",
@@ -1615,13 +1719,15 @@
                         "id":  "biography_relationship_older_partner",
                         "part":  "relationship",
                         "label":  "Older partner",
-                        "text":  "They loved someone older and steadier once."
+                        "text":  "They loved someone older and steadier once.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_friends_first",
                         "part":  "relationship",
                         "label":  "Friends first",
-                        "text":  "They fell for a friend after years of knowing each other."
+                        "text":  "They fell for a friend after years of knowing each other.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_cross_city",
@@ -1634,7 +1740,8 @@
                         "id":  "biography_relationship_never_ready",
                         "part":  "relationship",
                         "label":  "Never ready",
-                        "text":  "They were never ready to settle, and say so plainly."
+                        "text":  "They were never ready to settle, and say so plainly.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_too_young",
@@ -1665,7 +1772,8 @@
                         "id":  "biography_relationship_took_a_break",
                         "part":  "relationship",
                         "label":  "Took a break",
-                        "text":  "They took a break from dating to get steady on their own."
+                        "text":  "They took a break from dating to get steady on their own.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_family_disapproved",
@@ -1690,13 +1798,15 @@
                         "id":  "biography_relationship_long_ago",
                         "part":  "relationship",
                         "label":  "Long ago",
-                        "text":  "Their last relationship was years ago and they\u0027re fine."
+                        "text":  "Their last relationship was years ago and they\u0027re fine.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_unrequited",
                         "part":  "relationship",
                         "label":  "Unrequited",
-                        "text":  "They carried a quiet love for years that nothing came of."
+                        "text":  "They carried a quiet love for years that nothing came of.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_college_crush",
@@ -1714,52 +1824,61 @@
                         "id":  "biography_grew_up_market",
                         "part":  "grew_up",
                         "label":  "Grew up above a shop",
-                        "text":  "Grew up above the family shop; still notices how shops run."
+                        "text":  "Grew up above the family shop; still notices how shops run.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_hostel",
                         "part":  "grew_up",
                         "label":  "Boarding school early",
-                        "text":  "Went to boarding school young; still needs quiet evenings."
+                        "text":  "Went to boarding school young; still needs quiet evenings.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_coastal",
                         "part":  "grew_up",
                         "label":  "A coastal childhood",
-                        "text":  "Grew up by the sea; still sleeps better hearing waves."
+                        "text":  "Grew up by the sea; still sleeps better hearing waves.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_late_reader",
                         "part":  "school",
                         "label":  "Late to reading",
-                        "text":  "Only got into reading as a young adult; still carries a book."
+                        "text":  "Only got into reading as a young adult; still carries a book.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_sports_team",
                         "part":  "school",
                         "label":  "School sports team",
-                        "text":  "Captained the school team; still joins weekend games."
+                        "text":  "Captained the school team; still joins weekend games.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_music_lessons",
                         "part":  "school",
                         "label":  "School music lessons",
-                        "text":  "Stuck with music lessons; still plays when stressed."
+                        "text":  "Stuck with music lessons; still plays when stressed.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_board_exam",
                         "part":  "school",
                         "label":  "Board exam year",
-                        "text":  "A bad board exam year; now prepares early for everything."
+                        "text":  "A bad board exam year; now prepares early for everything.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_counter",
                         "part":  "first_job",
                         "label":  "First job on a counter",
-                        "text":  "Worked a shop counter first; still chats with strangers easily."
+                        "text":  "Worked a shop counter first; still chats with strangers easily.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_tutor",
+                        "qualify":  true,
                         "part":  "first_job",
                         "label":  "First job tutoring",
                         "text":  "Tutored schoolkids first; still explains things step by step.",
@@ -1769,10 +1888,12 @@
                         "id":  "biography_first_job_family_business",
                         "part":  "first_job",
                         "label":  "Family business counter",
-                        "text":  "Worked the family business; still handles money carefully."
+                        "text":  "Worked the family business; still handles money carefully.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_city_move",
+                        "qualify":  true,
                         "part":  "turning",
                         "label":  "Stayed in the city",
                         "text":  "Decided to stay in the city; still builds plans around it."
@@ -1781,22 +1902,26 @@
                         "id":  "biography_turning_change_course",
                         "part":  "turning",
                         "label":  "Changed course",
-                        "text":  "Switched their course once; now checks the plan before committing."
+                        "text":  "Switched their course once; now checks the plan before committing.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_open_mic",
                         "part":  "turning",
                         "label":  "One open mic night",
-                        "text":  "An open mic night changed their hobbies; still performs when asked."
+                        "text":  "An open mic night changed their hobbies; still performs when asked.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_volunteer_year",
                         "part":  "turning",
                         "label":  "A year volunteering",
-                        "text":  "Spent a year volunteering; still gives a day a month."
+                        "text":  "Spent a year volunteering; still gives a day a month.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_money_scare",
+                        "qualify":  true,
                         "part":  "turning",
                         "label":  "A money scare",
                         "text":  "A sudden bill changed their habits; still keeps a cushion."
@@ -1805,16 +1930,19 @@
                         "id":  "biography_moved_metro",
                         "part":  "turning",
                         "label":  "Moved to a metro",
-                        "text":  "Moved to a big city for work; still knows the fast trains by heart."
+                        "text":  "Moved to a big city for work; still knows the fast trains by heart.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_returned",
+                        "qualify":  true,
                         "part":  "turning",
                         "label":  "Moved back home",
                         "text":  "Lived elsewhere, then moved back; still defends the slower pace."
                     },
                     {
                         "id":  "biography_moved_shared_house",
+                        "qualify":  true,
                         "part":  "turning",
                         "label":  "First shared house",
                         "text":  "Moved into a shared house first; still likes company at dinner."
@@ -1823,13 +1951,15 @@
                         "id":  "biography_moved_abroad",
                         "part":  "turning",
                         "label":  "Years abroad",
-                        "text":  "Lived abroad for a while; still cooks food from there."
+                        "text":  "Lived abroad for a while; still cooks food from there.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_moved_sofa_surfing",
                         "part":  "turning",
                         "label":  "Couch-surfing months",
-                        "text":  "Couch-surfed for months; still says yes to a spare bed."
+                        "text":  "Couch-surfed for months; still says yes to a spare bed.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_failed_business",
@@ -1842,25 +1972,29 @@
                         "id":  "biography_setback_lost_job",
                         "part":  "setback",
                         "label":  "Laid off once",
-                        "text":  "Got laid off once; still keeps an emergency fund."
+                        "text":  "Got laid off once; still keeps an emergency fund.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_health_scare",
                         "part":  "setback",
                         "label":  "A health scare",
-                        "text":  "A health scare changed their habits; still walks daily."
+                        "text":  "A health scare changed their habits; still walks daily.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_break_in",
                         "part":  "setback",
                         "label":  "A break-in at home",
-                        "text":  "Their flat was broken into; still double-checks locks."
+                        "text":  "Their flat was broken into; still double-checks locks.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_setback_retake_year",
                         "part":  "setback",
                         "label":  "Repeated a year",
-                        "text":  "Repeated a college year; now asks for help early."
+                        "text":  "Repeated a college year; now asks for help early.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_cleared_debt",
@@ -1873,10 +2007,12 @@
                         "id":  "biography_proud_new_language",
                         "part":  "proud",
                         "label":  "Learned a new language",
-                        "text":  "Learned a new language as an adult; still practises daily."
+                        "text":  "Learned a new language as an adult; still practises daily.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_first_flat",
+                        "qualify":  true,
                         "part":  "proud",
                         "label":  "First flat of their own",
                         "text":  "Rented their first flat alone; still loves having their own key."
@@ -1885,34 +2021,40 @@
                         "id":  "biography_proud_taught_class",
                         "part":  "proud",
                         "label":  "Taught a class",
-                        "text":  "Taught a class for the first time; still helps friends revise."
+                        "text":  "Taught a class for the first time; still helps friends revise.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_long_distance",
                         "part":  "relationship",
                         "label":  "A long-distance year",
-                        "text":  "A long-distance year taught them clear plans; still texts steadily."
+                        "text":  "A long-distance year taught them clear plans; still texts steadily.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_ended_engagement",
                         "part":  "relationship",
                         "label":  "An engagement ended",
-                        "text":  "An engagement ended years ago; still takes commitments slowly."
+                        "text":  "An engagement ended years ago; still takes commitments slowly.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_relationship_roommate",
+                        "qualify":  true,
                         "part":  "relationship",
                         "label":  "Best friend as flatmate",
                         "text":  "Lived with their best friend; still shares a room without fuss."
                     },
                     {
                         "id":  "biography_relationship_first_love",
+                        "qualify":  true,
                         "part":  "relationship",
                         "label":  "A first love in college",
                         "text":  "A college first love still shapes their taste in music."
                     },
                     {
                         "id":  "biography_relationship_caregiving",
+                        "qualify":  true,
                         "part":  "relationship",
                         "label":  "Cared for a partner",
                         "text":  "Cared for a partner through illness; still notices who needs help."
@@ -1921,22 +2063,26 @@
                         "id":  "biography_grew_up_bus_town",
                         "part":  "grew_up",
                         "label":  "A small town by bus",
-                        "text":  "Grew up in a small town; still plans around bus timings."
+                        "text":  "Grew up in a small town; still plans around bus timings.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_grew_up_farm_fixes",
                         "part":  "grew_up",
                         "label":  "Farm childhood",
-                        "text":  "Grew up on a farm; fixes things instead of replacing them."
+                        "text":  "Grew up on a farm; fixes things instead of replacing them.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_school_got_scholarship",
+                        "qualify":  true,
                         "part":  "school",
                         "label":  "Won a scholarship",
                         "text":  "Won a scholarship to a good school; still hates wasting money."
                     },
                     {
                         "id":  "biography_first_job_early_internship",
+                        "qualify":  true,
                         "part":  "first_job",
                         "label":  "Early internship",
                         "text":  "An early internship taught them to ask better questions."
@@ -1945,13 +2091,15 @@
                         "id":  "biography_first_job_waited_tables",
                         "part":  "first_job",
                         "label":  "Waited tables first",
-                        "text":  "Waited tables first; still reads a room quickly."
+                        "text":  "Waited tables first; still reads a room quickly.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_proud_finished_marathon",
                         "part":  "proud",
                         "label":  "Finished a marathon",
-                        "text":  "Ran a marathon once; still runs before breakfast."
+                        "text":  "Ran a marathon once; still runs before breakfast.",
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_first_job_family_shop",
@@ -1975,7 +2123,8 @@
                         "text":  "They taught themselves to cook after moving out.",
                         "aka":  [
                                     "cooking after moving out"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "biography_turning_changed_courses",

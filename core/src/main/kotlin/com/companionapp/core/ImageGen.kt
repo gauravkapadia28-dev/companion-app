@@ -56,6 +56,15 @@ object ImagePrompt {
      * scene and style inside the sanitiser's limit (repair R-05), so a long appearance or description can
      * never push Scene or Style out of the prompt.
      */
+    /** Round 4, A4: a fingerprint of the resolved looks a saved picture prompt was built from. */
+    fun sourceFor(card: CharacterCard, options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY): String =
+        UpdateSignature.sha256Hex(Facts.publicText(card, "appearance", options, weekContent).trim().toByteArray(Charsets.UTF_8))
+
+    /** True when the visible looks changed since the saved prompt was built; the prompt itself is never overwritten. */
+    fun isOutdated(card: CharacterCard, options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY): Boolean =
+        card.imagePrompt.isNotBlank() && card.imagePromptSource.isNotBlank() &&
+            card.imagePromptSource != sourceFor(card, options, weekContent)
+
     fun build(appearance: String, scene: String, description: String = "", style: String = STYLE): String {
         // Keep editable text from being parsed as prompt section boundaries.
         fun section(text: String) = text.replace(Regex("""(Looks|Description|Scene|Style):"""), "$1 ")

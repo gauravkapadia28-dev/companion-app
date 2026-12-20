@@ -26,17 +26,23 @@ class WeekContentTest {
     @Test fun oldJobAndSideCataloguesAreCoveredAndKeepTheirStoredMeanings() {
         val work = all.getValue("work")
         val jobIds = work.options.filter { it.part == "job" }.map { it.id }.toSet()
-        assertEquals(46, jobIds.size, "the working-tree catalogue has 46 job ids")
+        assertEquals(54, jobIds.size, "the working-tree catalogue has 46 job ids plus 8 A-D2 split ids")
         assertEquals(jobIds, WeekLegacy.KNOWN_JOB_IDS, "known job ids are exactly the catalogue's job part")
         assertEquals(11, WeekLegacy.MAPPED_JOB_IDS.size)
+        assertEquals(8, WeekLegacy.SPLIT_JOB_IDS.size)
         assertTrue(WeekLegacy.MAPPED_JOB_IDS.all { it in jobIds }, "every mapped id is a real job id")
+        assertTrue(WeekLegacy.SPLIT_JOB_IDS.all { it in jobIds }, "every split id is a real job id")
 
-        // Every plain occupation is reachable through "What do they do?"; combined picks stay out of paid work.
+        // Every plain occupation is reachable through "What do they do?"; combined picks stay out of paid work,
+        // and the split choices live under their own kinds (only the paid-work ones appear as job roles).
         val roleOptions = content.optionsFor("job_role", all).map { it.id }.toSet()
-        val plain = jobIds - WeekLegacy.MAPPED_JOB_IDS
+        val plain = jobIds - WeekLegacy.MAPPED_JOB_IDS - WeekLegacy.SPLIT_JOB_IDS
         assertTrue(roleOptions.containsAll(plain), "the other occupations stay reachable through More")
         assertTrue(WeekLegacy.MAPPED_JOB_IDS.none { it in roleOptions },
             "student, caregiver, between jobs and the rest are not offered as paid work")
+        assertTrue(listOf("work_job_college_student", "work_job_postgraduate_only", "work_job_care_only",
+            "work_job_between_jobs_only", "work_job_volunteer_only").none { it in roleOptions },
+            "only paid-work split choices appear under What do they do?")
         assertEquals("School teacher", content.optionsFor("job_role", all).first { it.id == "work_teacher" }.label)
         assertEquals("They teach history to secondary school classes.",
             content.optionsFor("job_role", all).first { it.id == "work_teacher" }.meaning,
@@ -85,7 +91,7 @@ class WeekContentTest {
         val byId = content.starters.associateBy { it.id }
         val architecture = byId.getValue("week_starter_architecture")
         assertEquals("study", architecture.kind)
-        assertEquals(listOf("week_study_subject_architecture", "week_study_takes_models"), architecture.choices.map { it.id })
+        assertEquals(listOf("week_study_subject_architecture", "week_study_takes_models_generic"), architecture.choices.map { it.id })
         assertEquals("Study · architecture · rebuilds models before reviews", architecture.detail)
         assertEquals("job", byId.getValue("week_starter_cafe").kind)
         assertEquals("independent", byId.getValue("week_starter_wedding_films").kind)

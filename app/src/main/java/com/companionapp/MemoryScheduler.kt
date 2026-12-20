@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit
 class MemoryScheduler(private val app: CompanionApp) {
     fun schedule() {
         // Capture, nightly and catch-up are background provider work: only with an explicit opt-in.
-        if (!app.backgroundAllowed()) return
+        // A1: nothing is scheduled while the readiness boundary holds.
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return
         val now = app.clock.now()
         val wm = WorkManager.getInstance(app)
         val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -56,7 +57,7 @@ class MemoryScheduler(private val app: CompanionApp) {
 class CaptureWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        if (!app.backgroundAllowed()) return Result.success()
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return Result.success()
         return app.backgroundJobs.runWorker {
             val ok = runCatching { app.engine.memory.capture() }.isSuccess
             // Reschedule either way; a failed capture is simply tried again later.
@@ -72,7 +73,7 @@ class CaptureWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 class NightlyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        if (!app.backgroundAllowed()) return Result.success()
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return Result.success()
         return app.backgroundJobs.runWorker {
             // A newer behaviour release, if there is one, before the night's work.
             runCatching { app.checkBehaviour() }
@@ -132,7 +133,7 @@ suspend fun runEvolution(app: CompanionApp): String {
 class LifeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        if (!app.backgroundAllowed()) return Result.success()
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return Result.success()
         return app.backgroundJobs.runWorker {
             runLife(app)
             if (!app.engine.outreach.plannedToday()) runOutreachPlan(app, midday = false)

@@ -320,6 +320,10 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
 
             Section("Image prompt")
             Note("Built from the descriptions of the pictures, for use elsewhere.")
+            // Round 4, A4: changing hair/looks marks a dependent prompt out of date; a saved prompt is never overwritten.
+            if (com.companionapp.core.ImagePrompt.isOutdated(card, app.behaviour.options, app.behaviour.weekContent)) {
+                Note("Their looks changed since this prompt was saved. It stays exactly as approved; build it again to pick up the new look.")
+            }
             OutlinedButton(enabled = !building && pictures.any { it.description.isNotBlank() }, onClick = {
                 building = true
                 buildFailed = false
@@ -329,7 +333,14 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                         if (built == null) buildFailed = true
                         else {
                             prompt = built
-                            choices.saveCard { it.copy(imagePrompt = built) }
+                            choices.saveCard {
+                                it.copy(
+                                    imagePrompt = built,
+                                    imagePromptSource = com.companionapp.core.ImagePrompt.sourceFor(
+                                        it, app.behaviour.options, app.behaviour.weekContent,
+                                    ),
+                                )
+                            }
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -343,7 +354,16 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
             if (buildFailed) Note("Couldn't build it this time.")
             Field("Image prompt", prompt, { prompt = it }, minLines = 4)
             Row {
-                TextButton(enabled = prompt != card.imagePrompt, onClick = { choices.saveCard { it.copy(imagePrompt = prompt) } }) {
+                TextButton(enabled = prompt != card.imagePrompt, onClick = {
+                    choices.saveCard {
+                        it.copy(
+                            imagePrompt = prompt,
+                            imagePromptSource = com.companionapp.core.ImagePrompt.sourceFor(
+                                it, app.behaviour.options, app.behaviour.weekContent,
+                            ),
+                        )
+                    }
+                }) {
                     Text("Save prompt")
                 }
                 TextButton(enabled = prompt.isNotBlank(), onClick = {

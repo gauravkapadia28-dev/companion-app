@@ -24,6 +24,12 @@ data class ShapingEvent(
     val sharedWithUser: Boolean = false,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
+    /**
+     * Round 4, A4: the topic pick this event was explicitly linked to ("a relationship between two records").
+     * Editing the pick's label never duplicates the event; removing the pick asks Keep historical event or
+     * Remove linked event, defaulting to Keep, and never deletes a named person.
+     */
+    val sourcePick: String = "",
 )
 
 @Serializable
@@ -44,6 +50,10 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
         store.records(KIND).mapNotNull { decode(it.second) }.sortedBy { it.createdAt }
 
     fun get(id: String): ShapingEvent? = store.record(KIND, id)?.let { decode(it) }
+
+    /** Round 4, A4: events explicitly linked to one topic pick, by stable pick id. */
+    fun linkedTo(pickId: String): List<ShapingEvent> =
+        all().filter { it.sourcePick.isNotBlank() && it.sourcePick == pickId }
 
     fun save(e: ShapingEvent) = store.putRecord(KIND, e.id, lenientJson.encodeToString(ShapingEvent.serializer(), e))
 

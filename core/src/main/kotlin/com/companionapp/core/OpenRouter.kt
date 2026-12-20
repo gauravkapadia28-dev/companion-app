@@ -298,6 +298,13 @@ open class OpenRouterClient(
     /** Whether a key is saved at all; no network. */
     open fun hasKey(): Boolean = !apiKey().isNullOrBlank()
 
+    /**
+     * Round 4, A-D3 (D7): a client bound to [key] only, sharing this client's endpoint and HTTP pool.
+     * Checking a candidate through it never reads or changes the active key/vault.
+     */
+    open fun withKey(key: String?): OpenRouterClient =
+        OpenRouterClient({ key?.trim()?.takeIf { it.isNotEmpty() } }, baseUrl, http)
+
     /** The key's own record (GET /key): free, no model involved. Throws [LlmException] with the HTTP status on refusal. */
     open suspend fun keyInfo(): KeyInfo = withContext(Dispatchers.IO) {
         val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
@@ -731,12 +738,13 @@ class Router(
     }
 
     /** Tries each of [tries] in turn with [cfg], logging every attempt under [logJob]. */
-    private suspend fun runChain(logJob: String, cfg: JobConfig, tries: List<Try>, messages: List<ChatMessage>, maxTokens: Int): LlmResult {
+    private suspend fun runChain(logJob: String, cfg: JobConfig, tries: List<Try>, messages: List<ChatMessage>, maxTokens: Int,
+                                 via: OpenRouterClient = client): LlmResult {
         var last: Exception? = null
         for (t in tries) {
             val model = t.model
             try {
-                return attempt(logJob, model, messages, maxTokens, cfg, t.fromPool).also {
+                return attempt(logJob, model, messages, maxTokens, cfg, t.fromPool, via).also {
                     store.put(KEY_NO_PRIVATE + model, null)
                     if (t.fromPool) store.put(KEY_OVER_PRICE + model, null)
                 }
@@ -751,7 +759,7 @@ class Router(
     }
 
     private suspend fun attempt(job: String, model: String, messages: List<ChatMessage>, maxTokens: Int, cfg: JobConfig,
-                                underCeiling: Boolean = false): LlmResult {
+                                underCeiling: Boolean = false, via: OpenRouterClient = client): LlmResult {
         val base = behaviour().models.provider
         val policy = if (underCeiling) base.copy(maxPrice = behaviour().models.pool.maxPrice()) else base
         val started = clock.now()
@@ -764,14 +772,14 @@ class Router(
                     latencyMs = r.latencyMs, ok = true)
             }) {
                 try {
-                    if (mandatory) client.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
-                    else client.chat(model, messages, maxTokens, cfg.temperature, policy, cfg.reasoning)
+                    if (mandatory) via.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
+                    else via.chat(model, messages, maxTokens, cfg.temperature, policy, cfg.reasoning)
                 } catch (e: LlmException) {
                     // Some endpoints refuse to switch reasoning off. Leaving the switch out turns it fully on, which
                     // can use the whole token budget and leave an empty reply, so ask for low effort with room for it.
                     if (!mandatory && cfg.reasoning != null && e.status == 400 && (e.body ?: "").contains("reasoning", ignoreCase = true)) {
                         store.put(KEY_REASONING_MANDATORY + model, clock.now().toString())
-                        client.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
+                        via.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
                     } else throw e
                 }
             }
@@ -853,9 +861,9 @@ class Router(
     }
 
     /** A one-word zero-retention call through the reply job's models (or [model] alone), logged as "check". */
-    suspend fun checkReply(model: String? = null): LlmResult {
+    suspend fun checkReply(model: String? = null, via: OpenRouterClient = client): LlmResult {
         val cfg = checkConfig()
-        return runChain("check", cfg, plan("compose", model), CHECK_MESSAGES, cfg.maxTokens)
+        return runChain("check", cfg, plan("compose", model), CHECK_MESSAGES, cfg.maxTokens, via)
     }
 
     /** A tiny zero-retention call to check that a model is reachable; returns the provider that served it. */
@@ -871,11 +879,23 @@ class Router(
      * Checks the key first, with OpenRouter's own key endpoint (free, no model involved), then the reply model
      * through the normal path. A model that doesn't answer never makes a good key look bad.
      */
-    suspend fun checkKey(): KeyCheck {
-        if (!client.hasKey()) return KeyCheck.NoKey
+    suspend fun checkKey(): KeyCheck = checkWith(client)
+
+    /**
+     * Round 4, A-D3 (D7): validates [candidate] (both the key endpoint and the reply-model probe) without
+     * reading or changing the active vault/client. Nothing is promoted or saved here.
+     */
+    suspend fun checkCandidate(candidate: String): KeyCheck {
+        val key = candidate.trim()
+        if (key.isEmpty()) return KeyCheck.NoKey
+        return checkWith(client.withKey(key))
+    }
+
+    private suspend fun checkWith(via: OpenRouterClient): KeyCheck {
+        if (!via.hasKey()) return KeyCheck.NoKey
         var keyProblem: String? = null
         val info = try {
-            client.keyInfo()
+            via.keyInfo()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: LlmException) {
@@ -891,7 +911,7 @@ class Router(
         if (info?.limitRemaining != null && info.limitRemaining <= 0.0)
             return KeyCheck.NoCredit("The key works, but its own spending limit is used up.")
         val reply = try {
-            Result.success(checkReply())
+            Result.success(checkReply(via = via))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -184,13 +184,17 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
         // picked-only or typed-week companion is searchable while stale generated prose is left out.
         val options = runCatching { engine.behaviour().options }.getOrDefault(emptyMap())
         val content = runCatching { engine.behaviour().weekContent }.getOrDefault(WeekContent.EMPTY)
+        val keptConflicts = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet())
         fun signal(field: String): String {
             val raw = Facts.fieldValue(card, field)
             if (options.isEmpty() || !Facts.hasStructuredField(card, field, content)) return raw
-            val active = Facts.fieldFacts(card, field, options, content).filter { it.active }
+            val all = Facts.fieldFacts(card, field, options, content, keptConflicts = keptConflicts)
+            val active = all.filter { it.active }
                 .map { it.text }.distinctBy { Facts.normalize(it) }.joinToString(" ")
             if (active.isNotBlank()) return active
-            return if (Facts.draftState(card, field, options, content) == DraftState.NONE) raw else ""
+            // A conflict, stale draft or superseded fact never falls back to the raw disputed prose.
+            return if (Facts.draftState(card, field, options, content) == DraftState.NONE &&
+                all.none { it.conflicted || it.superseded }) raw else ""
         }
         val interests = signal("interests")
         val work = signal("work")

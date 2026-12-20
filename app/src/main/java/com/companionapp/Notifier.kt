@@ -119,7 +119,7 @@ class NotifierReceiver : BroadcastReceiver() {
                 if (text.isEmpty()) return
                 val ids = Notifier.pendingIds()
                 val due = app.engine.receiveUserMessage(text)
-                app.scheduler.schedule(due)
+                if (due > 0L) app.scheduler.schedule(due)
                 app.engine.markSeenByUser(ids)
                 Notifier.clear(app)
             }

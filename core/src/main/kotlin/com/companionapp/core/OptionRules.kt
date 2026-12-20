@@ -138,6 +138,18 @@ object OptionRules {
         "home_pets_fostering", "home_pets_too_small_flat", "home_pets_building_rules", "home_pets_plants_only",
     )
 
+    /**
+     * Round 4, A4: hair colour allows one base colour; streaks, ends, roots and greying details coexist
+     * with it. All other options in the appearance hair_colour part are base colours.
+     */
+    val HAIR_COLOUR_ACCENTS: Set<String> = setOf(
+        "appearance_hair_colour_silver_streak", "appearance_hair_colour_bleached_ends",
+        "appearance_hair_colour_henna_ends", "appearance_hair_grey", "appearance_hair_colour_grey_early",
+    )
+
+    private fun hairBase(id: String, part: Pair<String, String>?): Boolean =
+        part != null && part.first == "appearance" && part.second == "hair_colour" && id !in HAIR_COLOUR_ACCENTS
+
     fun find(id: String, all: Map<String, OptionFile>): OptionItem? {
         all.values.firstNotNullOfOrNull { it.byId(id) }?.let { return it }
         val interests = all["interests"] ?: return null
@@ -161,7 +173,8 @@ object OptionRules {
             p.first == "family" && p.second == "siblings" && id !in SIBLINGS_ONLY
         return (a in LIVES_ALONE && coResident(b, pb)) || (b in LIVES_ALONE && coResident(a, pa)) ||
             (a in NO_PETS && ownedPet(b, pb)) || (b in NO_PETS && ownedPet(a, pa)) ||
-            (a in SIBLINGS_ONLY && sibling(b, pb)) || (b in SIBLINGS_ONLY && sibling(a, pa))
+            (a in SIBLINGS_ONLY && sibling(b, pb)) || (b in SIBLINGS_ONLY && sibling(a, pa)) ||
+            (hairBase(a, pa) && hairBase(b, pb))
     }
 
     /** Whether the catalogue itself still carries a legacy far edge between the two (either direction). */

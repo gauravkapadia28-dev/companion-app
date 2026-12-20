@@ -14,9 +14,25 @@ data class TagEffectState(
     val applied: List<TagEffectApplied> = emptyList(),
 )
 
+/**
+ * Round 4, A2.2: provenance for one routine effect a tag set: the usual-hours routine and seed before
+ * and after, so removing the tag restores them unless a later manual edit intervened.
+ */
+@Serializable
+data class TagRoutineEffect(
+    val tag: String,
+    val beforeRoutine: String? = null,
+    val beforeSeed: String,
+    val afterRoutine: String? = null,
+    val afterSeed: String,
+)
+
 /** Tag effect provenance for a profile draft (Round 4, A2.2), kept beside the card, never inside it. */
 @Serializable
-data class TagLedger(val keys: Map<String, TagEffectState> = emptyMap())
+data class TagLedger(
+    val keys: Map<String, TagEffectState> = emptyMap(),
+    val routine: List<TagRoutineEffect> = emptyList(),
+)
 
 data class TagEffectResult(
     val card: CharacterCard,

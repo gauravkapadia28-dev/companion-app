@@ -45,6 +45,11 @@ data class WeekChoiceDef(
     val appliesTo: List<String> = emptyList(),
     /** Reuses an existing catalogue id and keeps that id's stored meaning. */
     val existing: Boolean = false,
+    /**
+     * Round 4, A-D2: an obsolete choice wording kept only so old saved weeks still resolve. Never offered
+     * as a new choice in browsing or search.
+     */
+    val legacy: Boolean = false,
 )
 
 @Serializable
@@ -70,6 +75,8 @@ data class WeekSideDef(
     val label: String,
     val meaning: String,
     val aka: List<String> = emptyList(),
+    /** Round 4, A-D2: show the full stored assertion before a tap commits. */
+    val qualify: Boolean = false,
 )
 
 @Serializable
@@ -113,7 +120,7 @@ class WeekContent(private val file: WeekContentFile = WeekContentFile()) {
         val q = question(questionId) ?: return emptyList()
         val wantKind = q.choiceKind.ifBlank { q.kind }
         val wantQuestion = q.choiceQuestion.ifBlank { q.id }
-        val bundled = file.choices.filter { it.kind == wantKind && it.question == wantQuestion }.map { d ->
+        val bundled = file.choices.filter { it.kind == wantKind && it.question == wantQuestion && !it.legacy }.map { d ->
             WeekOption(d.id, q.id, q.kind, d.label, d.meaning, d.aka, d.appliesTo, d.existing)
         }
         if (q.catalogueField.isBlank() || q.cataloguePart.isBlank()) return bundled
@@ -124,7 +131,7 @@ class WeekContent(private val file: WeekContentFile = WeekContentFile()) {
         val seen = bundled.map { it.id }.toSet()
         // Old combined picks (student who works weekends, caregiver, between jobs, ...) belong to their own
         // entrances, never to "What do they do?" for paid work.
-        val hidden = if (q.id == "job_role") WeekLegacy.MAPPED_JOB_IDS else emptySet()
+        val hidden = if (q.id == "job_role") WeekLegacy.MAPPED_JOB_IDS + WeekLegacy.SPLIT_JOB_IDS else emptySet()
         return bundled + fromCatalogue.filter { it.id !in seen && it.id !in hidden }
     }
 
@@ -228,6 +235,7 @@ object WeekContentValidator {
         }
         for ((q, items) in content.choiceDefs.groupBy { it.question }) {
             for (i in items.indices) for (j in i + 1 until items.size) {
+                if (items[i].legacy || items[j].legacy) continue
                 if (items[i].label.trim().equals(items[j].label.trim(), ignoreCase = true))
                     out += "question $q: '${items[i].id}' and '${items[j].id}' share a label"
             }

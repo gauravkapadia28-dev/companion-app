@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,8 +20,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.ConflictLedger
 import com.companionapp.core.DraftState
 import com.companionapp.core.Facts
 import com.companionapp.core.ImageSanitiser
@@ -28,6 +34,8 @@ import com.companionapp.core.OptionCatalog
 import com.companionapp.core.OptionFile
 import com.companionapp.core.OptionFit
 import com.companionapp.core.OptionItem
+import com.companionapp.core.PreviewCompletion
+import com.companionapp.core.PreviewGate
 import com.companionapp.core.SuggestFields
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -252,30 +260,76 @@ fun PickedField(
     var preview by remember(field) { mutableStateOf<String?>(null) }
     var previewBase by remember(field) { mutableStateOf("") }
     var previewPicks by remember(field) { mutableStateOf<List<String>>(emptyList()) }
+    var previewStale by remember(field) { mutableStateOf(false) }
+    var previewMessage by remember(field) { mutableStateOf<String?>(null) }
     var editingDraft by remember(field) { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val appContext = LocalContext.current.applicationContext as? CompanionApp
     val scope = rememberCoroutineScope()
+    val personKey = remember {
+        appContext?.let { runCatching { com.companionapp.core.LinkState.person(it.store) }.getOrNull() }.orEmpty().ifBlank { "local" }
+    }
+    // Round 4, A-D1 (D13): previews are bound to the person, the draft revision and a request id captured
+    // at the tap. Every card mutation — including edit-away-and-back — advances the revision.
+    val previewGate = remember(field, personKey) { PreviewGate(personKey) }
+    var lastSeenCard by remember(field) { mutableStateOf(card) }
+    LaunchedEffect(card) {
+        if (card != lastSeenCard) {
+            previewGate.mutate()
+            lastSeenCard = card
+        }
+    }
     // One explicit "write from choices" action: it never changes picks or accepted types, and a late reply
     // never overwrites newer edits (F-18 / A5a "protect newer edits from late drafts").
-    val writeDraft: suspend () -> String = {
+    val writeDraft: suspend () -> String = writeDraft@{
         val atTap = latest()
         val typedBefore = SuggestFields.value(atTap, field)
         val picksBefore = atTap.picks[field].orEmpty()
-        val text = write(atTap, field)
-        val now = latest()
-        if (SuggestFields.value(now, field) == typedBefore && now.picks[field].orEmpty() == picksBefore) {
-            keptOwnWords = false
-            if (text.isNotEmpty()) {
-                preview = text
-                previewBase = typedBefore
-                previewPicks = picksBefore
-                editingDraft = null
+        previewMessage = null
+        val request = previewGate.begin()
+        val text = try {
+            write(atTap, field)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            when (val done = previewGate.timeout(request)) {
+                is PreviewCompletion.TimedOut -> previewMessage = done.message
+                else -> Unit
             }
-        } else {
-            keptOwnWords = true
-            preview = null
-            editingDraft = null
+            return@writeDraft ""
+        }
+        val now = latest()
+        val valuesChanged = SuggestFields.value(now, field) != typedBefore || now.picks[field].orEmpty() != picksBefore
+        when (val done = previewGate.complete(request, text)) {
+            is PreviewCompletion.Fresh -> if (text.isNotEmpty()) {
+                preview = text; previewBase = typedBefore; previewPicks = picksBefore
+                previewStale = valuesChanged; editingDraft = null; keptOwnWords = false
+            }
+            is PreviewCompletion.Stale -> if (text.isNotEmpty()) {
+                // Kept readable with one-tap overwrite disabled; Copy or refresh is offered.
+                preview = text; previewBase = typedBefore; previewPicks = picksBefore
+                previewStale = true; editingDraft = null
+            }
+            is PreviewCompletion.Ignored -> Unit
+            is PreviewCompletion.TimedOut -> previewMessage = done.message
         }
         text
+    }
+    // Round 4, A-D1 (D4): conflicts include durable "Keep as written" resolutions from the ledger.
+    var keptConflicts by remember(field) {
+        mutableStateOf(appContext?.let { ConflictLedger.read(it.store) } ?: emptySet())
+    }
+    val fieldConflicts = remember(card, all, keptConflicts) {
+        val notes = Facts.sentences(SuggestFields.value(card, field))
+        Facts.contradictions(card, all).filter { c ->
+            Facts.conflictKey(c) !in keptConflicts && when (c.kind) {
+                "exclusive_picks" -> card.picks[field].orEmpty().any { it == c.a || it == c.b } ||
+                    c.field == field
+                "note_and_pick" -> c.a.substringBefore(':') == field || notes.any { it.trim() == c.b.trim() }
+                "note_and_note" -> notes.any { it.trim() == c.a.trim() } || notes.any { it.trim() == c.b.trim() }
+                else -> false
+            }
+        }
     }
     StableOptionPicker(
         field = field,
@@ -286,22 +340,40 @@ fun PickedField(
         relationshipKind = card.relationshipKind,
         prose = SuggestFields.value(card, field),
         latestPicks = { latest().picks },
-        onPicksChange = { next -> onCard(latest().copy(picks = next)) },
+        onPicksChange = { next -> previewGate.mutate(); onCard(latest().copy(picks = next)) },
         frequency = card.interestFrequency,
-        onFrequencyChange = { next -> onCard(latest().copy(interestFrequency = next)) },
+        onFrequencyChange = { next -> previewGate.mutate(); onCard(latest().copy(interestFrequency = next)) },
         preferNotToSay = card.preferNotToSay,
-        onPreferNotToSay = { next -> onCard(latest().copy(preferNotToSay = next)) },
+        onPreferNotToSay = { next -> previewGate.mutate(); onCard(latest().copy(preferNotToSay = next)) },
         ownNotes = Facts.notes(latest(), field, all),
+        conflicts = fieldConflicts,
+        onKeepConflict = { c ->
+            val key = Facts.conflictKey(c)
+            appContext?.let { ConflictLedger.keep(it.store, key) }
+            keptConflicts = keptConflicts + key
+        },
+        onArchiveNote = { note -> previewGate.mutate(); onCard(Facts.archiveNote(latest(), field, note)) },
+        onEditNote = { old, new -> previewGate.mutate(); onCard(Facts.replaceNote(latest(), field, old, new)) },
+        onUseMyWords = { source -> if (source.contains(":pick:")) { previewGate.mutate(); onCard(Facts.removePick(latest(), field, source.substringAfter(":pick:"))) } },
+        linkedEventsFor = { id ->
+            val realId = if (id.contains(":pick:")) id.substringAfter(":pick:") else id
+            val events = runCatching { appContext?.engine?.shaping?.linkedTo(realId) }.getOrNull().orEmpty()
+            events.map { ev -> ev.id to (ev.title.ifBlank { ev.whatHappened.ifBlank { "Past event" } }) }
+        },
+        onRemoveLinkedEvent = { eventId -> runCatching { appContext?.engine?.evolution?.deleteShapingEvent(eventId) } },
         onClear = {
             keptOwnWords = false
+            previewGate.mutate()
             val cur = latest()
             onCard(cur.copy(picks = cur.picks + (field to emptyList())))
         },
         onWriteFromPicks = writeDraft,
     )
+    previewMessage?.let { Note(it) }
     preview?.let { draft ->
         val now = latest()
-        val stale = SuggestFields.value(now, field) != previewBase || now.picks[field].orEmpty() != previewPicks
+        val stale = previewStale || SuggestFields.value(now, field) != previewBase ||
+            now.picks[field].orEmpty() != previewPicks
         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Column(Modifier.padding(12.dp)) {
                 Text("Draft for ${field}", style = MaterialTheme.typography.labelLarge)
@@ -313,7 +385,7 @@ fun PickedField(
                         modifier = Modifier.fillMaxWidth(), label = { Text("Edit the draft") })
                 }
                 if (stale) {
-                    Note("The field or picks changed since this draft was made; it is kept here but won't overwrite what's there. Make a new draft or discard this one.")
+                    Note("The field or picks changed since this draft was made; it is kept here as a readable preview but won't overwrite what's there. Refresh the draft, copy it, or discard this one.")
                 }
                 val omitted = all[field]?.let { OptionFit.omittedPicks(it, previewPicks, draft) }.orEmpty()
                 if (omitted.isNotEmpty()) {
@@ -327,6 +399,7 @@ fun PickedField(
                                 // Round 4, A5a: store the accepted draft's source IDs and meaning revision.
                                 onCard(Facts.acceptDraft(latest(), field, draft, previewPicks, all))
                                 preview = null
+                                previewStale = false
                                 editingDraft = null
                             }
                         },
@@ -336,7 +409,13 @@ fun PickedField(
                         onClick = { editingDraft = editing ?: draft },
                         enabled = !stale,
                     ) { Text("Edit") }
-                    TextButton(onClick = { preview = null; editingDraft = null }) { Text("Discard") }
+                    TextButton(onClick = { preview = null; previewStale = false; editingDraft = null }) { Text("Discard") }
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(draft))
+                    }) { Text("Copy") }
+                    if (stale) {
+                        TextButton(onClick = { scope.launch { writeDraft() } }) { Text("Refresh draft") }
+                    }
                 }
                 if (editing != null) {
                     Row {
@@ -376,7 +455,10 @@ fun PickedField(
                 TextButton(onClick = { onCard(Facts.keepAsOwnWords(latest(), field)) }) { Text("Keep as my words") }
             }
         } else if (state == DraftState.STALE) {
-            Note("These words were drafted from choices that have since changed. The old text is kept, but it is not used as a fact until you write a new draft or keep it as your own words.")
+            Note("These words were drafted from choices that have since changed. The old text is kept separately as a generated draft, not as your own words and not as an active fact, until you write a new draft or keep it as your own words.")
+            Facts.generatedDraft(card, field, all)?.let { old ->
+                Note("Old generated draft (not used as a fact): \u201c" + old.replace(Regex("\\s+"), " ").take(160) + "\u201d")
+            }
             Row {
                 TextButton(onClick = { scope.launch { writeDraft() } }) { Text("Update draft") }
                 TextButton(onClick = { onCard(Facts.keepAsOwnWords(latest(), field)) }) { Text("Edit as my words") }
@@ -384,4 +466,6 @@ fun PickedField(
         }
     }
     if (keptOwnWords) Note("Your own words are still there; the draft wasn't used.")
+    // Round 4, A8: returned or local supplemental details are stand-alone editable lines under this topic.
+    if (field in com.companionapp.core.LinkV2.ADD_TOPICS) AdditionalDetails(field, card, onCard)
 }

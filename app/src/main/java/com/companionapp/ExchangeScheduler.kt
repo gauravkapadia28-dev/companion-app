@@ -29,6 +29,11 @@ class ExchangeScheduler(private val app: CompanionApp) {
     private var deleteJob: Job? = null
 
     fun schedule(dueAt: Long) {
+        // A-D1: a blank send returns 0 and is never scheduled.
+        if (dueAt <= 0L) return
+        // A1: nothing is scheduled while the readiness boundary holds; the due time is preserved in the
+        // store and resumes once verified recovery has reconciled the pending work.
+        if (!app.readiness().allowsWork) return
         val delayMs = (dueAt - app.clock.now()).coerceAtLeast(0)
         val req = OneTimeWorkRequestBuilder<ExchangeWorker>()
             .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
@@ -61,6 +66,9 @@ class ExchangeScheduler(private val app: CompanionApp) {
 
         /** Runs a due exchange, then waits for its bubbles to land and notifies if the app is closed. */
         suspend fun runAndDeliver(app: CompanionApp): ExchangeOutcome {
+            // A1: re-checked immediately before dispatch; a worker launched earlier exits quietly (no busy
+            // retry loop, no fabricated rows) when the readiness boundary moved underneath it.
+            if (!app.readiness().allowsWork) return ExchangeOutcome.Nothing
             // A held delete whose deadline has passed goes through before anything is read.
             app.engine.commitDueDeletes()
             val out = app.engine.runDueExchange()
@@ -96,6 +104,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
         suspend fun askedPicture(app: CompanionApp, out: ExchangeOutcome.Replied) {
             val engine = app.engine
             val store = app.store
+            // A1: the image job is provider work too — nothing is dispatched while readiness is blocked.
+            if (!app.readiness().allowsWork) return
             val now = app.clock.now()
             val today = engine.life.dateOf(now).toString()
             val pendingAsk = engine.pictureMoments.pendingAskToday(today)
@@ -213,8 +223,9 @@ class ExchangeScheduler(private val app: CompanionApp) {
 class ExchangeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as CompanionApp
-        // Work without the app open needs an explicit opt-in for this installation generation (A1.2).
-        if (!app.initialized || !app.backgroundAllowed()) return Result.success()
+        // Work without the app open needs an explicit opt-in for this installation generation (A1.2), and
+        // A1: while readiness is blocked the worker exits without retrying (never a busy loop).
+        if (!app.initialized || !app.backgroundAllowed() || !app.readiness().allowsWork) return Result.success()
         return app.backgroundJobs.runWorker {
             ExchangeScheduler.runAndDeliver(app)
             Result.success()

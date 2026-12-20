@@ -123,12 +123,19 @@ data class CharacterCard(
      * recorded sources or their catalogue meaning change the draft is stale and excluded from active facts.
      */
     val fieldDrafts: Map<String, FieldDraft> = emptyMap(),
+    /**
+     * Round 4, A8: stand-alone editable details approved in Companion 2 and returned here (add_ fields).
+     * Keyed by topic (work, personality, ...). Each has its own ID; never a replacement or a command.
+     */
+    val additionalDetails: Map<String, List<SupplementalDetail>> = emptyMap(),
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
     /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */
     val profileSource: String = "",
     /** The combined prompt for an outside image generator, built from the companion's images; editable. */
     val imagePrompt: String = "",
+    /** Round 4, A4: the resolved looks the saved prompt was built from, so a hair change can flag it out of date. */
+    val imagePromptSource: String = "",
     val voice: VoiceProfile = VoiceProfile(),
     /** One sample message per line, optionally starting with a [tag], e.g. "[banter] lol no". */
     val samples: String = "",
@@ -159,6 +166,20 @@ data class FieldDraft(
     val sourceIds: List<String> = emptyList(),
     val revision: String = "",
     val edited: Boolean = false,
+)
+
+/**
+ * Round 4, A8: one approved supplemental detail under a topic ("Additional details"). [version] rises on a
+ * local edit so conditional Undo never removes a detail the owner changed after accepting it.
+ */
+@Serializable
+data class SupplementalDetail(
+    val id: String,
+    val text: String,
+    val at: Long = 0,
+    val version: Int = 0,
+    /** companion2 for a returned detail, blank for a locally added one. */
+    val source: String = "",
 )
 
 @Serializable

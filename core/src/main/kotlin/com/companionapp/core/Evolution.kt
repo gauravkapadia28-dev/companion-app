@@ -111,7 +111,36 @@ data class CardPatch(val before: JsonObject, val after: JsonObject) {
     }
 }
 
-data class UndoResult(val undone: Boolean, val skippedFields: Set<String> = emptySet())
+data class UndoResult(
+    val undone: Boolean,
+    val skippedFields: Set<String> = emptySet(),
+    /** Round 4, A8.2: per-item reasons when a conditional link Undo leaves an edited or removed item alone. */
+    val skippedItems: List<String> = emptyList(),
+)
+
+/** Round 4, A8.2: the approved after-state of one changed scalar so Undo is a conditional edit. */
+@Serializable
+data class LinkUndoField(val field: String, val before: String, val after: String, val afterVersion: Long = 0)
+
+@Serializable
+data class LinkUndoMemory(val id: Long, val afterSignature: String = "", val afterVersion: Long = 0)
+
+@Serializable
+data class LinkUndoNote(val id: String, val afterText: String, val afterVersion: Int)
+
+@Serializable
+data class LinkUndoDetail(val topic: String, val id: String, val afterText: String, val afterVersion: Int)
+
+/** Everything a link return added or changed, for conditional Undo (never the generic blind-removal path). */
+@Serializable
+data class LinkUndo(
+    val grant: String = "",
+    val transfer: String = "",
+    val fields: List<LinkUndoField> = emptyList(),
+    val memories: List<LinkUndoMemory> = emptyList(),
+    val notes: List<LinkUndoNote> = emptyList(),
+    val details: List<LinkUndoDetail> = emptyList(),
+)
 
 /** Round 4, A5a: a saved path that changed since a draft was made, with the saved and proposed values. */
 data class DraftConflict(val field: String, val saved: String, val proposed: String)
@@ -178,6 +207,13 @@ data class ChangeSet(
     val lines: List<String> = emptyList(),
     val undone: Boolean = false,
     val cardPatch: CardPatch? = null,
+    /** Round 4, A8.2: a return from Companion 2 undoes conditionally per item, not by snapshot rewind. */
+    val linkUndo: LinkUndo? = null,
+    /** Round 4, A-D1: the tag provenance ledger before a change that wrote one (restored by Undo). */
+    val tagLedgerBefore: String? = null,
+    val tagLedgerChanged: Boolean = false,
+    val linksBefore: WeekLinks? = null,
+    val linksAfter: WeekLinks? = null,
 )
 
 data class FieldValue(val value: String, val at: Long, val source: String)
@@ -236,6 +272,8 @@ data class ShapingDraft(
     val routineAfter: String = "",
     /** Extra lines Check what this changes shows: the values a tag set and the usual-hours change. */
     val extraLines: List<String> = emptyList(),
+    /** Round 4, A-D1: tag provenance ledger committed with the card and routine in the same transaction. */
+    val tagLedgerAfter: String = "",
 ) {
     fun keptEdits(): Map<String, String> = edits.filterKeys { it !in skipped }
 }
@@ -788,21 +826,37 @@ class Evolution(private val engine: CompanionEngine) {
      */
     suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio",
                                cardAfter: CharacterCard? = null, routineAfter: Routine? = null,
-                               extraLines: List<String> = emptyList()): ShapingDraft? {
+                               extraLines: List<String> = emptyList(), tagLedgerAfter: TagLedger? = null): ShapingDraft? {
         val card = engine.character()
         val editable = cfg().editableFields.toSet()
         val changed = edits.filter { (k, v) -> k in editable && fieldOf(card, k) != v }
-        if (changed.isEmpty()) return null
-        val effects = impact(card, changed, emptyList(), request)
+        if (changed.isEmpty() && cardAfter == null && routineAfter == null && tagLedgerAfter == null) return null
+        // Round 4, A-D1 (D3): a mechanical change (tags, samples, never-lists, or a structural-only save)
+        // never calls the model; its consequences are the local review lines carried with the draft.
+        val effects = if (changed.isEmpty() || StudioSave.isMechanical(changed.keys)) emptyList()
+            else impact(card, changed, emptyList(), request)
         val d = ShapingDraft(life.records.newId("sd"), request, "", changed, effects, clock.now(),
             before = changed.keys.associateWith { fieldOf(card, it) },
             cardAfter = cardAfter?.let { lenientJson.encodeToString(CharacterCard.serializer(), it) }.orEmpty(),
             baseCard = undoCardJson(card).toString(),
             routineAfter = routineAfter?.let { lenientJson.encodeToString(Routine.serializer(), it) }.orEmpty(),
-            extraLines = extraLines)
+            extraLines = extraLines,
+            tagLedgerAfter = tagLedgerAfter?.let { lenientJson.encodeToString(TagLedger.serializer(), it) }.orEmpty())
         saveDraft(d)
         return d
     }
+
+    /**
+     * Round 4, A-D1 (D3): compares the persisted before state with the final normalized draft (picks, notes,
+     * appearance, week activities, schedule, provenance and the text fields) and returns one combined,
+     * deduplicated consequence review. No-op saves skip review; mechanical edits require no model.
+     */
+    fun planStudioSave(
+        before: CharacterCard, after: CharacterCard, options: Map<String, OptionFile> = emptyMap(),
+        weekContent: WeekContent = WeekContent.EMPTY, routineChanged: Boolean = false,
+        provenanceChanged: Boolean = false, tagLines: List<String> = emptyList(),
+    ): StudioSavePlan = StudioSave.plan(before, after, cfg().editableFields, structuralChanges(before, after),
+        options, weekContent, routineChanged, provenanceChanged, tagLines)
 
     fun setFieldDecision(draftId: String, field: String, accept: Boolean) {
         val d = draft(draftId)?.takeIf { it.status == "open" && field in it.edits } ?: return
@@ -985,6 +1039,9 @@ class Evolution(private val engine: CompanionEngine) {
         } else tx.editCard(edits)
         if (d.routineAfter.isNotBlank()) {
             runCatching { lenientJson.decodeFromString(Routine.serializer(), d.routineAfter) }.getOrNull()?.let { tx.putRoutine(it) }
+        }
+        if (d.tagLedgerAfter.isNotBlank()) {
+            runCatching { lenientJson.decodeFromString(TagLedger.serializer(), d.tagLedgerAfter) }.getOrNull()?.let { tx.putTagLedger(it) }
         }
         d.extraLines.forEach { tx.line(it) }
         for (e in d.effects) {
@@ -1234,8 +1291,15 @@ class Evolution(private val engine: CompanionEngine) {
         runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), it) }.getOrNull()
     }
 
+    /** Round 4, A8: a change id for a link return and its one History entry. */
+    fun nextChangeId(): String = life.records.newId("cs")
+
+    /** Inside the return's own transaction: stores the one "From Companion 2" History entry. */
+    fun recordLinkChange(change: ChangeSet) = put(K_CHANGE, change.id, ChangeSet.serializer(), change)
+
     private fun undoInTransaction(changeId: String): UndoResult {
         val cs = get(K_CHANGE, changeId, ChangeSet.serializer())?.takeUnless { it.undone } ?: return UndoResult(false)
+        if (cs.linkUndo != null) return undoLinkInTransaction(cs)
         val linkedProposals = proposals().filter { it.changeId == cs.id }
         val before = if (cs.cardPatch == null) legacyCardBefore(cs) else null
         var skipped = emptySet<String>()
@@ -1254,6 +1318,10 @@ class Evolution(private val engine: CompanionEngine) {
             if (restored != current) store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
         }
         cs.records.reversed().forEach { store.putRecord(it.kind, it.key, it.json) }
+        if (cs.tagLedgerChanged) store.put(TagEffects.KEY_LEDGER, cs.tagLedgerBefore)
+        if (cs.linksBefore != null && "week" !in skipped && WeekLinks.read(store) == cs.linksAfter) {
+            WeekLinks.write(store, cs.linksBefore)
+        }
         store.deleteMemories(cs.memoriesAdded)
         cs.memoriesBefore.forEach { m ->
             val existing = store.memory(m.id)
@@ -1264,6 +1332,76 @@ class Evolution(private val engine: CompanionEngine) {
         put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
         linkedProposals.forEach { saveProposal(it.copy(status = "undone")) }
         return UndoResult(true, skipped)
+    }
+
+    /**
+     * Round 4, A8.2: conditional Undo for a return from Companion 2. It is not a database rewind: each
+     * scalar restores only while its leaf still holds the approved after-value and version; each added
+     * memory, About us note and supplemental detail is removed only while it is still unchanged. A
+     * later edit, pin, reassignment or deliberate removal survives and is reported by name and reason.
+     */
+    private fun undoLinkInTransaction(cs: ChangeSet): UndoResult {
+        val undo = cs.linkUndo ?: return UndoResult(false)
+        val skippedFields = mutableSetOf<String>()
+        val skippedItems = mutableListOf<String>()
+        val original = engine.character()
+        val cardReadable = !engine.storedCardUnreadable()
+        var card = original
+
+        if (cardReadable) {
+            for (f in undo.fields) {
+                val current = LinkReturn.rawFieldValue(card, f.field)
+                if (current != f.after) {
+                    skippedFields += f.field
+                    skippedItems += "${f.field}: already changed"
+                } else if (LinkState.fieldVersion(store, f.field) != f.afterVersion) {
+                    skippedFields += f.field
+                    skippedItems += "${f.field}: changed since"
+                } else {
+                    card = LinkReturn.withRawField(card, f.field, f.before)
+                }
+            }
+        } else {
+            undo.fields.forEach { skippedFields += it.field }
+            if (undo.fields.isNotEmpty()) skippedItems += "the companion: couldn't be read"
+        }
+        if (cardReadable) {
+            for (d in undo.details) {
+                val found = card.additionalDetails[d.topic].orEmpty().firstOrNull { it.id == d.id }
+                if (found == null) {
+                    skippedItems += "Additional ${d.topic} detail: already removed"
+                } else if (found.text != d.afterText || found.version != d.afterVersion) {
+                    skippedItems += "Additional ${d.topic} detail: changed"
+                } else {
+                    card = SupplementalDetails.remove(card, d.topic, d.id)
+                }
+            }
+        } else if (undo.details.isNotEmpty()) {
+            skippedItems += "additional details: couldn't be read"
+        }
+        if (card != original) {
+            if (!engine.saveCharacter(card)) return UndoResult(false)
+        }
+
+        for (rec in undo.memories) {
+            val m = store.memory(rec.id)
+            when {
+                m == null -> skippedItems += "Memory: already removed"
+                LinkReturn.memorySignature(m) != rec.afterSignature || LinkReturn.memoryVersion(store, rec.id) != rec.afterVersion ->
+                    skippedItems += "Memory: changed"
+                else -> store.deleteMemories(listOf(rec.id))
+            }
+        }
+        for (rec in undo.notes) {
+            val note = UsNotes.get(store, rec.id)
+            when {
+                note == null -> skippedItems += "About us note: already removed"
+                note.text != rec.afterText || note.version != rec.afterVersion -> skippedItems += "About us note: changed"
+                else -> UsNotes.remove(store, rec.id)
+            }
+        }
+        put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
+        return UndoResult(true, skippedFields, skippedItems)
     }
 
     /** A change to the studio made by hand, recorded so it can be undone like any other. */
@@ -1363,13 +1501,14 @@ class Evolution(private val engine: CompanionEngine) {
      * there are no knock-on effects to confirm first.
      */
     fun saveCardAndRoutine(after: CharacterCard, routine: Routine?, line: String = "",
-                           title: String = "Who they are"): ChangeSet? {
+                           title: String = "Who they are", tagLedger: TagLedger? = null): ChangeSet? {
         val before = engine.character()
-        if (after == before && routine == null) return null
+        if (after == before && routine == null && tagLedger == null) return null
         val cs = store.transaction {
             val tx = Tx(title, "studio")
             tx.setCard(after)
             if (routine != null) tx.putRoutine(routine)
+            if (tagLedger != null) tx.putTagLedger(tagLedger)
             tx.line(line)
             tx.commit()
         }
@@ -1388,8 +1527,20 @@ class Evolution(private val engine: CompanionEngine) {
         private val memBefore = mutableListOf<MemorySnap>()
         private val memAdded = mutableListOf<Long>()
         private val lines = mutableListOf<String>()
+        private var ledgerBefore: String? = null
+        private var ledgerTouched = false
+        private var linksBefore: WeekLinks? = null
 
         fun line(s: String) { if (s.isNotBlank()) lines += s }
+
+        /** Commits the tag provenance ledger inside the same transaction as the card and routine. */
+        fun putTagLedger(ledger: TagLedger) {
+            if (!ledgerTouched) {
+                ledgerBefore = store.get(TagEffects.KEY_LEDGER)
+                ledgerTouched = true
+            }
+            TagEffects.write(store, ledger)
+        }
 
         fun editCard(edits: Map<String, String>) {
             val card = engine.character()
@@ -1427,6 +1578,17 @@ class Evolution(private val engine: CompanionEngine) {
         fun setCard(after: CharacterCard) {
             val card = engine.character()
             if (after == card) return
+            if (card.week != after.week && after.week != null) {
+                val old = WeekLinks.read(store)
+                val owners = old.links.map { it.activityId }.toSet() + old.modes.keys
+                val next = owners.filter { after.week.activity(it) == null }
+                    .fold(old) { links, id -> links.withoutActivity(id) }
+                if (old != next) {
+                    if (linksBefore == null) linksBefore = old
+                    WeekLinks.write(store, next)
+                    line("Unlinked removed activities. Their time blocks were kept.")
+                }
+            }
             val before = undoCardJson(card)
             if (cardBefore == null) cardBefore = before
             engine.saveCharacter(after)
@@ -1487,7 +1649,9 @@ class Evolution(private val engine: CompanionEngine) {
         fun commit(): ChangeSet {
             val patch = cardBefore?.let { CardPatch.between(it, undoCardJson(engine.character())) }
             val cs = ChangeSet(id, clock.now(), title, source, records = snaps, memoriesBefore = memBefore,
-                memoriesAdded = memAdded, lines = lines, cardPatch = patch?.takeIf { it.fields.isNotEmpty() })
+                memoriesAdded = memAdded, lines = lines, cardPatch = patch?.takeIf { it.fields.isNotEmpty() },
+                tagLedgerBefore = ledgerBefore, tagLedgerChanged = ledgerTouched,
+                linksBefore = linksBefore, linksAfter = linksBefore?.let { WeekLinks.read(store) })
             put(K_CHANGE, cs.id, ChangeSet.serializer(), cs)
             return cs
         }

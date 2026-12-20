@@ -125,7 +125,9 @@ class CompanionEngine(
     val pictureMoments by lazy {
         PictureMoments(store, clock, imageMaker, { character() }, { behaviour().options },
             { bytes -> saveGeneratedImage(bytes) }, { path -> deleteImageFile(path) },
-            { life.records.cast().mapNotNull { it.name.trim().takeIf { n -> n.isNotEmpty() } } })
+            { life.records.cast().mapNotNull { it.name.trim().takeIf { n -> n.isNotEmpty() } } },
+            // Round 4, A-D3: a picture provider result that lands after a restore boundary writes nothing.
+            current = { generationIsCurrent() })
     }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
@@ -167,14 +169,22 @@ class CompanionEngine(
      */
     fun saveCharacter(c: CharacterCard): Boolean {
         val stored = store.get(KEY_CHARACTER)
-        if (stored != null && decodeCard(stored) == null) {
+        val before = stored?.let { decodeCard(it) }
+        if (stored != null && before == null) {
             if (store.get(KEY_UNREADABLE_NOTICE) == null) {
                 store.put(KEY_UNREADABLE_NOTICE, clock.now().toString())
                 notice("The saved companion couldn't be read, so changes to it aren't being saved. Restoring a backup will bring it back.")
             }
             return false
         }
-        store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
+        // Round 4, A-D3 (D12): the card and the reserved detail-ID counter commit together, so an
+        // imported detail ID can never be allocated again by a later local add or approved return.
+        store.transaction {
+            store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
+            SupplementalDetails.reserveIds(store, c)
+        }
+        // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
+        runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }
         return true
     }
 
@@ -212,6 +222,32 @@ class CompanionEngine(
 
     /** True when a card is stored but can't be read: [character] hands out a blank, so nothing may write over it. */
     fun storedCardUnreadable(): Boolean = store.get(KEY_CHARACTER)?.let { decodeCard(it) == null } ?: false
+
+    // ---- readiness (Round 4, A1) ----
+
+    /** The store generation this engine opened; a restore bump makes every late callback from here stale. */
+    private var openedStoreGeneration: Long = Readiness.storeGeneration(store)
+
+    fun generationIsCurrent(): Boolean = Readiness.storeGeneration(store) == openedStoreGeneration
+
+    /**
+     * Called once after the restore boundary has been applied and before anything is scheduled: the engine
+     * adopts the new store generation now, so only work started after the restore may run on it.
+     */
+    fun adoptStoreGeneration() {
+        openedStoreGeneration = Readiness.storeGeneration(store)
+    }
+
+    /**
+     * The one readiness decision from current storage and restore state (A1). Checked before recovering or
+     * mutating a pending turn, before scheduling and executing work, and immediately before dispatch.
+     */
+    fun readiness(): Readiness = Readiness.decide(
+        restoreBlocked = !generationIsCurrent(),
+        hasStoredCard = hasCharacter(),
+        cardUnreadable = storedCardUnreadable(),
+        reviewPending = Entry.reviewPending(store),
+    )
 
     // ---- state ----
 
@@ -340,8 +376,15 @@ class CompanionEngine(
      * Startup recovery (repair F-02): resolves a turn interrupted by process death using the durable
      * pending-turn record only. If its reply was already persisted the turn is committed (no duplicate);
      * otherwise the turn runs again now with its force/cue records intact. Returns the due time to schedule.
+     *
+     * Round 4, A1: while readiness is blocked (corrupt card, quarantined store, pending review or a stale
+     * store generation) this returns null without touching anything: pending messages, force state and
+     * evidence stay exactly as they are until verified recovery reconciles them once.
      */
-    fun recoverPendingWork(): Long? = store.transaction { recoverPendingTurn() }
+    fun recoverPendingWork(): Long? {
+        if (!readiness().allowsWork) return null
+        return store.transaction { recoverPendingTurn() }
+    }
 
     private fun recoverPendingTurn(): Long? {
         val raw = store.get(KEY_PENDING_TURN)
@@ -390,8 +433,15 @@ class CompanionEngine(
 
     fun reviewPending(): Boolean = Entry.reviewPending(store)
 
-    /** Review pending message: Retry resolves the interrupted turn (or makes it due now) and returns the due time. */
+    /**
+     * Review pending message: Retry resolves the interrupted turn (or makes it due now) and returns the due
+     * time. This is the explicit recovery path (A1.3), but it still refuses on a corrupt card or a
+     * quarantined store: those need Retry of the restore or a Restore first.
+     */
     fun retryPendingReview(): Long? = store.transaction {
+        if (!readiness().let { it !is Readiness.CorruptCard && it !is Readiness.StoreUnverified }) {
+            return@transaction null
+        }
         Entry.clearReviewPending(store)
         recoverPendingTurn()
     }
@@ -414,11 +464,18 @@ class CompanionEngine(
 
     // ---- incoming ----
 
-    /** Stores your message and returns when it will notice it. Interrupts any bubbles not yet sent. */
-    fun receiveUserMessage(text: String, replyTo: Long? = null): Long =
-        receive(Message(role = Role.USER, text = text.trim(), createdAt = clock.now())) { id ->
+    /**
+     * Stores your message and returns when it will notice it. Interrupts any bubbles not yet sent.
+     * Round 4, A-D1 (D9): blank text never submits: no row, no due time, returns 0. The UI guards Send as
+     * well, and legitimate repeated text is stored every time (no deduplication).
+     */
+    fun receiveUserMessage(text: String, replyTo: Long? = null): Long {
+        val body = text.trim()
+        if (body.isEmpty()) return 0L
+        return receive(Message(role = Role.USER, text = body, createdAt = clock.now())) { id ->
             if (replyTo != null) reactions.setReplyTo(id, replyTo)
         }
+    }
 
     fun canChangeMessage(m: Message): Boolean =
         m.canEditOrDelete && m.visibleAt(clock.now()) && (m.role != Role.USER || !guardrails.crisisByRule(m.text))
@@ -648,6 +705,7 @@ class CompanionEngine(
 
     /** Stores a photo you sent (already saved on the phone at [path]) with an optional caption. */
     fun receiveUserImage(path: String, caption: String = ""): Long {
+        if (path.isBlank()) return 0L
         val m = Message(role = Role.USER, text = caption.trim(), createdAt = clock.now(), kind = Message.KIND_IMAGE)
         return receive(m) { id -> store.put(KEY_IMAGE_PATH + id, path) }
     }
@@ -656,6 +714,9 @@ class CompanionEngine(
     fun imageDescription(messageId: Long): String? = store.get(KEY_IMAGE_DESC + messageId)
 
     private fun receive(m: Message, after: (Long) -> Unit = {}): Long {
+        // Defense in depth (Round 4, A-D1 D9): a blank user message is never stored or made due. A photo
+        // with no caption is a valid image message.
+        if (m.text.isBlank() && m.kind != Message.KIND_IMAGE) return 0L
         val now = m.createdAt
         val text = m.text
         val undelivered = store.messagesBetween(now, Long.MAX_VALUE)
@@ -690,6 +751,9 @@ class CompanionEngine(
     // ---- the exchange ----
 
     suspend fun runDueExchange(): ExchangeOutcome = mutex.withLock {
+        // A1: blocked readiness (corrupt card, quarantined store, pending review, stale generation) runs
+        // nothing and marks nothing done: the due time, force state and pending evidence are preserved.
+        if (!readiness().allowsWork) return@withLock ExchangeOutcome.Nothing
         val due = dueAt() ?: return@withLock ExchangeOutcome.Nothing
         val now = clock.now()
         if (now < due) return@withLock ExchangeOutcome.NotYet(due)
@@ -697,6 +761,9 @@ class CompanionEngine(
     }
 
     private suspend fun runExchangeNow(now: Long, due: Long): ExchangeOutcome {
+        // A1: re-checked immediately before dispatch, so a worker that passed an earlier gate still exits
+        // without a busy retry loop and without fabricating rows when the boundary moved underneath it.
+        if (!readiness().allowsWork) return ExchangeOutcome.Nothing
         // Persist the intended turn (identity, due, pending input, reaction cue, force) before clearing scheduling
         // information, so process death during the exchange can be recovered without duplicating work (F-02).
         val lastAnsweredStart = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
@@ -1542,12 +1609,14 @@ class CompanionEngine(
         // Round 4, A6.1: the full-card path (selective context off) still never shows a stale generated draft
         // or a fact a known correction superseded. Every other field is returned word for word, so the
         // historical full-card prompt stays byte-identical.
+        val kept = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet())
         fun shown(field: String, prose: String): String {
             val draft = c.fieldDrafts.containsKey(field)
             val stale = draft && Facts.draftState(c, field, b.options, b.weekContent) == DraftState.STALE
-            if (!stale && corrections.isEmpty()) return prose
-            val facts = Facts.fieldFacts(c, field, b.options, b.weekContent, corrections, nameTokens)
-            if (!stale && facts.none { it.superseded }) return prose
+            val facts = Facts.fieldFacts(c, field, b.options, b.weekContent, corrections, nameTokens, kept)
+            val disputed = facts.any { it.conflicted }
+            if (!stale && !disputed && corrections.isEmpty()) return prose
+            if (!stale && facts.none { it.superseded || it.conflicted }) return prose
             return facts.filter { it.active }.joinToString(" ") { it.text }.trim()
         }
         return buildString {
@@ -1562,6 +1631,10 @@ class CompanionEngine(
             line("Values", shown("values", c.values))
             line("Interests", shown("interests", c.interests)); line("Life so far", shown("biography", c.biography))
             line("How you look", shown("appearance", c.appearance))
+            // Round 4, A8: approved "About us" notes are relationship context, never a numerical vote.
+            runCatching { UsNotes.all(store) }.getOrDefault(emptyList()).forEach { n ->
+                if (n.text.isNotBlank()) appendLine("About us: ${n.text.replace(Regex("\\s+"), " ").take(240)}")
+            }
             val effects = shaping.effectLines()
             if (effects.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + effects.joinToString("\n"))
         }.trim()

@@ -51,7 +51,8 @@ class ProfileDraft(private val engine: CompanionEngine) {
         if (!Facts.hasStructured(card)) return legacy
         val options = runCatching { engine.behaviour().options }.getOrDefault(emptyMap())
         val content = runCatching { engine.behaviour().weekContent }.getOrDefault(WeekContent.EMPTY)
-        return legacy + "\n\nFACTS:\n" + Facts.profileSource(card, options, content)
+        val kept = runCatching { ConflictLedger.read(engine.store) }.getOrDefault(emptySet())
+        return legacy + "\n\nFACTS:\n" + Facts.profileSource(card, options, content, kept)
     }
 
     /** What a card's `profileSource` holds after its profile was drafted: a hash of [sourceOf]. */

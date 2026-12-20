@@ -51,7 +51,7 @@ class WeekEditTest {
         assertTrue(created.created)
         assertFalse(created.offerExisting)
         val a = created.plan.activities.single()
-        assertEquals(listOf("week_study_subject_architecture", "week_study_takes_models"), a.choices.map { it.id })
+        assertEquals(listOf("week_study_subject_architecture", "week_study_takes_models_generic"), a.choices.map { it.id })
         assertEquals("Is studying architecture.", a.choices.first().meaning)
         assertTrue(WeekEdit.starterChecked(created.plan, arch), "the row stays checked when returning")
         assertTrue(a.choices.none { c -> "grade" in c.meaning.lowercase() || "anxiety" in c.meaning.lowercase() })
@@ -70,7 +70,7 @@ class WeekEditTest {
         val updated = attached.activities.single()
         assertEquals(2, updated.choices.size)
         assertEquals(subjectOnly.activityId, updated.id, "the subject keeps its own instance")
-        assertTrue(updated.choices.any { it.id == "week_study_takes_models" && "model" in it.meaning.lowercase() })
+        assertTrue(updated.choices.any { it.id == "week_study_takes_models_generic" && "model" in it.meaning.lowercase() })
 
         val separate = WeekEdit.addStarterSeparate(subjectOnly.plan, arch, content)
         assertEquals(2, separate.plan.activities.size)

@@ -257,6 +257,9 @@ class BottomMessages {
 
 val LocalBottomMessages = staticCompositionLocalOf { BottomMessages() }
 
+/** Round 4, A-D1: the enclosing form's scroll state, so a picker visit can keep its scroll offset. */
+val LocalFormScroll = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.foundation.ScrollState?> { null }
+
 /** The shared bottom message: a plain confirmation, or one with an Undo-style action, gone after five seconds. */
 @Composable
 fun BottomMessageHost(messages: BottomMessages, modifier: Modifier = Modifier) {
@@ -328,6 +331,7 @@ fun FormScreen(
     onSave: (() -> Unit)?,
     saveEnabled: Boolean = true,
     saving: Boolean = false,
+    onDiscard: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -345,7 +349,14 @@ fun FormScreen(
             onDismissRequest = { asking = false },
             title = { Text("Discard your changes?") },
             text = { Text("What you changed here hasn't been saved.") },
-            confirmButton = { TextButton(onClick = { asking = false; onBack?.invoke() }) { Text("Discard") } },
+            confirmButton = {
+                Row {
+                    if (onSave != null) {
+                        TextButton(enabled = saveEnabled && !saving, onClick = { asking = false; onSave() }) { Text("Save") }
+                    }
+                    TextButton(onClick = { asking = false; onDiscard?.invoke(); onBack?.invoke() }) { Text("Discard") }
+                }
+            },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
         )
     }

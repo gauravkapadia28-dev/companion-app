@@ -42,6 +42,7 @@
     "options":  [
                     {
                         "id":  "values_matters_honesty",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Honesty",
                         "text":  "Honesty matters most to them.",
@@ -63,6 +64,7 @@
                     },
                     {
                         "id":  "values_matters_freedom",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Freedom",
                         "text":  "Being able to make their own choices matters most.",
@@ -72,12 +74,14 @@
                     },
                     {
                         "id":  "values_matters_status",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Status",
                         "text":  "Having standing in the world matters most to them."
                     },
                     {
                         "id":  "values_matters_kindness",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Kindness",
                         "text":  "Kindness matters most to them, plain and simple.",
@@ -91,36 +95,42 @@
                     },
                     {
                         "id":  "values_matters_learning",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Learning",
                         "text":  "They want to keep learning all their lives."
                     },
                     {
                         "id":  "values_matters_craft",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Doing it properly",
                         "text":  "Doing the work properly matters more than speed."
                     },
                     {
                         "id":  "values_matters_loyalty",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Loyalty",
                         "text":  "Loyalty to their people matters most."
                     },
                     {
                         "id":  "values_matters_fairness",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Fairness",
                         "text":  "They want things fair, even when it costs them."
                     },
                     {
                         "id":  "values_matters_peace",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "A quiet life",
                         "text":  "A calm, quiet life is what they want most."
                     },
                     {
                         "id":  "values_matters_children_future",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "The next generation",
                         "text":  "They want a better life for the generation after them."
@@ -139,16 +149,19 @@
                         "text":  "They need to know tomorrow is covered.",
                         "near":  [
                                      "values_money_saver"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_matters_creativity",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Making things",
                         "text":  "They want time to make things with their hands."
                     },
                     {
                         "id":  "values_matters_community",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Their people around them",
                         "text":  "They want neighbours and friends close by.",
@@ -173,12 +186,14 @@
                     },
                     {
                         "id":  "values_matters_comfort",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Comfort",
                         "text":  "They want a comfortable life and no fuss."
                     },
                     {
                         "id":  "values_matters_adventure",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "A bigger world",
                         "text":  "They want to see more of the world than this street.",
@@ -196,10 +211,12 @@
                         "id":  "values_matters_animals",
                         "part":  "matters",
                         "label":  "Animals",
-                        "text":  "They\u0027d take in every stray if they could."
+                        "text":  "They\u0027d take in every stray if they could.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_matters_food_people",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Feeding people",
                         "text":  "They want everyone they love fed well.",
@@ -209,12 +226,14 @@
                     },
                     {
                         "id":  "values_matters_promise",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Keeping a promise",
                         "text":  "A promise kept matters to them more than most things."
                     },
                     {
                         "id":  "values_matters_routine",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "A steady routine",
                         "text":  "They like a routine and keep to it."
@@ -230,7 +249,8 @@
                         "id":  "values_matters_time",
                         "part":  "matters",
                         "label":  "Time to themselves",
-                        "text":  "They guard their own free time carefully."
+                        "text":  "They guard their own free time carefully.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_matters_generosity",
@@ -240,18 +260,21 @@
                     },
                     {
                         "id":  "values_matters_nature",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Open air",
                         "text":  "They want green around them and open sky."
                     },
                     {
                         "id":  "values_matters_roots",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Their roots",
                         "text":  "They want to stay close to where they come from."
                     },
                     {
                         "id":  "values_matters_laughter",
+                        "qualify":  true,
                         "part":  "matters",
                         "label":  "Laughter",
                         "text":  "They think a day without a laugh is wasted."
@@ -332,16 +355,19 @@
                         "id":  "values_wont_drunken_scenes",
                         "part":  "wont",
                         "label":  "Drunken scenes",
-                        "text":  "They won\u0027t put up with loud drunken scenes at home."
+                        "text":  "They won\u0027t put up with loud drunken scenes at home.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_wont_lazy_excuses",
                         "part":  "wont",
                         "label":  "Lazy excuses",
-                        "text":  "They won\u0027t put up with lazy excuses for shoddy work."
+                        "text":  "They won\u0027t put up with lazy excuses for shoddy work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_wont_wastefulness",
+                        "qualify":  true,
                         "part":  "wont",
                         "label":  "Wastefulness",
                         "text":  "They won\u0027t put up with food and money being wasted."
@@ -353,13 +379,15 @@
                         "text":  "They won\u0027t put up with being ignored for days.",
                         "near":  [
                                      "values_wont_lied_to"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_wont_let_down",
                         "part":  "wont",
                         "label":  "Being let down",
-                        "text":  "They won\u0027t put up with being let down at the last minute."
+                        "text":  "They won\u0027t put up with being let down at the last minute.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_wont_talked_down_to",
@@ -449,7 +477,8 @@
                         "id":  "values_wont_called_lazy",
                         "part":  "wont",
                         "label":  "Being called lazy",
-                        "text":  "They won\u0027t put up with being called lazy when they work all day."
+                        "text":  "They won\u0027t put up with being called lazy when they work all day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_saver",
@@ -541,7 +570,8 @@
                         "text":  "They\u0027ve seen hard times and save against them.",
                         "near":  [
                                      "values_money_tight"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_easy_now",
@@ -550,13 +580,15 @@
                         "text":  "Money comes easily to them these days.",
                         "far":  [
                                     "values_money_tight"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_splits_bills",
                         "part":  "money",
                         "label":  "Splits every bill",
-                        "text":  "They split every bill fairly with friends."
+                        "text":  "They split every bill fairly with friends.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_never_at_dinner",
@@ -583,7 +615,8 @@
                         "text":  "They pay by phone and rarely carry cash.",
                         "far":  [
                                     "values_money_cash"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_bills_first",
@@ -592,7 +625,8 @@
                         "text":  "Bills are paid the day the salary lands.",
                         "near":  [
                                      "values_money_budget"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_quiet_salary",
@@ -626,7 +660,8 @@
                         "text":  "The family\u0027s money goes into one pot.",
                         "near":  [
                                      "values_duty_sends_home"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_offers_to_pay",
@@ -676,22 +711,26 @@
                         "id":  "values_money_hates_waste",
                         "part":  "money",
                         "label":  "Hates throwing things out",
-                        "text":  "They use every bit and hate throwing things away."
+                        "text":  "They use every bit and hate throwing things away.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_cheap_fun",
                         "part":  "money",
                         "label":  "Good at cheap fun",
-                        "text":  "They find cheap ways to have a good time."
+                        "text":  "They find cheap ways to have a good time.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_money_researches_buys",
                         "part":  "money",
                         "label":  "Researches big buys for months",
-                        "text":  "They research a big purchase for months before buying."
+                        "text":  "They research a big purchase for months before buying.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_ambition_climbing",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Climbing steadily",
                         "text":  "They want to climb steadily at work.",
@@ -715,10 +754,12 @@
                         "text":  "They keep work small so life stays big.",
                         "far":  [
                                     "values_ambition_climbing"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_ambition_big_title",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "A big title",
                         "text":  "They want a title that people recognise.",
@@ -735,6 +776,7 @@
                     },
                     {
                         "id":  "values_ambition_own_team",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Own team one day",
                         "text":  "They want a team of their own to run."
@@ -761,10 +803,12 @@
                         "text":  "Their side work is the thing they\u0027re really building.",
                         "near":  [
                                      "work_side_business"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_ambition_teach_one_day",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Teach one day",
                         "text":  "One day they\u0027d like to teach what they know."
@@ -779,16 +823,19 @@
                         "id":  "values_ambition_out_early",
                         "part":  "ambition",
                         "label":  "Out early",
-                        "text":  "The plan is to be free of work by fifty."
+                        "text":  "The plan is to be free of work by fifty.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_ambition_do_some_good",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Do some good",
                         "text":  "They want work that does some good in the world."
                     },
                     {
                         "id":  "values_ambition_shop_that_lasts",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "A shop that lasts",
                         "text":  "They want a shop of their own that lasts.",
@@ -798,6 +845,7 @@
                     },
                     {
                         "id":  "values_ambition_no_managing",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "No interest in managing",
                         "text":  "They never want to manage anyone."
@@ -806,22 +854,26 @@
                         "id":  "values_ambition_step_further",
                         "part":  "ambition",
                         "label":  "A step further than home",
-                        "text":  "They want to go a step further than their parents did."
+                        "text":  "They want to go a step further than their parents did.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_ambition_learn_trade",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Learn a proper trade",
                         "text":  "They want to learn a proper trade and be paid for it."
                     },
                     {
                         "id":  "values_ambition_known_for_it",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Known for something",
                         "text":  "They\u0027d like their work to be known for something."
                     },
                     {
                         "id":  "values_ambition_grow_family_business",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Grow the family business",
                         "text":  "They want to grow the family business properly."
@@ -834,6 +886,7 @@
                     },
                     {
                         "id":  "values_ambition_enough",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Enough is enough",
                         "text":  "They want enough, and then to stop.",
@@ -843,6 +896,7 @@
                     },
                     {
                         "id":  "values_ambition_creative_career",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Art or music",
                         "text":  "They\u0027d love to make a living from art or music.",
@@ -852,6 +906,7 @@
                     },
                     {
                         "id":  "values_ambition_govt_service",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "Government service",
                         "text":  "They want a government job and a pension they can count on."
@@ -863,7 +918,8 @@
                         "text":  "They\u0027d rather the team win than their own name.",
                         "far":  [
                                     "values_ambition_big_title"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_ambition_work_in_love",
@@ -878,7 +934,8 @@
                         "text":  "Every goal waits until the debt is gone.",
                         "near":  [
                                      "values_money_detests_debt"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_ambition_bigger_city",
@@ -895,12 +952,14 @@
                     },
                     {
                         "id":  "values_ambition_years_abroad",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "A few years abroad",
                         "text":  "They\u0027d like a few years working abroad."
                     },
                     {
                         "id":  "values_ambition_promotion_lifts_team",
+                        "qualify":  true,
                         "part":  "ambition",
                         "label":  "The team promoted too",
                         "text":  "They want the promotion that lifts their team with them."
@@ -938,7 +997,8 @@
                         "id":  "values_duty_own_path",
                         "part":  "duty",
                         "label":  "Own path, kindly",
-                        "text":  "They chose their own path and made their peace with the family about it."
+                        "text":  "They chose their own path and made their peace with the family about it.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_supports_parents",
@@ -947,7 +1007,8 @@
                         "text":  "They help their parents with money and time.",
                         "near":  [
                                      "values_duty_sends_home"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_shows_up_events",
@@ -956,7 +1017,8 @@
                         "text":  "They show up to every wedding and ceremony, no excuses.",
                         "near":  [
                                      "values_duty_sends_home"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_family_decisions",
@@ -977,7 +1039,8 @@
                         "text":  "They\u0027ll marry when they choose and not before.",
                         "near":  [
                                      "values_duty_own_path"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_keeps_traditions",
@@ -986,7 +1049,8 @@
                         "text":  "They keep the family traditions and the old customs.",
                         "near":  [
                                      "values_matters_family"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_home_every_festival",
@@ -1004,13 +1068,15 @@
                         "id":  "values_duty_advice_not_orders",
                         "part":  "duty",
                         "label":  "Advice welcome, orders not",
-                        "text":  "They take advice from family and orders from nobody."
+                        "text":  "They take advice from family and orders from nobody.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_cousins_rent",
                         "part":  "duty",
                         "label":  "Covers a cousin\u0027s rent",
-                        "text":  "They cover a cousin\u0027s rent through college."
+                        "text":  "They cover a cousin\u0027s rent through college.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_own_partner_choice",
@@ -1022,19 +1088,22 @@
                         "id":  "values_duty_never_asks",
                         "part":  "duty",
                         "label":  "Never asks family for help",
-                        "text":  "They\u0027d rather struggle than ask family for money."
+                        "text":  "They\u0027d rather struggle than ask family for money.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_sunday_calls",
                         "part":  "duty",
                         "label":  "Calls family every Sunday",
-                        "text":  "They call home every Sunday without fail."
+                        "text":  "They call home every Sunday without fail.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_stays_nearby",
                         "part":  "duty",
                         "label":  "Stays near home",
-                        "text":  "They stay in the same town as their family, by choice."
+                        "text":  "They stay in the same town as their family, by choice.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_lives_away",
@@ -1043,7 +1112,8 @@
                         "text":  "They live far from family and feel the pull of it.",
                         "far":  [
                                     "values_duty_stays_nearby"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_protects_siblings",
@@ -1090,22 +1160,26 @@
                         "text":  "They bring the whole family to their place for the festival.",
                         "near":  [
                                      "values_duty_home_every_festival"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_takes_the_load",
                         "part":  "duty",
                         "label":  "Takes the load",
-                        "text":  "They take on the hard family jobs so others don\u0027t."
+                        "text":  "They take on the hard family jobs so others don\u0027t.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_kind_not_obedient",
                         "part":  "duty",
                         "label":  "Kind, not obedient",
-                        "text":  "They\u0027d rather be kind to family than obedient to them."
+                        "text":  "They\u0027d rather be kind to family than obedient to them.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_partner_family",
+                        "qualify":  true,
                         "part":  "duty",
                         "label":  "Their partner\u0027s family too",
                         "text":  "They look after their partner\u0027s family like their own.",
@@ -1125,13 +1199,15 @@
                         "id":  "values_duty_family_business_wage",
                         "part":  "duty",
                         "label":  "Works for the family for less",
-                        "text":  "They work in the family business for less than market pay."
+                        "text":  "They work in the family business for less than market pay.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_duty_knows_rituals",
                         "part":  "duty",
                         "label":  "Knows the rituals",
-                        "text":  "They know the prayers and rituals for a family occasion."
+                        "text":  "They know the prayers and rituals for a family occasion.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_outlook_quiet",
@@ -1140,7 +1216,8 @@
                         "text":  "They are quietly religious and keep a small prayer space at home.",
                         "far":  [
                                     "values_outlook_none"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_outlook_none",
@@ -1161,7 +1238,8 @@
                         "id":  "values_outlook_practising",
                         "part":  "outlook",
                         "label":  "Practises their faith",
-                        "text":  "They practise their family\u0027s faith and go when they can."
+                        "text":  "They practise their family\u0027s faith and go when they can.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_outlook_loves_festivals",
@@ -1170,7 +1248,8 @@
                         "text":  "They keep the festivals, mostly for family and food.",
                         "near":  [
                                      "values_duty_home_every_festival"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_outlook_faith_and_doubt",
@@ -1231,10 +1310,12 @@
                         "text":  "They say a quiet prayer before bed.",
                         "near":  [
                                      "values_outlook_practising"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_outlook_goes_at_festival",
+                        "qualify":  true,
                         "part":  "outlook",
                         "label":  "Goes at festival time",
                         "text":  "They go with family at festival time and love the quiet."
@@ -1315,7 +1396,8 @@
                         "id":  "values_outlook_doubts_quiet",
                         "part":  "outlook",
                         "label":  "Worries they don\u0027t believe enough",
-                        "text":  "They worry sometimes that they don\u0027t believe enough."
+                        "text":  "They worry sometimes that they don\u0027t believe enough.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_outlook_grateful",
@@ -1331,6 +1413,7 @@
                     },
                     {
                         "id":  "values_outlook_no_afterlife",
+                        "qualify":  true,
                         "part":  "outlook",
                         "label":  "No belief in an afterlife",
                         "text":  "They don\u0027t believe in anything after this and are fine with that."
@@ -1381,7 +1464,8 @@
                         "text":  "They turn down overtime to be home for family.",
                         "aka":  [
                                     "no overtime"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "values_ambition_saves_career_break",
@@ -1393,7 +1477,8 @@
                         "id":  "values_duty_helps_without_lending",
                         "part":  "duty",
                         "label":  "Helps without lending money",
-                        "text":  "They help family in person but don\u0027t lend money."
+                        "text":  "They help family in person but don\u0027t lend money.",
+                        "qualify":  true
                     },
                     {
                         "id":  "values_wont_takes_no_credit",

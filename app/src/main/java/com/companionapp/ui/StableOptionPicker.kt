@@ -12,9 +12,11 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,9 +25,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import com.companionapp.core.Facts
 import com.companionapp.core.OptionCatalog
 import com.companionapp.core.OptionFile
 import com.companionapp.core.OptionFit
@@ -33,6 +38,7 @@ import com.companionapp.core.OptionInterest
 import com.companionapp.core.OptionItem
 import com.companionapp.core.OptionSearch
 import com.companionapp.core.PickerActions
+import com.companionapp.core.PickerNavigation
 import com.companionapp.core.PickerVisit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -62,8 +68,25 @@ fun StableOptionPicker(
     onPreferNotToSay: ((List<String>) -> Unit)? = null,
     /** Round 4, A5a: the field's authored notes, shown beside a pick change so they never look removed with it. */
     ownNotes: List<String> = emptyList(),
+    /** Round 4, A5a: conservative contradictions for this field, resolved explicitly (never silently deleted). */
+    conflicts: List<Facts.Contradiction> = emptyList(),
+    /** Round 4, A-D1 (D4): durable "Keep as written" resolution stored beside the card. */
+    onKeepConflict: ((Facts.Contradiction) -> Unit)? = null,
+    onArchiveNote: ((String) -> Unit)? = null,
+    onEditNote: ((String, String) -> Unit)? = null,
+    onUseMyWords: ((String) -> Unit)? = null,
+    /** Round 4, A4: past events explicitly linked to a pick; removing the pick asks Keep or Remove, default Keep. */
+    linkedEventsFor: ((String) -> List<Pair<String, String>>)? = null,
+    onRemoveLinkedEvent: ((String) -> Unit)? = null,
 ) {
     if (file == null) return
+    val appContext = LocalContext.current.applicationContext as? CompanionApp
+    val formScroll = LocalFormScroll.current
+    // Round 4, A-D1 (D8): compact picker navigation (query, page, expansion, chosen sheet, scroll offset)
+    // is restored by field from private storage, never from a saved-state bundle carrying the card.
+    val initialNav = remember(field) {
+        appContext?.let { PickerNavigation.read(it.store, field) } ?: PickerNavigation(field = field)
+    }
     var visit by remember(field, file) {
         mutableStateOf(PickerVisit.start(file, all, picks, age, relationshipKind, prose))
     }
@@ -71,9 +94,9 @@ fun StableOptionPicker(
     LaunchedEffect(refreshKey) {
         visit = visit.withNewEligible(file, all, latestPicks(), age, relationshipKind, prose)
     }
-    var query by remember(field, file) { mutableStateOf("") }
-    var searchPage by remember(field, file) { mutableStateOf(0) }
-    var chosenOpen by remember(field, file) { mutableStateOf(false) }
+    var query by remember(field, file) { mutableStateOf(initialNav.query) }
+    var searchPage by remember(field, file) { mutableStateOf(initialNav.searchPage) }
+    var chosenOpen by remember(field, file) { mutableStateOf(initialNav.chosenOpen) }
     var confirmClear by remember(field, file) { mutableStateOf(false) }
     var removeParent by remember(field, file) { mutableStateOf<String?>(null) }
     var conflictId by remember(field, file) { mutableStateOf<String?>(null) }
@@ -81,10 +104,26 @@ fun StableOptionPicker(
     var undoPicks by remember(field, file) { mutableStateOf<Map<String, List<String>>?>(null) }
     var undoFreq by remember(field, file) { mutableStateOf<Map<String, String>?>(null) }
     var writing by remember(field, file) { mutableStateOf(false) }
-    var showAllParts by remember(field, file) { mutableStateOf(false) }
-    var openParts by remember(field, file) { mutableStateOf(emptySet<String>()) }
+    var showAllParts by remember(field, file) { mutableStateOf(initialNav.showAllParts) }
+    var openParts by remember(field, file) { mutableStateOf(initialNav.openParts.toSet()) }
     var skippedForNow by remember(field, file) { mutableStateOf(false) }
+    fun saveNav() {
+        val ctx = appContext ?: return
+        val nav = PickerNavigation(
+            field = field, query = query, searchPage = searchPage, showAllParts = showAllParts,
+            openParts = openParts.toList(), chosenOpen = chosenOpen,
+            expandedSections = initialNav.expandedSections, scrollAnchorId = initialNav.scrollAnchorId,
+            scrollOffset = formScroll?.value ?: initialNav.scrollOffset,
+        )
+        if (PickerNavigation.read(ctx.store, field) != nav) PickerNavigation.write(ctx.store, nav)
+    }
+    LaunchedEffect(query, searchPage, showAllParts, openParts, chosenOpen) { saveNav() }
+    DisposableEffect(field) { onDispose { saveNav() } }
     var keptBoth by remember(field, file) { mutableStateOf(emptySet<Pair<String, String>>()) }
+    var acknowledged by remember(field, file) { mutableStateOf(emptySet<String>()) }
+    var activeConflict by remember(field, file) { mutableStateOf<Facts.Contradiction?>(null) }
+    var editingConflictNote by remember(field, file) { mutableStateOf<Pair<Facts.Contradiction, String>?>(null) }
+    var linkedRemove by remember(field, file) { mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null) }
     val scope = rememberCoroutineScope()
 
     val current = latestPicks()
@@ -95,8 +134,7 @@ fun StableOptionPicker(
     fun ownerOf(id: String): Pair<OptionFile, OptionItem>? =
         all.values.firstNotNullOfOrNull { f -> f.byId(id)?.let { f to it } }
 
-    /** Removing an interest (or any pick) together with its frequency; Undo restores both. */
-    fun removePick(id: String) {
+    fun performRemove(id: String) {
         val cur = latestPicks()
         undoPicks = cur
         undoFreq = frequency
@@ -112,6 +150,16 @@ fun StableOptionPicker(
         } else {
             commit(OptionFit.togglePick(cur, id, all))
         }
+    }
+
+    /** Round 4, A4: removing a pick linked to past events asks Keep historical event (default) or Remove. */
+    fun removePick(id: String) {
+        val linked = linkedEventsFor?.invoke(id).orEmpty()
+        if (linked.isNotEmpty()) {
+            linkedRemove = id to linked
+            return
+        }
+        performRemove(id)
     }
 
     fun removeAny(id: String) = removePick(id)
@@ -170,7 +218,7 @@ fun StableOptionPicker(
                     Note("Declining to add detail won't erase what is already here. You can review or change it whenever you like.")
                 }
             }
-            if (skippedForNow) Note("Left open for now; nothing is hidden for good.")
+            if (skippedForNow) Note("Skipped for this visit only; nothing is hidden for good. Skipped answers can be edited in the family picker during this visit; skipping is not a saved preference.")
         }
         if (!(skippedForNow && field == "family")) {
         Field(OptionCatalog.searchLabel(field), query, { query = it; searchPage = 0 }, hint = OptionCatalog.searchHint(field))
@@ -322,6 +370,19 @@ fun StableOptionPicker(
             Note("Your own words in this field stay when choices change: \u201c$first\u201d" +
                 (if (ownNotes.size > 1) " (+${ownNotes.size - 1} more)" else ""))
         }
+        // Round 4, A5a: conflict notes show the exact pair; Keep as written, Edit or Archive are explicit choices.
+        val openConflicts = conflicts.filterNot { conflictKey(it) in acknowledged }
+        if (openConflicts.isNotEmpty()) {
+            Text("Saved words and choices that disagree", style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 8.dp))
+            Note("Keep as written, edit or archive one. Nothing is removed for you.")
+            openConflicts.forEach { c ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(conflictText(c, ::labelOf), modifier = Modifier.weight(1f))
+                    TextButton(onClick = { activeConflict = c }) { Text("Review") }
+                }
+            }
+        }
         if (onWriteFromPicks != null && inField.isNotEmpty()) {
             OutlinedButton(
                 onClick = {
@@ -469,6 +530,117 @@ fun StableOptionPicker(
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
     }
+    linkedRemove?.let { (id, linked) ->
+        AlertDialog(
+            onDismissRequest = { linkedRemove = null },
+            title = { Text("Keep the linked past event?") },
+            text = {
+                Column {
+                    Text("Removing ${labelOf(id)} doesn't erase what happened. This event is linked: " +
+                        linked.joinToString(", ") { it.second } + ".")
+                    Note("Keep historical event leaves it in their past. Remove linked event removes only that event; a named person is never deleted.")
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        performRemove(id)
+                        linkedRemove = null
+                    }) { Text("Keep historical event") }
+                    TextButton(onClick = {
+                        linked.forEach { (eventId, _) -> onRemoveLinkedEvent?.invoke(eventId) }
+                        performRemove(id)
+                        linkedRemove = null
+                    }) { Text("Remove linked event") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { linkedRemove = null }) { Text("Cancel") } },
+        )
+    }
+    activeConflict?.let { c ->
+        AlertDialog(
+            onDismissRequest = { activeConflict = null },
+            title = { Text("Keep, edit or archive?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(conflictText(c, ::labelOf))
+                    Note("Both statements stay visible with their sources: the choice comes from your picks, the note from your own words. Keeping leaves both as they are; nothing is removed for you.")
+                    Row {
+                        TextButton(onClick = {
+                            onKeepConflict?.invoke(c)
+                            acknowledged = acknowledged + conflictKey(c)
+                            activeConflict = null
+                        }) { Text("Keep as written") }
+                    }
+                    when (c.kind) {
+                        "note_and_pick" -> Column {
+                            Row {
+                                TextButton(onClick = {
+                                    onUseMyWords?.invoke(c.a)
+                                    acknowledged = acknowledged + conflictKey(c)
+                                    activeConflict = null
+                                }) { Text("Use my words") }
+                                TextButton(onClick = {
+                                    onArchiveNote?.invoke(c.b)
+                                    acknowledged = acknowledged + conflictKey(c)
+                                    activeConflict = null
+                                }) { Text("Use choice (archive note)") }
+                            }
+                            TextButton(onClick = { editingConflictNote = c to c.b }) { Text("Edit note") }
+                        }
+                        "note_and_note" -> Column {
+                            Row {
+                                TextButton(onClick = {
+                                    onArchiveNote?.invoke(c.a)
+                                    acknowledged = acknowledged + conflictKey(c)
+                                    activeConflict = null
+                                }) { Text("Archive first") }
+                                TextButton(onClick = {
+                                    onArchiveNote?.invoke(c.b)
+                                    acknowledged = acknowledged + conflictKey(c)
+                                    activeConflict = null
+                                }) { Text("Archive second") }
+                            }
+                            Row {
+                                TextButton(onClick = { editingConflictNote = c to c.a }) { Text("Edit first") }
+                                TextButton(onClick = { editingConflictNote = c to c.b }) { Text("Edit second") }
+                            }
+                        }
+                        else -> TextButton(onClick = {
+                            activeConflict = null
+                            chosenOpen = true
+                        }) { Text("Open View chosen") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { activeConflict = null }) { Text("Close") } },
+        )
+    }
+    editingConflictNote?.let { (c, original) ->
+        var editText by remember(c, original) { mutableStateOf(original) }
+        AlertDialog(
+            onDismissRequest = { editingConflictNote = null },
+            title = { Text("Edit note") },
+            text = { OutlinedTextField(value = editText, onValueChange = { editText = it }, label = { Text("Your words") }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = {
+                TextButton(enabled = editText.isNotBlank(), onClick = {
+                    onEditNote?.invoke(original, editText)
+                    acknowledged = acknowledged + conflictKey(c)
+                    editingConflictNote = null
+                    activeConflict = null
+                }) { Text("Save note") }
+            },
+            dismissButton = { TextButton(onClick = { editingConflictNote = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun conflictKey(c: Facts.Contradiction): String = "${c.kind}|${c.a}|${c.b}"
+
+private fun conflictText(c: Facts.Contradiction, labelOf: (String) -> String): String = when (c.kind) {
+    "note_and_pick" -> "Your pick \u201c${labelOf(c.a)}\u201d and your note \u201c${c.b}\u201d disagree"
+    "note_and_note" -> "Two notes disagree: \u201c${c.a}\u201d and \u201c${c.b}\u201d"
+    else -> "\u201c${labelOf(c.a)}\u201d and \u201c${labelOf(c.b)}\u201d are exclusive states"
 }
 
 /** One row with a fixed checkmark slot; checking never reflows neighbours. */

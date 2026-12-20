@@ -61,7 +61,7 @@ private const val CONTEXT_TOKENS = 900
 fun suggestContext(
     card: CharacterCard, tags: List<Tag>, cast: List<CastMember>, events: List<ShapingEvent>,
     options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
-    canonicalOrder: Boolean = false,
+    canonicalOrder: Boolean = false, keptConflicts: Set<String> = emptySet(),
 ): String {
     val c = card
     val lines = mutableListOf<String>()
@@ -69,19 +69,23 @@ fun suggestContext(
     fun line(label: String, v: String) { if (v.isNotBlank()) lines += "$label: ${flat(v)}" }
     // Round 4, A5a: one resolver read of the draft card: picked-only fields show their resolved facts,
     // stale generated prose is excluded, and a card with no picks keeps exactly the prose-only context.
-    val facts = if (options.isEmpty()) emptyList() else Facts.resolveAll(c, options, weekContent)
+    // Round 4, A-D1: unresolved contradictions block both disputed facts from every prompt/context path.
+    val facts = if (options.isEmpty()) emptyList() else Facts.resolveAll(c, options, weekContent, keptConflicts = keptConflicts)
     fun fieldLine(label: String, name: String, raw: String) {
         if (options.isEmpty() || !Facts.hasStructuredField(c, name, weekContent)) {
             line(label, raw)
             return
         }
-        val active = facts.filter { it.field == name && it.active }.map { it.text }.distinctBy { Facts.normalize(it) }
+        val fieldFacts = facts.filter { it.field == name }
+        val active = fieldFacts.filter { it.active }.map { it.text }.distinctBy { Facts.normalize(it) }
         // The profile hash must not change just because activities were reordered: for it, week facts are
         // listed in a canonical order. Every other caller keeps the card's own order (so a lead still leads).
         val shown = if (canonicalOrder && name == "work") active.sorted() else active
         when {
             shown.isNotEmpty() -> lines += "$label: ${flat(shown.joinToString(" "))}"
-            Facts.draftState(c, name, options, weekContent) == DraftState.NONE -> line(label, raw)
+            // Never fall back to raw prose when the field's facts exist but are all excluded (a conflict,
+            // stale generated draft or superseded fact): that raw text is exactly the disputed prose.
+            fieldFacts.isEmpty() && Facts.draftState(c, name, options, weekContent) == DraftState.NONE -> line(label, raw)
         }
     }
     line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns)
@@ -166,6 +170,7 @@ fun CompanionEngine.suggestContext(card: CharacterCard, canonicalOrder: Boolean 
     runCatching { behaviour().options }.getOrDefault(emptyMap()),
     runCatching { behaviour().weekContent }.getOrDefault(WeekContent.EMPTY),
     canonicalOrder,
+    runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet()),
 )
 
 /**

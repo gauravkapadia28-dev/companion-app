@@ -41,7 +41,8 @@ class OptionDetailsTest {
         assertTrue(interests.options.none { it.id.startsWith(OptionInterest.LEGACY_PREFIX) },
             "the 900 generated depth options are no longer created on load")
         assertEquals(300, interests.options.count { it.part != "depth" })
-        assertEquals(32, interests.options.count { it.part == "depth" }, "the 32 authored specifics stay")
+        assertEquals(32, interests.options.count { it.part == "depth" && !it.legacy }, "the 32 authored specifics stay")
+        assertEquals(30, interests.options.count { it.part == "depth" && it.legacy }, "30 authored legacy depth ids")
     }
 
     @Test fun legacyDepthIdsResolveWithOldMeaningForEveryBaseInterest() {
@@ -213,7 +214,10 @@ class OptionDetailsTest {
         }
         val splitIds = meaningRows().filter { it["status"] == "SPLIT" }.map { it.getValue("id") }.toSet()
         for (id in splitIds) {
-            assertEquals(false, fileOf(id)!!.byId(id)!!.qualify, "$id is split, not a hidden-assertion candidate")
+            val item = fileOf(id)!!.byId(id)!!
+            // Round 4, A-D2: legacy-combined rows the editorial table marks SHOW_FULL now show their stored
+            // wording before selection; the non-legacy splits remain plain narrow choices.
+            if (!item.legacy) assertEquals(false, item.qualify, "$id is split, not a hidden-assertion candidate")
         }
     }
 

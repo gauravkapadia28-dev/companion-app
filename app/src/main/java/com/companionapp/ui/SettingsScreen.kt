@@ -65,7 +65,7 @@ fun SettingsScreen(
     val noZero = remember(version, tick) { runCatching { app.router.privacyWarnings().isNotEmpty() }.getOrDefault(false) }
     val setupIncomplete = s.outreach && stepsLeft > 0 && app.store.get(KEY_PHONE_SETUP_DONE) == null
     val warnings = SettingsText.warnings(noZero, spent >= cap, setupIncomplete)
-    val sharedOn = s.intimacyModule
+    val sharedOn = remember(version) { com.companionapp.core.LinkState.allowed(app.store, app.installationGeneration) }
     val picturesOn = remember(version) { PictureSettings.config(s, defaults.images).enabled }
     val picturesToday = remember(version, tick) {
         runCatching { app.engine.imageMaker.sentToday(true) + app.engine.imageMaker.sentToday(false) }.getOrDefault(0)
@@ -74,7 +74,7 @@ fun SettingsScreen(
         val since = app.clock.startOfToday()
         app.store.recentCosts(200).filter { it.job == "image_gen" && it.at >= since }.sumOf { it.costUsd }
     }
-    val lastShared = remember(version) { app.store.get(KEY_LAST_SHARED)?.toLongOrNull()?.let { SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(it)) } }
+    val lastShared = remember(version) { com.companionapp.core.LinkState.result(app.store).lastFullSuccessAt.takeIf { it > 0 }?.let { SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(it)) } }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings", onBack = onBack)
@@ -107,7 +107,7 @@ fun SettingsScreen(
                 SettingsText.models(s, defaults.jobs["compose"]?.model.orEmpty()) + " · " + SettingsText.dailySpend(spent, cap),
                 onClick = onModels)
             SummaryRow("Your data",
-                SettingsText.yourData(lastBackupText(app)) + " · sharing " + SettingsText.share(sharedOn, lastShared).replaceFirstChar { it.lowercaseChar() },
+                SettingsText.yourData(lastBackupText(app)) + " · Companion 2 " + SettingsText.link(sharedOn, lastShared).replaceFirstChar { it.lowercaseChar() },
                 onClick = onData)
             SummaryRow("Developer", SettingsText.DEVELOPER, onClick = onDeveloper)
             Note("Behaviour version ${app.behaviour.version} · App build ${com.companionapp.BuildConfig.VERSION_NAME}")

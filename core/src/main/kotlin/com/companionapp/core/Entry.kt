@@ -107,6 +107,11 @@ object Entry {
     fun onRestoredInstallation(store: Store) {
         store.put(KEY_BACKGROUND_OPTIN, null)
         store.put(KEY_REVIEW_PENDING, null)
+        // Round 4, A7.2/A8.2: a restore keeps the known person/sequence but replaces and disables the grant.
+        val old = LinkState.grant(store)
+        LinkState.revokeGrant(store)
+        LinkState.invalidateGrant(store, old)
+        store.put(LinkState.KEY_RESULT, null)
     }
 
     /** Marks unresolved provider work found in a restored database for Review pending message. */

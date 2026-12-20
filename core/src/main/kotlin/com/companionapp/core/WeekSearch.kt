@@ -35,26 +35,46 @@ object WeekSearch {
         WeekLegacy.JOB_VOLUNTEER to WeekKinds.VOLUNTEER,
     )
 
+    /** A-D2 split ids take their predecessor's place in the stable search order (never appended last). */
+    private val SPLIT_REPLACES = mapOf(
+        "work_job_college_student" to WeekLegacy.JOB_STUDENT,
+        "work_job_weekend_work" to WeekLegacy.JOB_STUDENT_WEEKENDS,
+        "work_job_tutor_only" to WeekLegacy.JOB_COLLEGE_TUTOR,
+        "work_job_postgraduate_only" to WeekLegacy.JOB_GRADUATE_STUDENT,
+        "work_job_weekend_tutor_only" to WeekLegacy.JOB_WEEKEND_TUTOR,
+        "work_job_care_only" to WeekLegacy.JOB_CAREGIVER,
+        "work_job_between_jobs_only" to WeekLegacy.JOB_BETWEEN_JOBS,
+        "work_job_volunteer_only" to WeekLegacy.JOB_VOLUNTEER,
+    )
+
     /** Searchable entries in a stable order: job catalogue, bundled choices, kept sides. */
     private fun entries(content: WeekContent, all: Map<String, OptionFile>): List<Entry> {
         val out = mutableListOf<Entry>()
         val added = mutableSetOf<String>()
         fun norm(s: String) = normalise(s)
-        for (item in all["work"]?.options.orEmpty().filter { it.part == "job" }) {
-            val def = content.choiceDef(item.id)
+        val workJobs = all["work"]?.options.orEmpty().filter { it.part == "job" }
+        val replacementOf = SPLIT_REPLACES.entries.associate { (split, old) -> old to split }
+        for (item in workJobs) {
+            // Round 4, A-D2: obsolete combined wordings stay resolvable for old profiles, never offered as
+            // new choices or duplicate search results; the new split id takes the old id's place and order.
+            val emitId = replacementOf[item.id] ?: item.id
+            if (emitId in added) continue
+            val emitted = workJobs.firstOrNull { it.id == emitId } ?: item
+            if (emitted.legacy) continue
+            val def = content.choiceDef(emitted.id)
             if (def != null) {
                 val opt = WeekOption(def.id, def.question, def.kind, def.label, def.meaning, def.aka, existing = def.existing)
                 out += Entry(opt, norm(def.label), def.aka.map(::norm), norm(def.meaning), content.path(opt), false)
-            } else if (item.id in WeekLegacy.MAPPED_JOB_IDS) {
-                val kind = mappedPrimaryKind[item.id] ?: WeekKinds.JOB
-                val opt = WeekOption(item.id, "job_role", kind, item.label, item.text, item.aka)
-                out += Entry(opt, norm(item.label), item.aka.map(::norm), norm(item.text),
-                    "${WeekKinds.path(kind)} \u2192 ${item.label}", true)
+            } else if (emitted.id in WeekLegacy.MAPPED_JOB_IDS) {
+                val kind = mappedPrimaryKind[emitted.id] ?: WeekKinds.JOB
+                val opt = WeekOption(emitted.id, "job_role", kind, emitted.label, emitted.text, emitted.aka)
+                out += Entry(opt, norm(emitted.label), emitted.aka.map(::norm), norm(emitted.text),
+                    "${WeekKinds.path(kind)} \u2192 ${emitted.label}", true)
             } else {
-                val opt = WeekOption(item.id, "job_role", WeekKinds.JOB, item.label, item.text, item.aka)
-                out += Entry(opt, norm(item.label), item.aka.map(::norm), norm(item.text), content.path(opt), false)
+                val opt = WeekOption(emitted.id, "job_role", WeekKinds.JOB, emitted.label, emitted.text, emitted.aka)
+                out += Entry(opt, norm(emitted.label), emitted.aka.map(::norm), norm(emitted.text), content.path(opt), false)
             }
-            added += item.id
+            added += emitted.id
         }
         // Kept sides come before the in-activity detail choices, so "books" leads with the side slot item.
         for (s in content.sides) {
@@ -63,8 +83,15 @@ object WeekSearch {
             out += Entry(opt, norm(s.label), s.aka.map(::norm), norm(s.meaning), content.path(opt), false)
             added += s.id
         }
-        for (d in content.choiceDefs) {
-            if (d.id in added || d.kind == WeekKinds.LOCATION) continue
+        // Ties among bundled choices prefer paid work, care and searching before study, so "home" and
+        // "WFH" lead with Works from home before online study (editorial search order).
+        val kindOrder = listOf(WeekKinds.JOB, WeekKinds.INDEPENDENT, WeekKinds.CARE, WeekKinds.SEARCH,
+            WeekKinds.HOME, WeekKinds.VOLUNTEER, WeekKinds.BREAK, WeekKinds.STUDY, WeekKinds.LOCATION)
+        val orderedDefs = content.choiceDefs.sortedBy { d ->
+            kindOrder.indexOf(d.kind).let { i -> if (i < 0) Int.MAX_VALUE else i }
+        }
+        for (d in orderedDefs) {
+            if (d.id in added || d.kind == WeekKinds.LOCATION || d.legacy) continue
             val opt = WeekOption(d.id, d.question, d.kind, d.label, d.meaning, d.aka, d.appliesTo, d.existing)
             out += Entry(opt, norm(d.label), d.aka.map(::norm), norm(d.meaning), content.path(opt), false)
             added += d.id
@@ -72,12 +99,16 @@ object WeekSearch {
         return out
     }
 
-    /** 2 = exact word, 1 = word start or shared four-letter root, 0 = no match. */
+    /**
+     * 2 = exact word, 1 = word start or a close shared root (never a mere prefix far apart in length, so
+     * "books" does not match "bookkeeping"), 0 = no match.
+     */
     private fun wordMatch(word: String, token: String): Int {
         if (word == token) return 2
         if (token.isNotEmpty() && word.startsWith(token)) return 1
         if (word.length >= 3 && token.startsWith(word)) return 1
-        if (token.length >= 4 && word.length >= 4 && word.take(4) == token.take(4)) return 1
+        if (token.length >= 4 && word.length >= 4 && word.take(4) == token.take(4) &&
+            kotlin.math.abs(word.length - token.length) <= 4) return 1
         return 0
     }
 
@@ -122,6 +153,21 @@ object WeekSearch {
         return if (best == Int.MAX_VALUE) null else best
     }
 
+    // Round 4, A-D2: parse the local content/index once and reuse it for every open, search and select.
+    @Volatile private var cachedContent: WeekContent? = null
+    @Volatile private var cachedOptions: Map<String, OptionFile>? = null
+    @Volatile private var cachedEntries: List<Entry> = emptyList()
+
+    @Synchronized
+    private fun entriesCached(content: WeekContent, all: Map<String, OptionFile>): List<Entry> {
+        if (cachedContent === content && cachedOptions === all) return cachedEntries
+        val built = entries(content, all)
+        cachedContent = content
+        cachedOptions = all
+        cachedEntries = built
+        return built
+    }
+
     /** Results for [query]: literal label and alias matches first, word starts outranking text anywhere. */
     fun search(content: WeekContent, all: Map<String, OptionFile>, query: String): Result {
         val qNorm = normalise(query)
@@ -131,7 +177,7 @@ object WeekSearch {
             val words = normalise(listOf(e.label, e.title).plus(e.aka).joinToString(" ")).split(' ').filter { it.isNotEmpty() }
             qTokens.all { t -> words.any { wordMatch(it, t) > 0 } }
         }
-        val hits = entries(content, all).mapIndexedNotNull { index, e ->
+        val hits = entriesCached(content, all).mapIndexedNotNull { index, e ->
             rankOf(e, qNorm, qTokens)?.let { r -> Triple(Hit(e.option, e.path, r, e.mapped), r, index) }
         }.let { raw ->
             // A word that names an entrance (e.g. "break") puts that entrance's own choices first.

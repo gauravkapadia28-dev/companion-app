@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +41,11 @@ import com.companionapp.OutreachAlarm
 import com.companionapp.core.CapReachedException
 import com.companionapp.core.CardImport
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.DraftWriter
 import com.companionapp.core.Entry
 import com.companionapp.core.FirstRun
 import com.companionapp.core.KeyCheckText
+import com.companionapp.core.KeyPromotion
 import com.companionapp.core.TagLedger
 import com.companionapp.core.PictureSettings
 import com.companionapp.core.SuggestFields
@@ -69,31 +73,50 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     }
     var draftReading by remember { mutableStateOf(initialDraft) }
     var state by remember { mutableStateOf(if (initialDraft.real && !initialDraft.corrupt) initialDraft.state else FirstRun.State()) }
-    var mode by remember { mutableStateOf(WelcomeMode) }
-    var topic by remember { mutableStateOf(Entry.Topic.BASICS) }
+    // Round 4, A-D1 (D8): the open mode and topic survive rotation as compact saved-state strings; the
+    // durable first-run draft continues to hold the card itself.
+    var mode by rememberSaveable { mutableStateOf(WelcomeMode) }
+    var topicName by rememberSaveable { mutableStateOf(Entry.Topic.BASICS.name) }
+    val topic = Entry.Topic.entries.firstOrNull { it.name == topicName } ?: Entry.Topic.BASICS
     var finishing by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var importPreview by remember { mutableStateOf<CardImport.Preview?>(null) }
     var stagedRestore by remember { mutableStateOf<Backup.StagedRestore?>(null) }
     var confirmCreate by remember { mutableStateOf(false) }
     var tagPreview by remember { mutableStateOf<List<String>>(emptyList()) }
+    // Round 4, A2: one ordered writer off the UI thread; typing coalesces for at most 250 ms.
+    val writer = remember { DraftWriter<FirstRun.State>({ s -> FirstRun.write(app.store, s) }) }
+    DisposableEffect(Unit) { onDispose { writer.flush() } }
 
+    fun flushDraft(): Boolean {
+        writer.flush()
+        val error = writer.lastError
+        if (error != null) {
+            notice = "Couldn't save the draft: ${error.message ?: "unknown error"}. Your words are still on screen; try again."
+            return false
+        }
+        return true
+    }
     fun update(new: FirstRun.State) {
         if (finishing) return
+        val typing = state.step == new.step && state.tagLedger == new.tagLedger && textOnlyChange(state.card, new.card)
         state = new
-        FirstRun.write(app.store, new)
-        draftReading = FirstRun.readDraft(app.store)
+        writer.submit(new, typing)
+        // Optimistic reading for the UI only; durability is confirmed by flush before navigation/Save/background.
+        draftReading = FirstRun.DraftReading(new, present = true, corrupt = false, real = FirstRun.isRealDraft(new))
     }
     fun setCard(card: CharacterCard) = update(state.copy(card = card))
     fun openTopic(t: Entry.Topic) {
-        topic = t
+        topicName = t.name
         update(state.copy(step = t.legacyStep))
+        flushDraft()
         mode = TopicMode
     }
     fun finishCharacter() {
         if (finishing) return
         val card = state.card.copy(name = state.card.name.trim())
         if (card.name.isEmpty()) { notice = "Add their name first."; return }
+        if (!flushDraft()) return
         finishing = true
         notice = null
         val ok = try {
@@ -101,7 +124,12 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             // the same transaction that retires the draft.
             FirstRun.finish(app.store, { draft ->
                 app.engine.saveCharacter(com.companionapp.core.WeekLegacy.prepareForSave(
-                    draft, app.behaviour.weekContent, app.behaviour.options))
+                    draft, app.behaviour.weekContent, app.behaviour.options)) && run {
+                    // Round 4, A-D1 (D10): tag provenance committed with the card, so a later removal can
+                    // restore and a different-person import clears it with the rest of the old state.
+                    com.companionapp.core.TagEffects.write(app.store, state.tagLedger)
+                    true
+                }
             }, card)
         } catch (_: Exception) {
             false
@@ -139,7 +167,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             onContinue = {
                 val st = draftReading.state
                 val t = Entry.Topic.entries.firstOrNull { it.legacyStep == st.step }
-                if (t != null) { topic = t; state = st; mode = TopicMode }
+                if (t != null) { topicName = t.name; state = st; mode = TopicMode }
                 else { state = st.copy(step = FirstRun.STEP_BASICS); mode = BasicsMode }
             },
             onCreate = {
@@ -150,11 +178,14 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             onRestore = { restorePicker.launch(arrayOf("application/zip", "application/octet-stream")) },
         )
         BasicsMode -> BasicsStep(
-            app, scope, state.card, onBack = { mode = WelcomeMode }, onCard = ::setCard,
+            app, scope, state.card, onBack = { flushDraft(); mode = WelcomeMode }, onCard = ::setCard,
             onAddDetails = {
                 notice = null
-                if (state.card.name.isNotBlank()) { update(state.copy(step = FirstRun.STEP_BASICS)); mode = TopicsMode }
-                else { notice = "Add their name first." }
+                if (state.card.name.isNotBlank()) {
+                    update(state.copy(step = FirstRun.STEP_BASICS))
+                    flushDraft()
+                    mode = TopicsMode
+                } else { notice = "Add their name first." }
             },
             onStart = ::finishCharacter,
             startEnabled = state.card.name.trim().isNotEmpty() && !finishing,
@@ -162,11 +193,11 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
         )
         TopicsMode -> TopicsStep(
             name = state.card.name.trim(), notice = notice, finishing = finishing,
-            onBack = { mode = WelcomeMode }, onOpen = ::openTopic, onStart = ::finishCharacter,
+            onBack = { flushDraft(); mode = WelcomeMode }, onOpen = ::openTopic, onStart = ::finishCharacter,
         )
         else -> TopicEditor(
             app = app, scope = scope, card = state.card, topic = topic,
-            onBack = { notice = null; tagPreview = emptyList(); mode = TopicsMode }, onCard = ::setCard, onStart = ::finishCharacter,
+            onBack = { flushDraft(); notice = null; tagPreview = emptyList(); mode = TopicsMode }, onCard = ::setCard, onStart = ::finishCharacter,
             startEnabled = state.card.name.trim().isNotEmpty() && !finishing,
             finishing = finishing, notice = notice,
             ledger = state.tagLedger,
@@ -181,7 +212,13 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     confirmCreate.takeIf { it }?.let {
         NewCompanionConfirmDialog(draftName = draftReading.state.card.name.trim(),
             onCancel = { confirmCreate = false },
-            onConfirm = { confirmCreate = false; state = FirstRun.State(step = FirstRun.STEP_BASICS); mode = BasicsMode })
+            onConfirm = {
+                confirmCreate = false
+                state = FirstRun.State(step = FirstRun.STEP_BASICS)
+                writer.submit(state, typing = false)
+                flushDraft()
+                mode = BasicsMode
+            })
     }
     importPreview?.let { p ->
         ImportPreviewDialog(preview = p, hasDraft = draftReading.present,
@@ -191,7 +228,8 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                 importPreview = null
                 // The preview is the explicit replacement point; only a usable card reaches here.
                 state = FirstRun.State(step = FirstRun.STEP_BASICS, card = checkNotNull(ok.card))
-                FirstRun.write(app.store, state)
+                writer.submit(state, typing = false)
+                flushDraft()
                 draftReading = FirstRun.readDraft(app.store)
                 notice = null
                 mode = BasicsMode
@@ -212,6 +250,25 @@ private const val WelcomeMode = "welcome"
 private const val BasicsMode = "basics"
 private const val TopicsMode = "topics"
 private const val TopicMode = "topic"
+
+/** True when the only change is typing in one free-text field, so persistence can coalesce it. */
+private fun textOnlyChange(a: CharacterCard, b: CharacterCard): Boolean {
+    if (a == b) return false
+    val changed = listOf(
+        a.name != b.name, a.age != b.age, a.pronouns != b.pronouns, a.userName != b.userName, a.city != b.city,
+        a.work != b.work, a.home != b.home, a.family != b.family, a.friends != b.friends, a.personality != b.personality,
+        a.values != b.values, a.interests != b.interests, a.biography != b.biography, a.appearance != b.appearance,
+        a.samples != b.samples, a.neverWords != b.neverWords, a.neverDo != b.neverDo,
+    ).count { it }
+    if (changed != 1) return false
+    val merged = a.copy(
+        name = b.name, age = b.age, pronouns = b.pronouns, userName = b.userName, city = b.city, work = b.work,
+        home = b.home, family = b.family, friends = b.friends, personality = b.personality, values = b.values,
+        interests = b.interests, biography = b.biography, appearance = b.appearance, samples = b.samples,
+        neverWords = b.neverWords, neverDo = b.neverDo,
+    )
+    return merged == b
+}
 
 /** One screen of first run: Back, the title and an optional action on the right. */
 @Composable
@@ -255,10 +312,10 @@ private fun WelcomeStep(
         Note("Just a name to start. Chat opens straight away; details can wait.")
         OutlinedButton(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("Create someone") }
         Text("Import character card (.json)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-        Note("Read a Companion card or another app's card. You see what was found before anything opens.")
+        Note("Preview character details from a card before importing. A card doesn't restore chats.")
         OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("Import character card (.json)") }
         Text("Restore backup (.zip)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-        Note("Bring back a backup made on this phone. You see what it replaces before it is restored.")
+        Note("Restore your chats and character together from a backup made on this phone. Review what will be replaced before confirming.")
         OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text("Restore backup (.zip)") }
     }
 }
@@ -272,7 +329,7 @@ private fun TopicsStep(
 ) {
     StepScaffold(title = if (name.isBlank()) "Add details" else "Add details for $name", onBack = onBack,
         startLabel = "Start chatting", startEnabled = name.isNotBlank() && !finishing, onStart = onStart) {
-        Note("Open any topic in any order. Choices save on this phone as you go; nothing is finished or scored.")
+        Note("Open any topic in any order. Choices are kept as a draft on this phone as you go; nothing is finished or scored. Save commits the draft; before Save it remains a draft.")
         notice?.let { Note(it) }
         Entry.Topic.entries.forEach { t ->
             SummaryRow(t.title, t.example, onClick = { onOpen(t) })
@@ -317,15 +374,22 @@ private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> U
         if (k.length <= 10 || checking) return
         checking = true
         problem = null
-        app.vault.set(k)
         app.scope.launch {
             // Round 2 item 1: the key is checked on its own first (free), then the reply model with reasoning off.
-            val r = app.router.checkKey()
+            // Round 4, A-D3 (D7): the candidate is checked without changing the working vault/client and is
+            // only saved after it verifies and the durable write succeeds; a failure keeps the old key.
+            val outcome = app.keyPromotion.attempt(k)
             checking = false
-            if (KeyCheckText.accepted(r)) {
-                messages.show(KeyCheckText.summary(r))
-                onDone()
-            } else problem = KeyCheckText.summary(r)
+            when (outcome) {
+                is KeyPromotion.Outcome.Promoted -> {
+                    messages.show(KeyCheckText.summary(outcome.check))
+                    onDone()
+                }
+                is KeyPromotion.Outcome.Refused -> problem = KeyCheckText.summary(outcome.check)
+                is KeyPromotion.Outcome.SaveFailed -> problem = "OpenRouter accepted the key, but it couldn't be saved. Try again."
+                is KeyPromotion.Outcome.Stale -> problem = "A newer key check replaced this one. Try again."
+                is KeyPromotion.Outcome.Abandoned -> problem = null
+            }
         }
     }
 
@@ -408,6 +472,7 @@ private fun WeekTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
         if (app.behaviour.weekContent.isUsable) {
             // Round 4, A3: their week made of activities; prose above stays independent and is never rewritten.
             WeekSection(app = app, card = card, latest = { latest }, onCard = { set(it) })
+            AdditionalDetails("work", card, { set(it) })
         } else {
             PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
         }
@@ -633,7 +698,7 @@ private fun HoursStep(card: CharacterCard, onBack: () -> Unit, onCard: (Characte
     StepScaffold(title = "Routine and hours", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
-        Note("These become their routine, which can be changed later in Routine and hours. A night owl or early bird tag has already moved them.")
+        Note("These seed their routine, which can be changed later in Routine and hours. A night owl or early bird tag has already moved them.")
         TimeField("Wakes at", s.wake) { setSchedule(s.copy(wake = it)) }
         TimeField("Sleeps at", s.sleep) { setSchedule(s.copy(sleep = it)) }
         Field(copy.daysLabel, s.workDays, { setSchedule(s.copy(workDays = it)) }, hint = "Mon,Tue,Wed,Thu,Fri")

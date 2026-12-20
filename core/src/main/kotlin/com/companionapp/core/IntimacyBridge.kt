@@ -76,7 +76,8 @@ class IntimacyBridge(
             .filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE && it.role != Role.SYSTEM }
         val opts = options()
         val content = weekContent()
-        fun resolved(field: String, raw: String): String = Facts.publicText(card, field, opts, content)
+        val kept = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet())
+        fun resolved(field: String, raw: String): String = Facts.publicText(card, field, opts, content, kept)
         val relationshipLabel = card.relationship.trim().ifBlank {
             card.relationshipKind.trim().ifBlank { "close friend" }
         }

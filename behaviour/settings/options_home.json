@@ -66,7 +66,8 @@
                         "near":  [
                                      "home_with_flatmates"
                                  ],
-                        "legacy":  true
+                        "legacy":  true,
+                        "qualify":  true
                     },
                     {
                         "id":  "home_place_rented_room",
@@ -102,7 +103,8 @@
                         "id":  "home_place_hostel",
                         "part":  "place",
                         "label":  "A working hostel",
-                        "text":  "They live in a hostel near work."
+                        "text":  "They live in a hostel near work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_place_pg",
@@ -123,7 +125,8 @@
                         "id":  "home_place_farmhouse",
                         "part":  "place",
                         "label":  "A farmhouse",
-                        "text":  "They live on a small farmhouse outside town."
+                        "text":  "They live on a small farmhouse outside town.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_place_above_shop",
@@ -135,7 +138,8 @@
                         "id":  "home_place_tiny_flat",
                         "part":  "place",
                         "label":  "A tiny flat",
-                        "text":  "Their flat is tiny and they know every corner."
+                        "text":  "Their flat is tiny and they know every corner.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_place_bungalow",
@@ -171,7 +175,8 @@
                         "id":  "home_place_staff_quarter",
                         "part":  "place",
                         "label":  "Staff quarters",
-                        "text":  "They live in the staff quarters that come with the job."
+                        "text":  "They live in the staff quarters that come with the job.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_place_converted_garage",
@@ -195,7 +200,8 @@
                         "id":  "home_place_new_township",
                         "part":  "place",
                         "label":  "A new township",
-                        "text":  "They live in a new township at the city\u0027s edge."
+                        "text":  "They live in a new township at the city\u0027s edge.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_place_partitioned_room",
@@ -207,7 +213,8 @@
                         "id":  "home_place_floor_of_house",
                         "part":  "place",
                         "label":  "A floor of a house",
-                        "text":  "They rent the first floor of a family house."
+                        "text":  "They rent the first floor of a family house.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_place_home_town_flat",
@@ -247,7 +254,8 @@
                         "near":  [
                                      "home_neighbourhood_near_station"
                                  ],
-                        "legacy":  true
+                        "legacy":  true,
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_parents",
@@ -260,6 +268,7 @@
                     },
                     {
                         "id":  "home_lives_alone",
+                        "qualify":  true,
                         "part":  "with",
                         "label":  "Lives alone",
                         "text":  "They live alone and like it.",
@@ -294,7 +303,8 @@
                         "when":  {
                                      "ageMin":  25
                                  },
-                        "legacy":  true
+                        "legacy":  true,
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_relatives",
@@ -309,7 +319,8 @@
                         "text":  "Their grown kids still live at home.",
                         "when":  {
                                      "ageMin":  45
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_grandparents",
@@ -330,7 +341,8 @@
                         "id":  "home_with_sister",
                         "part":  "with",
                         "label":  "With their sister",
-                        "text":  "They live with their sister in the city."
+                        "text":  "They live with their sister in the city.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_mother",
@@ -354,7 +366,8 @@
                         "id":  "home_with_colleague",
                         "part":  "with",
                         "label":  "With a colleague",
-                        "text":  "They share a flat with a colleague from work."
+                        "text":  "They share a flat with a colleague from work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_another_family",
@@ -406,7 +419,8 @@
                         "id":  "home_with_niece",
                         "part":  "with",
                         "label":  "With their niece",
-                        "text":  "Their niece stays with them for college."
+                        "text":  "Their niece stays with them for college.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_partner_apart",
@@ -415,7 +429,8 @@
                         "text":  "They live apart from their partner, by choice.",
                         "far":  [
                                     "home_with_partner"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_old_friends",
@@ -440,7 +455,8 @@
                         "id":  "home_with_uncle_aunt",
                         "part":  "with",
                         "label":  "With an uncle and aunt",
-                        "text":  "They live with an uncle and aunt in the city."
+                        "text":  "They live with an uncle and aunt in the city.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_four_to_a_flat",
@@ -458,7 +474,8 @@
                         "text":  "They live in a flat their parents own.",
                         "near":  [
                                      "home_with_parents"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_older_roommate",
@@ -518,7 +535,8 @@
                         "id":  "home_neighbourhood_college_area",
                         "part":  "neighbourhood",
                         "label":  "By the college",
-                        "text":  "They live by the college, among students and tea stalls."
+                        "text":  "They live by the college, among students and tea stalls.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_old_city",
@@ -530,7 +548,8 @@
                         "id":  "home_neighbourhood_industrial",
                         "part":  "neighbourhood",
                         "label":  "By the industrial area",
-                        "text":  "They live by the industrial area where their work is."
+                        "text":  "They live by the industrial area where their work is.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_gated",
@@ -554,7 +573,8 @@
                         "id":  "home_neighbourhood_old_bazaar",
                         "part":  "neighbourhood",
                         "label":  "The old bazaar",
-                        "text":  "They live beside the old bazaar and its evening noise."
+                        "text":  "They live beside the old bazaar and its evening noise.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_riverbank",
@@ -584,7 +604,8 @@
                         "id":  "home_neighbourhood_mixed_block",
                         "part":  "neighbourhood",
                         "label":  "Mixed block",
-                        "text":  "Their building has families, students and aunties all in it."
+                        "text":  "Their building has families, students and aunties all in it.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_quiet_after_8",
@@ -593,13 +614,15 @@
                         "text":  "Their lane is busy by day and dead quiet by eight.",
                         "near":  [
                                      "home_neighbourhood_lanes"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_above_offices",
                         "part":  "neighbourhood",
                         "label":  "Above the offices",
-                        "text":  "They live above a row of offices that empty by night."
+                        "text":  "They live above a row of offices that empty by night.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_park_side",
@@ -608,7 +631,8 @@
                         "text":  "They live beside a park and walk in it daily.",
                         "near":  [
                                      "home_neighbourhood_green"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_festival_street",
@@ -659,7 +683,8 @@
                         "id":  "home_neighbourhood_fruit_market",
                         "part":  "neighbourhood",
                         "label":  "Fruit market corner",
-                        "text":  "They live by the fruit market and never shop far."
+                        "text":  "They live by the fruit market and never shop far.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_highway_side",
@@ -671,13 +696,15 @@
                         "id":  "home_neighbourhood_colony",
                         "part":  "neighbourhood",
                         "label":  "A quiet colony",
-                        "text":  "They live in a quiet colony of fifty houses."
+                        "text":  "They live in a quiet colony of fifty houses.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_seaside_lane",
                         "part":  "neighbourhood",
                         "label":  "A seaside lane",
-                        "text":  "They live on a seaside lane in a small town."
+                        "text":  "They live on a seaside lane in a small town.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_back_lane",
@@ -695,7 +722,8 @@
                         "text":  "They moved in a few months ago.",
                         "far":  [
                                     "home_how_long_years"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_last_year",
@@ -755,7 +783,8 @@
                         "id":  "home_how_long_forever_seems",
                         "part":  "how_long",
                         "label":  "Forever, it seems",
-                        "text":  "They\u0027ve lived there so long it feels permanent."
+                        "text":  "They\u0027ve lived there so long it feels permanent.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_between_places",
@@ -792,7 +821,8 @@
                         "id":  "home_how_long_longer_than_planned",
                         "part":  "how_long",
                         "label":  "Longer than planned",
-                        "text":  "They meant to stay a year and stayed five."
+                        "text":  "They meant to stay a year and stayed five.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_never_settled",
@@ -814,7 +844,8 @@
                         "id":  "home_how_long_since_wedding",
                         "part":  "how_long",
                         "label":  "Since the wedding",
-                        "text":  "They moved in after the wedding."
+                        "text":  "They moved in after the wedding.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_since_job",
@@ -849,13 +880,17 @@
                         "id":  "home_how_long_bought_years_ago",
                         "part":  "how_long",
                         "label":  "Bought years ago",
-                        "text":  "They bought it years ago when prices were lower."
+                        "text":  "They bought it years ago when prices were lower.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_rented_decades",
                         "part":  "how_long",
-                        "label":  "Rented for decades",
-                        "text":  "They\u0027ve rented the same place for twenty years."
+                        "label":  "Rented for twenty years",
+                        "text":  "They\u0027ve rented the same place for twenty years.",
+                        "aka":  [
+                                    "Rented for decades"
+                                ]
                     },
                     {
                         "id":  "home_how_long_moved_back_in",
@@ -864,13 +899,15 @@
                         "text":  "They moved back in with their parents last year.",
                         "near":  [
                                      "home_with_parents"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_one_lease",
                         "part":  "how_long",
                         "label":  "One lease at a time",
-                        "text":  "They take the lease one year at a time."
+                        "text":  "They take the lease one year at a time.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_first_year_own",
@@ -912,7 +949,8 @@
                         "text":  "Books are double-stacked on every shelf.",
                         "near":  [
                                      "interests_collecting_books"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_inside_spare",
@@ -927,7 +965,8 @@
                         "id":  "home_inside_prayer_corner",
                         "part":  "inside",
                         "label":  "A prayer corner",
-                        "text":  "There\u0027s a small prayer corner by the kitchen."
+                        "text":  "There\u0027s a small prayer corner by the kitchen.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_inside_old_furniture",
@@ -938,8 +977,11 @@
                     {
                         "id":  "home_inside_sheets_washed",
                         "part":  "inside",
-                        "label":  "Fresh sheets weekly",
-                        "text":  "The sheets are changed every Sunday, no excuses."
+                        "label":  "Fresh sheets every Sunday",
+                        "text":  "The sheets are changed every Sunday, no excuses.",
+                        "aka":  [
+                                    "Fresh sheets weekly"
+                                ]
                     },
                     {
                         "id":  "home_inside_kettle",
@@ -985,7 +1027,8 @@
                         "id":  "home_inside_tv_on",
                         "part":  "inside",
                         "label":  "TV always on",
-                        "text":  "The television mutters in the corner all day."
+                        "text":  "The television mutters in the corner all day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_inside_kitchen_smell",
@@ -1014,7 +1057,8 @@
                         "id":  "home_inside_string_lights",
                         "part":  "inside",
                         "label":  "Fairy lights",
-                        "text":  "There are string lights up all year."
+                        "text":  "There are string lights up all year.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_inside_radio_shelf",
@@ -1066,7 +1110,8 @@
                         "id":  "home_inside_steel_utensils",
                         "part":  "inside",
                         "label":  "Steel utensils",
-                        "text":  "The steel tumblers are stacked by the sink."
+                        "text":  "The steel tumblers are stacked by the sink.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_inside_old_curtains",
@@ -1084,7 +1129,8 @@
                         "id":  "home_inside_wall_clock",
                         "part":  "inside",
                         "label":  "A chiming wall clock",
-                        "text":  "A wall clock chimes on the hour, a minute late."
+                        "text":  "A wall clock chimes on the hour, a minute late.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_inside_bright_wall",
@@ -1187,7 +1233,8 @@
                         "text":  "They have one old cat who sleeps all day.",
                         "near":  [
                                      "home_pets_cats"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_pets_street_cat",
@@ -1209,7 +1256,8 @@
                         "id":  "home_pets_dog_at_parents",
                         "part":  "pets",
                         "label":  "A dog back home",
-                        "text":  "There\u0027s a dog at their parents\u0027 place they miss."
+                        "text":  "There\u0027s a dog at their parents\u0027 place they miss.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_pets_asking_landlord",
@@ -1246,7 +1294,8 @@
                         "text":  "They rescued an indie dog from the highway.",
                         "aka":  [
                                     "desi dog"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_pets_budgies",
@@ -1262,7 +1311,8 @@
                         "text":  "They\u0027d love a pet but there\u0027s no time.",
                         "near":  [
                                      "home_pets_none"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_pets_beehives",
@@ -1278,7 +1328,8 @@
                         "text":  "They love cats and are allergic to them.",
                         "near":  [
                                      "home_pets_none"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "home_pets_cat_dog_pair",
@@ -1290,7 +1341,8 @@
                         "id":  "home_pets_fostering",
                         "part":  "pets",
                         "label":  "Fostering litters",
-                        "text":  "They foster a litter of puppies now and then."
+                        "text":  "They foster a litter of puppies now and then.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_pets_too_small_flat",
@@ -1312,7 +1364,8 @@
                         "id":  "home_pets_watchdog",
                         "part":  "pets",
                         "label":  "A watchdog",
-                        "text":  "They have a watchdog who is mostly a friend."
+                        "text":  "They have a watchdog who is mostly a friend.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_pets_pigeons",
@@ -1361,16 +1414,19 @@
                         "id":  "home_with_sibling",
                         "part":  "with",
                         "label":  "With a sibling",
-                        "text":  "They share a flat with a sibling."
+                        "text":  "They share a flat with a sibling.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_family",
                         "part":  "with",
                         "label":  "With family",
-                        "text":  "They live with their family and share the bills."
+                        "text":  "They live with their family and share the bills.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_grandparent",
+                        "qualify":  true,
                         "part":  "with",
                         "label":  "With a grandparent",
                         "text":  "Their grandmother lives with them."
@@ -1379,7 +1435,8 @@
                         "id":  "home_with_close_friend",
                         "part":  "with",
                         "label":  "With a close friend",
-                        "text":  "They share a place with a close friend."
+                        "text":  "They share a place with a close friend.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_old_town",
@@ -1391,19 +1448,22 @@
                         "id":  "home_neighbourhood_new_block",
                         "part":  "neighbourhood",
                         "label":  "A new block",
-                        "text":  "Their building is a new block with a guard."
+                        "text":  "Their building is a new block with a guard.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_waterfront",
                         "part":  "neighbourhood",
                         "label":  "Near the waterfront",
-                        "text":  "They live a short walk from the waterfront."
+                        "text":  "They live a short walk from the waterfront.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_neighbourhood_campus",
                         "part":  "neighbourhood",
                         "label":  "Near the campus",
-                        "text":  "They live within walking distance of the campus."
+                        "text":  "They live within walking distance of the campus.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_twenty_years",
@@ -1421,13 +1481,15 @@
                         "id":  "home_how_long_back_again",
                         "part":  "how_long",
                         "label":  "Moved back again",
-                        "text":  "They moved away and back again last year."
+                        "text":  "They moved away and back again last year.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_how_long_inherited",
                         "part":  "how_long",
                         "label":  "An inherited house",
-                        "text":  "They moved into a house left to them by family."
+                        "text":  "They moved into a house left to them by family.",
+                        "qualify":  true
                     },
                     {
                         "id":  "home_inside_music_corner",
@@ -1527,7 +1589,8 @@
                                      "needsAny":  [
                                                       "home_place_near_station_only"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "home_with_young_kids_only",
@@ -1551,7 +1614,8 @@
                                      "needsAny":  [
                                                       "home_with_young_kids_only"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     }
                 ]
 }

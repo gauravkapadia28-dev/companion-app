@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CapReachedException
 import com.companionapp.core.KeyCheckText
+import com.companionapp.core.KeyPromotion
 import com.companionapp.core.ModelNames
 import com.companionapp.core.ReplayRun
 import com.companionapp.core.ReplayRunner
@@ -276,20 +277,36 @@ fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
     var orStatus by remember { mutableStateOf<String?>(null) }
     var dsKey by remember { mutableStateOf("") }
     var dsReplacing by remember { mutableStateOf(false) }
-    val hasOr = remember(version) { app.vault.hasKey() }
+    var savedTick by remember { mutableStateOf(0) }
+    val hasOr = remember(version, savedTick) { app.vault.hasKey() }
     val hasDs = remember(version) { app.webVault.hasKey() }
     fun saveOrCheck() {
         val key = orKey.trim()
         if (key.length <= 10 || orBusy) return
         orBusy = true
         orStatus = "Checking the key\u2026"
+        val hadKey = hasOr
         app.scope.launch {
-            app.vault.set(key)
-            val r = app.router.checkKey()
+            // Round 4, A-D3 (D7): check the candidate without touching the saved key; only a verified,
+            // durably saved latest attempt replaces it. A failure keeps the old key and the typed text.
+            val outcome = app.keyPromotion.attempt(key)
             orBusy = false
-            orStatus = KeyCheckText.summary(r)
-            orKey = ""
-            orReplacing = false
+            when (outcome) {
+                is KeyPromotion.Outcome.Promoted -> {
+                    orStatus = KeyCheckText.summary(outcome.check)
+                    orKey = ""
+                    orReplacing = false
+                    savedTick++
+                }
+                is KeyPromotion.Outcome.Refused -> {
+                    orStatus = KeyCheckText.summary(outcome.check) + (if (hadKey) " Your saved key is still in use." else "")
+                }
+                is KeyPromotion.Outcome.Stale -> orStatus = "A newer key check replaced this one."
+                is KeyPromotion.Outcome.SaveFailed -> orStatus =
+                    "OpenRouter accepted the key, but it couldn't be saved. " +
+                        (if (hadKey) "Your saved key is still in use." else "No key was saved.")
+                is KeyPromotion.Outcome.Abandoned -> orStatus = null
+            }
         }
     }
     Column(Modifier.fillMaxSize()) {

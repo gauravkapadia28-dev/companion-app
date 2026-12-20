@@ -48,7 +48,8 @@ enum class PageTarget {
  * summary. Tapping their picture or name in the chat header opens this.
  */
 @Composable
-fun TheirPageScreen(app: CompanionApp, onBack: () -> Unit, onOpen: (PageTarget) -> Unit) {
+fun TheirPageScreen(app: CompanionApp, onBack: () -> Unit, onOpen: (PageTarget) -> Unit,
+                    initialScroll: Int = 0, onScroll: (Int) -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -92,9 +93,12 @@ fun TheirPageScreen(app: CompanionApp, onBack: () -> Unit, onOpen: (PageTarget) 
     }
     fun row(key: String) = rows[key].orEmpty()
 
+    // Round 4, A-D1 (D18): the page's scroll position returns with it after a child editor or rotation.
+    val scroll = rememberScrollState(initial = initialScroll)
+    LaunchedEffect(scroll.value) { onScroll(scroll.value) }
     Column(Modifier.fillMaxSize()) {
         TopBar(engine.name(card), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 40.dp)) {
             Top(app, avatarPath, card.profileText, status, rightNow, onOpen)
             Waiting(bigWaiting, friction, ready, engine, onOpen)
             Rows(::row, onOpen)

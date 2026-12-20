@@ -56,10 +56,12 @@
                         "text":  "They have a wide circle from every phase of life.",
                         "far":  [
                                     "friend_circle_small"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_one",
+                        "qualify":  true,
                         "part":  "circle",
                         "label":  "One best friend",
                         "text":  "They have one best friend and that\u0027s plenty.",
@@ -72,7 +74,8 @@
                         "id":  "friend_circle_college_group",
                         "part":  "circle",
                         "label":  "College group",
-                        "text":  "Their closest friends are from college."
+                        "text":  "Their closest friends are from college.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_office_crowd",
@@ -104,7 +107,8 @@
                         "id":  "friend_circle_small_and_old",
                         "part":  "circle",
                         "label":  "Small and old",
-                        "text":  "A small circle they\u0027ve had for twenty years."
+                        "text":  "A small circle they\u0027ve had for twenty years.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_new_city",
@@ -119,7 +123,8 @@
                         "id":  "friend_circle_online_and_offline",
                         "part":  "circle",
                         "label":  "Online and offline",
-                        "text":  "Half their friends they\u0027ve only met on a screen."
+                        "text":  "Half their friends they\u0027ve only met on a screen.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_cousins",
@@ -147,7 +152,8 @@
                         "id":  "friend_circle_meetup_group",
                         "part":  "circle",
                         "label":  "A meet-up group",
-                        "text":  "They found their circle through a weekend meet-up."
+                        "text":  "They found their circle through a weekend meet-up.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_flatmate_friends",
@@ -191,19 +197,22 @@
                         "id":  "friend_circle_separate_circles",
                         "part":  "circle",
                         "label":  "Different circles",
-                        "text":  "They keep separate friends for separate sides of life."
+                        "text":  "They keep separate friends for separate sides of life.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_two_circles",
                         "part":  "circle",
                         "label":  "Two circles",
-                        "text":  "School friends and work friends never meet."
+                        "text":  "School friends and work friends never meet.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_still_making_friends",
                         "part":  "circle",
                         "label":  "Still making friends",
-                        "text":  "They still make new friends at forty."
+                        "text":  "They still make new friends at forty.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_building_friends",
@@ -216,25 +225,29 @@
                         "id":  "friend_circle_open_house",
                         "part":  "circle",
                         "label":  "An open house",
-                        "text":  "Their door\u0027s open and friends come and go."
+                        "text":  "Their door\u0027s open and friends come and go.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_small_town_circle",
                         "part":  "circle",
                         "label":  "Small-town circle",
-                        "text":  "Small-town friends who know each other\u0027s families."
+                        "text":  "Small-town friends who know each other\u0027s families.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_wide_but_warm",
                         "part":  "circle",
                         "label":  "Wide but warm",
-                        "text":  "They know people in every field and keep them all warm."
+                        "text":  "They know people in every field and keep them all warm.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_fewer_closer",
                         "part":  "circle",
                         "label":  "Fewer, closer",
-                        "text":  "After thirty they kept fewer friends and closer ones."
+                        "text":  "After thirty they kept fewer friends and closer ones.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_pen_pals",
@@ -247,7 +260,8 @@
                         "id":  "friend_circle_group_for_everything",
                         "part":  "circle",
                         "label":  "A group for everything",
-                        "text":  "There\u0027s a group chat for every hobby they have."
+                        "text":  "There\u0027s a group chat for every hobby they have.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_school",
@@ -271,7 +285,8 @@
                         "text":  "They met their best friend at work.",
                         "near":  [
                                      "friend_kinds_work"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_two_doors_down",
@@ -299,7 +314,8 @@
                         "text":  "Their closest friend is someone they\u0027ve never met.",
                         "near":  [
                                      "friend_kinds_online"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_neighbour",
@@ -367,7 +383,8 @@
                         "text":  "Their best friend is who they plan trips with.",
                         "near":  [
                                      "interests_outdoors_treks"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_younger_friend",
@@ -391,13 +408,15 @@
                         "id":  "friend_best_through_bad_year",
                         "part":  "best",
                         "label":  "Through a bad year",
-                        "text":  "Their best friend stayed through a bad year."
+                        "text":  "Their best friend stayed through a bad year.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_school_bus",
                         "part":  "best",
                         "label":  "From the school bus",
-                        "text":  "They met on the school bus in class six."
+                        "text":  "They met on the school bus in class six.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_cousin_friend",
@@ -413,6 +432,7 @@
                     },
                     {
                         "id":  "friend_best_opposite",
+                        "qualify":  true,
                         "part":  "best",
                         "label":  "Opposite in everything",
                         "text":  "Their best friend is nothing like them."
@@ -424,7 +444,8 @@
                         "text":  "They met on a game and still play weekly.",
                         "near":  [
                                      "interests_screens_pc_games"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_aunt",
@@ -446,7 +467,8 @@
                         "id":  "friend_best_two_best_friends",
                         "part":  "best",
                         "label":  "Two best friends",
-                        "text":  "Two people split the job of best friend."
+                        "text":  "Two people split the job of best friend.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_partner_is_best",
@@ -461,13 +483,15 @@
                         "text":  "Their best friend is from a book group.",
                         "near":  [
                                      "interests_words_book_club"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_held_on_after_move",
                         "part":  "best",
                         "label":  "Held on when they moved",
-                        "text":  "They stayed best friends after a move across the country."
+                        "text":  "They stayed best friends after a move across the country.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_best_new_best_friend",
@@ -485,7 +509,8 @@
                         "text":  "Their oldest friends keep them grounded.",
                         "near":  [
                                      "friend_best_school"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_work",
@@ -494,7 +519,8 @@
                         "text":  "Most of their friends came from work.",
                         "near":  [
                                      "friend_best_work"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_online",
@@ -519,7 +545,8 @@
                         "id":  "friend_kinds_gym",
                         "part":  "kinds",
                         "label":  "Gym friends",
-                        "text":  "Some of their best friends are from the gym."
+                        "text":  "Some of their best friends are from the gym.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_book_club",
@@ -535,7 +562,8 @@
                         "text":  "Friends made on the school run.",
                         "when":  {
                                      "ageMin":  25
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_neighbours",
@@ -547,7 +575,8 @@
                         "id":  "friend_kinds_online_communities",
                         "part":  "kinds",
                         "label":  "Online communities",
-                        "text":  "They have a group of friends in an online forum."
+                        "text":  "They have a group of friends in an online forum.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_gaming",
@@ -588,7 +617,8 @@
                         "text":  "Friends made at gigs and rehearsals.",
                         "near":  [
                                      "interests_music_gigs"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_old_teachers",
@@ -601,7 +631,8 @@
                         "id":  "friend_kinds_language_class",
                         "part":  "kinds",
                         "label":  "Language class friends",
-                        "text":  "Friends from the language class they joined."
+                        "text":  "Friends from the language class they joined.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_trek_friends",
@@ -616,7 +647,8 @@
                         "id":  "friend_kinds_match_friends",
                         "part":  "kinds",
                         "label":  "Match friends",
-                        "text":  "Friends they only see on match days."
+                        "text":  "Friends they only see on match days.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_pottery_class",
@@ -625,19 +657,22 @@
                         "text":  "Friends from a pottery class.",
                         "near":  [
                                      "interests_making_pottery"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_newcomers",
                         "part":  "kinds",
                         "label":  "Newcomers group",
-                        "text":  "Friends from a group of newcomers to the city."
+                        "text":  "Friends from a group of newcomers to the city.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_inherited",
                         "part":  "kinds",
                         "label":  "Friends of the family",
-                        "text":  "Friends they inherited from their parents."
+                        "text":  "Friends they inherited from their parents.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_dog_park",
@@ -652,7 +687,8 @@
                         "id":  "friend_kinds_old_flatmates",
                         "part":  "kinds",
                         "label":  "Old flatmates",
-                        "text":  "Old flatmates who are friends for life."
+                        "text":  "Old flatmates who are friends for life.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_volunteer_group",
@@ -661,25 +697,29 @@
                         "text":  "Friends from the Sunday kitchen.",
                         "near":  [
                                      "interests_people_volunteer"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_street_friends",
                         "part":  "kinds",
                         "label":  "Shop and street friends",
-                        "text":  "Half their friends are the shopkeepers and drivers nearby."
+                        "text":  "Half their friends are the shopkeepers and drivers nearby.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_tea_stall",
                         "part":  "kinds",
                         "label":  "Tea stall regulars",
-                        "text":  "The tea stall crowd are friends now."
+                        "text":  "The tea stall crowd are friends now.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_writing_group",
                         "part":  "kinds",
                         "label":  "Writing group",
-                        "text":  "Friends from a writing group."
+                        "text":  "Friends from a writing group.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_dance_class",
@@ -691,13 +731,15 @@
                         "id":  "friend_kinds_chess_club",
                         "part":  "kinds",
                         "label":  "Chess club",
-                        "text":  "Friends from the club that plays on Saturdays."
+                        "text":  "Friends from the club that plays on Saturdays.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_kinds_old_colleagues",
                         "part":  "kinds",
                         "label":  "Old colleagues",
-                        "text":  "Friends they know from jobs they\u0027ve left."
+                        "text":  "Friends they know from jobs they\u0027ve left.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_voice_notes",
@@ -757,7 +799,8 @@
                         "id":  "friend_touch_meet_monthly",
                         "part":  "touch",
                         "label":  "Monthly meet-up",
-                        "text":  "They meet up once a month, fixed date."
+                        "text":  "They meet up once a month, fixed date.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_meet_every_week",
@@ -781,13 +824,15 @@
                         "id":  "friend_touch_texting_through_day",
                         "part":  "touch",
                         "label":  "Texting through the day",
-                        "text":  "They text friends through the day in bursts."
+                        "text":  "They text friends through the day in bursts.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_forwarded_jokes",
                         "part":  "touch",
                         "label":  "Forwarded jokes",
-                        "text":  "Their touch is forwarded jokes and good mornings."
+                        "text":  "Their touch is forwarded jokes and good mornings.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_chai_meetups",
@@ -799,7 +844,8 @@
                         "id":  "friend_touch_saturday_lunch",
                         "part":  "touch",
                         "label":  "Saturday lunch",
-                        "text":  "Saturday lunch with friends is a standing date."
+                        "text":  "Saturday lunch with friends is a standing date.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_special_occasions",
@@ -820,7 +866,8 @@
                         "id":  "friend_touch_commute_calls",
                         "part":  "touch",
                         "label":  "Commute calls",
-                        "text":  "They call friends on the evening commute."
+                        "text":  "They call friends on the evening commute.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_photos_shared",
@@ -875,7 +922,8 @@
                         "id":  "friend_touch_songs_back_and_forth",
                         "part":  "touch",
                         "label":  "Songs back and forth",
-                        "text":  "They trade songs back and forth all day."
+                        "text":  "They trade songs back and forth all day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_good_morning",
@@ -888,7 +936,8 @@
                         "id":  "friend_touch_late_night_talks",
                         "part":  "touch",
                         "label":  "Late-night talks",
-                        "text":  "Their longest talks happen after midnight."
+                        "text":  "Their longest talks happen after midnight.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_regular_table",
@@ -901,7 +950,8 @@
                         "id":  "friend_touch_letters",
                         "part":  "touch",
                         "label":  "Letters",
-                        "text":  "They send proper letters a few times a year."
+                        "text":  "They send proper letters a few times a year.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_touch_birthday_calls",
@@ -953,7 +1003,8 @@
                         "id":  "friend_dynamic_host",
                         "part":  "dynamic",
                         "label":  "They host everything",
-                        "text":  "The group meets at their place most times."
+                        "text":  "The group meets at their place most times.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_driver",
@@ -993,7 +1044,8 @@
                         "id":  "friend_dynamic_clown",
                         "part":  "dynamic",
                         "label":  "The class clown",
-                        "text":  "They\u0027ve been the group\u0027s clown since school."
+                        "text":  "They\u0027ve been the group\u0027s clown since school.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_sensible",
@@ -1005,7 +1057,8 @@
                         "id":  "friend_dynamic_mood_reader",
                         "part":  "dynamic",
                         "label":  "The mood reader",
-                        "text":  "They notice when someone goes quiet in the group."
+                        "text":  "They notice when someone goes quiet in the group.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_memory",
@@ -1023,7 +1076,8 @@
                         "id":  "friend_dynamic_treasurer",
                         "part":  "dynamic",
                         "label":  "The treasurer",
-                        "text":  "They hold the money for trips and settle up."
+                        "text":  "They hold the money for trips and settle up.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_stops_arguments",
@@ -1038,7 +1092,8 @@
                         "id":  "friend_dynamic_scout",
                         "part":  "dynamic",
                         "label":  "The scout",
-                        "text":  "They find every new place the group tries."
+                        "text":  "They find every new place the group tries.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_heckler",
@@ -1059,13 +1114,15 @@
                         "id":  "friend_dynamic_loud_laugh",
                         "part":  "dynamic",
                         "label":  "The loud laugh",
-                        "text":  "Their laugh is how the group finds each other in crowds."
+                        "text":  "Their laugh is how the group finds each other in crowds.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_realist",
                         "part":  "dynamic",
                         "label":  "The realist",
-                        "text":  "They tell the group when the plan won\u0027t work."
+                        "text":  "They tell the group when the plan won\u0027t work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_youngest",
@@ -1077,7 +1134,8 @@
                         "id":  "friend_dynamic_drives_far",
                         "part":  "dynamic",
                         "label":  "The one who drives far",
-                        "text":  "They drive across the city to make the meet-up."
+                        "text":  "They drive across the city to make the meet-up.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_storyteller",
@@ -1089,19 +1147,22 @@
                         "id":  "friend_dynamic_stays_back",
                         "part":  "dynamic",
                         "label":  "The one who stays back",
-                        "text":  "They stay to clear up after everyone goes."
+                        "text":  "They stay to clear up after everyone goes.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_debater",
                         "part":  "dynamic",
                         "label":  "The debater",
-                        "text":  "They argue for fun and pay for dinner."
+                        "text":  "They argue for fun and pay for dinner.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_worrier",
                         "part":  "dynamic",
                         "label":  "The worrier",
-                        "text":  "They check everyone got home and lock the door twice."
+                        "text":  "They check everyone got home and lock the door twice.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_dynamic_ideas",
@@ -1122,7 +1183,8 @@
                         "text":  "A school friendship quietly faded and they still mind it.",
                         "far":  [
                                     "friend_best_school"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_mended",
@@ -1143,13 +1205,15 @@
                         "id":  "friend_changed_grown_apart",
                         "part":  "changed",
                         "label":  "Grown apart",
-                        "text":  "A close friend became a once-a-year message."
+                        "text":  "A close friend became a once-a-year message.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_group_broke_up",
                         "part":  "changed",
                         "label":  "The group broke up",
-                        "text":  "The school group stopped meeting after a wedding."
+                        "text":  "The school group stopped meeting after a wedding.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_different_stages",
@@ -1162,31 +1226,36 @@
                         "id":  "friend_changed_apology",
                         "part":  "changed",
                         "label":  "An apology that worked",
-                        "text":  "A long-overdue apology brought a friend back."
+                        "text":  "A long-overdue apology brought a friend back.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_the_one_who_stayed",
                         "part":  "changed",
                         "label":  "The one who stayed",
-                        "text":  "When others drifted, one stayed."
+                        "text":  "When others drifted, one stayed.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_let_down",
                         "part":  "changed",
                         "label":  "A friend who let them down",
-                        "text":  "A friend let them down in public once."
+                        "text":  "A friend let them down in public once.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_work_friends_faded",
                         "part":  "changed",
                         "label":  "The work friends faded",
-                        "text":  "The work friends faded after leaving."
+                        "text":  "The work friends faded after leaving.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_reconnected",
                         "part":  "changed",
                         "label":  "Reconnected after years",
-                        "text":  "An old friend rang out of the blue and it stuck."
+                        "text":  "An old friend rang out of the blue and it stuck.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_loan_ended_it",
@@ -1198,7 +1267,8 @@
                         "id":  "friend_changed_carried_through",
                         "part":  "changed",
                         "label":  "Carried them through",
-                        "text":  "A friend carried them through the worst year."
+                        "text":  "A friend carried them through the worst year.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_cousin_faded",
@@ -1210,7 +1280,8 @@
                         "id":  "friend_changed_divorce_split",
                         "part":  "changed",
                         "label":  "Split by a divorce",
-                        "text":  "A mutual friend\u0027s divorce split the group."
+                        "text":  "A mutual friend\u0027s divorce split the group.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_became_flatmates",
@@ -1219,13 +1290,15 @@
                         "text":  "A friendship got stronger after they shared a flat.",
                         "near":  [
                                      "friend_best_flatmate_first"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_the_one_they_lost",
                         "part":  "changed",
                         "label":  "The one they lost",
-                        "text":  "They lost a friend to an illness and still miss them."
+                        "text":  "They lost a friend to an illness and still miss them.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_online_only",
@@ -1244,31 +1317,36 @@
                         "id":  "friend_changed_friends_with_ex",
                         "part":  "changed",
                         "label":  "Friends with an ex",
-                        "text":  "They stayed friends with an ex and it\u0027s fine."
+                        "text":  "They stayed friends with an ex and it\u0027s fine.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_distant_after_year",
                         "part":  "changed",
                         "label":  "Distant after a hard year",
-                        "text":  "A friend got distant after a hard year with them."
+                        "text":  "A friend got distant after a hard year with them.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_letters_stopped",
                         "part":  "changed",
                         "label":  "Letters stopped",
-                        "text":  "A pen friend stopped writing and they wonder."
+                        "text":  "A pen friend stopped writing and they wonder.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_neighbours_moved",
                         "part":  "changed",
                         "label":  "The neighbours moved",
-                        "text":  "The family next door moved and the friendship thinned."
+                        "text":  "The family next door moved and the friendship thinned.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_years_of_silence",
                         "part":  "changed",
                         "label":  "Two years of silence",
-                        "text":  "A fight from two years ago is still quiet."
+                        "text":  "A fight from two years ago is still quiet.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_made_up_wedding",
@@ -1281,7 +1359,8 @@
                         "id":  "friend_changed_became_colleagues",
                         "part":  "changed",
                         "label":  "Became colleagues",
-                        "text":  "A friend joined their office and now they see too much of each other."
+                        "text":  "A friend joined their office and now they see too much of each other.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_closest_moved",
@@ -1296,7 +1375,8 @@
                         "id":  "friend_changed_chosen_distance",
                         "part":  "changed",
                         "label":  "Chosen distance",
-                        "text":  "They stepped back from a draining friendship."
+                        "text":  "They stepped back from a draining friendship.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_met_in_real_life",
@@ -1312,13 +1392,15 @@
                         "id":  "friend_changed_business_partners",
                         "part":  "changed",
                         "label":  "Went into business together",
-                        "text":  "A friend became a business partner and they still get on."
+                        "text":  "A friend became a business partner and they still get on.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_changed_reunion_letdown",
                         "part":  "changed",
                         "label":  "A reunion letdown",
-                        "text":  "A school reunion showed how far they\u0027d drifted."
+                        "text":  "A school reunion showed how far they\u0027d drifted.",
+                        "qualify":  true
                     },
                     {
                         "id":  "friend_circle_one_only",

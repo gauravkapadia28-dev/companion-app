@@ -17,9 +17,13 @@ import com.companionapp.core.LinkPreviewer
 import com.companionapp.core.OpenRouterClient
 import com.companionapp.core.Router
 import com.companionapp.core.UserSettings
+import com.companionapp.core.Readiness
 import com.companionapp.core.lenientJson
 import com.companionapp.core.BackgroundJobs
 import com.companionapp.core.Entry
+import com.companionapp.core.KeyPromotion
+import com.companionapp.core.LinkSender
+import com.companionapp.core.LinkStaging
 import com.companionapp.core.RestoreRecovery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,6 +47,20 @@ class CompanionApp : Application() {
     val backgroundJobs = BackgroundJobs()
     val scope get() = backgroundJobs.scope
 
+    /** Round 4, A7: temporary forward bytes outside the database, never backed up. */
+    lateinit var linkStaging: LinkStaging
+        private set
+    /**
+     * Round 4, A-D3 (D7): validates a candidate OpenRouter key without touching the working key, and
+     * promotes only the latest matching attempt after its check and durable save both succeed.
+     */
+    val keyPromotion: KeyPromotion by lazy {
+        KeyPromotion(
+            check = { candidate -> router.checkCandidate(candidate) },
+            write = { key -> vault.set(key) },
+            read = { vault.get() },
+        )
+    }
     lateinit var recoveryPaths: RestoreRecovery.Paths
         private set
     lateinit var recoveryOutcome: RestoreRecovery.Outcome
@@ -74,11 +92,18 @@ class CompanionApp : Application() {
         val outcome = runCatching { RestoreRecovery.recover(recoveryPaths) }.getOrElse {
             RestoreRecovery.Outcome.Unverifiable(it.message ?: "The restore couldn't be recovered.")
         }
-        recoveryOutcome = outcome
         if (outcome is RestoreRecovery.Outcome.Unverifiable) {
+            recoveryOutcome = outcome
             startupProblem = outcome.reason
             return
         }
+        // Round 4, A-D3: a restore that completed before the process restarted (normal or from the
+        // unverifiable state) left a one-shot marker. It makes this start the restore boundary on the
+        // freshly reopened store: old grant, pending work and background permission are invalidated.
+        val completed = RestoreRecovery.consumeRestored(recoveryPaths)
+        recoveryOutcome = if (outcome is RestoreRecovery.Outcome.Clean && completed != null) {
+            RestoreRecovery.Outcome.Committed(completed)
+        } else outcome
         startupProblem = null
         initialize()
     }
@@ -94,18 +119,32 @@ class CompanionApp : Application() {
     fun backgroundAllowed(): Boolean =
         runCatching { Entry.backgroundAllowed(store, installationGeneration) }.getOrDefault(false)
 
+    /**
+     * Round 4, A1: the one readiness decision for scheduling and dispatch. A restore record that could not
+     * be resolved keeps the store quarantined — readiness never opens it to find out. Otherwise the engine
+     * decides from the current storage (absent setup, corrupt card, pending review, ready).
+     */
+    fun readiness(): Readiness {
+        if (startupProblem != null) return Readiness.StoreUnverified
+        if (!initialized || !::engine.isInitialized) return Readiness.StoreUnverified
+        return engine.readiness()
+    }
+
     /** An explicit enable from Settings; schedules the local timers again for this installation. */
     fun enableBackgroundWork() {
         if (!initialized) return
         Entry.enableBackground(store, installationGeneration)
-        memoryScheduler.schedule()
-        OutreachAlarm.schedule(this)
-        engine.dueAt()?.let { scheduler.schedule(it) }
+        if (readiness().allowsWork) {
+            memoryScheduler.schedule()
+            OutreachAlarm.schedule(this)
+            engine.dueAt()?.let { scheduler.schedule(it) }
+        }
     }
 
     private fun initialize() {
         if (initialized) return
         store = SqliteStore(this)
+        linkStaging = LinkStaging(java.io.File(noBackupFilesDir, "link-stage"))
         vault = KeyVault(this)
         githubVault = KeyVault(this, "companion-github", "github.")
         val bundled: (String) -> String? = { path -> runCatching { assets.open(path).bufferedReader().use { it.readText() } }.getOrNull() }
@@ -125,20 +164,37 @@ class CompanionApp : Application() {
         client = OpenRouterClient({ vault.get() })
         router = Router(client, store, { behaviour }, { settings() }, clock)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
-        // Move saved data to the new card shape once, before anything that reads the card is scheduled.
-        // A restore restarts the app, so a restored older backup is moved here too.
-        runCatching { engine.migrateData() }.onFailure { android.util.Log.e("CompanionApp", "Data move failed", it) }
+        // A1: with a corrupt persisted card nothing may migrate, recover, schedule or dispatch; the card
+        // bytes stay untouched and the recovery screen takes over. A key check during healthy setup is
+        // unaffected (it never goes through this gate).
+        val startupReadiness = engine.readiness()
+        if (startupReadiness.allowsWork) {
+            // Move saved data to the new card shape once, before anything that reads the card is scheduled.
+            // A restore restarts the app, so a restored older backup is moved here too.
+            runCatching { engine.migrateData() }.onFailure { android.util.Log.e("CompanionApp", "Data move failed", it) }
+        }
         val restored = recoveryOutcome is RestoreRecovery.Outcome.Committed
         installationGeneration = RestoreRecovery.ensureGeneration(recoveryPaths.generationFile)
         if (restored) {
             // A restored database never carries the previous installation's grant or saved routes.
             Entry.onRestoredInstallation(store)
+            // A1: the restore boundary bumps the store generation before anything is scheduled, so late
+            // callbacks from the previous generation are dropped instead of running on the new data.
+            Readiness.bumpStoreGeneration(store)
+            engine.adoptStoreGeneration()
+            // The wider link permission requires a fresh Allow; old streams, staging and receipts go.
+            com.companionapp.share.LinkProviderStreams.closeAll()
+            LinkSender.onRestoredOrReset(store, linkStaging)
             if (engine.unresolvedWork()) Entry.markReviewPending(store)
         } else {
             val hadExisting = store.get(CompanionEngine.KEY_CHARACTER) != null || store.get(CompanionEngine.KEY_SETTINGS) != null
             val legacyAllowed = settings().outreach || settings().imagesEnabled == true
             Entry.migrateLegacyBackground(store, installationGeneration, hadExisting && legacyAllowed)
+            // Expired staged bytes are removed; an interrupted attempt keeps its small unknown-delivery marker.
+            runCatching { LinkSender.cleanupOnStartup(store, linkStaging, clock.now()) }
         }
+        // A2 (URI lifecycle): revoking access ends new reads and any active delivery from this app.
+        LinkSender.accessControl = com.companionapp.share.AndroidLinkAccess(this)
         webVault = KeyVault(this, "companion-deepseek", "deepseek.")
         val web = DeepSeekWeb({ webVault.get() })
         engine.web = { if (webVault.hasKey()) web else null }
@@ -153,8 +209,9 @@ class CompanionApp : Application() {
         nm.createNotificationChannel(
             NotificationChannel(Notifier.CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH)
         )
-        // Old queued provider work is suppressed unless this installation opted in for this generation.
-        if (!Entry.backgroundAllowed(store, installationGeneration)) {
+        // Old queued provider work is suppressed unless this installation opted in for this generation,
+        // and while readiness is blocked nothing may run: cancel instead of leaving a busy retry loop.
+        if (!Entry.backgroundAllowed(store, installationGeneration) || !readiness().allowsWork) {
             runCatching { androidx.work.WorkManager.getInstance(this).cancelAllWork() }
             OutreachAlarm.cancelAll(this)
         }
@@ -162,12 +219,13 @@ class CompanionApp : Application() {
             // Following a restore, unresolved work is offered as Review pending message and never replays.
             if (!Entry.reviewPending(store)) engine.recoverPendingWork()
         } else {
-            // recoverPendingWork resolves a turn cut off by process death without duplicating a persisted reply.
+            // recoverPendingWork resolves a turn cut off by process death without duplicating a persisted
+            // reply; while blocked it returns null and leaves the pending turn, force and evidence intact.
             engine.recoverPendingWork()?.let { scheduler.schedule(it) }
         }
         // A delete held when the app closed still gets its chance to commit (local housekeeping).
         engine.pendingDelete()?.let { scheduler.scheduleDeleteCommit(it.second) }
-        if (Entry.backgroundAllowed(store, installationGeneration)) {
+        if (Entry.backgroundAllowed(store, installationGeneration) && readiness().allowsWork) {
             memoryScheduler.schedule()
             OutreachAlarm.schedule(this)
         }

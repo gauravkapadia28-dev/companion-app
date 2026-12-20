@@ -103,8 +103,10 @@ class EffectiveFactsTest {
         assertTrue(facts.none { "little bakery" in it.text }, "stale prose excluded: $facts")
         assertTrue(facts.filter { it.active }.none { it.text == bakerText }, "old pick assertion gone: $facts")
         assertTrue(facts.filter { it.active }.any { "secondary school" in it.text }, "current pick fact present: $facts")
-        assertTrue(Facts.notes(changed, "work", options, content).any { "little bakery" in it },
-            "the old text is retained for history and review")
+        assertTrue(Facts.notes(changed, "work", options, content).none { "little bakery" in it },
+            "Round 4, A-D1 (D14): stale generated prose is never presented as the owner's own words")
+        assertTrue(Facts.generatedDraft(changed, "work", options, content).orEmpty().contains("little bakery"),
+            "the old generated draft is retained separately for history and review")
         val ctx = suggestContext(changed, b.tags.tags, emptyList(), emptyList(), options, content)
         assertFalse("little bakery" in ctx)
         assertTrue("secondary school" in ctx, ctx)
@@ -112,6 +114,10 @@ class EffectiveFactsTest {
             user("how is the teaching going?"), emptyList(), options = options, weekContent = content)
         assertFalse("little bakery" in sel.card, sel.card)
         assertTrue("secondary school" in sel.card, sel.card)
+        // keeping a stale generated draft as authored words turns it back into an active note, explicitly
+        val keptWords = Facts.keepAsOwnWords(changed, "work")
+        assertTrue(Facts.notes(keptWords, "work", options, content).any { "little bakery" in it })
+        assertNull(Facts.generatedDraft(keptWords, "work", options, content), "no longer a generated draft")
         // a label correction with unchanged meaning leaves the draft current; a meaning change makes it stale
         val relabelled = options + ("work" to options.getValue("work").copy(options = options.getValue("work").options.map {
             if (it.id == "work_baker") it.copy(label = "Pastry chef") else it

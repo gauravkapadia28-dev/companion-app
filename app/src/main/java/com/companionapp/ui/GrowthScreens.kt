@@ -231,10 +231,11 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
 
     fun doUndo(cs: ChangeSet) {
         val r = ev.undoWithResult(cs.id)
-        val kept = HistoryText.skippedNote(r.skippedFields)
+        val notes = listOfNotNull(HistoryText.skippedNote(r.skippedFields), HistoryText.skippedItemsNote(r.skippedItems))
+            .joinToString(" ")
         when {
             !r.undone -> messages.show("Couldn't undo that one.")
-            kept != null -> messages.show("Undone. $kept")
+            notes.isNotEmpty() -> messages.show("Undone. $notes")
             else -> messages.show("Undone")
         }
     }

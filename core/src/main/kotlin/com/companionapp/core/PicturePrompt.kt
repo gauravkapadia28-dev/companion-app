@@ -14,8 +14,9 @@ object PicturePrompt {
         options: Map<String, OptionFile>,
         scene: String,
         people: List<String> = emptyList(),
+        keptConflicts: Set<String> = emptySet(),
     ): ImageSanitiser.Outcome {
-        val sheet = AppearanceSheet.line(card, options)
+        val sheet = AppearanceSheet.line(card, options, keptConflicts)
         val names = (listOf(card.name, card.userName, card.city) + people)
             .map { it.trim() }.filter { it.isNotEmpty() }
         return build(sheet, scene, card.age, names, card.profileText)
