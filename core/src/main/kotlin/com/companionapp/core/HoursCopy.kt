@@ -14,8 +14,10 @@ object WorkHoursCopy {
     fun forCard(card: CharacterCard): HoursCopy {
         val picks = card.picks["work"].orEmpty()
         val text = card.work.lowercase()
-        val student = picks.any { it.startsWith("work_job_student") } ||
-            listOf("student", "college", "university", "school", "studying").any { it in text }
+        val student = picks.any {
+            it.startsWith("work_job_student") || it == "work_job_college_student" ||
+                it == "work_job_postgraduate_only" || it == "week_study_kind_college" || it == "week_study_kind_postgraduate"
+        } || listOf("student", "college", "university", "school", "studying").any { it in text }
         val works = card.work.isNotBlank() || picks.isNotEmpty()
         return when {
             student -> HoursCopy(

@@ -37,16 +37,75 @@ fun CompanionEngine.planTagPick(before: CharacterCard, draftWithTags: CharacterC
                                 removed: List<String>, ledger: TagLedger = TagLedger()): TagPickPlan {
     val tags = behaviour().tags.tags
     val changes = applyTagSets(draftWithTags, added, removed, tags, ledger)
+    val routineBefore = life.records.routine()
+    val seedBefore = character().schedule
     val hours = life.tagRoutinePlan(changes)
-    val after = hours?.let { changes.card.copy(schedule = it.seed) } ?: changes.card
+    var routineOut = hours?.routine
+    var seedOut = hours?.seed ?: changes.card.schedule
+    val lines = mutableListOf<String>()
+    lines += TagText.valueLines(before, changes.card, changes.setBy)
+    lines += hours?.lines.orEmpty()
+    val notes = mutableListOf<String>()
+    if (changes.note.isNotBlank()) notes += changes.note
+    var nextLedger = changes.ledger.copy(routine = ledger.routine)
+
+    if (hours != null && hours.clash == null && (hours.routine != null || hours.seed != seedBefore)) {
+        // Record the before and after usual hours so removing the tag can restore them.
+        val afterRoutine = hours.routine
+        val effect = TagRoutineEffect(
+            tag = changes.setBy["sleepShift"] ?: changes.setBy["phoneAway"] ?: "",
+            beforeRoutine = encodeRoutine(routineBefore),
+            beforeSeed = lenientJson.encodeToString(SimpleSchedule.serializer(), seedBefore),
+            afterRoutine = encodeRoutine(afterRoutine),
+            afterSeed = lenientJson.encodeToString(SimpleSchedule.serializer(), hours.seed),
+        )
+        if (effect.tag.isNotBlank()) nextLedger = nextLedger.copy(routine = nextLedger.routine + effect)
+    }
+
+    // Removing a tag that moved the usual hours restores the previous routine/seed unless a manual edit intervened.
+    if (changes.sleepShift == null && changes.phoneAway == null && removed.isNotEmpty() && ledger.routine.isNotEmpty()) {
+        var currentRoutine = routineBefore
+        var currentSeed = seedBefore
+        val remaining = ledger.routine.toMutableList()
+        var restored = false
+        for (label in removed) {
+            val index = remaining.indexOfLast { it.tag.equals(label.trim(), ignoreCase = true) }
+            if (index < 0) continue
+            val effect = remaining.removeAt(index)
+            val currentRoutineEnc = encodeRoutine(currentRoutine)
+            if (currentRoutineEnc == effect.afterRoutine &&
+                lenientJson.encodeToString(SimpleSchedule.serializer(), currentSeed) == effect.afterSeed) {
+                currentRoutine = decodeRoutine(effect.beforeRoutine)
+                currentSeed = decodeSeed(effect.beforeSeed, currentSeed)
+                seedOut = currentSeed
+                routineOut = currentRoutine ?: Routine(emptyList())
+                lines += "Usual hours: back to how they were before ${effect.tag}."
+                restored = true
+            } else {
+                notes += "Usual hours stay as they are: they were edited after ${effect.tag}."
+            }
+        }
+        if (restored || notes.isNotEmpty()) nextLedger = nextLedger.copy(routine = remaining)
+    }
+
+    val after = changes.card.copy(schedule = seedOut)
     return TagPickPlan(
         card = after,
         setBy = changes.setBy,
-        routine = hours?.routine,
-        lines = TagText.valueLines(before, changes.card, changes.setBy) + hours?.lines.orEmpty(),
+        routine = routineOut,
+        lines = lines,
         clash = hours?.clash,
-        ledger = changes.ledger,
+        ledger = nextLedger,
         effectLines = changes.effectLines,
-        note = changes.note,
+        note = notes.joinToString(" "),
     )
 }
+
+private fun encodeRoutine(r: Routine?): String? =
+    r?.let { lenientJson.encodeToString(Routine.serializer(), it) }
+
+private fun decodeRoutine(raw: String?): Routine? =
+    raw?.let { runCatching { lenientJson.decodeFromString(Routine.serializer(), it) }.getOrNull() }
+
+private fun decodeSeed(raw: String, fallback: SimpleSchedule): SimpleSchedule =
+    runCatching { lenientJson.decodeFromString(SimpleSchedule.serializer(), raw) }.getOrDefault(fallback)

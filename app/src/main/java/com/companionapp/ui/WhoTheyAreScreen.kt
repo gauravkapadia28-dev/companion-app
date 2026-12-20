@@ -20,6 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +35,14 @@ import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.DraftWriter
+import com.companionapp.core.EditingDraft
 import com.companionapp.core.FieldValue
+import com.companionapp.core.LinkState
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.TagText
+import com.companionapp.core.WhoDraft
+import com.companionapp.core.WhoDraftStore
 import com.companionapp.core.fillRest
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.planTagPick
@@ -42,6 +50,9 @@ import com.companionapp.core.suggestField
 import com.companionapp.core.writeFromPicks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+/** Round 4, A5a: what a failed consequence analysis can still show locally: known direct changes only. */
+private data class LocalPreview(val edits: Map<String, String>, val lines: List<String>)
 
 /** The labels Fill the rest and Check what this changes use for the fields a model can fill. */
 internal val whoFieldLabels = mapOf(
@@ -60,14 +71,45 @@ internal val whoFieldLabels = mapOf(
  */
 @Composable
 fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit, onHistory: () -> Unit,
-                     onShaping: (() -> Unit)? = null) {
+                     onShaping: (() -> Unit)? = null, initialScroll: Int = 0, onScroll: (Int) -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val engine = app.engine
     val saved = remember(version) { engine.character() }
     val history = remember(version) { engine.evolution.fieldHistoryAll() }
     val scope = rememberCoroutineScope()
     val messages = LocalBottomMessages.current
-    var c by remember { mutableStateOf(saved) }
+    // Round 4, A-D1 (D8): one draft owner per person and visit; the draft card is persisted privately and
+    // restored after rotation or a child editor, while saved-state bundles carry compact navigation only.
+    val personKey = remember { runCatching { LinkState.person(app.store) }.getOrNull().orEmpty().ifBlank { "local" } }
+    val draftOwner = remember(personKey) {
+        EditingDraft(personKey, saved).also { owner ->
+            WhoDraftStore.read(app.store, personKey)?.let { owner.restore(it) }
+        }
+    }
+    val writer = remember(personKey) {
+        DraftWriter<WhoDraft>({ snap -> WhoDraftStore.write(app.store, snap) }, maxDelayMs = 250)
+    }
+    DisposableEffect(personKey) { onDispose { writer.flush() } }
+    var c by remember(personKey) { mutableStateOf(draftOwner.card) }
+    // Round 4, A8: the card as this editor's base. A return accepted elsewhere while this screen is
+    // dirty must never be overwritten silently by saving the old base.
+    var openedCard by remember(personKey) { mutableStateOf(draftOwner.base) }
+    LaunchedEffect(saved) {
+        if (!draftOwner.dirty && saved != draftOwner.base) {
+            draftOwner.markPersisted(saved)
+            c = draftOwner.card
+            openedCard = saved
+            WhoDraftStore.clear(app.store, personKey)
+        }
+    }
+    fun persistDraft(typing: Boolean = false) {
+        writer.submit(draftOwner.snapshot(app.clock.now()), typing)
+    }
+    fun setCard(next: CharacterCard) {
+        draftOwner.set(next)
+        c = draftOwner.card
+        persistDraft()
+    }
     val currentCard by rememberUpdatedState(c)
     // Tag effect provenance lives beside the card, not inside it (Round 4, A2.2).
     var tagLedger by remember { mutableStateOf(com.companionapp.core.TagEffects.read(app.store)) }
@@ -78,6 +120,9 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     var restDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var restBusy by remember { mutableStateOf(false) }
     var restNote by remember { mutableStateOf<String?>(null) }
+    var failedPreview by remember { mutableStateOf<LocalPreview?>(null) }
+    val scroll = rememberScrollState(initial = initialScroll)
+    LaunchedEffect(scroll.value) { onScroll(scroll.value) }
 
     fun fillRest() {
         if (restBusy) return
@@ -107,7 +152,12 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
 
     fun save() {
         if (saving != null || !dirty) return
-        val before = saved
+        // Recheck the persisted version before planning (Round 4, A-D1: never overwrite an accepted external change).
+        if (engine.character() != openedCard) {
+            messages.show("This person changed elsewhere since you opened this screen. Your edits are still here; nothing was saved. Close and reopen to see the change.")
+            return
+        }
+        val before = openedCard
         val ev = engine.evolution
         // Tag picks go through applyTagSets: the values they set and the hours they move ride with the save.
         val beforeTags = engine.tagVocab.parse(before.tags)
@@ -118,29 +168,36 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         val plan = engine.planTagPick(before, c, added, removed, tagLedger)
         // Round 4, A3: the accepted save materializes a legacy week once and keeps only an accurate projection.
         val after = com.companionapp.core.WeekLegacy.prepareForSave(plan.card, app.behaviour.weekContent, app.behaviour.options)
-        val line = plan.lines.joinToString("; ")
-        val edits = ev.bibleEdits(before, after)
-        fun keptLedger() { tagLedger = plan.ledger; com.companionapp.core.TagEffects.write(app.store, plan.ledger) }
-        if (edits.isEmpty()) {
-            val cs = runCatching { ev.saveCardAndRoutine(after, plan.routine, line, "Who they are") }.getOrNull()
-            c = engine.character()
-            if (cs == null) messages.show("Nothing to save.")
-            else {
-                keptLedger()
-                messages.show("Saved", "Undo") {
-                    if (ev.undo(cs.id)) {
-                        c = engine.character(); tagLedger = ledgerBefore
-                        com.companionapp.core.TagEffects.write(app.store, ledgerBefore)
-                    }
-                }
-            }
+        val tagLines = (plan.effectLines + plan.lines + listOfNotNull(plan.note.takeIf { it.isNotBlank() })).distinct()
+        // Round 4, A-D1 (D3): one consequence review combining text edits and structural changes; a no-op
+        // skips review, mechanical edits need no model, and the review opens before anything is saved.
+        val savePlan = ev.planStudioSave(
+            before = before, after = after, options = app.behaviour.options, weekContent = app.behaviour.weekContent,
+            routineChanged = plan.routine != null, provenanceChanged = plan.ledger != ledgerBefore, tagLines = tagLines,
+        )
+        if (savePlan.noOp) {
+            writer.flush()
+            draftOwner.markPersisted(before)
+            c = draftOwner.card
+            openedCard = before
+            WhoDraftStore.clear(app.store, personKey)
+            messages.show("Nothing to save.")
             return
         }
+        // Flush any queued private draft writes before the review opens, so a late write can never recreate
+        // the draft after Apply or Drop clears it.
+        writer.flush()
         saving = "Working out what else this touches…"
         app.scope.launch {
             val result = try {
-                Result.success(ev.draftFromEdits(edits, "Edited in Who they are", cardAfter = after,
-                    routineAfter = plan.routine, extraLines = (plan.effectLines + plan.lines).distinct()))
+                if (savePlan.requiresModel) {
+                    Result.success(ev.draftFromEdits(savePlan.textEdits, "Edited in Who they are", cardAfter = after,
+                        routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger))
+                } else {
+                    // Mechanical change: no model call, the local review lines carry the whole review.
+                    Result.success(ev.draftFromEdits(emptyMap(), "Edited in Who they are", cardAfter = after,
+                        routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -149,39 +206,23 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             val draft = result.getOrNull()
             saving = null
             when {
-                // Round 4, A5a: a failed consequence analysis is never a silent unconditional save. Keep the
-                // form as it is, say nothing was saved, and offer Retry (the local edit is still on screen).
-                result.isFailure -> messages.show("Couldn't check what this changes. Nothing was saved.", "Retry") { save() }
+                // A failed consequence analysis is never a silent unconditional save and is distinct from a
+                // failed persistence: the draft stays on screen and Retry or the local preview is offered.
+                result.isFailure -> {
+                    failedPreview = LocalPreview(savePlan.textEdits, savePlan.lines)
+                    messages.show("Couldn't check what this changes. Nothing was saved.", "Retry") { save() }
+                }
                 draft == null -> {
-                    val cs = runCatching { ev.saveCardAndRoutine(after, plan.routine, line, "Who they are") }.getOrNull()
-                    if (cs == null) messages.show("Couldn't save that. Try again.")
-                    else {
-                        c = engine.character()
-                        keptLedger()
-                        messages.show("Saved", "Undo") {
-                            if (ev.undo(cs.id)) {
-                                c = engine.character(); tagLedger = ledgerBefore
-                                com.companionapp.core.TagEffects.write(app.store, ledgerBefore)
-                            }
-                        }
-                    }
+                    writer.flush()
+                    draftOwner.markPersisted(engine.character())
+                    c = draftOwner.card
+                    openedCard = engine.character()
+                    WhoDraftStore.clear(app.store, personKey)
+                    messages.show("Nothing to save.")
                 }
-                // Check what this changes shows the effects, the values a tag set and the hours it moves.
-                draft.effects.isNotEmpty() || plan.hasImplied -> onCheck()
-                else -> {
-                    val cs = runCatching { ev.applyDraft(draft.id) }.getOrNull()
-                    if (cs == null) messages.show("Couldn't save that. Try again.")
-                    else {
-                        c = engine.character()
-                        keptLedger()
-                        messages.show("Saved", "Undo") {
-                            if (ev.undo(cs.id)) {
-                                c = engine.character(); tagLedger = ledgerBefore
-                                com.companionapp.core.TagEffects.write(app.store, ledgerBefore)
-                            }
-                        }
-                    }
-                }
+                // Every real change goes through Check what this changes; Cancel leaves the persisted state
+                // intact and returning to this screen restores the saved editing draft.
+                else -> onCheck()
             }
         }
     }
@@ -190,6 +231,15 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         title = "Who they are",
         onBack = onBack,
         dirty = dirty,
+        onDiscard = {
+            // Discard restores the last persisted version exactly and clears the private draft.
+            val now = engine.character()
+            writer.flush()
+            draftOwner.markPersisted(now)
+            c = draftOwner.card
+            openedCard = now
+            WhoDraftStore.clear(app.store, personKey)
+        },
         onSave = ::save,
         saveEnabled = c.name.isNotBlank() && saving == null,
         saving = saving != null,
@@ -208,6 +258,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             }
         },
     ) {
+        CompositionLocalProvider(LocalFormScroll provides scroll) {
         saving?.let { Note(it) }
         restNote?.let { Note(it) }
         if (restDrafts.isNotEmpty()) {
@@ -216,30 +267,45 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 current = { field -> SuggestFields.value(c, field) },
                 onAccept = { field, text ->
                     // Applied only if the field is still empty at the moment of accepting, using the current draft.
-                    if (SuggestFields.value(currentCard, field).isBlank()) c = SuggestFields.apply(currentCard, field, text)
+                    if (SuggestFields.value(currentCard, field).isBlank()) setCard(SuggestFields.apply(currentCard, field, text))
                     restDrafts = restDrafts - field
                 },
                 onSkip = { field -> restDrafts = restDrafts - field },
                 onClose = { restDrafts = emptyMap() },
             )
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Fields(app, c, history, scope, onShaping, saved = saved, tagLedger = tagLedger) { c = it }
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            failedPreview?.let { p ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Couldn't check what this changes. Nothing was saved.", style = MaterialTheme.typography.titleSmall)
+                        Note("Known direct changes only; knock-on effects weren't checked:")
+                        p.edits.keys.sorted().forEach { key -> Note("• ${whoFieldLabels[key] ?: key} changes") }
+                        p.lines.forEach { Note(it) }
+                        Row {
+                            TextButton(onClick = { failedPreview = null; save() }) { Text("Retry") }
+                            TextButton(onClick = { failedPreview = null }) { Text("Close preview") }
+                        }
+                    }
+                }
+            }
+            Fields(app, c, history, scope, onShaping, saved = openedCard, tagLedger = tagLedger) { setCard(it) }
+        }
         }
     }
     if (exampleAsk) {
         AlertDialog(
             onDismissRequest = { exampleAsk = false },
             title = { Text("Start from an example?") },
-            text = { Text("This replaces everything written here about them with a sample character you can rewrite. Nothing is saved until you save.") },
+            text = { Text("This replaces name, age, pronouns, relationship/kind, userName, city, work, personality, values, interests, biography, home, family, and friends with a sample character you can rewrite. Other settings stay unchanged. Nothing is saved until you save.") },
             confirmButton = {
                 TextButton(onClick = {
                     exampleAsk = false
                     val ex = ExampleCharacter.card
-                    c = c.copy(name = ex.name, age = ex.age, pronouns = ex.pronouns, relationship = ex.relationship,
+                    setCard(currentCard.copy(name = ex.name, age = ex.age, pronouns = ex.pronouns, relationship = ex.relationship,
                         relationshipKind = ex.relationshipKind, userName = ex.userName, city = ex.city, work = ex.work,
                         personality = ex.personality, values = ex.values, interests = ex.interests, biography = ex.biography,
-                        home = ex.home, family = ex.family, friends = ex.friends)
+                        home = ex.home, family = ex.family, friends = ex.friends))
                 }) { Text("Use the example") }
             },
             dismissButton = { TextButton(onClick = { exampleAsk = false }) { Text("Cancel") } },
@@ -252,7 +318,7 @@ private fun RestDrafts(drafts: Map<String, String>, current: (String) -> String,
                        onAccept: (String, String) -> Unit, onSkip: (String) -> Unit, onClose: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp)) {
         Section("Fill the rest")
-        Note("Accept a draft to put it in its field, or Skip it. A draft only lands if its field is still empty when you accept it. Nothing is saved until you save.")
+        Note("Accept a draft to put it in its field, or Skip it. A draft only lands if its field is still empty when you accept it. Save commits the current form or choices; before Save, they remain a draft on this phone.")
         drafts.forEach { (field, text) ->
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
@@ -298,6 +364,7 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     if (app.behaviour.weekContent.isUsable) {
         // Round 4, A3: their week made of activities; prose above stays independent and is never rewritten.
         WeekSection(app = app, card = card, latest = { latest }, onCard = { set(it) })
+        AdditionalDetails("work", card, { set(it) })
     } else {
         PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
     }

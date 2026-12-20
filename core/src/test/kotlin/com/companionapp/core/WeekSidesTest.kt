@@ -17,7 +17,8 @@ class WeekSidesTest {
         val none = content.sideDef(Weeks.SIDE_NONE)!!
         var plan = WeekEdit.addSide(WeekPlan(), yoga)
         assertEquals(1, plan.also.size)
-        assertEquals("Teaches yoga to neighbours", plan.also.single().label)
+        // Round 4, A-D2: the reviewed week.tsv label now says the full stored assertion before selection.
+        assertEquals("Teaches a few yoga classes to neighbours", plan.also.single().label)
         assertEquals("They teach a few neighbour classes on the side.", plan.also.single().meaning)
 
         val withNone = WeekEdit.addSide(plan, none)
@@ -32,7 +33,7 @@ class WeekSidesTest {
         assertTrue(promoted.also.isEmpty(), "the item leaves the list when it becomes an activity")
         val activity = promoted.activities.single()
         assertEquals("volunteer", activity.kind)
-        assertEquals("Teaches yoga to neighbours", activity.title, "original wording is kept")
+        assertEquals("Teaches a few yoga classes to neighbours", activity.title, "original wording is kept")
         assertEquals("work_side_yoga_classes", activity.choices.single().id, "the same detail identity")
         assertEquals("They teach a few neighbour classes on the side.", activity.choices.single().meaning)
         assertTrue(WeekEdit.sideRepresented(promoted, yoga), "never suggested twice")

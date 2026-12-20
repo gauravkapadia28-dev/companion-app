@@ -31,10 +31,11 @@ class WeekProofTest {
         assertEquals(listOf("volunteer", "job"), volunteer.activities.map { it.kind },
             "the old volunteer pick also asserts work; a new volunteer selection stands alone")
         val graduate = WeekLegacy.project(listOf(WeekLegacy.JOB_GRADUATE_STUDENT), content, all)
-        assertEquals(listOf("study", "job"), graduate.activities.map { it.kind })
-        assertTrue(graduate.activities[0].choices.any { it.id == "week_study_kind_postgraduate" })
-        assertTrue(graduate.activities[1].choices.any { "teach" in it.meaning.lowercase() },
-            "old postgraduate teaching stays a separately removable detail")
+        assertEquals(listOf("study"), graduate.activities.map { it.kind },
+            "a new postgraduate selection makes no teaching job claim")
+        assertTrue(graduate.activities[0].choices.any { it.id == "work_job_postgraduate_only" })
+        assertTrue(graduate.unassigned.any { "teach" in it.text.lowercase() },
+            "old postgraduate teaching stays a separately removable legacy detail")
         val fresh = WeekEdit.choose(WeekPlan(), option("study_kind", "week_study_kind_postgraduate"), content)
         assertEquals(1, fresh.plan.activities.size)
         assertTrue(fresh.plan.activities.single().choices.none { "teach" in it.meaning.lowercase() },
@@ -86,8 +87,9 @@ class WeekProofTest {
         assertFalse(result.offerExisting)
         assertEquals("study", result.plan.activities.single().kind)
         val hit = WeekSearch.search(content, all, "college").hits.first()
+        assertEquals("work_job_college_student", hit.option.id, "the distinct college-student choice leads")
         val chosen = WeekSearch.choose(WeekPlan(), hit.option, content, all)
-        assertTrue(chosen.plan.activities.single().choices.any { it.id == "week_study_kind_college" },
+        assertTrue(chosen.plan.activities.single().choices.any { it.id == "work_job_college_student" },
             "no age rule gates college study at 48")
     }
 }

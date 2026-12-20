@@ -680,6 +680,9 @@ class MemoryKeeper(
             protected = m.protected || isProtected(text),
         )
         store.updateMemory(updated)
+        // Round 4, A8.2: a user edit increments the memory's own version so conditional Undo leaves it alone.
+        if (updated.text != m.text || updated.importance != m.importance || updated.pinned != m.pinned ||
+            updated.neverForget != m.neverForget) LinkReturn.bumpMemoryVersion(store, id)
         return updated
     }
 

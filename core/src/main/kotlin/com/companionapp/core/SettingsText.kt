@@ -41,6 +41,13 @@ object SettingsText {
         else -> "Last sent $lastSent"
     }
 
+    /** Round 4, A7: the Companion 2 row: Off, allowed but not synced, or the last full success. */
+    fun link(allowed: Boolean, lastFullSuccess: String?): String = when {
+        !allowed -> "Off"
+        lastFullSuccess == null -> "Allowed, not synced yet"
+        else -> "Last full sync $lastFullSuccess"
+    }
+
     /** "Last backup: 16 Dec, 21:40", or that there hasn't been one. */
     fun yourData(lastBackup: String?): String = lastBackup?.let { "Last backup: $it" } ?: "No backup yet"
 

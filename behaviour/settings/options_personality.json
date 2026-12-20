@@ -60,7 +60,8 @@
                         "text":  "They come across warm within minutes.",
                         "far":  [
                                     "personality_first_impression_quiet"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_first_impression_sharp",
@@ -75,7 +76,8 @@
                         "id":  "personality_first_impression_shy_smile",
                         "part":  "first_impression",
                         "label":  "Shy smile",
-                        "text":  "They give a shy smile before they say much."
+                        "text":  "They give a shy smile before they say much.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_first_impression_polite",
@@ -126,13 +128,15 @@
                         "id":  "personality_first_impression_nervous_talker",
                         "part":  "first_impression",
                         "label":  "Talks too much",
-                        "text":  "They talk too much when they\u0027re nervous."
+                        "text":  "They talk too much when they\u0027re nervous.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_first_impression_old_soul",
                         "part":  "first_impression",
                         "label":  "An old soul",
-                        "text":  "They seem older than their years, and steadier."
+                        "text":  "They seem older than their years, and steadier.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_first_impression_scruffy_charm",
@@ -150,7 +154,8 @@
                         "id":  "personality_first_impression_slow_smile",
                         "part":  "first_impression",
                         "label":  "Slow smile",
-                        "text":  "They take a while to smile, and mean it when they do."
+                        "text":  "They take a while to smile, and mean it when they do.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_first_impression_disarming",
@@ -198,7 +203,8 @@
                         "id":  "personality_first_impression_nervous_laugh",
                         "part":  "first_impression",
                         "label":  "Nervous laugh",
-                        "text":  "They laugh nervously at their own first joke."
+                        "text":  "They laugh nervously at their own first joke.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_first_impression_gentle_manner",
@@ -219,7 +225,8 @@
                         "id":  "personality_first_impression_curious_start",
                         "part":  "first_impression",
                         "label":  "Curious about you",
-                        "text":  "They start by asking everything about you."
+                        "text":  "They start by asking everything about you.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_first_impression_deadpan",
@@ -231,7 +238,8 @@
                         "id":  "personality_first_impression_takes_charge",
                         "part":  "first_impression",
                         "label":  "Takes charge",
-                        "text":  "They start organising everyone within minutes."
+                        "text":  "They start organising everyone within minutes.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_first_impression_earnest",
@@ -253,6 +261,7 @@
                     },
                     {
                         "id":  "personality_first_impression_chatty_start",
+                        "qualify":  true,
                         "part":  "first_impression",
                         "label":  "Chatty from the off",
                         "text":  "They start chatting at once, like old friends.",
@@ -303,7 +312,8 @@
                         "id":  "personality_best_steps_in",
                         "part":  "best",
                         "label":  "Steps in",
-                        "text":  "At their best they step in before anyone has to ask."
+                        "text":  "At their best they step in before anyone has to ask.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_best_honest",
@@ -321,7 +331,8 @@
                         "id":  "personality_best_hard_worker",
                         "part":  "best",
                         "label":  "Works hard when it counts",
-                        "text":  "At their best they work harder than anyone noticed."
+                        "text":  "At their best they work harder than anyone noticed.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_best_makes_plans",
@@ -333,7 +344,8 @@
                         "id":  "personality_best_storyteller",
                         "part":  "best",
                         "label":  "Tells it well",
-                        "text":  "At their best they tell a story so you\u0027re in the room."
+                        "text":  "At their best they tell a story so you\u0027re in the room.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_best_quiet_strength",
@@ -348,7 +360,8 @@
                         "text":  "At their best they are generous with time and money.",
                         "near":  [
                                      "personality_care_shows_up"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_best_fair",
@@ -397,6 +410,7 @@
                     },
                     {
                         "id":  "personality_best_warmest",
+                        "qualify":  true,
                         "part":  "best",
                         "label":  "At their warmest",
                         "text":  "At their warmest they make a room feel like home."
@@ -405,7 +419,8 @@
                         "id":  "personality_best_lightens",
                         "part":  "best",
                         "label":  "Lightens things",
-                        "text":  "At their best they make a heavy day lighter."
+                        "text":  "At their best they make a heavy day lighter.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_best_protective",
@@ -504,7 +519,8 @@
                         "id":  "personality_habits_phone_silent",
                         "part":  "habits",
                         "label":  "Phone on silent",
-                        "text":  "Their phone is on silent most of the day."
+                        "text":  "Their phone is on silent most of the day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_talks_to_plants",
@@ -523,13 +539,15 @@
                         "id":  "personality_habits_lock_twice",
                         "part":  "habits",
                         "label":  "Checks the lock twice",
-                        "text":  "They check the door lock twice before leaving."
+                        "text":  "They check the door lock twice before leaving.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_outfits",
                         "part":  "habits",
                         "label":  "Plans tomorrow\u0027s clothes",
-                        "text":  "They lay out tomorrow\u0027s clothes the night before."
+                        "text":  "They lay out tomorrow\u0027s clothes the night before.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_reads_at_night",
@@ -553,7 +571,8 @@
                         "id":  "personality_habits_sky_photos",
                         "part":  "habits",
                         "label":  "Photographs the sky",
-                        "text":  "They photograph the sky every evening."
+                        "text":  "They photograph the sky every evening.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_keeps_tickets",
@@ -571,7 +590,8 @@
                         "id":  "personality_habits_evening_walk",
                         "part":  "habits",
                         "label":  "Evening walk",
-                        "text":  "They take a short walk after dinner, rain or not."
+                        "text":  "They take a short walk after dinner, rain or not.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_saves_jars",
@@ -583,13 +603,15 @@
                         "id":  "personality_habits_waters_neighbours",
                         "part":  "habits",
                         "label":  "Waters the neighbours\u0027 plants",
-                        "text":  "They water the neighbours\u0027 plants when they travel."
+                        "text":  "They water the neighbours\u0027 plants when they travel.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_cleans_as_cooks",
                         "part":  "habits",
                         "label":  "Cleans as they cook",
-                        "text":  "They wipe as they go, so the kitchen\u0027s clear at the end."
+                        "text":  "They wipe as they go, so the kitchen\u0027s clear at the end.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_news_at_eight",
@@ -638,7 +660,8 @@
                         "id":  "personality_habits_eats_late",
                         "part":  "habits",
                         "label":  "Eats late",
-                        "text":  "They eat dinner late, after the day is done."
+                        "text":  "They eat dinner late, after the day is done.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_radio_morning",
@@ -650,7 +673,8 @@
                         "id":  "personality_habits_wall_calendar",
                         "part":  "habits",
                         "label":  "Wall calendar",
-                        "text":  "They still mark a wall calendar by hand."
+                        "text":  "They still mark a wall calendar by hand.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_habits_stacks_books",
@@ -672,7 +696,8 @@
                         "text":  "They hate lateness in others and are often late themselves.",
                         "far":  [
                                     "personality_habits_lists"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_contradictions_advice",
@@ -684,7 +709,8 @@
                         "id":  "personality_contradictions_plans_big",
                         "part":  "contradictions",
                         "label":  "Plans big, starts small",
-                        "text":  "They plan big and start small, every time."
+                        "text":  "They plan big and start small, every time.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_contradictions_calm_outside",
@@ -706,6 +732,7 @@
                     },
                     {
                         "id":  "personality_contradictions_thrifty_one_thing",
+                        "qualify":  true,
                         "part":  "contradictions",
                         "label":  "Thrifty except one thing",
                         "text":  "They count pennies on everything but the one thing they love."
@@ -739,19 +766,22 @@
                         "id":  "personality_contradictions_hates_photos",
                         "part":  "contradictions",
                         "label":  "Hates photos, takes them",
-                        "text":  "They hate their own photo and take everyone else\u0027s."
+                        "text":  "They hate their own photo and take everyone else\u0027s.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_contradictions_kind_out_snappy_in",
                         "part":  "contradictions",
                         "label":  "Kind out, snappy in",
-                        "text":  "They\u0027re gentle with strangers and short at home."
+                        "text":  "They\u0027re gentle with strangers and short at home.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_contradictions_loves_crowds",
                         "part":  "contradictions",
                         "label":  "Loves crowds, skips parties",
-                        "text":  "They love a busy market and skip every party."
+                        "text":  "They love a busy market and skip every party.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_contradictions_no_direction",
@@ -795,7 +825,8 @@
                         "id":  "personality_contradictions_fights_for_others",
                         "part":  "contradictions",
                         "label":  "Fights for others, not self",
-                        "text":  "They\u0027ll argue for you for hours and dread a fight of their own."
+                        "text":  "They\u0027ll argue for you for hours and dread a fight of their own.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_contradictions_patient_traffic",
@@ -837,7 +868,8 @@
                         "id":  "personality_contradictions_careful_money_generous",
                         "part":  "contradictions",
                         "label":  "Counts pennies, picks up the bill",
-                        "text":  "They watch every rupee and pick up the bill anyway."
+                        "text":  "They watch every rupee and pick up the bill anyway.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_contradictions_claims_lazy",
@@ -855,10 +887,12 @@
                         "id":  "personality_contradictions_remembers_birthdays",
                         "part":  "contradictions",
                         "label":  "Remembers birthdays, forgets plans",
-                        "text":  "They remember every birthday and forget every plan."
+                        "text":  "They remember every birthday and forget every plan.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_shows_up",
+                        "qualify":  true,
                         "part":  "care",
                         "label":  "Shows up",
                         "text":  "They show up when it matters, without being asked.",
@@ -873,7 +907,8 @@
                         "text":  "They show care by cooking for people.",
                         "near":  [
                                      "personality_habits_hums"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_remembers",
@@ -894,7 +929,8 @@
                         "id":  "personality_care_presses_money",
                         "part":  "care",
                         "label":  "Presses money on you",
-                        "text":  "They press money into your hand before you can refuse."
+                        "text":  "They press money into your hand before you can refuse.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_fixes_things",
@@ -906,13 +942,15 @@
                         "id":  "personality_care_walks_you_home",
                         "part":  "care",
                         "label":  "Walks you home",
-                        "text":  "They walk you to the door before they leave."
+                        "text":  "They walk you to the door before they leave.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_sends_food",
                         "part":  "care",
                         "label":  "Sends food over",
-                        "text":  "They send food over when they think you\u0027ve had a bad week."
+                        "text":  "They send food over when they think you\u0027ve had a bad week.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_checks_you_got_home",
@@ -924,13 +962,15 @@
                         "id":  "personality_care_remembers_medicines",
                         "part":  "care",
                         "label":  "Remembers your medicines",
-                        "text":  "They remember when your medicines run out."
+                        "text":  "They remember when your medicines run out.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_tells_the_truth",
                         "part":  "care",
                         "label":  "Tells you the truth",
-                        "text":  "They show care by telling you the truth, even when it\u0027s late."
+                        "text":  "They show care by telling you the truth, even when it\u0027s late.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_small_surprises",
@@ -942,7 +982,8 @@
                         "id":  "personality_care_drags_you_out",
                         "part":  "care",
                         "label":  "Drags you out",
-                        "text":  "They drag you out of the house when you\u0027ve been down too long."
+                        "text":  "They drag you out of the house when you\u0027ve been down too long.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_queues_errand",
@@ -981,13 +1022,15 @@
                         "text":  "They give you room when you need it and stay nearby.",
                         "near":  [
                                      "personality_care_remembers"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_sends_songs",
                         "part":  "care",
                         "label":  "Sends you songs",
-                        "text":  "They send you a song when it reminds them of you."
+                        "text":  "They send you a song when it reminds them of you.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_makes_favourite",
@@ -1002,13 +1045,15 @@
                         "id":  "personality_care_asks_after_people",
                         "part":  "care",
                         "label":  "Asks after your people",
-                        "text":  "They ask after your mother by name."
+                        "text":  "They ask after your mother by name.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_picks_you_up",
                         "part":  "care",
                         "label":  "Picks you up",
-                        "text":  "They pick you up when plans fall apart."
+                        "text":  "They pick you up when plans fall apart.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_teaches_you",
@@ -1032,7 +1077,8 @@
                         "id":  "personality_care_notices_changes",
                         "part":  "care",
                         "label":  "Notices small changes",
-                        "text":  "They notice when you\u0027ve had a haircut or a hard day."
+                        "text":  "They notice when you\u0027ve had a haircut or a hard day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_buys_two",
@@ -1044,7 +1090,8 @@
                         "id":  "personality_care_dog_pictures",
                         "part":  "care",
                         "label":  "Sends dog pictures",
-                        "text":  "They send you pictures of their dog when you\u0027re low."
+                        "text":  "They send you pictures of their dog when you\u0027re low.",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_care_walks_hard_day",
@@ -1082,6 +1129,7 @@
                     },
                     {
                         "id":  "personality_stress_asks_help",
+                        "qualify":  true,
                         "part":  "stress",
                         "label":  "Asks for help early",
                         "text":  "Under stress they ask for help early instead of hiding it.",
@@ -1130,6 +1178,7 @@
                     },
                     {
                         "id":  "personality_stress_rises",
+                        "qualify":  true,
                         "part":  "stress",
                         "label":  "Rises to it",
                         "text":  "Under stress they rise to the occasion and get sharper.",
@@ -1137,6 +1186,7 @@
                     },
                     {
                         "id":  "personality_stress_keeps_light",
+                        "qualify":  true,
                         "part":  "stress",
                         "label":  "Keeps it light",
                         "text":  "Under stress they keep their sense of humour and stay kind.",
@@ -1147,7 +1197,8 @@
                         "part":  "stress",
                         "label":  "Takes a breath first",
                         "text":  "Under stress they take a breath and answer thoughtfully.",
-                        "group":  "Regains balance"
+                        "group":  "Regains balance",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_stress_focuses_good",
@@ -1182,7 +1233,8 @@
                         "part":  "stress",
                         "label":  "Bakes bread",
                         "text":  "Under stress they bake bread from scratch.",
-                        "group":  "Regains balance"
+                        "group":  "Regains balance",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_stress_prays_quietly",
@@ -1214,7 +1266,8 @@
                         "part":  "stress",
                         "label":  "Mops the floors",
                         "text":  "Under stress they mop floors at midnight.",
-                        "group":  "Regains balance"
+                        "group":  "Regains balance",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_stress_hyperfocuses",
@@ -1228,14 +1281,16 @@
                         "part":  "stress",
                         "label":  "Reads to escape",
                         "text":  "Under stress they read to get out of their own head.",
-                        "group":  "Regains balance"
+                        "group":  "Regains balance",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_stress_sleeps_on_it",
                         "part":  "stress",
                         "label":  "Sleeps on it",
                         "text":  "Under stress they sleep on it and answer in the morning.",
-                        "group":  "Regains balance"
+                        "group":  "Regains balance",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_stress_jokes_it_off",
@@ -1263,7 +1318,8 @@
                         "part":  "stress",
                         "label":  "Stops texting",
                         "text":  "Under stress they stop texting and go missing for a day.",
-                        "group":  "Withdraws"
+                        "group":  "Withdraws",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_stress_hides_it",
@@ -1284,7 +1340,8 @@
                         "part":  "stress",
                         "label":  "Snaps, then apologises",
                         "text":  "Under stress they snap once and then apologise.",
-                        "group":  "Gets reactive"
+                        "group":  "Gets reactive",
+                        "qualify":  true
                     },
                     {
                         "id":  "personality_stress_short_with_traffic",
@@ -1341,7 +1398,8 @@
                         "part":  "stress",
                         "label":  "Works longer",
                         "text":  "Under stress they stay at work even later.",
-                        "group":  "Gets reactive"
+                        "group":  "Gets reactive",
+                        "qualify":  true
                     }
                 ]
 }

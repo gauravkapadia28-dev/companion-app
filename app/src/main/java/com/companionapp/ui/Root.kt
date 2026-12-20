@@ -102,6 +102,14 @@ private fun pageRoute(target: PageTarget): Route = when (target) {
     PageTarget.FEELINGS -> Route(Screens.FEELINGS)
 }
 
+/**
+ * Round 4, A-D1 (D18): compact scroll memory per screen, kept at the root so popping an editor or rotating
+ * restores the same position. It holds offset ints only, never a card or bundle of draft data.
+ */
+private class PageScrollMemory {
+    val offsets = mutableMapOf<String, Int>()
+}
+
 /** One place on the back stack: a screen, and optionally the message or memory it is about. */
 data class Route(val screen: String, val arg: Long? = null, val text: String? = null) {
     fun encode(): String = listOf(screen, arg?.toString().orEmpty(), text?.let(::packText).orEmpty()).joinToString("|")
@@ -156,6 +164,17 @@ fun Root(app: CompanionApp) {
             sanitized.toMutableStateList()
         },
     )) { mutableStateListOf(first) }
+    val scrollMemory = rememberSaveable(saver = listSaver<PageScrollMemory, String>(
+        save = { m -> m.offsets.map { "${it.key}|${it.value}" } },
+        restore = { saved ->
+            PageScrollMemory().apply {
+                saved.forEach { item ->
+                    val i = item.lastIndexOf('|')
+                    if (i > 0) offsets[item.substring(0, i)] = item.substring(i + 1).toIntOrNull() ?: 0
+                }
+            }
+        },
+    )) { PageScrollMemory() }
     val messages = remember { BottomMessages() }
     fun push(route: Route) { stack.add(route) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
@@ -191,10 +210,14 @@ fun Root(app: CompanionApp) {
                         else -> InterruptedRestoreScreen(app,
                             onRetry = { destTick++ }, onRestore = { push(Route(Screens.DATA)) })
                     }
-                    Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) })
+                    Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) },
+                        initialScroll = scrollMemory.offsets[Screens.THEIR_PAGE] ?: 0,
+                        onScroll = { scrollMemory.offsets[Screens.THEIR_PAGE] = it })
                     Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) },
-                        onShaping = { push(Route(Screens.THEIR_PAST)) })
+                        onShaping = { push(Route(Screens.THEIR_PAST)) },
+                        initialScroll = scrollMemory.offsets[Screens.WHO_ARE] ?: 0,
+                        onScroll = { scrollMemory.offsets[Screens.WHO_ARE] = it })
                     Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.CHECK)) })
                     Screens.HOW_THEY_TEXT -> HowTheyTextScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })

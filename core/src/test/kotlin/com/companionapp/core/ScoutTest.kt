@@ -102,6 +102,24 @@ class ScoutTest {
         assertNotNull(e.scout.blockedBy("call +91 98200 12345"))
     }
 
+    @Test fun pickedOnlyInterestsReachScoutQueriesThroughTheResolver() = runTest {
+        val b = repoBehaviour()
+        val item = b.options.getValue("interests").options.first { it.part != "depth" && !it.legacy && it.text.isNotBlank() }
+        val store = InMemoryStore()
+        val clock = FixedClock(at(10))
+        val client = FakeClient(replies("{\"queries\":[\"${item.text.replace("\"", "")}\"]}"))
+        val settings = UserSettings(slipOneIn = 0.0, pacing = false)
+        val e = CompanionEngine(store, Router(client, store, { b }, { settings }, clock), { b }, { settings }, clock, Random(5))
+        e.saveCharacter(CharacterCard(name = "Riya", userName = "Arjun", city = "Pune", interests = "",
+            picks = mapOf("interests" to listOf(item.id))))
+        val web = FakeWeb()
+        e.web = { web }
+        val report = e.scout.run()
+        val queryCall = client.calls.first { it.second.first().content.contains("looks up on the web") }.second.last().content
+        assertTrue(queryCall.contains(item.text.trim()), "the picked-only interest resolves into the scout prompt: $queryCall")
+        assertTrue(queryCall.contains(item.id).not(), "the prompt carries the resolved assertion, not the raw option id")
+    }
+
     @Test fun dailyBudgetStopsRequests() = runTest {
         val client = FakeClient(replies("""{"queries":["cold sourdough starter techniques","trail shoes for wet rock"]}"""))
         val web = bakingWeb()

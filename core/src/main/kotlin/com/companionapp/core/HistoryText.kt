@@ -15,6 +15,8 @@ object HistoryText {
         "profileInReplies" to "Use in replies", "profileText" to "Profile", "profileSource" to "Profile",
         "tags" to "Personality tags", "stage" to "Stage", "schedule" to "Usual hours",
         "appearance" to "How they look", "picks" to "Picks",
+        "voiceNotes" to "Texting notes", "petPhrases" to "Pet phrases", "replyPace" to "Reply pace",
+        "usualMood" to "Usual mood", "fixTypos" to "Fix typos",
     )
 
     /** The screen name of a card field; an unknown key comes back as it is. */
@@ -52,6 +54,7 @@ object HistoryText {
     fun sourceLabel(source: String): String = when (source) {
         "shaping" -> "Describe a change"
         "evolution" -> "the weekly review"
+        "companion2" -> "Companion 2"
         else -> "you"
     }
 
@@ -61,4 +64,8 @@ object HistoryText {
         val names = fields.sorted().joinToString(", ") { fieldLabel(it) }
         return "Kept $names, because " + (if (fields.size == 1) "this field has" else "these fields have") + " changed shape."
     }
+
+    /** Round 4, A8.2: what conditional Undo skipped and why, by item name. */
+    fun skippedItemsNote(items: List<String>): String? =
+        items.takeIf { it.isNotEmpty() }?.joinToString("; ")
 }

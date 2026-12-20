@@ -129,11 +129,15 @@
                     {
                         "id":  "work_job_student",
                         "part":  "job",
-                        "label":  "College student",
-                        "text":  "They\u0027re a college student.",
+                        "label":  "Still studying",
+                        "text":  "They\u0027re still studying.",
                         "near":  [
                                      "work_seniority_early"
-                                 ]
+                                 ],
+                        "legacy":  true,
+                        "aka":  [
+                                    "still studying"
+                                ]
                     },
                     {
                         "id":  "work_job_software_dev",
@@ -166,7 +170,8 @@
                         "part":  "job",
                         "label":  "Reporter",
                         "text":  "They report for a city newspaper."
-
+,
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_chef",
@@ -186,7 +191,8 @@
                                     "darzi",
                                     "stitching"
                                 ]
-
+,
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_electrician",
@@ -232,21 +238,24 @@
                         "text":  "They farm a few acres outside the city.",
                         "near":  [
                                      "work_setup_early"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_school_counsellor",
                         "part":  "job",
                         "label":  "School counsellor",
                         "text":  "They counsel students at a local school."
-
+,
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_librarian",
                         "part":  "job",
                         "label":  "Librarian",
                         "text":  "They look after a college library."
-
+,
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_flight_attendant",
@@ -255,7 +264,8 @@
                         "text":  "They work cabin crew on domestic flights.",
                         "near":  [
                                      "work_setup_shifts"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_train_driver",
@@ -269,14 +279,16 @@
                         "part":  "job",
                         "label":  "Call centre agent",
                         "text":  "They answer customer calls all day."
-
+,
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_sales_exec",
                         "part":  "job",
                         "label":  "Sales executive",
                         "text":  "They sell tiles and hardware to local builders."
-
+,
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_hr_manager",
@@ -286,7 +298,8 @@
                         "aka":  [
                                     "human resources"
                                 ]
-
+,
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_data_analyst",
@@ -309,7 +322,8 @@
                         "part":  "job",
                         "label":  "Physiotherapist",
                         "text":  "They help patients move again after injury."
-
+,
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_pharmacist",
@@ -339,7 +353,8 @@
                         "text":  "They work the counter at a bank branch.",
                         "near":  [
                                      "work_setup_nine_to_five"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_yoga_instructor",
@@ -348,7 +363,8 @@
                         "text":  "They teach yoga classes in the mornings.",
                         "near":  [
                                      "work_setup_early"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_wedding_photographer",
@@ -357,7 +373,8 @@
                         "text":  "They shoot weddings and portraits on weekends.",
                         "near":  [
                                      "work_side_photography"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_food",
@@ -417,7 +434,8 @@
                         "text":  "They work in farming and land.",
                         "near":  [
                                      "work_job_farmer"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_construction",
@@ -435,7 +453,8 @@
                         "text":  "They work in transport and logistics.",
                         "near":  [
                                      "work_job_train_driver"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_media",
@@ -444,7 +463,8 @@
                         "text":  "They work in media and publishing.",
                         "near":  [
                                      "work_job_journalist"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_law",
@@ -477,7 +497,8 @@
                         "text":  "They work in fashion and textiles.",
                         "near":  [
                                      "work_job_tailor"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_fitness",
@@ -501,7 +522,8 @@
                         "id":  "work_field_marketing",
                         "part":  "field",
                         "label":  "Marketing",
-                        "text":  "They work in marketing and advertising."
+                        "text":  "They work in marketing and advertising.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_design",
@@ -567,7 +589,8 @@
                         "id":  "work_field_energy",
                         "part":  "field",
                         "label":  "Energy",
-                        "text":  "They work in energy and utilities."
+                        "text":  "They work in energy and utilities.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_telecom",
@@ -636,7 +659,8 @@
                         "text":  "A big hospital keeps them busy most days.",
                         "near":  [
                                      "work_setup_shifts"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_startup",
@@ -645,7 +669,8 @@
                         "text":  "They work at a small start-up of about ten people.",
                         "near":  [
                                      "work_field_tech"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_own_shop",
@@ -720,7 +745,8 @@
                         "text":  "They work on building sites around the city.",
                         "near":  [
                                      "work_field_construction"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_restaurant",
@@ -729,7 +755,8 @@
                         "text":  "They work in a busy restaurant kitchen.",
                         "near":  [
                                      "work_job_chef"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_hotel",
@@ -738,7 +765,8 @@
                         "text":  "They work at a hotel near the airport.",
                         "near":  [
                                      "work_field_tourism"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_bank_branch",
@@ -783,7 +811,8 @@
                         "text":  "They work from a small NGO office.",
                         "near":  [
                                      "work_field_nonprofit"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_pharmacy",
@@ -792,7 +821,8 @@
                         "text":  "They work behind a pharmacy counter.",
                         "near":  [
                                      "work_job_pharmacist"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_lab",
@@ -810,7 +840,8 @@
                         "text":  "They work at a small design studio.",
                         "near":  [
                                      "work_job_graphic_designer"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_cafe",
@@ -837,7 +868,8 @@
                         "text":  "They work out of a delivery hub.",
                         "near":  [
                                      "work_field_transport"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_warehouse",
@@ -855,7 +887,8 @@
                         "text":  "They work on a call floor of a hundred desks.",
                         "near":  [
                                      "work_job_call_agent"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_showroom",
@@ -864,7 +897,8 @@
                         "text":  "They work at a showroom on the main road.",
                         "near":  [
                                      "work_field_sales"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_gym",
@@ -882,7 +916,8 @@
                         "text":  "They work at a small veterinary clinic.",
                         "near":  [
                                      "work_job_vet"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_train_depot",
@@ -891,7 +926,8 @@
                         "text":  "They work out of a train depot.",
                         "near":  [
                                      "work_job_train_driver"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_community_centre",
@@ -909,7 +945,8 @@
                         "text":  "They work from wherever the laptop lands.",
                         "near":  [
                                      "work_setup_remote"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_workplace_family_firm",
@@ -918,7 +955,8 @@
                         "text":  "They work in the family business.",
                         "near":  [
                                      "work_job_shopkeeper"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_early",
@@ -927,19 +965,22 @@
                         "text":  "Their day starts before sunrise.",
                         "far":  [
                                     "work_setup_late"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_late",
                         "part":  "setup",
                         "label":  "Late nights",
-                        "text":  "They do their best work late at night."
+                        "text":  "They do their best work late at night.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_shifts",
                         "part":  "setup",
                         "label":  "Rotating shifts",
-                        "text":  "Their hours change week to week."
+                        "text":  "Their hours change week to week.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_remote",
@@ -955,7 +996,8 @@
                         "far":  [
                                     "work_setup_night_shifts",
                                     "work_setup_shifts"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_night_shifts",
@@ -995,7 +1037,8 @@
                         "text":  "They choose their own hours as long as the work gets done.",
                         "far":  [
                                     "work_setup_nine_to_five"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_weekends",
@@ -1004,7 +1047,8 @@
                         "text":  "They work most weekends.",
                         "far":  [
                                     "work_setup_mon_to_fri"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_mon_to_fri",
@@ -1016,7 +1060,8 @@
                                  ],
                         "far":  [
                                     "work_setup_weekends"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_overtime",
@@ -1033,10 +1078,13 @@
                     {
                         "id":  "work_setup_early_finish",
                         "part":  "setup",
-                        "label":  "Early finish",
+                        "label":  "Finish by three; evenings free",
                         "text":  "They finish by three and have their evenings free.",
                         "far":  [
                                     "work_setup_late"
+                                ],
+                        "aka":  [
+                                    "Early finish"
                                 ]
                     },
                     {
@@ -1046,7 +1094,8 @@
                         "text":  "They work a split shift with a long break mid-day.",
                         "near":  [
                                      "work_setup_shifts"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_on_call",
@@ -1061,13 +1110,15 @@
                         "id":  "work_setup_seasonal",
                         "part":  "setup",
                         "label":  "Seasonal work",
-                        "text":  "They work hard in season and slow down after."
+                        "text":  "They work hard in season and slow down after.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_piece_rate",
                         "part":  "setup",
                         "label":  "Paid by the piece",
-                        "text":  "They are paid by the piece, not the hour."
+                        "text":  "They are paid by the piece, not the hour.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_set_hours",
@@ -1076,7 +1127,8 @@
                         "text":  "They have the same roster every month.",
                         "near":  [
                                      "work_setup_nine_to_five"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_week_on_week_off",
@@ -1094,7 +1146,8 @@
                         "text":  "They go from one job straight to the other.",
                         "near":  [
                                      "work_setup_overtime"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_shift_swap",
@@ -1103,7 +1156,8 @@
                         "text":  "They can swap a shift when life gets in the way.",
                         "near":  [
                                      "work_setup_shifts"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_travel_overnight",
@@ -1112,7 +1166,8 @@
                         "text":  "They travel for work and stay in hotels.",
                         "near":  [
                                      "work_field_sales"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_six_days",
@@ -1130,7 +1185,8 @@
                         "text":  "They are up before dawn for the wholesale market.",
                         "near":  [
                                      "work_job_shopkeeper"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_school_hours",
@@ -1148,7 +1204,8 @@
                         "text":  "Work swamps them every festival season.",
                         "near":  [
                                      "work_setup_weekends"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_quiet_months",
@@ -1166,7 +1223,8 @@
                         "text":  "They alternate day and night fortnights.",
                         "near":  [
                                      "work_setup_shifts"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_ten_to_seven",
@@ -1178,7 +1236,8 @@
                                  ],
                         "far":  [
                                     "work_setup_early"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_no_fixed_hours",
@@ -1217,16 +1276,20 @@
                         "text":  "The shop closes through the monsoon every year.",
                         "near":  [
                                      "work_setup_seasonal"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_setup_open_late",
                         "part":  "setup",
-                        "label":  "Stays open late",
+                        "label":  "Open until eleven most nights",
                         "text":  "Their shop stays open until eleven most nights.",
                         "near":  [
                                      "work_setup_late"
-                                 ]
+                                 ],
+                        "aka":  [
+                                    "Stays open late"
+                                ]
                     },
                     {
                         "id":  "work_seniority_early",
@@ -1241,7 +1304,8 @@
                                 ],
                         "when":  {
                                      "ageMax":  30
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_mid",
@@ -1250,7 +1314,8 @@
                         "text":  "They are a few years into a steady career.",
                         "far":  [
                                     "work_seniority_retired"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_retired",
@@ -1308,7 +1373,8 @@
                         "text":  "They manage a team of a dozen people.",
                         "near":  [
                                      "work_seniority_team_lead"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_senior",
@@ -1317,7 +1383,8 @@
                         "text":  "They\u0027re the senior one on the team now.",
                         "near":  [
                                      "work_seniority_mid"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_head",
@@ -1338,7 +1405,8 @@
                                  ],
                         "when":  {
                                      "ageMin":  35
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_mid_career",
@@ -1347,13 +1415,15 @@
                         "text":  "Twenty years deep in the same line of work.",
                         "near":  [
                                      "work_seniority_senior"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_switched_tracks",
                         "part":  "seniority",
                         "label":  "Changed tracks",
-                        "text":  "They left one field for another and started again."
+                        "text":  "They left one field for another and started again.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_freelance_steady",
@@ -1395,7 +1465,8 @@
                                  ],
                         "when":  {
                                      "ageMin":  35
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_semi_retired",
@@ -1419,7 +1490,8 @@
                                  ],
                         "when":  {
                                      "ageMin":  45
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_stuck_level",
@@ -1428,7 +1500,8 @@
                         "text":  "They\u0027ve been at the same level for years.",
                         "near":  [
                                      "work_feel_stuck"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_trainer",
@@ -1446,7 +1519,8 @@
                         "text":  "They\u0027ve been doing this job for decades.",
                         "near":  [
                                      "work_seniority_mid_career"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_fresh_graduate",
@@ -1455,7 +1529,8 @@
                         "text":  "They graduated recently and are in their first job.",
                         "near":  [
                                      "work_seniority_early"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_deputy",
@@ -1464,7 +1539,8 @@
                         "text":  "They\u0027re the deputy and run things when the boss is away.",
                         "near":  [
                                      "work_seniority_manager"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_shift_supervisor",
@@ -1482,7 +1558,8 @@
                         "text":  "They learned the trade on their own and got good at it.",
                         "near":  [
                                      "work_seniority_mid_career"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_promoted_recently",
@@ -1491,7 +1568,8 @@
                         "text":  "They were promoted a month ago and are still finding their feet.",
                         "near":  [
                                      "work_feel_climbing"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_career_break",
@@ -1509,7 +1587,8 @@
                         "text":  "They own the place and still work the counter.",
                         "near":  [
                                      "work_workplace_own_shop"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_freelance_start",
@@ -1518,7 +1597,8 @@
                         "text":  "They only recently went full-time freelance.",
                         "near":  [
                                      "work_seniority_early"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_retired_early",
@@ -1530,7 +1610,8 @@
                                  ],
                         "when":  {
                                      "ageMin":  45
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "work_seniority_project_lead",
@@ -1539,7 +1620,8 @@
                         "text":  "They lead projects across two or three teams.",
                         "near":  [
                                      "work_seniority_team_lead"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_feel_love",
@@ -1552,18 +1634,21 @@
                     },
                     {
                         "id":  "work_feel_steady",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Steady, not a calling",
                         "text":  "It pays the bills and they are fine with that."
                     },
                     {
                         "id":  "work_feel_leaving",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Thinking of leaving",
                         "text":  "They are quietly planning a change of career."
                     },
                     {
                         "id":  "work_feel_stuck",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Feels stuck",
                         "text":  "They feel stuck at work but haven\u0027t said why.",
@@ -1573,6 +1658,7 @@
                     },
                     {
                         "id":  "work_feel_climbing",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Working for the next step",
                         "text":  "They want the next promotion and are working for it.",
@@ -1582,6 +1668,7 @@
                     },
                     {
                         "id":  "work_feel_quietly_done",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Quietly had enough",
                         "text":  "They have quietly had enough of that job.",
@@ -1591,6 +1678,7 @@
                     },
                     {
                         "id":  "work_feel_proud",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Proud of what they built",
                         "text":  "They are proud of what they\u0027ve built at work.",
@@ -1600,12 +1688,14 @@
                     },
                     {
                         "id":  "work_feel_tired",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Tired but fond",
                         "text":  "They\u0027re tired, but still fond of the job."
                     },
                     {
                         "id":  "work_feel_means_something",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "It means something",
                         "text":  "The work matters to them beyond the pay.",
@@ -1633,6 +1723,7 @@
                     },
                     {
                         "id":  "work_feel_second_thoughts",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Second thoughts",
                         "text":  "They have second thoughts about the career they chose.",
@@ -1642,6 +1733,7 @@
                     },
                     {
                         "id":  "work_feel_proud_team",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Proud of their team",
                         "text":  "They\u0027d go to bat for their team any day."
@@ -1672,12 +1764,14 @@
                     },
                     {
                         "id":  "work_feel_small_joys",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Loves the small parts",
                         "text":  "They love the small parts of the job more than the title."
                     },
                     {
                         "id":  "work_feel_head_down",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Keeps their head down",
                         "text":  "They keep their head down and finish on time.",
@@ -1705,6 +1799,7 @@
                     },
                     {
                         "id":  "work_feel_thriving",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "In their element",
                         "text":  "They\u0027re in their element when the work gets hard.",
@@ -1719,10 +1814,12 @@
                         "text":  "They\u0027re counting the days to the weekend, every week.",
                         "near":  [
                                      "work_feel_quietly_done"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_feel_family_business_weight",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Carrying the family business",
                         "text":  "Carrying the family business weighs on them some days.",
@@ -1732,6 +1829,7 @@
                     },
                     {
                         "id":  "work_feel_grateful",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Grateful for it",
                         "text":  "They\u0027re grateful to have work they can count on.",
@@ -1777,6 +1875,7 @@
                     },
                     {
                         "id":  "work_feel_loves_colleagues",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Loves the people",
                         "text":  "They stay mostly for the people they work with.",
@@ -1795,6 +1894,7 @@
                     },
                     {
                         "id":  "work_feel_weekend_dread",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Dreads Mondays",
                         "text":  "They dread Monday mornings.",
@@ -1804,6 +1904,7 @@
                     },
                     {
                         "id":  "work_feel_quiet_ambition",
+                        "qualify":  true,
                         "part":  "feeling",
                         "label":  "Quiet ambition",
                         "text":  "They want more but don\u0027t say it out loud.",
@@ -1819,15 +1920,19 @@
                         "aka":  [
                                     "suburban train",
                                     "commute by rail"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_walk",
                         "part":  "commute",
-                        "label":  "A short walk",
+                        "label":  "Walk to work in fifteen minutes",
                         "text":  "They walk to work in fifteen minutes.",
                         "far":  [
                                     "work_commute_long_drive"
+                                ],
+                        "aka":  [
+                                    "A short walk"
                                 ]
                     },
                     {
@@ -1847,7 +1952,8 @@
                         "text":  "They drive the empty roads before the city wakes.",
                         "near":  [
                                      "work_setup_early"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_own_vehicle",
@@ -1859,19 +1965,22 @@
                         "id":  "work_commute_metro",
                         "part":  "commute",
                         "label":  "The metro",
-                        "text":  "They take the metro across town."
+                        "text":  "They take the metro across town.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_bus",
                         "part":  "commute",
                         "label":  "The city bus",
-                        "text":  "They take the city bus and know every stop."
+                        "text":  "They take the city bus and know every stop.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_cycle",
                         "part":  "commute",
                         "label":  "A bicycle",
-                        "text":  "They cycle to work every day."
+                        "text":  "They cycle to work every day.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_office_cab",
@@ -1886,7 +1995,8 @@
                         "text":  "They share a lift with two neighbours.",
                         "near":  [
                                      "work_commute_own_vehicle"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_wfh",
@@ -1899,7 +2009,8 @@
                         "far":  [
                                     "work_commute_long_drive",
                                     "work_commute_local_train"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_taxi",
@@ -1926,7 +2037,8 @@
                         "text":  "They cross the whole city to get to work.",
                         "near":  [
                                      "work_commute_long_drive"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_nearby",
@@ -1935,16 +2047,20 @@
                         "text":  "They live five minutes from work.",
                         "far":  [
                                     "work_commute_long_drive"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_drive_short",
                         "part":  "commute",
-                        "label":  "A short drive",
+                        "label":  "Twenty-minute drive",
                         "text":  "They drive twenty minutes against the traffic.",
                         "near":  [
                                      "work_commute_own_vehicle"
-                                 ]
+                                 ],
+                        "aka":  [
+                                    "A short drive"
+                                ]
                     },
                     {
                         "id":  "work_commute_station_walk",
@@ -1953,7 +2069,8 @@
                         "text":  "They walk to the station and then take the train.",
                         "near":  [
                                      "work_commute_local_train"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_ferry",
@@ -1974,7 +2091,8 @@
                         "text":  "They take a cab home after late shifts.",
                         "near":  [
                                      "work_setup_late"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_lift_with_colleague",
@@ -1989,7 +2107,8 @@
                         "text":  "They squeeze into the crowded train every morning.",
                         "near":  [
                                      "work_commute_local_train"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_work_van",
@@ -1998,7 +2117,8 @@
                         "text":  "They drive the work van from site to site.",
                         "near":  [
                                      "work_workplace_site"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_site_to_site",
@@ -2007,7 +2127,8 @@
                         "text":  "They move between sites through the day.",
                         "near":  [
                                      "work_workplace_site"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_shared_auto",
@@ -2028,7 +2149,8 @@
                         "id":  "work_commute_family_car",
                         "part":  "commute",
                         "label":  "The family car",
-                        "text":  "They take the family car when it\u0027s free."
+                        "text":  "They take the family car when it\u0027s free.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_down_the_road",
@@ -2037,7 +2159,8 @@
                         "text":  "Work is down the road from home.",
                         "near":  [
                                      "work_commute_walk"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_commute_staff_van",
@@ -2046,10 +2169,12 @@
                         "text":  "A staff van picks them up before dawn.",
                         "near":  [
                                      "work_setup_early"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_side_business",
+                        "qualify":  true,
                         "part":  "side",
                         "label":  "A small side business",
                         "text":  "They run a small side business on weekends.",
@@ -2060,14 +2185,19 @@
                     {
                         "id":  "work_side_music",
                         "part":  "side",
-                        "label":  "Music on the side",
+                        "label":  "Plays occasional paid gigs",
                         "text":  "They play the odd paid gig on the side.",
                         "far":  [
                                     "work_side_none"
+                                ],
+                        "qualify":  true,
+                        "aka":  [
+                                    "Music on the side"
                                 ]
                     },
                     {
                         "id":  "work_side_none",
+                        "qualify":  true,
                         "part":  "side",
                         "label":  "Nothing on the side",
                         "text":  "Work is work; nothing on the side.",
@@ -2079,35 +2209,49 @@
                     {
                         "id":  "work_side_photography",
                         "part":  "side",
-                        "label":  "Weekend photography",
+                        "label":  "Shoots small paid events on weekends",
                         "text":  "They shoot small events on weekends for a fee.",
                         "near":  [
                                      "work_job_wedding_photographer"
-                                 ]
+                                 ],
+                        "qualify":  true,
+                        "aka":  [
+                                    "Weekend photography"
+                                ]
                     },
                     {
                         "id":  "work_side_tuition",
                         "part":  "side",
-                        "label":  "Evening tuition",
+                        "label":  "Tutors a few students in the evenings",
                         "text":  "They take a few tuition students in the evenings.",
                         "aka":  [
-                                    "tutoring"
-                                ]
+                                    "tutoring",
+                                    "Evening tuition"
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_side_reselling",
                         "part":  "side",
-                        "label":  "Reselling online",
-                        "text":  "They resell clothes and gadgets online."
+                        "label":  "Resells clothes and gadgets online",
+                        "text":  "They resell clothes and gadgets online.",
+                        "qualify":  true,
+                        "aka":  [
+                                    "Reselling online"
+                                ]
                     },
                     {
                         "id":  "work_side_freelance_design",
                         "part":  "side",
-                        "label":  "Freelance design",
+                        "label":  "Does freelance design some weekends",
                         "text":  "They take on freelance design work some weekends.",
                         "near":  [
                                      "work_job_graphic_designer"
-                                 ]
+                                 ],
+                        "qualify":  true,
+                        "aka":  [
+                                    "Freelance design"
+                                ]
                     },
                     {
                         "id":  "work_side_baking",
@@ -2121,8 +2265,12 @@
                     {
                         "id":  "work_side_rented_room",
                         "part":  "side",
-                        "label":  "A rented room",
-                        "text":  "They rent out a spare room in their flat."
+                        "label":  "Rents out a spare room in their flat",
+                        "text":  "They rent out a spare room in their flat.",
+                        "qualify":  true,
+                        "aka":  [
+                                    "A rented room"
+                                ]
                     },
                     {
                         "id":  "work_side_alterations",
@@ -2140,16 +2288,21 @@
                         "text":  "They take garden jobs on weekends.",
                         "near":  [
                                      "work_job_farmer"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_side_repairs",
                         "part":  "side",
-                        "label":  "Fix-it jobs",
+                        "label":  "Takes repair jobs around the building",
                         "text":  "They take odd repair jobs around the building.",
                         "near":  [
                                      "work_job_electrician"
-                                 ]
+                                 ],
+                        "qualify":  true,
+                        "aka":  [
+                                    "Fix-it jobs"
+                                ]
                     },
                     {
                         "id":  "work_side_driving",
@@ -2158,7 +2311,8 @@
                         "text":  "They drive a few weekend shifts for extra money.",
                         "near":  [
                                      "work_job_auto_driver"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_side_translation",
@@ -2178,29 +2332,39 @@
                     {
                         "id":  "work_side_henna",
                         "part":  "side",
-                        "label":  "Henna at weddings",
+                        "label":  "Does wedding henna in season",
                         "text":  "They do henna designs at weddings in season.",
                         "aka":  [
-                                    "mehndi"
-                                ]
+                                    "mehndi",
+                                    "Henna at weddings"
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_side_yoga_classes",
                         "part":  "side",
-                        "label":  "Private yoga classes",
+                        "label":  "Teaches a few yoga classes to neighbours",
                         "text":  "They teach a few neighbour classes on the side.",
                         "near":  [
                                      "work_job_yoga_instructor"
-                                 ]
+                                 ],
+                        "qualify":  true,
+                        "aka":  [
+                                    "Private yoga classes"
+                                ]
                     },
                     {
                         "id":  "work_side_wedding_singing",
                         "part":  "side",
-                        "label":  "Wedding singing",
+                        "label":  "Sings at weddings and small events",
                         "text":  "They sing at weddings and small events.",
                         "near":  [
                                      "work_side_music"
-                                 ]
+                                 ],
+                        "qualify":  true,
+                        "aka":  [
+                                    "Wedding singing"
+                                ]
                     },
                     {
                         "id":  "work_side_freelance_coding",
@@ -2214,41 +2378,63 @@
                     {
                         "id":  "work_side_coaching",
                         "part":  "side",
-                        "label":  "Weekend coaching",
-                        "text":  "They coach a school team on Saturday mornings."
+                        "label":  "Saturday morning coaching",
+                        "text":  "They coach a school team on Saturday mornings.",
+                        "qualify":  true,
+                        "aka":  [
+                                    "Weekend coaching"
+                                ]
                     },
                     {
                         "id":  "work_side_used_books",
                         "part":  "side",
                         "label":  "Used books",
-                        "text":  "They sell second-hand books online."
+                        "text":  "They sell second-hand books online.",
+                        "qualify":  true
                     },
                     {
                         "id":  "work_side_crafts",
                         "part":  "side",
-                        "label":  "Crafts at markets",
-                        "text":  "They sell their crafts at weekend markets."
+                        "label":  "Sells crafts at weekend markets",
+                        "text":  "They sell their crafts at weekend markets.",
+                        "qualify":  true,
+                        "aka":  [
+                                    "Crafts at markets"
+                                ]
                     },
                     {
                         "id":  "work_side_food_stall",
                         "part":  "side",
-                        "label":  "A weekend food stall",
+                        "label":  "Runs a weekend food stall at markets",
                         "text":  "They run a food stall at weekend markets.",
                         "near":  [
                                      "work_field_food"
-                                 ]
+                                 ],
+                        "qualify":  true,
+                        "aka":  [
+                                    "A weekend food stall"
+                                ]
                     },
                     {
                         "id":  "work_side_car_rent",
                         "part":  "side",
-                        "label":  "Renting out their car",
-                        "text":  "They rent out their car to a small cab firm."
+                        "label":  "Rents out their car to a cab firm",
+                        "text":  "They rent out their car to a small cab firm.",
+                        "qualify":  true,
+                        "aka":  [
+                                    "Renting out their car"
+                                ]
                     },
                     {
                         "id":  "work_side_partner_books",
+                        "qualify":  true,
                         "part":  "side",
                         "label":  "Keeps a partner\u0027s books",
-                        "text":  "They keep the books for their partner\u0027s small business."
+                        "text":  "They keep the books for their partner\u0027s small business.",
+                        "aka":  [
+                                    "Keeps a partner\u0027s books",
+                                    "bookkeeping"
+                                ]
                     },
                     {
                         "id":  "work_side_land",
@@ -2261,6 +2447,7 @@
                     },
                     {
                         "id":  "work_side_blog",
+                        "qualify":  true,
                         "part":  "side",
                         "label":  "A small blog",
                         "text":  "Their blog earns a little from ads.",
@@ -2277,17 +2464,25 @@
                     {
                         "id":  "work_side_scrap",
                         "part":  "side",
-                        "label":  "Scrap and recycling",
-                        "text":  "They collect and sell scrap on their off days."
+                        "label":  "Collects and sells scrap on off days",
+                        "text":  "They collect and sell scrap on their off days.",
+                        "qualify":  true,
+                        "aka":  [
+                                    "Scrap and recycling"
+                                ]
                     },
                     {
                         "id":  "work_side_freelance_editing",
                         "part":  "side",
-                        "label":  "Freelance editing",
+                        "label":  "Edits reports for a few clients at night",
                         "text":  "They edit reports for a few clients at night.",
                         "near":  [
                                      "work_job_journalist"
-                                 ]
+                                 ],
+                        "qualify":  true,
+                        "aka":  [
+                                    "Freelance editing"
+                                ]
                     },
                     {
                         "id":  "work_job_student_weekends",
@@ -2301,7 +2496,8 @@
                                 ],
                         "near":  [
                                      "work_setup_weekends"
-                                 ]
+                                 ],
+                        "legacy":  true
                     },
                     {
                         "id":  "work_job_college_tutor",
@@ -2314,7 +2510,8 @@
                                 ],
                         "near":  [
                                      "work_setup_part_time"
-                                 ]
+                                 ],
+                        "legacy":  true
                     },
                     {
                         "id":  "work_job_graduate_student",
@@ -2325,7 +2522,8 @@
                                     "grad student",
                                     "masters",
                                     "phd"
-                                ]
+                                ],
+                        "legacy":  true
                     },
                     {
                         "id":  "work_job_weekend_tutor",
@@ -2338,7 +2536,8 @@
                                 ],
                         "near":  [
                                      "work_setup_weekends"
-                                 ]
+                                 ],
+                        "legacy":  true
                     },
                     {
                         "id":  "work_job_caregiver",
@@ -2349,7 +2548,8 @@
                                     "caregiver",
                                     "carer",
                                     "care"
-                                ]
+                                ],
+                        "legacy":  true
                     },
                     {
                         "id":  "work_job_looking_for_work",
@@ -2358,8 +2558,7 @@
                         "text":  "They\u0027re looking for work right now.",
                         "aka":  [
                                     "unemployed",
-                                    "job hunting",
-                                    "between jobs"
+                                    "job hunting"
                                 ]
                     },
                     {
@@ -2370,7 +2569,8 @@
                         "aka":  [
                                     "unemployed",
                                     "career break"
-                                ]
+                                ],
+                        "legacy":  true
                     },
                     {
                         "id":  "work_job_career_break",
@@ -2381,7 +2581,8 @@
                                     "career break",
                                     "gap year",
                                     "sabbatical"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_job_volunteer",
@@ -2391,7 +2592,8 @@
                         "aka":  [
                                     "volunteering",
                                     "charity"
-                                ]
+                                ],
+                        "legacy":  true
                     },
                     {
                         "id":  "work_job_freelancer",
@@ -2404,7 +2606,8 @@
                                 ],
                         "near":  [
                                      "work_setup_flexible"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_academia",
@@ -2413,7 +2616,8 @@
                         "text":  "They work in research or teaching.",
                         "near":  [
                                      "work_job_graduate_student"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "work_field_social_care",
@@ -2432,6 +2636,87 @@
                         "near":  [
                                      "work_job_freelancer"
                                  ]
+                    },
+                    {
+                        "id":  "work_job_college_student",
+                        "part":  "job",
+                        "label":  "College student",
+                        "text":  "They\u0027re a college student.",
+                        "aka":  [
+                                    "college student"
+                                ]
+                    },
+                    {
+                        "id":  "work_job_weekend_work",
+                        "part":  "job",
+                        "label":  "Weekend work",
+                        "text":  "They work weekends.",
+                        "aka":  [
+                                    "weekend work",
+                                    "weekend job"
+                                ]
+                    },
+                    {
+                        "id":  "work_job_tutor_only",
+                        "part":  "job",
+                        "label":  "Tutors schoolkids",
+                        "text":  "They tutor schoolkids.",
+                        "aka":  [
+                                    "tutor",
+                                    "tutoring"
+                                ]
+                    },
+                    {
+                        "id":  "work_job_postgraduate_only",
+                        "part":  "job",
+                        "label":  "Postgraduate student",
+                        "text":  "They\u0027re doing postgraduate study.",
+                        "aka":  [
+                                    "postgraduate",
+                                    "grad student",
+                                    "masters"
+                                ]
+                    },
+                    {
+                        "id":  "work_job_weekend_tutor_only",
+                        "part":  "job",
+                        "label":  "Weekend tutor",
+                        "text":  "They tutor on weekends.",
+                        "aka":  [
+                                    "weekend tutor"
+                                ]
+                    },
+                    {
+                        "id":  "work_job_care_only",
+                        "part":  "job",
+                        "label":  "Cares for a relative",
+                        "text":  "They have a regular caring responsibility.",
+                        "aka":  [
+                                    "caregiver",
+                                    "carer",
+                                    "care"
+                                ]
+                    },
+                    {
+                        "id":  "work_job_between_jobs_only",
+                        "part":  "job",
+                        "label":  "Between jobs",
+                        "text":  "They\u0027re between jobs.",
+                        "aka":  [
+                                    "unemployed",
+                                    "career break",
+                                    "between jobs"
+                                ]
+                    },
+                    {
+                        "id":  "work_job_volunteer_only",
+                        "part":  "job",
+                        "label":  "Volunteers",
+                        "text":  "They volunteer regularly.",
+                        "aka":  [
+                                    "volunteering",
+                                    "charity"
+                                ]
                     }
                 ]
 }

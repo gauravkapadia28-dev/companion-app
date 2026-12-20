@@ -80,8 +80,10 @@ class WeekTest {
         assertNotNull(saved.week)
         assertEquals(listOf("act_1", "act_2", "act_3", "act_4"), saved.week!!.activities.map { it.id })
         assertEquals(picks, saved.week!!.legacy.map { it.id }, "original ids are archived as evidence")
-        assertEquals(listOf(WeekLegacy.JOB_STUDENT), saved.picks["work"].orEmpty(),
-            "only the accurate projection (college study) is written back; combined picks are not republished")
+        // Round 4, A-D2: the combined picks are never republished; their split projections are (the college
+        // study keeps the accurate legacy college projection plus the new weekend-work and tutoring ids).
+        assertEquals(listOf("work_job_weekend_work", WeekLegacy.JOB_STUDENT, "work_job_tutor_only"),
+            saved.picks["work"].orEmpty())
         assertTrue(saved.picks["work"].orEmpty().none { it in setOf(WeekLegacy.JOB_STUDENT_WEEKENDS, WeekLegacy.JOB_COLLEGE_TUTOR) })
         val second = WeekLegacy.prepareForSave(saved, content, all)
         assertEquals(saved, second, "a second save without changes yields the same facts and the same ids")

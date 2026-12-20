@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import com.companionapp.core.CostEntry
+import com.companionapp.core.LinkV2
 import com.companionapp.core.Memory
 import com.companionapp.core.Message
 import com.companionapp.core.Role
@@ -459,6 +460,26 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
                 "AND (CASE WHEN role = ? THEN deliver_at ELSE created_at END) < ? ORDER BY deliver_at, id",
             arrayOf(Role.COMPANION.name, start.toString(), Role.COMPANION.name, end.toString()),
         )
+
+    override fun changeRevision(): Long = _changes.value
+
+    private fun sharedKindsSql(): String = LinkV2.SHARED_MESSAGE_KINDS.joinToString(",") { "'" + it.replace("'", "''") + "'" }
+
+    override fun sharedMessagesDescending(cutoff: Long, beforeDeliverAt: Long, beforeId: Long, limit: Int): List<Message> =
+        queryMessages(
+            "SELECT * FROM messages WHERE deleted_at IS NULL AND deliver_at <= ? AND role IN (?, ?) " +
+                "AND kind IN (${sharedKindsSql()}) AND (deliver_at < ? OR (deliver_at = ? AND id < ?)) " +
+                "ORDER BY deliver_at DESC, id DESC LIMIT ?",
+            arrayOf(cutoff.toString(), Role.USER.name, Role.COMPANION.name,
+                beforeDeliverAt.toString(), beforeDeliverAt.toString(), beforeId.toString(), limit.toString()),
+        )
+
+    override fun countSharedMessages(cutoff: Long): Int =
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM messages WHERE deleted_at IS NULL AND deliver_at <= ? AND role IN (?, ?) " +
+                "AND kind IN (${sharedKindsSql()})",
+            arrayOf(cutoff.toString(), Role.USER.name, Role.COMPANION.name),
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
     override fun addMemory(m: Memory): Long = writableDatabase.insertOrThrow("memories", null, m.values()).also { changed() }
 

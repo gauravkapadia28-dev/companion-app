@@ -1,5 +1,6 @@
 package com.companionapp.core
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,6 +25,12 @@ object CardImport {
         val usable: Boolean get() = card != null && error == null
     }
 
+    /**
+     * Round 4, A-D3 (D17): native card fields are read strictly, never coerced. A numeric, boolean,
+     * null, object or array value where the card expects text is a malformed card, not a name or note.
+     */
+    private val strictCardJson = Json { ignoreUnknownKeys = true }
+
     private val UNSUPPORTED_GENERIC = listOf(
         "first_mes" to "First message",
         "alternate_greetings" to "Alternate greetings",
@@ -46,12 +53,29 @@ object CardImport {
     }
 
     private fun nativePreview(own: JsonObject, root: JsonObject, data: JsonObject, tags: List<Tag>): Preview {
+        // Round 4, A-D3 (D17): the native name must be a JSON string. Numeric, boolean, null, object
+        // and array forms are refused before any preview or migration can coerce them into text.
+        own["name"]?.let { rawName ->
+            if (rawName !is JsonPrimitive || !rawName.isString) {
+                return Preview(true, null, emptyList(), emptyList(), emptyList(),
+                    error = "This Companion card's name isn't text, so it couldn't be read.")
+            }
+        }
         val migrated = if (CardMigration.needs(own)) CardMigration.migrate(own, tags).card else own
+        // Strict decoding: a wrong nested type (a number where text belongs) is refused rather than
+        // silently stringified by lenient parsing. Valid legacy cards still migrate and decode here.
         val card = runCatching {
-            CardMigration.withCurrentPickIds(lenientJson.decodeFromString(CharacterCard.serializer(), migrated.toString()))
+            CardMigration.withCurrentPickIds(strictCardJson.decodeFromString(CharacterCard.serializer(), migrated.toString()))
         }.getOrNull()
             ?: return Preview(true, null, emptyList(), emptyList(), emptyList(),
                 error = "This Companion card couldn't be read.")
+        // Round 4, A-D3 (D12): duplicate detail IDs make edit/remove/Undo ambiguous; refuse them.
+        val duplicates = SupplementalDetails.duplicateIds(card)
+        if (duplicates.isNotEmpty()) {
+            return Preview(true, null, emptyList(), emptyList(), emptyList(),
+                error = "This Companion card has more than one detail with the same ID (" +
+                    duplicates.joinToString(", ") + "), so it couldn't be read.")
+        }
         val sections = buildList {
             if (card.name.isNotBlank()) add("Name")
             if (card.age.isNotBlank() || card.pronouns.isNotBlank()) add("About them")

@@ -198,13 +198,15 @@
                         "id":  "appearance_height_slight_stoop",
                         "part":  "height",
                         "label":  "A slight stoop",
-                        "text":  "Carries a slight stoop from desk years."
+                        "text":  "Carries a slight stoop from desk years.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_height_willowy",
                         "part":  "height",
                         "label":  "Tall and long-striding",
-                        "text":  "Tall and long-striding, first through every doorway."
+                        "text":  "Tall and long-striding, first through every doorway.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_height_fine_boned",
@@ -312,7 +314,8 @@
                         "id":  "appearance_build_muscular_arms",
                         "part":  "build",
                         "label":  "Muscular arms",
-                        "text":  "Muscular arms from lifting things."
+                        "text":  "Muscular arms from lifting things.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_build_runners",
@@ -324,7 +327,8 @@
                         "id":  "appearance_build_soft_hands",
                         "part":  "build",
                         "label":  "Soft hands",
-                        "text":  "Soft hands that never did manual work."
+                        "text":  "Soft hands that never did manual work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_build_solid_middle",
@@ -336,7 +340,8 @@
                         "id":  "appearance_build_lean_hard",
                         "part":  "build",
                         "label":  "Lean and hard",
-                        "text":  "Lean and hard from years of work."
+                        "text":  "Lean and hard from years of work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_build_thickset",
@@ -444,7 +449,8 @@
                         "id":  "appearance_skin_medium_tan",
                         "part":  "skin_tone",
                         "label":  "Medium tan",
-                        "text":  "A medium tan from all the time outdoors."
+                        "text":  "A medium tan from all the time outdoors.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_skin_pale_freckled",
@@ -480,7 +486,8 @@
                         "id":  "appearance_skin_sun_weathered",
                         "part":  "skin_tone",
                         "label":  "Sun-weathered",
-                        "text":  "Skin weathered by years outdoors."
+                        "text":  "Skin weathered by years outdoors.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_skin_clear_smooth",
@@ -510,7 +517,8 @@
                         "id":  "appearance_skin_farmer_tan",
                         "part":  "skin_tone",
                         "label":  "A farmer\u0027s tan",
-                        "text":  "A sharp tan line from short sleeves."
+                        "text":  "A sharp tan line from short sleeves.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_skin_pale_golden",
@@ -586,6 +594,7 @@
                     },
                     {
                         "id":  "appearance_face_narrow",
+                        "qualify":  true,
                         "part":  "face",
                         "label":  "Narrow face",
                         "text":  "A narrow face with fine features."
@@ -600,7 +609,8 @@
                         "id":  "appearance_face_dimples",
                         "part":  "face",
                         "label":  "Dimples",
-                        "text":  "Dimples that show before they smile."
+                        "text":  "Dimples that show before they smile.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_face_small_features",
@@ -618,7 +628,8 @@
                         "id":  "appearance_face_open",
                         "part":  "face",
                         "label":  "An open face",
-                        "text":  "An open face that shows every mood."
+                        "text":  "An open face that shows every mood.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_face_full_cheeks",
@@ -636,7 +647,8 @@
                         "id":  "appearance_face_square_soft",
                         "part":  "face",
                         "label":  "Square but soft",
-                        "text":  "A square face softened by the mouth."
+                        "text":  "A square face softened by the mouth.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_face_lived_in",
@@ -702,7 +714,8 @@
                         "id":  "appearance_eyes_smiling",
                         "part":  "eyes",
                         "label":  "Smiling eyes",
-                        "text":  "Eyes that crinkle when they smile."
+                        "text":  "Eyes that crinkle when they smile.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_eyes_heavy_lidded",
@@ -774,13 +787,15 @@
                         "id":  "appearance_eyes_tired",
                         "part":  "eyes",
                         "label":  "Tired eyes",
-                        "text":  "Tired eyes from long nights."
+                        "text":  "Tired eyes from long nights.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_eyes_kohl",
                         "part":  "eyes",
                         "label":  "Kohl-lined eyes",
-                        "text":  "Kohl-lined eyes that make every look direct."
+                        "text":  "Kohl-lined eyes that make every look direct.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_eyes_spark",
@@ -798,7 +813,8 @@
                         "id":  "appearance_eyes_downcast",
                         "part":  "eyes",
                         "label":  "A downward look",
-                        "text":  "Eyes that drop when they\u0027re thinking."
+                        "text":  "Eyes that drop when they\u0027re thinking.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_eyes_sharp",
@@ -840,7 +856,8 @@
                         "id":  "appearance_brows_bushy",
                         "part":  "eyebrows",
                         "label":  "Bushy brows",
-                        "text":  "Bushy brows that want taming."
+                        "text":  "Bushy brows that want taming.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_brows_unruly",
@@ -859,7 +876,8 @@
                         "id":  "appearance_brows_expressive",
                         "part":  "eyebrows",
                         "label":  "Expressive brows",
-                        "text":  "Brows that do half the talking."
+                        "text":  "Brows that do half the talking.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_brows_curved",
@@ -898,13 +916,15 @@
                         "id":  "appearance_brows_feathered",
                         "part":  "eyebrows",
                         "label":  "Feathered brows",
-                        "text":  "Feathered brows, drawn by a careful hand."
+                        "text":  "Feathered brows, drawn by a careful hand.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_brows_under_fringe",
                         "part":  "eyebrows",
                         "label":  "Brows under a fringe",
-                        "text":  "Brows half-hidden by a fringe."
+                        "text":  "Brows half-hidden by a fringe.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_brows_even",
@@ -1013,7 +1033,8 @@
                         "id":  "appearance_hair_colour_henna_red",
                         "part":  "hair_colour",
                         "label":  "Henna red",
-                        "text":  "Henna-red hair, refreshed every festival."
+                        "text":  "Henna-red hair, refreshed every festival.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_hair_colour_bleached_ends",
@@ -1058,7 +1079,8 @@
                         "id":  "appearance_hair_colour_sun_bleached",
                         "part":  "hair_colour",
                         "label":  "Sun-bleached brown",
-                        "text":  "Brown hair lightened at the ends by the sun."
+                        "text":  "Brown hair lightened at the ends by the sun.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_hair_colour_dark_red",
@@ -1070,7 +1092,8 @@
                         "id":  "appearance_hair_colour_faded_purple",
                         "part":  "hair_colour",
                         "label":  "Faded purple",
-                        "text":  "Hair that was purple once and is fading nicely."
+                        "text":  "Hair that was purple once and is fading nicely.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_hair_colour_henna_ends",
@@ -1308,7 +1331,8 @@
                         "id":  "appearance_hair_texture_fine_thin",
                         "part":  "hair_texture",
                         "label":  "Fine and thin",
-                        "text":  "Fine, thin hair that dries in minutes."
+                        "text":  "Fine, thin hair that dries in minutes.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_hair_texture_soft_waves",
@@ -1491,7 +1515,8 @@
                         "id":  "appearance_hairstyle_top_knot",
                         "part":  "hairstyle",
                         "label":  "A top knot",
-                        "text":  "A top knot that comes down by evening."
+                        "text":  "A top knot that comes down by evening.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_hairstyle_daily_braid",
@@ -1504,7 +1529,8 @@
                         "id":  "appearance_hairstyle_tucked_ears",
                         "part":  "hairstyle",
                         "label":  "Tucked behind the ears",
-                        "text":  "Hair tucked behind the ears when thinking."
+                        "text":  "Hair tucked behind the ears when thinking.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_hairstyle_spiky_short",
@@ -1534,7 +1560,8 @@
                         "id":  "appearance_hairstyle_scarf_wrap",
                         "part":  "hairstyle",
                         "label":  "A scarf wrap",
-                        "text":  "Hair wrapped in a scarf on hot days."
+                        "text":  "Hair wrapped in a scarf on hot days.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_hairstyle_shaved_sides",
@@ -1619,7 +1646,8 @@
                         "id":  "appearance_facial_pencil_moustache",
                         "part":  "facial_hair",
                         "label":  "A pencil moustache",
-                        "text":  "A pencil-thin moustache from another era."
+                        "text":  "A pencil-thin moustache from another era.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_facial_sideburns",
@@ -1654,6 +1682,7 @@
                     },
                     {
                         "id":  "appearance_facial_five_oclock",
+                        "qualify":  true,
                         "part":  "facial_hair",
                         "label":  "A five o\u0027clock shadow",
                         "text":  "A shadow by five even after a morning shave."
@@ -1662,7 +1691,8 @@
                         "id":  "appearance_facial_walrus",
                         "part":  "facial_hair",
                         "label":  "A walrus moustache",
-                        "text":  "A walrus moustache that moves when they talk."
+                        "text":  "A walrus moustache that moves when they talk.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_facial_scruffy",
@@ -1793,7 +1823,8 @@
                         "id":  "appearance_detail_word_tattoo",
                         "part":  "detail",
                         "label":  "A word tattoo",
-                        "text":  "A small tattoo of a word in their own language."
+                        "text":  "A small tattoo of a word in their own language.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_detail_watch_tan",
@@ -1817,13 +1848,15 @@
                         "id":  "appearance_detail_slight_limp",
                         "part":  "detail",
                         "label":  "A slight limp",
-                        "text":  "A slight limp from an old football injury."
+                        "text":  "A slight limp from an old football injury.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_detail_knuckles",
                         "part":  "detail",
                         "label":  "Banged-up knuckles",
-                        "text":  "Banged-up knuckles from years of work."
+                        "text":  "Banged-up knuckles from years of work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_detail_contacts",
@@ -1835,7 +1868,8 @@
                         "id":  "appearance_detail_henna_fingers",
                         "part":  "detail",
                         "label":  "Henna-stained fingers",
-                        "text":  "Henna stains on the fingers at festival time."
+                        "text":  "Henna stains on the fingers at festival time.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_detail_ink_hand",
@@ -1889,7 +1923,8 @@
                         "id":  "appearance_style_bright",
                         "part":  "style",
                         "label":  "Bright colours",
-                        "text":  "Loves bright colours and bold prints."
+                        "text":  "Loves bright colours and bold prints.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_style_kurtas",
@@ -1916,7 +1951,8 @@
                         "text":  "Everything ironed, every day.",
                         "near":  [
                                      "appearance_style_formal"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_style_sarees",
@@ -1970,7 +2006,8 @@
                         "id":  "appearance_style_printed_tees",
                         "part":  "style",
                         "label":  "Printed tees",
-                        "text":  "Funny printed tees, rotated weekly."
+                        "text":  "Funny printed tees, rotated weekly.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_style_smart_casual",
@@ -2012,7 +2049,8 @@
                         "id":  "appearance_style_vintage",
                         "part":  "style",
                         "label":  "Vintage shop finds",
-                        "text":  "Clothes from vintage shops, mostly."
+                        "text":  "Clothes from vintage shops, mostly.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_style_linen",
@@ -2048,7 +2086,8 @@
                         "id":  "appearance_colours_blues",
                         "part":  "colours",
                         "label":  "Blues",
-                        "text":  "Every shade of blue."
+                        "text":  "Every shade of blue.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_colours_greens",
@@ -2066,7 +2105,8 @@
                         "id":  "appearance_colours_reds",
                         "part":  "colours",
                         "label":  "Reds",
-                        "text":  "Deep reds when they want attention."
+                        "text":  "Deep reds when they want attention.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_colours_yellows",
@@ -2084,7 +2124,8 @@
                         "id":  "appearance_colours_maroons",
                         "part":  "colours",
                         "label":  "Maroons",
-                        "text":  "Maroons and deep reds they can wear to work."
+                        "text":  "Maroons and deep reds they can wear to work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_colours_navy",
@@ -2126,7 +2167,8 @@
                         "id":  "appearance_colours_pinks",
                         "part":  "colours",
                         "label":  "Pinks",
-                        "text":  "Pinks, from pale to hot."
+                        "text":  "Pinks, from pale to hot.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_colours_browns",
@@ -2144,7 +2186,8 @@
                         "id":  "appearance_colours_denim_blue",
                         "part":  "colours",
                         "label":  "Denim blue",
-                        "text":  "Denim blue, day in, day out."
+                        "text":  "Denim blue, day in, day out.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_colours_jewel_tones",
@@ -2181,7 +2224,8 @@
                         "id":  "appearance_accessory_glasses_chain",
                         "part":  "accessories",
                         "label":  "Glasses on a chain",
-                        "text":  "Glasses hanging from a cheap chain."
+                        "text":  "Glasses hanging from a cheap chain.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_accessory_gold_earrings",
@@ -2193,7 +2237,8 @@
                         "id":  "appearance_accessory_jhumkas",
                         "part":  "accessories",
                         "label":  "Jhumkas",
-                        "text":  "Jhumkas that swing when they nod."
+                        "text":  "Jhumkas that swing when they nod.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_accessory_bangle_stack",
@@ -2229,7 +2274,8 @@
                         "id":  "appearance_accessory_beaded_necklace",
                         "part":  "accessories",
                         "label":  "A beaded necklace",
-                        "text":  "A beaded necklace from a market stall."
+                        "text":  "A beaded necklace from a market stall.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_accessory_sunglasses_head",
@@ -2296,7 +2342,8 @@
                         "id":  "appearance_accessory_wristband",
                         "part":  "accessories",
                         "label":  "A wristband",
-                        "text":  "A wristband from a concert years ago."
+                        "text":  "A wristband from a concert years ago.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_accessory_umbrella",
@@ -2326,10 +2373,12 @@
                         "id":  "appearance_carry_hands",
                         "part":  "carry",
                         "label":  "Hands always moving",
-                        "text":  "Their hands are always moving when they talk."
+                        "text":  "Their hands are always moving when they talk.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_carry_purposeful",
+                        "qualify":  true,
                         "part":  "carry",
                         "label":  "Walks with purpose",
                         "text":  "They walk like they\u0027ve somewhere to be."
@@ -2368,13 +2417,15 @@
                         "id":  "appearance_carry_shoulders_in",
                         "part":  "carry",
                         "label":  "Shoulders folded in",
-                        "text":  "Shoulders folded in a little when they sit."
+                        "text":  "Shoulders folded in a little when they sit.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_carry_chin_up",
                         "part":  "carry",
                         "label":  "Chin up",
-                        "text":  "Chin always up, even when nervous."
+                        "text":  "Chin always up, even when nervous.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_carry_restless_leg",
@@ -2387,10 +2438,12 @@
                         "id":  "appearance_carry_fiddles_sleeves",
                         "part":  "carry",
                         "label":  "Fiddles with sleeves",
-                        "text":  "Fiddles with their sleeves when thinking."
+                        "text":  "Fiddles with their sleeves when thinking.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_carry_grand_sweep",
+                        "qualify":  true,
                         "part":  "carry",
                         "label":  "A grand sweep",
                         "text":  "Sweeps into rooms like a small parade."
@@ -2405,7 +2458,8 @@
                         "id":  "appearance_carry_scans_room",
                         "part":  "carry",
                         "label":  "Scans the room",
-                        "text":  "Scans the room before they sit."
+                        "text":  "Scans the room before they sit.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_carry_stops_to_talk",
@@ -2435,7 +2489,8 @@
                         "id":  "appearance_carry_head_tilt",
                         "part":  "carry",
                         "label":  "Head tilted",
-                        "text":  "They tilt their head when they listen."
+                        "text":  "They tilt their head when they listen.",
+                        "qualify":  true
                     },
                     {
                         "id":  "appearance_carry_quick_stride",
@@ -2445,6 +2500,7 @@
                     },
                     {
                         "id":  "appearance_carry_comfort_first",
+                        "qualify":  true,
                         "part":  "carry",
                         "label":  "Comfort first",
                         "text":  "They sit and stand like comfort is a rule."

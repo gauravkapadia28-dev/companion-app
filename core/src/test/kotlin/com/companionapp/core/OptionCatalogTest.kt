@@ -113,7 +113,7 @@ class OptionCatalogTest {
             "work_setup_night_shifts" to "work_setup_nine_to_five",
             "work_setup_night_shifts" to "home_with_young_kids_only",
             "work_seniority_retired" to "work_seniority_early",
-            "work_seniority_retired" to "work_job_student",
+            "work_seniority_retired" to "work_job_college_student",
             "home_how_long_new" to "home_how_long_years",
             "biography_relationship_none" to "biography_relationship_long",
             "family_close_estranged" to "family_close_daily",
@@ -138,7 +138,11 @@ class OptionCatalogTest {
         assertEquals("They work night shifts.", options.getValue("work").byId("work_setup_night_shifts")!!.text)
         assertTrue(options.getValue("work").byId("work_setup_night_shifts")!!.sets.isEmpty(),
             "dead option-level sets are retired (F-10); schedules move only through tags")
-        assertEquals("They're a college student.", options.getValue("work").byId("work_job_student")!!.text)
+        // Round 4, A-D2: the old combined id keeps its authored still-studying legacy meaning; the new
+        // college-student split id carries the college assertion for new profiles.
+        assertEquals("They're still studying.", options.getValue("work").byId("work_job_student")!!.text)
+        assertTrue(options.getValue("work").byId("work_job_student")!!.legacy)
+        assertEquals("They're a college student.", options.getValue("work").byId("work_job_college_student")!!.text)
     }
 
     /** Audit fix C-1: the appearance catalogue names its ids after its field, and no build word sits in Height. */
@@ -212,12 +216,15 @@ class OptionCatalogTest {
         assertEquals(setOf("setup"), OptionCatalog.hiddenParts("work"), "hours live on Routine and hours")
         assertTrue(work.part("field")!!.label.contains("optional"))
 
-        val student = work.byId("work_job_student")!!
+        val student = work.byId("work_job_college_student")!!
         assertEquals(null, student.whenRule.ageMax, "no student age cap (J3)")
         val offeredAt34 = OptionFit.fitting(work, emptySet(), age = 34, relationshipKind = "close friend")
-        assertTrue("work_job_student" in offeredAt34.map { it.id }, "a 34-year-old sees college options")
-        assertTrue("work_job_student_weekends" in offeredAt34.map { it.id })
-        assertTrue("work_job_weekend_tutor" in offeredAt34.map { it.id })
+        // Round 4, A-D2: the split choices are offered; the old combined ids stay legacy-only.
+        assertTrue("work_job_college_student" in offeredAt34.map { it.id }, "a 34-year-old sees college options")
+        assertTrue("work_job_weekend_work" in offeredAt34.map { it.id })
+        assertTrue("work_job_weekend_tutor_only" in offeredAt34.map { it.id })
+        assertTrue(listOf("work_job_student", "work_job_student_weekends", "work_job_weekend_tutor")
+            .none { it in offeredAt34.map { o -> o.id } }, "obsolete combined wordings are never offered afresh")
         assertTrue(work.options.any { "care" in it.aka || "caregiver" in it.aka }, "care offered")
         assertTrue(work.options.any { "unemployed" in it.aka || "job hunting" in it.aka }, "looking for work offered")
         assertTrue(work.options.any { "career break" in it.aka || "gap year" in it.aka }, "time off offered")
@@ -239,13 +246,17 @@ class OptionCatalogTest {
         assertTrue(OptionFit.text(stress, mixed.toList()).contains("Under stress"), "difficult and positive combine")
 
         val interests = options.getValue("interests")
-        // Round 4, A4: the global depth list is gone; the 32 authored specifics stay as separately visible details.
+        // Round 4, A4/A-D2: the 32 authored specifics stay as separately visible details; the 30 authored
+        // legacy depth meanings are restored for old profiles only and never offered afresh.
         assertEquals("Specific details", interests.part("depth")!!.label)
-        assertEquals(null, interests.byId("interests_depth_deep"), "the generic depth options are gone")
+        val legacyDepth = interests.byId("interests_depth_deep")
+        assertTrue(legacyDepth != null && legacyDepth.legacy, "the authored legacy depth meaning resolves for old profiles")
+        assertEquals("When they get into something, they go deep.", legacyDepth.text)
         assertTrue(interests.options.none { it.id.startsWith(OptionInterest.LEGACY_PREFIX) },
             "no generated per-interest depth options are created on load")
-        val depth = interests.options.filter { it.part == "depth" }
+        val depth = interests.options.filter { it.part == "depth" && !it.legacy }
         assertEquals(32, depth.size)
+        assertEquals(30, interests.options.count { it.part == "depth" && it.legacy }, "30 authored legacy depth ids")
         assertTrue(depth.all { it.whenRule.needsAny.isNotEmpty() }, "every specific detail attaches to a picked interest")
         val guitar = OptionFit.fitting(interests, setOf("interests_music_guitar"), allOptions = options).map { it.id }
         assertTrue("interests_depth_guitar_weekly" in guitar, "picking guitar offers its own depth")

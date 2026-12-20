@@ -6,14 +6,34 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class WeekRoutineLink(val activityId: String, val blockKey: String)
 
-/** The links between activities and routine blocks, kept beside the card (A3: hours are outside the week). */
+/**
+ * The links between activities and routine blocks, kept beside the card (A3: hours are outside the week).
+ * Round 4, A-D2: [modes] records each activity's own hours choice ("regular", "varies" or "no_fixed") so
+ * Varies and No fixed hours add no fabricated timetable. A block has at most one owning activity.
+ */
 @Serializable
-data class WeekLinks(val links: List<WeekRoutineLink> = emptyList()) {
+data class WeekLinks(
+    val links: List<WeekRoutineLink> = emptyList(),
+    val modes: Map<String, String> = emptyMap(),
+) {
     fun keysFor(activityId: String): List<String> = links.filter { it.activityId == activityId }.map { it.blockKey }
-    fun withoutActivity(activityId: String): WeekLinks = WeekLinks(links.filterNot { it.activityId == activityId })
-    fun link(activityId: String, blockKey: String): WeekLinks =
-        if (links.any { it.activityId == activityId && it.blockKey == blockKey }) this
-        else WeekLinks(links + WeekRoutineLink(activityId, blockKey))
+    fun ownerOf(blockKey: String): String? = links.firstOrNull { it.blockKey == blockKey }?.activityId
+    fun withoutActivity(activityId: String): WeekLinks = WeekLinks(
+        links.filterNot { it.activityId == activityId }, modes - activityId,
+    )
+    fun withoutBlock(blockKey: String): WeekLinks = WeekLinks(links.filterNot { it.blockKey == blockKey }, modes)
+    fun link(activityId: String, blockKey: String): WeekLinks {
+        val cleaned = links.filterNot { it.blockKey == blockKey }
+        return if (cleaned.any { it.activityId == activityId && it.blockKey == blockKey }) this
+        else WeekLinks(cleaned + WeekRoutineLink(activityId, blockKey), modes)
+    }
+    /** Detaches a block from its activity without deleting the block. */
+    fun unlink(blockKey: String): WeekLinks = withoutBlock(blockKey)
+    fun modeFor(activityId: String): String = modes[activityId].orEmpty()
+    fun setMode(activityId: String, mode: String): WeekLinks =
+        WeekLinks(links, if (mode.isBlank()) modes - activityId else modes + (activityId to mode))
+    fun remapKey(oldKey: String, newKey: String): WeekLinks =
+        if (oldKey == newKey) this else WeekLinks(links.map { if (it.blockKey == oldKey) it.copy(blockKey = newKey) else it }, modes)
 
     companion object {
         const val KEY = "week.routine_links"
@@ -32,6 +52,7 @@ data class BlockRef(val index: Int, val key: String, val block: RoutineBlock) {
 object WeekRoutine {
     /** A persistent block ID when it has one; legacy blocks keep the content-derived key so old links still match. */
     fun key(b: RoutineBlock) = if (b.id.isNotBlank()) "id:${b.id}" else "${b.days}|${b.start}-${b.end}|${b.what}"
+    fun normTime(t: String): String = t.trim().padStart(5, '0')
     fun label(b: RoutineBlock) = "${b.days.replace(",", " ")} ${b.start}\u2013${b.end} ${b.what}".trim()
 
     /** Gives every block without an ID a persistent "blk_n" one, keeping existing IDs and order. */
@@ -41,6 +62,15 @@ object WeekRoutine {
         return routine.copy(blocks = routine.blocks.map { b ->
             if (b.id.isNotBlank()) b else b.copy(id = "blk_" + (++max))
         })
+    }
+
+    /** The next persistent "blk_n" id for a new block, never reusing an existing one. */
+    fun nextBlockId(blocks: List<RoutineBlock>): String {
+        var max = blocks.mapNotNull { it.id.removePrefix("blk_").toIntOrNull() }.maxOrNull() ?: 0
+        var id = "blk_" + (++max)
+        val used = blocks.map { it.id }.toSet()
+        while (id in used) id = "blk_" + (++max)
+        return id
     }
 
     /** The routine blocks linked to [activityId]. */
@@ -73,7 +103,7 @@ object WeekEdit {
     /** A new persistent activity id, never reusing an existing one. */
     fun nextActivityId(plan: WeekPlan): String {
         val used = plan.activities.map { it.id }.toSet()
-        var n = plan.activities.size + 1
+        var n = maxOf(plan.activities.size, plan.retiredActivityNumber.coerceIn(0, Int.MAX_VALUE - 1)) + 1
         while ("act_$n" in used) n++
         return "act_$n"
     }
@@ -93,7 +123,8 @@ object WeekEdit {
 
     fun titleFor(kind: String, option: WeekOption): String = when (kind) {
         WeekKinds.STUDY -> if (option.questionId == "study_subject") option.label.replaceFirstChar { it.uppercaseChar() } else "Study"
-        WeekKinds.CARE -> "Caring for " + option.label.replaceFirstChar { it.lowercaseChar() }
+        WeekKinds.CARE -> if (option.id == "work_job_care_only") "Caring for a relative"
+        else "Caring for " + option.label.replaceFirstChar { it.lowercaseChar() }
         WeekKinds.SEARCH -> "Looking for work"
         WeekKinds.HOME -> "Running a household"
         WeekKinds.VOLUNTEER -> "Volunteering"
@@ -396,7 +427,8 @@ object WeekEdit {
     fun removalPreview(plan: WeekPlan, activityId: String, links: WeekLinks = WeekLinks(), routine: Routine? = null): Removal {
         val act = plan.activity(activityId) ?: return Removal(plan, null, emptyList(), emptyList())
         val blocks = WeekRoutine.refs(activityId, routine, links)
-        val next = plan.copy(activities = plan.activities.filterNot { it.id == activityId })
+        val next = plan.copy(activities = plan.activities.filterNot { it.id == activityId },
+            retiredActivityNumber = maxOf(plan.retiredActivityNumber, activityId.removePrefix("act_").toIntOrNull() ?: 0))
         val lines = buildList {
             add("Removing ${act.title} removes ${act.choices.size} chosen detail(s) and ${act.custom.size} own-words detail(s).")
             if (blocks.isNotEmpty()) add("Routine blocks attached: " + blocks.joinToString(", ") { it.label })
@@ -433,6 +465,14 @@ object WeekEdit {
 
     /** The lead is the first activity, and only for summaries. Never a mandatory primary job. */
     fun leadSummary(plan: WeekPlan): String = plan.lead?.let { activityLine(it) } ?: ""
+}
+
+/** Round 4, A-D2: an activity's own hours choice on Routine and hours. */
+object WeekKindsHours {
+    const val REGULAR = "regular"
+    const val VARIES = "varies"
+    const val NO_FIXED = "no_fixed"
+    val ALL = listOf(REGULAR, VARIES, NO_FIXED)
 }
 
 /** Small shared helpers for the week editor. */

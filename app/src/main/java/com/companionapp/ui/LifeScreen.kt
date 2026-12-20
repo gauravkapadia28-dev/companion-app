@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
+import com.companionapp.core.BlockRef
 import com.companionapp.core.CastMember
 import com.companionapp.core.Climate
 import com.companionapp.core.DiaryEntry
@@ -41,15 +42,23 @@ import com.companionapp.core.LifeEngine
 import com.companionapp.core.LocationPeriod
 import com.companionapp.core.MonthClimate
 import com.companionapp.core.OpenLoop
+import com.companionapp.core.NoFixedPreview
 import com.companionapp.core.Routine
 import com.companionapp.core.RoutineBlock
 import com.companionapp.core.RoutineCheck
+import com.companionapp.core.RoutineDraft
+import com.companionapp.core.RoutinePlanner
 import com.companionapp.core.ShapingEvent
 import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.StoryStep
 import com.companionapp.core.Storyline
 import com.companionapp.core.TheirPage
 import com.companionapp.core.UsualHours
+import com.companionapp.core.WeekKinds
+import com.companionapp.core.WeekKindsHours
+import com.companionapp.core.WeekLinks
+import com.companionapp.core.WeekPlan
+import com.companionapp.core.WeekRoutine
 import com.companionapp.core.suggestPeople
 import com.companionapp.core.suggestStorylines
 import kotlinx.coroutines.CancellationException
@@ -189,228 +198,243 @@ fun TodayScreen(app: CompanionApp, onBack: () -> Unit) {
 }
 
 /**
- * Routine and hours (step 21, flow F12): the Usual hours card first, one card per usualHours() group
- * labelled by its days, edited through setUsualHours (a returned clash is shown on the field that caused
- * it; with no routine yet it edits the seed), then the weekly routine by day. No other screen edits hours.
+ * Routine and hours (step 21, flow F12; Round 4, A5b/A-D2): Sleep followed by each activity, grouped by
+ * stable activity and block ids. Each activity offers Add hours, Varies or No fixed hours; a block is a
+ * Regular commitment with Assign or Clear, and clearing detaches it without deleting it. Every edit is a
+ * draft on this screen until the reviewed Save writes routine and links together and replans.
  */
 @Composable
 fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val life = app.engine.life
     val messages = LocalBottomMessages.current
-    val groups = remember(version) { life.usualHours() }
-    val own = remember(version) { life.hasOwnRoutine() }
-    val routine = remember(version) { life.routine() }
-    val seed = remember(version) { app.engine.character().schedule }
+    val typedWeek = remember(version) { app.engine.character().week }
+    val plan = remember(version) { typedWeek ?: WeekPlan() }
+    val saved = remember(version) { RoutinePlanner.start(life.routine(), WeekLinks.read(app.store)) }
+    var draft by remember(version) { mutableStateOf(saved) }
+    val dirty = RoutinePlanner.changed(saved, draft)
     var drafting by remember { mutableStateOf(false) }
-    var editGroup by remember { mutableStateOf<UsualHours?>(null) }
-    var editing by remember { mutableStateOf<Int?>(null) }   // -1 adds a block
+    var blockEdit by remember { mutableStateOf<Pair<String?, String?>?>(null) }
+    var noFixed by remember { mutableStateOf<NoFixedPreview?>(null) }
+    var assignKey by remember { mutableStateOf<String?>(null) }
+    var review by remember { mutableStateOf(false) }
     fun draftNow() {
         if (drafting) return
         drafting = true
-        app.scope.launch {
-            runCatching { life.draftLife() }
-            drafting = false
-        }
+        app.scope.launch { runCatching { life.draftLife() }; drafting = false }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar("Routine and hours", onBack = onBack) {
             TextButton(enabled = !drafting, onClick = ::draftNow) { Text(if (drafting) "Drafting…" else "Draft routine") }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Section("Usual hours")
-            Note("These are the routine's own sleep and work blocks: editing them here changes the blocks, and editing the blocks changes them.")
-            if (!own) {
-                Note("Their routine is drafted from these hours tonight. Until then these are their hours.")
-                TextButton(enabled = !drafting, onClick = ::draftNow) { Text("Draft it now") }
+            if (dirty) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Note("Unsaved changes on this screen. Nothing is written until you save.") }
+                    TextButton(onClick = { review = true }) { Text("Save changes") }
+                    TextButton(onClick = { draft = saved }) { Text("Discard") }
+                }
+            } else {
+                Note("Sleep followed by each activity. Every question here is optional; nothing is written until you review and save.")
             }
-            groups.forEach { g ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editGroup = g }) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(daysWords(g.days), style = MaterialTheme.typography.labelLarge)
-                            Text("Wakes at ${TheirPage.clockWord(g.wake.ifBlank { seed.wake })}, asleep by ${TheirPage.clockWord(g.sleep.ifBlank { seed.sleep })}")
-                            if (g.workDays.isNotBlank()) {
-                                Note("Works ${daysWords(g.workDays)}, ${g.workStart} to ${g.workEnd}; phone ${g.workPhone.ifBlank { "nearby" }}")
-                            } else {
-                                Note("No work hours on these days.")
+            RoutinePlanner.groups(plan, draft).forEach { group ->
+                when {
+                    group.isSleep -> {
+                        Section("Sleep")
+                        Note("Their sleep block or blocks. Edit the days, times or phone state; exact saved blocks carry no jitter.")
+                        if (group.blocks.isEmpty()) Note("No sleep block yet.")
+                        group.blocks.forEach { ref -> RoutineBlockCard(ref, false, { blockEdit = ref.key to null }, null, null) }
+                    }
+                    group.kind == "activity" -> {
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(group.title, style = MaterialTheme.typography.titleSmall)
+                                Note(WeekKinds.path(plan.activity(group.activityId)?.kind ?: "") + if (group.past) " · past period" else "")
+                                ChipGroup {
+                                    FilterChip(selected = group.mode == WeekKindsHours.REGULAR || group.blocks.isNotEmpty(),
+                                        onClick = { blockEdit = null to group.activityId }, label = { Text("Add hours") })
+                                    FilterChip(selected = group.mode == WeekKindsHours.VARIES,
+                                        onClick = { draft = RoutinePlanner.setVaries(draft, group.activityId) }, label = { Text("Varies") })
+                                    FilterChip(selected = group.mode == WeekKindsHours.NO_FIXED, onClick = {
+                                        val pv = RoutinePlanner.noFixedPreview(plan, draft, group.activityId)
+                                        if (pv.affected.isEmpty()) draft = RoutinePlanner.applyNoFixed(draft, group.activityId, true) else noFixed = pv
+                                    }, label = { Text("No fixed hours") })
+                                }
+                                when {
+                                    group.mode == WeekKindsHours.VARIES -> Note("Varies: no fixed timetable is added.")
+                                    group.mode == WeekKindsHours.NO_FIXED -> Note("No fixed hours: flexible time, nothing invented.")
+                                    group.blocks.isEmpty() -> Note("No hours added yet. Add hours, choose Varies, or No fixed hours.")
+                                }
+                                group.blocks.forEach { ref ->
+                                    RoutineBlockCard(ref, true, { blockEdit = ref.key to group.activityId },
+                                        { draft = RoutinePlanner.clearLink(draft, ref.key) }, null)
+                                }
                             }
                         }
-                        CardChevron()
+                    }
+                    group.isUnlinked -> {
+                        Section("Regular commitment")
+                        Note("Blocks not attached to an activity. Assign one to an activity, or leave it as it is; clearing a link never deletes a block.")
+                        group.blocks.forEach { ref ->
+                            RoutineBlockCard(ref, false, { blockEdit = ref.key to null }, null, { assignKey = ref.key })
+                        }
                     }
                 }
             }
-            Section("Weekly routine")
-            Note(if (own) "Their own weekly routine. Each night their day is worked out from this, with small variations and whatever comes up."
-                 else "For now their days come from the usual hours above. Draft a fuller routine, or add blocks yourself.")
-            OutlinedButton(onClick = { editing = -1 }) { Text("Add a block") }
-            DayOfWeek.values().forEach { dow ->
-                val name = dow.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
-                val blocks = routine.blocks.withIndex().filter { (_, b) -> b.days.split(',', ' ').any { it.trim().take(3).equals(name, true) } }
-                    .sortedBy { normTime(it.value.start) }
-                Text(dow.getDisplayName(TextStyle.FULL, Locale.getDefault()), style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 10.dp))
-                if (blocks.isEmpty()) Note("Nothing set; they're free.")
-                blocks.forEach { (i, b) ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = i }) {
-                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${b.start}–${b.end}  ${b.what}")
-                                Note(listOfNotNull(
-                                    b.where.ifBlank { null }, b.with.ifBlank { null }?.let { "with $it" }, "phone ${b.phone}",
-                                    if (b.chance < 1.0) chanceWords(b.chance) else null,
-                                ).joinToString(" · "))
-                            }
-                            CardChevron()
+            if (typedWeek == null) Note("Their week is still read from an earlier setup. Save Their week to see each activity here; unlinked legacy blocks stay editable now.")
+            else if (plan.activities.isEmpty()) Note("No activities yet. Add them in Their week (Who they are); unlinked legacy blocks stay editable here.")
+        }
+    }
+    RoutineHoursDialogs(plan, draft, saved, dirty, life, messages, blockEdit, noFixed, assignKey, review,
+        onDraft = { draft = it }, onBlockEdit = { blockEdit = it }, onNoFixed = { noFixed = it },
+        onAssignKey = { assignKey = it }, onReview = { review = it })
+}
+
+@Composable
+private fun RoutineHoursDialogs(
+    plan: WeekPlan, draft: RoutineDraft, saved: RoutineDraft, dirty: Boolean,
+    life: LifeEngine, messages: BottomMessages,
+    blockEdit: Pair<String?, String?>?, noFixed: NoFixedPreview?, assignKey: String?, review: Boolean,
+    onDraft: (RoutineDraft) -> Unit, onBlockEdit: (Pair<String?, String?>?) -> Unit,
+    onNoFixed: (NoFixedPreview?) -> Unit, onAssignKey: (String?) -> Unit, onReview: (Boolean) -> Unit,
+) {
+    blockEdit?.let { (key, activityId) ->
+        RoutineBlockSheet(plan, draft, key, activityId, onDraft = onDraft, onDismiss = { onBlockEdit(null) })
+    }
+    noFixed?.let { pv ->
+        AlertDialog(onDismissRequest = { onNoFixed(null) }, title = { Text("Change to No fixed hours?") },
+            text = { Column { pv.lines.forEach { Note(it) } } },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { onDraft(RoutinePlanner.applyNoFixed(draft, pv.activityId, true)); onNoFixed(null) }) { Text("Keep unlinked") }
+                    TextButton(onClick = { onDraft(RoutinePlanner.applyNoFixed(draft, pv.activityId, false)); onNoFixed(null) }) { Text("Remove blocks") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { onNoFixed(null) }) { Text("Cancel") } })
+    }
+    assignKey?.let { key ->
+        AlertDialog(onDismissRequest = { onAssignKey(null) }, title = { Text("Assign this regular commitment?") },
+            text = {
+                Column {
+                    Note("Choose the activity these hours belong to. The block keeps its id and wording.")
+                    ChipGroup {
+                        plan.activities.forEach { a ->
+                            FilterChip(selected = false, onClick = { onDraft(RoutinePlanner.assign(draft, key, a.id)); onAssignKey(null) },
+                                label = { Text(if (a.label.isBlank()) a.title else "${a.title} · ${a.label}") })
                         }
                     }
                 }
+            },
+            confirmButton = { TextButton(onClick = { onAssignKey(null) }) { Text("Cancel") } })
+    }
+    if (review) {
+        AlertDialog(onDismissRequest = { onReview(false) }, title = { Text("Save Routine and hours?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Note("Save writes their routine and activity hours, then replans today and upcoming days. Past events stay.")
+                    val lines = RoutinePlanner.summaryLines(plan, draft)
+                    if (lines.isEmpty()) Note("No blocks set: their days stay flexible.")
+                    lines.forEach { Note(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = dirty, onClick = {
+                    val next = RoutinePlanner.normalized(draft)
+                    onDraft(next)
+                    life.applySchedule(next.routine, next.links)
+                    onReview(false)
+                    messages.show("Routine saved", "Undo") { life.applySchedule(saved.routine, saved.links) }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { onDraft(saved); onReview(false) }) { Text("Discard") }
+                    TextButton(onClick = { onReview(false) }) { Text("Keep editing") }
+                }
+            })
+    }
+}
+
+@Composable
+private fun RoutineBlockCard(ref: BlockRef, linked: Boolean, onEdit: () -> Unit, onClear: (() -> Unit)?, onAssign: (() -> Unit)?) {
+    val b = ref.block
+    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Column(Modifier.padding(10.dp)) {
+            Text(WeekRoutine.label(b))
+            Note(listOfNotNull(
+                b.where.ifBlank { null }, b.with.ifBlank { null }?.let { "with $it" }, "phone ${b.phone}",
+                if (b.chance < 1.0) chanceWords(b.chance) else null,
+            ).joinToString(" · "))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Note(if (linked) "Regular commitment" else "Regular commitment · unlinked") }
+                TextButton(onClick = onEdit) { Text("Edit") }
+                if (linked && onClear != null) TextButton(onClick = onClear) { Text("Clear") }
+                if (!linked && onAssign != null) TextButton(onClick = onAssign) { Text("Assign") }
             }
         }
     }
-    editGroup?.let { g -> UsualHoursSheet(app, g, seed) { editGroup = null } }
-    editing?.let { i -> BlockSheet(app, routine, i, messages) { editing = null } }
 }
 
-/** The Usual hours form sheet: edits one group through setUsualHours, showing a clash on the field that caused it. */
+/** The draft block editor: day chips, local start/end and phone Nearby or Away; nothing is written until Save. */
 @Composable
-private fun UsualHoursSheet(app: CompanionApp, g: UsualHours, seed: SimpleSchedule, onDismiss: () -> Unit) {
-    val life = app.engine.life
-    var wake by remember(g) { mutableStateOf(g.wake.ifBlank { seed.wake }) }
-    var sleep by remember(g) { mutableStateOf(g.sleep.ifBlank { seed.sleep }) }
-    var workDays by remember(g) { mutableStateOf(g.workDays) }
-    var workStart by remember(g) { mutableStateOf(g.workStart.ifBlank { seed.workStart }) }
-    var workEnd by remember(g) { mutableStateOf(g.workEnd.ifBlank { seed.workEnd }) }
-    var phone by remember(g) { mutableStateOf(g.workPhone.ifBlank { "nearby" }) }
-    var clash by remember(g) { mutableStateOf<String?>(null) }
-    var clashField by remember(g) { mutableStateOf<String?>(null) }
-    val initial = remember(g) { listOf(wake, sleep, workDays, workStart, workEnd, phone) }
-    val dirty = listOf(wake, sleep, workDays, workStart, workEnd, phone) != initial
-    EditSheet(
-        title = "Usual hours (${daysWords(g.days)})", onDismiss = onDismiss, dirty = dirty,
-        saveEnabled = okTime(wake) && okTime(sleep) && (workDays.isBlank() || (okTime(workStart) && okTime(workEnd))),
-        onSave = {
-            val result = life.setUsualHours(g.copy(
-                wake = normTime(wake), sleep = normTime(sleep), workDays = workDays.trim(),
-                workStart = if (workDays.isBlank()) g.workStart else normTime(workStart),
-                workEnd = if (workDays.isBlank()) g.workEnd else normTime(workEnd),
-                workPhone = phone,
-            ))
-            when (result) {
-                is HoursResult.Ok -> onDismiss()
-                is HoursResult.Clash -> {
-                    clashField = when {
-                        wake != initial[0] -> "wake"
-                        sleep != initial[1] -> "sleep"
-                        workStart != initial[3] || workEnd != initial[4] -> "work"
-                        workDays != initial[2] -> "workDays"
-                        else -> "phone"
-                    }
-                    clash = "These hours clash with \"${result.what}\". Nothing was changed."
+private fun RoutineBlockSheet(
+    plan: WeekPlan, draft: RoutineDraft, key: String?, activityId: String?,
+    onDraft: (RoutineDraft) -> Unit, onDismiss: () -> Unit,
+) {
+    val existing = key?.let { k -> draft.routine.blocks.firstOrNull { WeekRoutine.key(it) == k } }
+    val activity = activityId?.let { plan.activity(it) }
+    val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    var days by remember(key, activityId) { mutableStateOf(existing?.days ?: "Mon,Wed") }
+    var start by remember(key, activityId) { mutableStateOf(existing?.start ?: "10:00") }
+    var end by remember(key, activityId) { mutableStateOf(existing?.end ?: "12:00") }
+    var what by remember(key, activityId) { mutableStateOf(existing?.what ?: activity?.title.orEmpty()) }
+    var where by remember(key, activityId) { mutableStateOf(existing?.where.orEmpty()) }
+    var phone by remember(key, activityId) { mutableStateOf(existing?.phone ?: "nearby") }
+    var error by remember(key, activityId) { mutableStateOf<String?>(null) }
+    val selected = days.split(',', ' ').map { it.trim().take(3) }.filter { it.isNotEmpty() }.toSet()
+    fun toggleDay(d: String) {
+        val next = if (d in selected) selected - d else selected + d
+        days = weekdays.filter { it in next }.joinToString(",")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing != null) "Edit block" else "Add hours") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (activity != null) Note("For ${if (activity.label.isBlank()) activity.title else "${activity.title} · ${activity.label}"}.")
+                Text("Days", style = MaterialTheme.typography.labelLarge)
+                ChipGroup {
+                    weekdays.forEach { d -> FilterChip(selected = d in selected, onClick = { toggleDay(d) }, label = { Text(d) }) }
                 }
-                is HoursResult.Invalid -> {
-                    clashField = when {
-                        wake != initial[0] -> "wake"
-                        sleep != initial[1] -> "sleep"
-                        else -> "work"
+                Field("Starts", start, { start = it; error = null }, hint = "07:30")
+                Field("Ends", end, { end = it; error = null })
+                Field("What", what, { what = it; error = null })
+                Field("Where", where, { where = it })
+                Text("Phone", style = MaterialTheme.typography.labelLarge)
+                ChipGroup {
+                    listOf("nearby" to "Nearby", "away" to "Away").forEach { (p, label) ->
+                        FilterChip(selected = phone == p, onClick = { phone = p }, label = { Text(label) })
                     }
-                    clash = result.reason + " Nothing was changed."
                 }
+                if (phone !in setOf("nearby", "away")) Note("Phone: $phone")
+                error?.let { Note(it) }
             }
         },
-    ) {
-        Note("Times look like 07:30. Work days look like Mon,Tue,Wed and can be left blank.")
-        Field("Wakes at", wake, { wake = it; clash = null })
-        if (clashField == "wake") clash?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Field("Sleeps at", sleep, { sleep = it; clash = null })
-        if (clashField == "sleep") clash?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Field("Work days", workDays, { workDays = it; clash = null }, hint = "Mon,Tue,Wed,Thu,Fri")
-        if (clashField == "workDays") clash?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Field("Work starts", workStart, { workStart = it; clash = null })
-        if (clashField == "work") clash?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Field("Work ends", workEnd, { workEnd = it; clash = null })
-        Text("Phone at work", style = MaterialTheme.typography.labelLarge)
-        ChipGroup {
-            listOf("nearby" to "Phone nearby at work", "away" to "Phone away at work").forEach { (p, label) ->
-                FilterChip(selected = phone == p, onClick = { phone = p; clash = null }, label = { Text(label) })
-            }
-        }
-        if (clashField == "phone") clash?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    }
-}
-
-/** The block edit sheet: Days, Starts, Ends, What, Where, With, Phone, Kind, How often, with Delete in the overflow. */
-@Composable
-private fun BlockSheet(app: CompanionApp, routine: Routine, index: Int, messages: BottomMessages, onDismiss: () -> Unit) {
-    val life = app.engine.life
-    val b = if (index >= 0) routine.blocks[index]
-        else RoutineBlock(days = "Mon,Tue,Wed,Thu,Fri", start = "18:00", end = "19:00", what = "")
-    var days by remember(index) { mutableStateOf(b.days) }
-    var start by remember(index) { mutableStateOf(b.start) }
-    var end by remember(index) { mutableStateOf(b.end) }
-    var what by remember(index) { mutableStateOf(b.what) }
-    var where by remember(index) { mutableStateOf(b.where) }
-    var with by remember(index) { mutableStateOf(b.with) }
-    var phone by remember(index) { mutableStateOf(b.phone) }
-    var kind by remember(index) { mutableStateOf(b.kind) }
-    var chance by remember(index) { mutableFloatStateOf(if (index >= 0) b.chance.toFloat() else 1f) }
-    var error by remember(index) { mutableStateOf<String?>(null) }
-    val initial = remember(index) { listOf(b.days, b.start, b.end, b.what, b.where, b.with, b.phone, b.kind, if (index >= 0) b.chance.toFloat() else 1f) }
-    val dirty = listOf(days, start, end, what, where, with, phone, kind, chance) != initial
-    EditSheet(
-        title = if (index >= 0) "Edit block" else "New block",
-        onDismiss = onDismiss, dirty = dirty,
-        onDelete = if (index >= 0) ({
-            val before = routine
-            life.records.saveRoutine(Routine(routine.blocks.filterIndexed { j, _ -> j != index }))
-            life.replanFrom(life.dateOf(app.clock.now()))
-            onDismiss()
-            messages.show("Deleted", "Undo") {
-                life.records.saveRoutine(before)
-                life.replanFrom(life.dateOf(app.clock.now()))
-            }
-        }) else null,
-        onSave = {
-            when {
-                !okTime(start) || !okTime(end) -> error = "Times need to look like 07:30."
-                what.isBlank() -> error = "Say what they're doing."
-                else -> {
-                    // Round 4, A5b: one shared check rejects equal endpoints, unreadable times and overlaps
-                    // (including overnight blocks) with a named clash instead of silently painting over them.
-                    val nextId = if (index >= 0 && b.id.isNotBlank()) b.id else
-                        "blk_" + ((routine.blocks.mapNotNull { it.id.removePrefix("blk_").toIntOrNull() }.maxOrNull() ?: 0) + 1)
-                    val nb = RoutineBlock(days = days.ifBlank { b.days }, start = normTime(start), end = normTime(end), what = what.trim(),
-                        where = where, with = with, phone = phone.lowercase().takeIf { it in LifeEngine.PHONES } ?: "nearby",
-                        kind = kind.trim().lowercase(), feel = b.feel, chance = chance.toDouble().coerceIn(0.05, 1.0),
-                        jitterMinutes = b.jitterMinutes, id = nextId)
-                    val problem = RoutineCheck.timeProblem(nb.start, nb.end)
-                        ?: RoutineCheck.clash(routine.blocks, nb, index).let { c ->
-                            if (c == null) null else "These times clash with \"$c\". Nothing was changed."
-                        }
-                    if (problem != null) error = problem
-                    else {
-                        val list = routine.blocks.toMutableList()
-                        if (index >= 0) list[index] = nb else list += nb
-                        life.records.saveRoutine(Routine(list))
-                        life.replanFrom(life.dateOf(app.clock.now()))
-                        onDismiss()
-                    }
-                }
-            }
+        confirmButton = {
+            TextButton(onClick = {
+                val updated = RoutineBlock(
+                    days = days, start = start, end = end, what = what, where = where,
+                    with = existing?.with.orEmpty(), phone = phone, kind = existing?.kind.orEmpty(),
+                    feel = existing?.feel.orEmpty(), chance = existing?.chance ?: 1.0, jitterMinutes = 0,
+                    id = existing?.id.orEmpty(),
+                )
+                val res = if (existing != null) RoutinePlanner.editBlock(draft, key!!, updated)
+                else RoutinePlanner.addHours(plan, draft, activityId.orEmpty(), days, start, end, what, where, phone, existing?.kind.orEmpty())
+                if (res.ok) { onDraft(res.draft!!); onDismiss() } else error = res.problem
+            }) { Text(if (existing != null) "Done" else "Add") }
         },
-    ) {
-        Field("Days", days, { days = it }, hint = "Mon,Tue,Wed")
-        Field("Starts", start, { start = it }, hint = "07:30")
-        Field("Ends", end, { end = it })
-        Field("What", what, { what = it })
-        Field("Where", where, { where = it })
-        Field("With", with, { with = it })
-        Field("Phone", phone, { phone = it }, hint = LifeEngine.PHONES.joinToString(", "))
-        Field("Kind", kind, { kind = it }, hint = "sleep, work, commute, meal, exercise, social, errand, home, evening")
-        Text("How often: " + chanceWords(chance.toDouble()), style = MaterialTheme.typography.labelLarge)
-        Slider(value = chance, onValueChange = { chance = it }, valueRange = 0.05f..1f)
-        error?.let { Note(it) }
-    }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** People (step 21): the cast, + Add someone, Suggest people (from the one suggest context) each with Keep or Skip. */
@@ -453,7 +477,7 @@ fun PeopleScreen(app: CompanionApp, onBack: () -> Unit) {
             note?.let { Note(it) }
             if (proposals.isNotEmpty()) {
                 Section("Suggested people")
-                Note("Anyone Family and Friends mention who isn't on the list yet. Keep one to add them, or Skip it.")
+                Note("Anyone Family and Friends mention who isn't on the list yet. Keep one to add them, or Skip it for this list. Skip filters the current proposals only.")
                 proposals.forEach { p ->
                     Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                         Column(Modifier.padding(10.dp)) {

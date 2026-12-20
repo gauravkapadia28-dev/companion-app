@@ -126,6 +126,8 @@ data class WeekPlan(
      * generated hours, and stripped from portable exports. Internal to a full backup or edit history.
      */
     val legacy: List<WeekLegacyPick> = emptyList(),
+    /** Avoid reusing the ID of a detached commitment when another activity is added. */
+    val retiredActivityNumber: Int = 0,
 ) {
     val isEmpty: Boolean get() = activities.isEmpty() && also.isEmpty() && unassigned.isEmpty()
     val isNotEmpty: Boolean get() = !isEmpty

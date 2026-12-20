@@ -62,17 +62,24 @@ object Backup {
 
     /**
      * Validates the zip and stages it next to its destinations behind a durable preview record.
-     * Live data is untouched; a failure or cancel removes the stage only.
+     * Live data is untouched; a failure or cancel removes the stage only. Round 4, A-D3 (D16): free
+     * space for staged files, rollback copies and recovery overhead is checked before unpacking or
+     * quiescing; an actual write failure is still handled by the existing rollback path.
      */
     suspend fun stage(app: CompanionApp, uri: Uri): StagedRestore = withContext(Dispatchers.IO) {
         val paths = app.recoveryPaths
         val txId = java.util.UUID.randomUUID().toString()
+        RestoreRecovery.preflightSpace(paths, archiveBytes(app, uri), 0L, 0L)
+            .let { check(it.ok) { it.message ?: "Not enough free space to restore this backup." } }
         RestoreRecovery.beginPreview(paths, txId)
         try {
             unpack(app, uri, paths.dbStageFile, paths.photosNew)
             validateDatabase(paths.dbStageFile)
+            RestoreRecovery.preflightCommitSpace(paths)
+                .let { check(it.ok) { it.message ?: "Not enough free space to restore this backup." } }
             val photos = paths.photosNew.listFiles()?.count { it.isFile } ?: 0
-            StagedRestore(txId, databaseOk = true, photoCount = photos, missingPhotos = missingPhotos(paths))
+            StagedRestore(txId, databaseOk = true, photoCount = photos,
+                missingPhotos = missingPhotos(paths.dbStageFile, paths.photosNew))
         } catch (failure: Throwable) {
             runCatching { RestoreRecovery.cancelPreview(paths) }
             throw failure
@@ -85,6 +92,78 @@ object Backup {
     }
 
     /**
+     * Round 4, A-D3 (D6): stages another backup into the isolated recovery stage while the live store
+     * is still quarantined. The existing record, staged/live/old copies, sidecars and quarantine are
+     * never touched; a failure, cancel or invalid input removes only this isolated stage.
+     * The archive format is an unencrypted zip (there is no passphrase); its format, bounded entry
+     * sizes and SQLite integrity/version are validated here, and an encrypted or unsupported archive
+     * fails extraction and changes nothing.
+     */
+    suspend fun stageForRecovery(app: CompanionApp, uri: Uri): StagedRestore = withContext(Dispatchers.IO) {
+        val paths = app.recoveryPaths
+        val txId = java.util.UUID.randomUUID().toString()
+        RestoreRecovery.preflightSpace(paths, archiveBytes(app, uri), 0L, 0L)
+            .let { check(it.ok) { it.message ?: "Not enough free space to restore this backup." } }
+        RestoreRecovery.beginRecoveryPreview(paths, txId)
+        try {
+            unpack(app, uri, paths.recoveryStageDb, paths.recoveryStagePhotos)
+            validateDatabase(paths.recoveryStageDb)
+            RestoreRecovery.preflightRecoverySpace(paths)
+                .let { check(it.ok) { it.message ?: "Not enough free space to restore this backup." } }
+            val photos = paths.recoveryStagePhotos.listFiles()?.count { it.isFile } ?: 0
+            StagedRestore(txId, databaseOk = true, photoCount = photos,
+                missingPhotos = missingPhotos(paths.recoveryStageDb, paths.recoveryStagePhotos))
+        } catch (failure: Throwable) {
+            runCatching { RestoreRecovery.cancelRecoveryPreview(paths) }
+            throw failure
+        }
+    }
+
+    /** Cancels a recovery preview: only the isolated stage goes; the quarantined original stays. */
+    fun cancelRecoveryStaged(app: CompanionApp) {
+        runCatching { RestoreRecovery.cancelRecoveryPreview(app.recoveryPaths) }
+    }
+
+    /**
+     * Round 4, A-D3 (D6): installs a validated recovery stage over the unverifiable state through the
+     * same quiesce/join, marker, swap and rollback machinery, then restarts. Secrets are never reset;
+     * a failure leaves the app in recovery with Retry and Restore another backup both available.
+     */
+    suspend fun commitFromRecovery(app: CompanionApp, staged: StagedRestore) {
+        withContext(Dispatchers.IO) {
+            val paths = app.recoveryPaths
+            val space = RestoreRecovery.preflightRecoverySpace(paths)
+            check(space.ok) { space.message ?: "Not enough free space to restore this backup." }
+            var installed = false
+            var failureMessage: String? = null
+            withContext(NonCancellable) {
+                try {
+                    app.backgroundJobs.stopForRestore {
+                        when (val out = RestoreRecovery.commitRecovery(paths, staged.txId)) {
+                            is RestoreRecovery.RecoveryOutcome.Committed -> installed = true
+                            is RestoreRecovery.RecoveryOutcome.NotEnoughSpace ->
+                                throw IllegalStateException(out.check.message ?: "Not enough free space to restore this backup.")
+                            is RestoreRecovery.RecoveryOutcome.Failed -> throw IllegalStateException(out.reason)
+                        }
+                    }
+                } catch (failure: Throwable) {
+                    failureMessage = failure.message ?: "The restore couldn't finish. Both copies are kept."
+                }
+            }
+            if (installed) {
+                restart(app)
+                return@withContext
+            }
+            throw IllegalStateException(failureMessage ?: "The restore couldn't finish. Both copies are kept.")
+        }
+    }
+
+    /** The backup archive's size when the provider knows it; 0 otherwise (still bounded on unpack). */
+    private fun archiveBytes(app: CompanionApp, uri: Uri): Long =
+        runCatching { app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull()
+            ?.takeIf { it > 0L } ?: 0L
+
+    /**
      * Pauses workers, records the prepared phase, then swaps photos and database as one recoverable pair
      * and restarts. A failure before the commit record rolls the previous pair back; cleanup never rolls
      * a committed restore back. Process death at any step is finished by RestoreRecovery on next start.
@@ -92,6 +171,10 @@ object Backup {
     suspend fun commit(app: CompanionApp, staged: StagedRestore) {
         withContext(Dispatchers.IO) {
             val paths = app.recoveryPaths
+            // Round 4, A-D3 (D16): check free space for the additional staged files, rollback copies
+            // and recovery overhead before writing the prepared marker or quiescing workers.
+            RestoreRecovery.preflightCommitSpace(paths)
+                .let { check(it.ok) { it.message ?: "Not enough free space to restore this backup." } }
             RestoreRecovery.prepare(paths, staged.txId, RestoreRecovery.hasPriorDb(paths), RestoreRecovery.hasPriorPhotos(paths))
             var installed = false
             withContext(NonCancellable) {
@@ -140,11 +223,11 @@ object Backup {
     }
 
     /** Photos the backup's messages refer to that aren't inside it, when the keys make that detectable. */
-    private fun missingPhotos(paths: RestoreRecovery.Paths): List<String> {
-        val present = paths.photosNew.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet().orEmpty()
+    private fun missingPhotos(dbFile: File, photosDir: File): List<String> {
+        val present = photosDir.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet().orEmpty()
         val referenced = mutableSetOf<String>()
         runCatching {
-            SQLiteDatabase.openDatabase(paths.dbStageFile.path, null, SQLiteDatabase.OPEN_READONLY).use { staged ->
+            SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { staged ->
                 staged.rawQuery("SELECT key, value FROM kv WHERE key LIKE 'image.path.%'", null).use { rows ->
                     while (rows.moveToNext()) {
                         val value = rows.getString(1) ?: continue
@@ -247,8 +330,42 @@ object Backup {
      */
     suspend fun applyImportedCard(app: CompanionApp, card: CharacterCard): String = withContext(Dispatchers.IO) {
         require(card.name.isNotBlank()) { "No character found in that file." }
+        // Round 4, A-D3 (D12): duplicate detail identities are refused explicitly, never guessed past.
+        val duplicates = com.companionapp.core.SupplementalDetails.duplicateIds(card)
+        require(duplicates.isEmpty()) {
+            "That card has more than one detail with the same ID (" + duplicates.joinToString(", ") + "), so it wasn't loaded."
+        }
         val before = runCatching { app.engine.character() }.getOrNull()
-        check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
+        // A different card is a new person (A7 ownership): retire the old link identity and grant.
+        // A rename of the same card keeps its id. Round 4, A-D1 (D10): the replacement, the new link
+        // identity and the clear of the old person's tag ledger, kept conflicts, editing draft and pending
+        // composer text commit in one transaction, so a refused save leaves the old person fully intact.
+        if (before != null && before.name.trim() != card.name.trim()) {
+            val replaced = try {
+                app.store.transaction {
+                    check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
+                    com.companionapp.core.LinkState.replaceForNewPerson(app.store)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+            check(replaced) { "The saved companion couldn't be read, so it wasn't replaced." }
+            // External resources are retired only after the successful replacement.
+            com.companionapp.share.LinkProviderStreams.closeAll()
+            app.linkStaging.clear()
+        } else {
+            // Round 4, A-D3 (D12): the card and its reserved detail-ID counter commit together.
+            val saved = try {
+                app.store.transaction {
+                    check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+            check(saved) { "The saved companion couldn't be read, so it wasn't replaced." }
+        }
         if (before != null) app.engine.evolution.recordStudioEdit(before, card)
         "Loaded ${card.name}. The old card can be put back from History."
     }
@@ -268,6 +385,8 @@ object Backup {
 
     /** Deletes everything this app keeps: the database, photos, keys and the settings, then restarts it. */
     fun deleteEverything(app: CompanionApp) {
+        com.companionapp.share.LinkProviderStreams.closeAll()
+        runCatching { app.linkStaging.clear() }
         app.store.close()
         val live = app.getDatabasePath(DB_ENTRY)
         listOf("", "-wal", "-shm", "-journal").forEach { File(live.path + it).delete() }
@@ -280,6 +399,10 @@ object Backup {
         runCatching {
             val paths = app.recoveryPaths
             RestoreRecovery.cancelPreview(paths)
+            RestoreRecovery.clearRestored(paths)
+            RestoreRecovery.cancelRecoveryPreview(paths)
+            // Delete everything also removes preserved quarantine copies: they hold old chat and photos.
+            paths.quarantineRoot.deleteRecursively()
             paths.dbOld.delete()
             paths.dbStageRoot.deleteRecursively()
             paths.photoStageRoot.deleteRecursively()

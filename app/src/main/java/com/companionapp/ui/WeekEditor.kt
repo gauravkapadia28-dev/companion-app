@@ -30,6 +30,7 @@ import com.companionapp.core.WeekActivity
 import com.companionapp.core.WeekContent
 import com.companionapp.core.WeekEdit
 import com.companionapp.core.WeekKinds
+import com.companionapp.core.WeekKindsHours
 import com.companionapp.core.WeekLegacy
 import com.companionapp.core.WeekLinks
 import com.companionapp.core.WeekOption
@@ -90,6 +91,11 @@ fun WeekSection(
         onCard(latest().copy(week = next))
     }
 
+    fun undoAll() {
+        undoPlan?.let { onCard(latest().copy(week = it)) }
+        undoPlan = null
+    }
+
     fun chooseOption(option: WeekOption) {
         val res = WeekSearch.choose(plan, option, content, options)
         if (res.offerExisting) offer = Offer.FromOption(option, res.activityId)
@@ -126,7 +132,7 @@ fun WeekSection(
         if (undoPlan != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Note("Week changed.")
-                TextButton(onClick = { undoPlan?.let { onCard(latest().copy(week = it)) }; undoPlan = null }) { Text("Undo") }
+                TextButton(onClick = { undoAll() }) { Text("Undo") }
             }
         }
 
@@ -172,7 +178,7 @@ fun WeekSection(
             if (result.hits.isNotEmpty()) Note("Searching never changes what is selected or saved.")
             if (result.suggestCustom) {
                 OutlinedButton(onClick = { openKind(WeekKinds.OTHER, query.trim()) }) {
-                    Text("Add \u201c${query.trim()}\u201d in my own words")
+                    Text("Add \u201c${query.trim()}\u201d in my own words as a draft until Save")
                 }
             }
         }
@@ -240,7 +246,7 @@ fun WeekSection(
             }
         }
         if (undoPlan != null) {
-            TextButton(onClick = { undoPlan?.let { onCard(latest().copy(week = it)) }; undoPlan = null }) { Text("Undo") }
+            TextButton(onClick = { undoAll() }) { Text("Undo") }
         }
     }
     // ---- dialogs ----
@@ -312,25 +318,15 @@ fun WeekSection(
             text = {
                 Column {
                     rm.lines.forEach { Note(it) }
-                    if (rm.blocks.isNotEmpty()) Note("Remove the routine blocks with it, or keep them as detached blocks under a neutral label.")
+                    if (rm.blocks.isNotEmpty()) Note("Saving will unlink these blocks and keep their hours and labels. Edit or delete the blocks in Routine and hours.")
                 }
             },
             confirmButton = {
                 Row {
                     TextButton(onClick = {
-                        val applied = WeekEdit.applyRemoval(rm, links, routine, removeBlocks = true)
-                        setPlan(applied.week)
-                        applied.routine?.let { runCatching { app.engine.life.records.saveRoutine(it) } }
-                        WeekLinks.write(app.store, applied.links)
+                        setPlan(rm.plan)
                         removal = null
-                    }) { Text(if (rm.blocks.isEmpty()) "Remove" else "Remove with blocks") }
-                    if (rm.blocks.isNotEmpty()) TextButton(onClick = {
-                        val applied = WeekEdit.applyRemoval(rm, links, routine, removeBlocks = false, neutralLabel = "Busy")
-                        setPlan(applied.week)
-                        applied.routine?.let { runCatching { app.engine.life.records.saveRoutine(it) } }
-                        WeekLinks.write(app.store, applied.links)
-                        removal = null
-                    }) { Text("Keep blocks as Busy") }
+                    }) { Text("Remove activity") }
                 }
             },
             dismissButton = { TextButton(onClick = { removal = null }) { Text("Cancel") } },
@@ -401,6 +397,10 @@ private fun ActivityCard(
             }
             Note(WeekKinds.path(activity.kind) + (if (activity.past) " \u00b7 past period" else ""))
             Text(WeekEdit.activityLine(activity))
+            when (links.modeFor(activity.id)) {
+                WeekKindsHours.VARIES -> Note("Hours vary; no fixed timetable.")
+                WeekKindsHours.NO_FIXED -> Note("No fixed hours.")
+            }
             if (blocks.isNotEmpty()) Note("Routine link: " + blocks.joinToString(", ") { it.label })
             if (activity.past) Note(activity.pastNote.ifBlank { "An earlier period." } + " It does not set current availability.")
             Row {
@@ -433,12 +433,16 @@ private fun AnythingElse(content: WeekContent, plan: WeekPlan, onPlan: (WeekPlan
             ChipGroup {
                 visible.forEach { def ->
                     val chosen = plan.also.any { it.id == def.id }
-                    FilterChip(selected = chosen, onClick = {
-                        val next = if (chosen) {
-                            plan.also.first { it.id == def.id }.let { WeekEdit.removeSide(plan, it.instanceId) }
-                        } else WeekEdit.addSide(plan, def)
-                        onPlan(next)
-                    }, label = { Text(def.label) })
+                    // Round 4, A-D2: a qualifying side shows its full stored assertion before the tap commits.
+                    Column {
+                        FilterChip(selected = chosen, onClick = {
+                            val next = if (chosen) {
+                                plan.also.first { it.id == def.id }.let { WeekEdit.removeSide(plan, it.instanceId) }
+                            } else WeekEdit.addSide(plan, def)
+                            onPlan(next)
+                        }, label = { Text(def.label) })
+                        if (def.qualify) Note(def.meaning)
+                    }
                 }
             }
         }
@@ -465,7 +469,7 @@ private fun WeekActivityEditor(
                 Text("Editing " + activity.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDone) { Text("Done") }
             }
-            Note("Every question is optional. One tap on a chosen detail removes it in place. Nothing is saved until the screen's Save.")
+            Note("Every question is optional. One tap on a chosen detail removes it in place. Save commits the current form or choices; before Save, they remain a draft on this phone.")
             Field("Title", activity.title, { onPlan(WeekEdit.rename(plan, activity.id, it)) })
             Field("Optional label", activity.label, { onPlan(WeekEdit.rename(plan, activity.id, activity.title, it)) },
                 hint = "e.g. Evenings, when two are alike")
@@ -481,7 +485,12 @@ private fun WeekActivityEditor(
                     }
                 }
             }
+            when (links.modeFor(activity.id)) {
+                WeekKindsHours.VARIES -> Note("Hours vary; no fixed timetable.")
+                WeekKindsHours.NO_FIXED -> Note("No fixed hours.")
+            }
             if (blocks.isNotEmpty()) Note("Routine link: " + blocks.joinToString(", ") { it.label })
+            Note("Hours are edited on Routine and hours; this card only shows what is linked.")
             if (activity.past) Note("Past period: " + activity.pastNote.ifBlank { "an earlier period" } + ". It does not set current availability.")
 
             val questions = content.questionsFor(activity.kind)
@@ -492,11 +501,14 @@ private fun WeekActivityEditor(
                     CustomGroup(plan, activity, qid, label, content, onPlan)
                 }
             }
+            // Round 4, A-D2: keep one stable option order for this visit, so a selected chip never moves or
+            // re-sorts under an older/newer marker as choices change.
+            val order = remember(activity.id) { mutableStateMapOf<String, List<WeekOption>>() }
             questions.forEach { q ->
-                val all = content.orderedOptionsFor(q.id, options, activity)
+                val all = order.getOrPut(q.id) { content.orderedOptionsFor(q.id, options, activity) }
                 val page = pages[q.id] ?: 0
                 Text(q.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                if (q.optional) Note("Optional extra, only for paid work.")
+                if (q.optional) Note("Optional extra, only for paid employment.")
                 if (all.isEmpty()) Note("No fixed choices for this one; use In my own words.")
                 all.take((page + 1) * 8).forEach { o ->
                     val chosen = activity.choices.firstOrNull { it.id == o.id && it.questionId == q.id }
@@ -518,9 +530,29 @@ private fun WeekActivityEditor(
                 }
                 CustomGroup(plan, activity, q.id, q.label, content, onPlan)
             }
+            // Round 4, A-D2: legacy/from-earlier choices stay visible, readable and removable; they are
+            // never offered afresh and never silently dropped from an old profile.
+            val knownQuestions = questions.map { it.id }.toSet()
+            val earlier = activity.choices.filter { it.questionId == WeekLegacy.LEGACY_QUESTION_ID || it.questionId !in knownQuestions }
+            if (earlier.isNotEmpty()) {
+                Text("From earlier setup", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                Note("Saved wording from an earlier release. Kept as written; remove any detail you no longer need.")
+                earlier.forEach { c ->
+                    OptionRow(label = c.label.ifBlank { c.id }, checked = true, group = "From earlier setup", review = true) {
+                        onPlan(WeekEdit.removeChoice(plan, activity.id, c.instanceId))
+                    }
+                    Note(c.meaning.ifBlank { "Saved detail." })
+                }
+            }
             Field("Saved narrative (never turned into hours)", activity.narrative,
                 { onPlan(WeekEdit.setNarrative(plan, activity.id, it)) }, minLines = 2)
-            TextButton(onClick = onDone) { Text("Done") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDone) { Text("Done") }
+                if (activity.choices.isEmpty() && activity.custom.isEmpty()) {
+                    TextButton(onClick = onDone) { Text("Skip for now") }
+                }
+            }
+            if (activity.choices.isEmpty() && activity.custom.isEmpty()) Note("Skipped for this visit only; nothing is hidden for good.")
             Note("Done returns to the list; Add another activity sits there.")
         }
     }

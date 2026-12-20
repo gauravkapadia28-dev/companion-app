@@ -90,13 +90,15 @@
                         "id":  "interests_making_sewing",
                         "part":  "making",
                         "label":  "Sewing",
-                        "text":  "They sew and alter their own clothes."
+                        "text":  "They sew and alter their own clothes.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_pottery",
                         "part":  "making",
                         "label":  "Pottery",
-                        "text":  "They throw pots at a weekend pottery class."
+                        "text":  "They throw pots at a weekend pottery class.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_gadget_repairs",
@@ -138,7 +140,8 @@
                         "id":  "interests_making_candles",
                         "part":  "making",
                         "label":  "Making candles",
-                        "text":  "They pour their own candles and give them away."
+                        "text":  "They pour their own candles and give them away.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_growing_veg",
@@ -159,13 +162,15 @@
                         "id":  "interests_making_embroidery",
                         "part":  "making",
                         "label":  "Embroidery",
-                        "text":  "They embroider cushions and kurtas by hand."
+                        "text":  "They embroider cushions and kurtas by hand.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_3d_printing",
                         "part":  "making",
                         "label":  "3D printing",
-                        "text":  "They print small parts and toys on a home printer."
+                        "text":  "They print small parts and toys on a home printer.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_soap",
@@ -177,7 +182,8 @@
                         "id":  "interests_making_diy_furniture",
                         "part":  "making",
                         "label":  "DIY furniture",
-                        "text":  "They build shelves and stools from scrap wood."
+                        "text":  "They build shelves and stools from scrap wood.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_pickles",
@@ -186,7 +192,8 @@
                         "text":  "They make a year\u0027s supply of pickles and chutneys.",
                         "near":  [
                                      "interests_making_baking"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_model_railways",
@@ -198,13 +205,15 @@
                         "id":  "interests_making_bookbinding",
                         "part":  "making",
                         "label":  "Bookbinding",
-                        "text":  "They bind notebooks by hand and give them as gifts."
+                        "text":  "They bind notebooks by hand and give them as gifts.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_robotics",
                         "part":  "making",
                         "label":  "Robotics kits",
-                        "text":  "They solder little robots with the neighbourhood kids."
+                        "text":  "They solder little robots with the neighbourhood kids.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_restoring_bicycles",
@@ -249,13 +258,15 @@
                         "id":  "interests_making_flower_arranging",
                         "part":  "making",
                         "label":  "Flower arranging",
-                        "text":  "They arrange flowers for family weddings and festivals."
+                        "text":  "They arrange flowers for family weddings and festivals.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_stone_carving",
                         "part":  "making",
                         "label":  "Stone carving",
-                        "text":  "They carve small stone figures in the evenings."
+                        "text":  "They carve small stone figures in the evenings.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_making_drones",
@@ -281,7 +292,8 @@
                         "aka":  [
                                     "lifting",
                                     "weights"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_yoga",
@@ -297,7 +309,8 @@
                         "text":  "They play weekend cricket with the neighbourhood team.",
                         "aka":  [
                                     "cricket"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_morning_runs",
@@ -310,7 +323,8 @@
                         "id":  "interests_moving_football",
                         "part":  "moving",
                         "label":  "Football with friends",
-                        "text":  "They play football on Sunday evenings."
+                        "text":  "They play football on Sunday evenings.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_dance",
@@ -323,7 +337,8 @@
                         "id":  "interests_moving_swimming",
                         "part":  "moving",
                         "label":  "Swimming",
-                        "text":  "They swim at the public pool before work."
+                        "text":  "They swim at the public pool before work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_stretching",
@@ -364,13 +379,15 @@
                         "text":  "They play table tennis at the office.",
                         "near":  [
                                      "interests_moving_badminton"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_kabaddi",
                         "part":  "moving",
                         "label":  "Kabaddi in the monsoon",
-                        "text":  "They play kabaddi in the mud every monsoon."
+                        "text":  "They play kabaddi in the mud every monsoon.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_long_walks",
@@ -402,7 +419,8 @@
                         "id":  "interests_moving_archery",
                         "part":  "moving",
                         "label":  "Archery",
-                        "text":  "They practise archery at a club out of town."
+                        "text":  "They practise archery at a club out of town.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_roller_skating",
@@ -427,7 +445,8 @@
                         "id":  "interests_moving_boxing_bag",
                         "part":  "moving",
                         "label":  "Punching bag",
-                        "text":  "They take out the day on a punching bag."
+                        "text":  "They take out the day on a punching bag.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_surfing",
@@ -445,19 +464,22 @@
                         "id":  "interests_moving_squash",
                         "part":  "moving",
                         "label":  "Squash",
-                        "text":  "They play squash with a friend every Friday."
+                        "text":  "They play squash with a friend every Friday.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_pilates",
                         "part":  "moving",
                         "label":  "Pilates",
-                        "text":  "They do pilates at a studio near work."
+                        "text":  "They do pilates at a studio near work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_horse_riding",
                         "part":  "moving",
                         "label":  "Horse riding",
-                        "text":  "They ride at a stable on the city\u0027s edge."
+                        "text":  "They ride at a stable on the city\u0027s edge.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_terrace",
@@ -488,7 +510,8 @@
                         "id":  "interests_outdoors_kite_flying",
                         "part":  "outdoors",
                         "label":  "Kite flying",
-                        "text":  "They fly kites from the terrace in the festival season."
+                        "text":  "They fly kites from the terrace in the festival season.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_beach_walks",
@@ -510,13 +533,15 @@
                         "id":  "interests_outdoors_camping",
                         "part":  "outdoors",
                         "label":  "Camping",
-                        "text":  "They camp out under the stars a few times a year."
+                        "text":  "They camp out under the stars a few times a year.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_river_picnics",
                         "part":  "outdoors",
                         "label":  "River picnics",
-                        "text":  "They take a picnic to the river on Sunday afternoons."
+                        "text":  "They take a picnic to the river on Sunday afternoons.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_stargazing",
@@ -535,13 +560,15 @@
                         "id":  "interests_outdoors_bonfire",
                         "part":  "outdoors",
                         "label":  "Bonfires",
-                        "text":  "They light a bonfire on cold nights with friends."
+                        "text":  "They light a bonfire on cold nights with friends.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_river_swimming",
                         "part":  "outdoors",
                         "label":  "River swimming",
-                        "text":  "They swim in the river when it\u0027s safe."
+                        "text":  "They swim in the river when it\u0027s safe.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_fishing",
@@ -553,7 +580,8 @@
                         "id":  "interests_outdoors_hill_drives",
                         "part":  "outdoors",
                         "label":  "Hill drives",
-                        "text":  "They drive to the hills at the first long weekend."
+                        "text":  "They drive to the hills at the first long weekend.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_photo_walks",
@@ -565,7 +593,8 @@
                         "id":  "interests_outdoors_nature_diary",
                         "part":  "outdoors",
                         "label":  "Nature diary",
-                        "text":  "They note which trees flower first each spring."
+                        "text":  "They note which trees flower first each spring.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_butterfly_garden",
@@ -577,13 +606,15 @@
                         "id":  "interests_outdoors_sunrise_walks",
                         "part":  "outdoors",
                         "label":  "Sunrise walks",
-                        "text":  "They\u0027re out walking before the traffic starts."
+                        "text":  "They\u0027re out walking before the traffic starts.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_wildlife_trips",
                         "part":  "outdoors",
                         "label":  "Wildlife trips",
-                        "text":  "They visit a wildlife sanctuary once a year."
+                        "text":  "They visit a wildlife sanctuary once a year.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_pond",
@@ -602,13 +633,15 @@
                         "id":  "interests_outdoors_scooter_rides",
                         "part":  "outdoors",
                         "label":  "Long scooter rides",
-                        "text":  "They take the scooter out past the city limits on Sundays."
+                        "text":  "They take the scooter out past the city limits on Sundays.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_hilltop_picnics",
                         "part":  "outdoors",
                         "label":  "Hilltop picnics",
-                        "text":  "They climb the small hill behind town with sandwiches."
+                        "text":  "They climb the small hill behind town with sandwiches.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_sea_watching",
@@ -638,7 +671,8 @@
                         "text":  "They cycle on multi-day tours a few times a year.",
                         "near":  [
                                      "interests_outdoors_cycling"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_outdoors_waterfall_trips",
@@ -659,7 +693,8 @@
                         "id":  "interests_outdoors_tree_climbing",
                         "part":  "outdoors",
                         "label":  "Still climbs trees",
-                        "text":  "They still climb trees at every park they visit."
+                        "text":  "They still climb trees at every park they visit.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_moving_fencing",
@@ -683,7 +718,8 @@
                         "text":  "They play retro games when they can.",
                         "far":  [
                                     "interests_screens_screen_free"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_code",
@@ -723,7 +759,8 @@
                         "id":  "interests_screens_anime",
                         "part":  "screens",
                         "label":  "Anime",
-                        "text":  "They watch anime with subtitles after dinner."
+                        "text":  "They watch anime with subtitles after dinner.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_evening_news",
@@ -754,19 +791,22 @@
                         "id":  "interests_screens_online_chess",
                         "part":  "screens",
                         "label":  "Online chess",
-                        "text":  "They play chess online against strangers at night."
+                        "text":  "They play chess online against strangers at night.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_serial_dramas",
                         "part":  "screens",
                         "label":  "Serial dramas",
-                        "text":  "They\u0027re mid-way through a long family drama."
+                        "text":  "They\u0027re mid-way through a long family drama.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_weekend_sport",
                         "part":  "screens",
                         "label":  "Whatever sport is on",
-                        "text":  "They watch whatever sport is on at the weekend."
+                        "text":  "They watch whatever sport is on at the weekend.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_photo_editing",
@@ -778,13 +818,15 @@
                         "id":  "interests_screens_phone_breaks",
                         "part":  "screens",
                         "label":  "Phone breaks",
-                        "text":  "They take a week off social media now and then."
+                        "text":  "They take a week off social media now and then.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_tutorials",
                         "part":  "screens",
                         "label":  "Tutorials",
-                        "text":  "They learn new tricks from online tutorials."
+                        "text":  "They learn new tricks from online tutorials.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_old_classic_films",
@@ -812,19 +854,22 @@
                         "id":  "interests_screens_gadget_reviews",
                         "part":  "screens",
                         "label":  "Gadget reviews",
-                        "text":  "They watch gadget reviews before buying anything."
+                        "text":  "They watch gadget reviews before buying anything.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_cartoons",
                         "part":  "screens",
                         "label":  "Cartoons",
-                        "text":  "They still watch cartoons on Sunday mornings."
+                        "text":  "They still watch cartoons on Sunday mornings.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_short_films",
                         "part":  "screens",
                         "label":  "Short films",
-                        "text":  "They hunt short films from film festivals online."
+                        "text":  "They hunt short films from film festivals online.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_family_videos",
@@ -845,7 +890,8 @@
                         "text":  "They tinker with small chat bots at night.",
                         "near":  [
                                      "interests_screens_code"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_recorded_lectures",
@@ -857,7 +903,8 @@
                         "id":  "interests_screens_music_videos",
                         "part":  "screens",
                         "label":  "Music videos",
-                        "text":  "They watch music videos from the eighties and nineties."
+                        "text":  "They watch music videos from the eighties and nineties.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_screens_comfort_show",
@@ -870,7 +917,8 @@
                         "id":  "interests_music_old_songs",
                         "part":  "music",
                         "label":  "Old film songs",
-                        "text":  "They know every old film song."
+                        "text":  "They know every old film song.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_guitar",
@@ -885,7 +933,8 @@
                         "text":  "They hunt out live gigs in the city.",
                         "near":  [
                                      "work_side_music"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_sings_shower",
@@ -900,13 +949,15 @@
                         "text":  "They have a ghazal for every mood.",
                         "aka":  [
                                     "old poetry songs"
-                                ]
+                                ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_antakshari",
                         "part":  "music",
                         "label":  "Antakshari",
-                        "text":  "They win antakshari at every family gathering."
+                        "text":  "They win antakshari at every family gathering.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_classical_lessons",
@@ -921,7 +972,8 @@
                         "text":  "They play records on Sunday afternoons.",
                         "near":  [
                                      "interests_collecting_vinyl"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_road_trip_playlists",
@@ -933,19 +985,22 @@
                         "id":  "interests_music_karaoke",
                         "part":  "music",
                         "label":  "Karaoke",
-                        "text":  "They need no excuse for karaoke night."
+                        "text":  "They need no excuse for karaoke night.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_sufi_songs",
                         "part":  "music",
                         "label":  "Sufi songs",
-                        "text":  "They play old Sufi songs late at night."
+                        "text":  "They play old Sufi songs late at night.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_drumming_tables",
                         "part":  "music",
                         "label":  "Drumming on tables",
-                        "text":  "They tap out rhythms on every table they sit at."
+                        "text":  "They tap out rhythms on every table they sit at.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_flute",
@@ -963,13 +1018,15 @@
                         "id":  "interests_music_harmonium",
                         "part":  "music",
                         "label":  "Harmonium",
-                        "text":  "They play the harmonium at family gatherings."
+                        "text":  "They play the harmonium at family gatherings.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_headphones_all_day",
                         "part":  "music",
                         "label":  "Headphones all day",
-                        "text":  "They have headphones on from morning to night."
+                        "text":  "They have headphones on from morning to night.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_old_radio",
@@ -981,7 +1038,8 @@
                         "id":  "interests_music_folk_songs",
                         "part":  "music",
                         "label":  "Folk songs",
-                        "text":  "They know folk songs from their hometown by heart."
+                        "text":  "They know folk songs from their hometown by heart.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_cover_band",
@@ -996,19 +1054,22 @@
                         "id":  "interests_music_first_to_dance",
                         "part":  "music",
                         "label":  "First to dance at weddings",
-                        "text":  "They\u0027re first on the floor at every wedding."
+                        "text":  "They\u0027re first on the floor at every wedding.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_piano",
                         "part":  "music",
                         "label":  "Piano",
-                        "text":  "They play piano by ear when nobody\u0027s home."
+                        "text":  "They play piano by ear when nobody\u0027s home.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_tabla",
                         "part":  "music",
                         "label":  "Tabla",
-                        "text":  "They learned the tabla as a child and still play."
+                        "text":  "They learned the tabla as a child and still play.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_lullabies",
@@ -1020,7 +1081,8 @@
                         "id":  "interests_music_new_music_friday",
                         "part":  "music",
                         "label":  "Hunts new music",
-                        "text":  "They hunt new music every Friday."
+                        "text":  "They hunt new music every Friday.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_music_concert_buddy",
@@ -1074,7 +1136,8 @@
                         "id":  "interests_words_poetry",
                         "part":  "words",
                         "label":  "Poetry",
-                        "text":  "They read poetry and sometimes write it."
+                        "text":  "They read poetry and sometimes write it.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_words_thrillers",
@@ -1099,13 +1162,15 @@
                         "id":  "interests_words_short_stories",
                         "part":  "words",
                         "label":  "Short stories",
-                        "text":  "They read a short story before bed."
+                        "text":  "They read a short story before bed.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_words_crosswords",
                         "part":  "words",
                         "label":  "Crosswords",
-                        "text":  "They do the crossword over morning tea."
+                        "text":  "They do the crossword over morning tea.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_words_blogs",
@@ -1152,7 +1217,8 @@
                         "id":  "interests_words_word_games",
                         "part":  "words",
                         "label":  "Word games",
-                        "text":  "They play word games on the phone before sleeping."
+                        "text":  "They play word games on the phone before sleeping.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_words_library_regular",
@@ -1164,7 +1230,8 @@
                         "id":  "interests_words_fan_fiction",
                         "part":  "words",
                         "label":  "Fan fiction",
-                        "text":  "They read long fan fiction series online."
+                        "text":  "They read long fan fiction series online.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_words_comics",
@@ -1186,6 +1253,7 @@
                     },
                     {
                         "id":  "interests_words_quote_notebook",
+                        "qualify":  true,
                         "part":  "words",
                         "label":  "Quote notebook",
                         "text":  "They copy lines they like into a notebook."
@@ -1227,7 +1295,8 @@
                         "id":  "interests_words_grammar",
                         "part":  "words",
                         "label":  "Grammar debates",
-                        "text":  "They secretly enjoy grammar debates online."
+                        "text":  "They secretly enjoy grammar debates online.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_words_plays",
@@ -1239,7 +1308,8 @@
                         "id":  "interests_words_folk_tales",
                         "part":  "words",
                         "label":  "Folk tales",
-                        "text":  "They collect folk tales from every region they visit."
+                        "text":  "They collect folk tales from every region they visit.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_words_satire",
@@ -1257,13 +1327,15 @@
                         "id":  "interests_words_bookshop_browsing",
                         "part":  "words",
                         "label":  "Browsing bookshops",
-                        "text":  "They can lose an hour in any bookshop."
+                        "text":  "They can lose an hour in any bookshop.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_street",
                         "part":  "food",
                         "label":  "Street food scout",
-                        "text":  "They know every good street food stall around."
+                        "text":  "They know every good street food stall around.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_cooking",
@@ -1291,19 +1363,22 @@
                         "id":  "interests_food_momo_hunting",
                         "part":  "food",
                         "label":  "Momo hunting",
-                        "text":  "They hunt momos in every new neighbourhood."
+                        "text":  "They hunt momos in every new neighbourhood.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_breakfast_spots",
                         "part":  "food",
                         "label":  "Breakfast spots",
-                        "text":  "They try a new breakfast place every Sunday."
+                        "text":  "They try a new breakfast place every Sunday.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_dosa_spots",
                         "part":  "food",
                         "label":  "Dosa spots",
-                        "text":  "They have a favourite dosa place for every mood."
+                        "text":  "They have a favourite dosa place for every mood.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_veg_only",
@@ -1327,7 +1402,8 @@
                         "id":  "interests_food_festival_sweets",
                         "part":  "food",
                         "label":  "Festival sweets",
-                        "text":  "They make sweets at home for every festival."
+                        "text":  "They make sweets at home for every festival.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_tea_tasting",
@@ -1338,6 +1414,7 @@
                     },
                     {
                         "id":  "interests_food_reads_cookbooks",
+                        "qualify":  true,
                         "part":  "food",
                         "label":  "Reads cookbooks",
                         "text":  "They read cookbooks like novels."
@@ -1346,7 +1423,8 @@
                         "id":  "interests_food_vegetable_market",
                         "part":  "food",
                         "label":  "Vegetable market rounds",
-                        "text":  "They pick vegetables themselves at the morning market."
+                        "text":  "They pick vegetables themselves at the morning market.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_no_sugar",
@@ -1370,7 +1448,8 @@
                         "id":  "interests_food_fasting_dishes",
                         "part":  "food",
                         "label":  "Fasting food",
-                        "text":  "They know the best fasting dishes by heart."
+                        "text":  "They know the best fasting dishes by heart.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_sunday_feast",
@@ -1388,7 +1467,8 @@
                         "id":  "interests_food_cake_baking",
                         "part":  "food",
                         "label":  "Cake baking",
-                        "text":  "They bake a cake for every birthday in the family."
+                        "text":  "They bake a cake for every birthday in the family.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_hot_chutneys",
@@ -1416,13 +1496,15 @@
                         "id":  "interests_food_filter_coffee",
                         "part":  "food",
                         "label":  "Filter coffee",
-                        "text":  "They swear by filter coffee in a steel tumbler."
+                        "text":  "They swear by filter coffee in a steel tumbler.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_farmers_market",
                         "part":  "food",
                         "label":  "Farmers\u0027 market",
-                        "text":  "They go to the farmers\u0027 market every Saturday."
+                        "text":  "They go to the farmers\u0027 market every Saturday.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_new_dishes",
@@ -1434,19 +1516,22 @@
                         "id":  "interests_food_fermenting",
                         "part":  "food",
                         "label":  "Fermenting",
-                        "text":  "They ferment their own batter and pickles."
+                        "text":  "They ferment their own batter and pickles.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_cooking_with_family",
                         "part":  "food",
                         "label":  "Cooking with family",
-                        "text":  "They cook with whoever is in the kitchen at the time."
+                        "text":  "They cook with whoever is in the kitchen at the time.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_neighbourhood_kitchens",
                         "part":  "food",
                         "label":  "Home kitchens nearby",
-                        "text":  "They know every home kitchen that sells food nearby."
+                        "text":  "They know every home kitchen that sells food nearby.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_food_local_sweets",
@@ -1466,6 +1551,7 @@
                     },
                     {
                         "id":  "interests_collecting_books",
+                        "qualify":  true,
                         "part":  "collecting",
                         "label":  "Books to reread",
                         "text":  "They hoard books they swear they\u0027ll reread.",
@@ -1477,13 +1563,15 @@
                         "id":  "interests_collecting_postcards",
                         "part":  "collecting",
                         "label":  "Postcards",
-                        "text":  "They collect postcards from every trip."
+                        "text":  "They collect postcards from every trip.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_stamps",
                         "part":  "collecting",
                         "label":  "Stamps",
-                        "text":  "They keep a stamp album from childhood."
+                        "text":  "They keep a stamp album from childhood.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_old_coins",
@@ -1495,7 +1583,8 @@
                         "id":  "interests_collecting_keychains",
                         "part":  "collecting",
                         "label":  "Keychains",
-                        "text":  "They buy a keychain from every town they visit."
+                        "text":  "They buy a keychain from every town they visit.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_fridge_magnets",
@@ -1540,13 +1629,15 @@
                         "id":  "interests_collecting_rare_plants",
                         "part":  "collecting",
                         "label":  "Rare plants",
-                        "text":  "They collect cuttings from everyone\u0027s gardens."
+                        "text":  "They collect cuttings from everyone\u0027s gardens.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_old_maps",
                         "part":  "collecting",
                         "label":  "Old maps",
-                        "text":  "They collect old maps of the city."
+                        "text":  "They collect old maps of the city.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_local_crafts",
@@ -1565,7 +1656,8 @@
                         "id":  "interests_collecting_ticket_stubs",
                         "part":  "collecting",
                         "label":  "Ticket stubs",
-                        "text":  "They keep ticket stubs from every film and train ride."
+                        "text":  "They keep ticket stubs from every film and train ride.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_badges",
@@ -1583,7 +1675,8 @@
                         "id":  "interests_collecting_old_bottles",
                         "part":  "collecting",
                         "label":  "Old bottles",
-                        "text":  "They collect old glass bottles from the coast."
+                        "text":  "They collect old glass bottles from the coast.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_fountain_pens",
@@ -1601,7 +1694,8 @@
                         "id":  "interests_collecting_old_newspapers",
                         "part":  "collecting",
                         "label":  "Old newspapers",
-                        "text":  "They keep old newspapers from big days."
+                        "text":  "They keep old newspapers from big days.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_childrens_books",
@@ -1614,13 +1708,15 @@
                         "id":  "interests_collecting_calendar_art",
                         "part":  "collecting",
                         "label":  "Calendar art",
-                        "text":  "They collect old calendar art from calendar shops."
+                        "text":  "They collect old calendar art from calendar shops.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_seashells",
                         "part":  "collecting",
                         "label":  "Seashells",
-                        "text":  "They have a jar of shells from every beach."
+                        "text":  "They have a jar of shells from every beach.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_collecting_copper_vessels",
@@ -1644,7 +1740,8 @@
                         "id":  "interests_collecting_pressed_flowers",
                         "part":  "collecting",
                         "label":  "Pressed flowers",
-                        "text":  "They press flowers from trips in a heavy book."
+                        "text":  "They press flowers from trips in a heavy book.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_history",
@@ -1674,7 +1771,8 @@
                         "id":  "interests_learning_instrument",
                         "part":  "learning",
                         "label":  "Learning an instrument",
-                        "text":  "They\u0027re learning an instrument for the first time."
+                        "text":  "They\u0027re learning an instrument for the first time.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_workshops",
@@ -1704,13 +1802,15 @@
                         "id":  "interests_learning_space",
                         "part":  "learning",
                         "label":  "Space",
-                        "text":  "They follow every space mission."
+                        "text":  "They follow every space mission.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_astronomy_course",
                         "part":  "learning",
                         "label":  "Astronomy",
-                        "text":  "They took an evening course in astronomy."
+                        "text":  "They took an evening course in astronomy.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_minds",
@@ -1740,19 +1840,22 @@
                         "id":  "interests_learning_traditional_crafts",
                         "part":  "learning",
                         "label":  "Traditional crafts",
-                        "text":  "They learn traditional crafts from older neighbours."
+                        "text":  "They learn traditional crafts from older neighbours.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_kitchen_science",
                         "part":  "learning",
                         "label":  "Kitchen science",
-                        "text":  "They read up on why recipes actually work."
+                        "text":  "They read up on why recipes actually work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_mythology",
                         "part":  "learning",
                         "label":  "Mythology",
-                        "text":  "They read mythology from every corner of the world."
+                        "text":  "They read mythology from every corner of the world.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_geography",
@@ -1782,13 +1885,15 @@
                         "id":  "interests_learning_management_books",
                         "part":  "learning",
                         "label":  "Management books",
-                        "text":  "They read management books to get better at their job."
+                        "text":  "They read management books to get better at their job.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_personal_finance",
                         "part":  "learning",
                         "label":  "Personal finance",
-                        "text":  "They read up on personal finance to get ahead."
+                        "text":  "They read up on personal finance to get ahead.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_climate",
@@ -1812,7 +1917,8 @@
                         "id":  "interests_learning_open_lectures",
                         "part":  "learning",
                         "label":  "Open lectures",
-                        "text":  "They sit in on open lectures at the university."
+                        "text":  "They sit in on open lectures at the university.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_learning_archaeology",
@@ -1884,7 +1990,8 @@
                         "id":  "interests_people_teaches_adults",
                         "part":  "people",
                         "label":  "Teaches adults to read",
-                        "text":  "They teach evening classes for adults learning to read."
+                        "text":  "They teach evening classes for adults learning to read.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_community_kitchen",
@@ -1923,7 +2030,8 @@
                         "id":  "interests_people_blood_drives",
                         "part":  "people",
                         "label":  "Blood donation drives",
-                        "text":  "They organise blood donation drives at work."
+                        "text":  "They organise blood donation drives at work.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_animal_shelter",
@@ -1945,7 +2053,8 @@
                         "id":  "interests_people_reading_hour",
                         "part":  "people",
                         "label":  "Reading hour",
-                        "text":  "They read aloud at the library\u0027s children\u0027s hour."
+                        "text":  "They read aloud at the library\u0027s children\u0027s hour.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_language_exchange",
@@ -1960,7 +2069,8 @@
                         "text":  "They lead a Sunday morning walking group.",
                         "near":  [
                                      "interests_outdoors_treks"
-                                 ]
+                                 ],
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_cleanup_drives",
@@ -1972,31 +2082,36 @@
                         "id":  "interests_people_free_tuition",
                         "part":  "people",
                         "label":  "Free tuition",
-                        "text":  "They teach maths for free on weekends."
+                        "text":  "They teach maths for free on weekends.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_school_reunions",
                         "part":  "people",
                         "label":  "School reunions",
-                        "text":  "They organise their school reunion every few years."
+                        "text":  "They organise their school reunion every few years.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_the_one_they_call",
                         "part":  "people",
                         "label":  "The one people call",
-                        "text":  "Friends call them first when things go wrong."
+                        "text":  "Friends call them first when things go wrong.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_chats_with_neighbours",
                         "part":  "people",
                         "label":  "Chats with neighbours",
-                        "text":  "They know everyone on their lane by name."
+                        "text":  "They know everyone on their lane by name.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_joins_committees",
                         "part":  "people",
                         "label":  "Joins committees",
-                        "text":  "They end up on every committee they\u0027re asked about."
+                        "text":  "They end up on every committee they\u0027re asked about.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_peer_support",
@@ -2008,25 +2123,29 @@
                         "id":  "interests_people_food_drives",
                         "part":  "people",
                         "label":  "Food drives",
-                        "text":  "They collect food for a shelter each winter."
+                        "text":  "They collect food for a shelter each winter.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_writes_cards",
                         "part":  "people",
                         "label":  "Hand-written cards",
-                        "text":  "They send cards on every occasion, hand-written."
+                        "text":  "They send cards on every occasion, hand-written.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_keeps_old_friends",
                         "part":  "people",
                         "label":  "Keeps old friends close",
-                        "text":  "They stay in touch with friends from twenty years ago."
+                        "text":  "They stay in touch with friends from twenty years ago.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_celebrates_others",
                         "part":  "people",
                         "label":  "Celebrates others",
-                        "text":  "They remember every promotion and send flowers."
+                        "text":  "They remember every promotion and send flowers.",
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_people_new_people",
@@ -2037,13 +2156,16 @@
                     {
                         "id":  "interests_depth_guitar_weekly",
                         "part":  "depth",
-                        "label":  "Guitar weekly",
+                        "label":  "Guitar most weeks, it matters to them",
                         "text":  "They play guitar most weeks, and it matters to them.",
                         "when":  {
                                      "needsAny":  [
                                                       "interests_music_guitar"
                                                   ]
-                                 }
+                                 },
+                        "aka":  [
+                                    "Guitar weekly"
+                                ]
                     },
                     {
                         "id":  "interests_depth_cricket_weekends",
@@ -2054,7 +2176,8 @@
                                      "needsAny":  [
                                                       "interests_moving_cricket"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_cooking_daily",
@@ -2065,7 +2188,8 @@
                                      "needsAny":  [
                                                       "interests_food_cooking"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_treks_yearly",
@@ -2087,7 +2211,8 @@
                                      "needsAny":  [
                                                       "interests_outdoors_birdwatching"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_anime_nights",
@@ -2098,7 +2223,8 @@
                                      "needsAny":  [
                                                       "interests_screens_anime"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_poetry_notebooks",
@@ -2109,7 +2235,8 @@
                                      "needsAny":  [
                                                       "interests_words_poetry"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_pottery_weekly",
@@ -2131,7 +2258,8 @@
                                      "needsAny":  [
                                                       "interests_making_baking"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_gym_four",
@@ -2146,6 +2274,7 @@
                     },
                     {
                         "id":  "interests_depth_walks_daily",
+                        "qualify":  true,
                         "part":  "depth",
                         "label":  "Daily long walks",
                         "text":  "They take a long walk most days.",
@@ -2164,10 +2293,12 @@
                                      "needsAny":  [
                                                       "interests_outdoors_stargazing"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_documentaries_often",
+                        "qualify":  true,
                         "part":  "depth",
                         "label":  "Documentaries often",
                         "text":  "They watch documentaries most weeks.",
@@ -2186,7 +2317,8 @@
                                      "needsAny":  [
                                                       "interests_music_classical_lessons"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_piano_most_days",
@@ -2208,7 +2340,8 @@
                                      "needsAny":  [
                                                       "interests_music_tabla"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_history_books_monthly",
@@ -2219,7 +2352,8 @@
                                      "needsAny":  [
                                                       "interests_words_history_books"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_street_food_regular",
@@ -2230,7 +2364,8 @@
                                      "needsAny":  [
                                                       "interests_food_street"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_online_chess_nights",
@@ -2241,7 +2376,8 @@
                                      "needsAny":  [
                                                       "interests_screens_online_chess"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_sewing_weekly",
@@ -2252,7 +2388,8 @@
                                      "needsAny":  [
                                                       "interests_making_sewing"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_veg_patch_season",
@@ -2274,10 +2411,12 @@
                                      "needsAny":  [
                                                       "interests_outdoors_camping"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_swimming_weekly",
+                        "qualify":  true,
                         "part":  "depth",
                         "label":  "Swimming three times a week",
                         "text":  "They swim a few times a week.",
@@ -2312,13 +2451,16 @@
                     {
                         "id":  "interests_depth_films_weekly",
                         "part":  "depth",
-                        "label":  "Films at home weekly",
+                        "label":  "Films at home most weeks",
                         "text":  "They watch a film at home most weeks.",
                         "when":  {
                                      "needsAny":  [
                                                       "interests_screens_films"
                                                   ]
-                                 }
+                                 },
+                        "aka":  [
+                                    "Films at home weekly"
+                                ]
                     },
                     {
                         "id":  "interests_depth_chai_stall_regular",
@@ -2334,13 +2476,16 @@
                     {
                         "id":  "interests_depth_cycling_weekly",
                         "part":  "depth",
-                        "label":  "Road cycling weekly",
+                        "label":  "Cycle early roads most weeks",
                         "text":  "They cycle early roads most weeks.",
                         "when":  {
                                      "needsAny":  [
                                                       "interests_outdoors_cycling"
                                                   ]
-                                 }
+                                 },
+                        "aka":  [
+                                    "Road cycling weekly"
+                                ]
                     },
                     {
                         "id":  "interests_depth_woodwork_shed",
@@ -2351,7 +2496,8 @@
                                      "needsAny":  [
                                                       "interests_making_woodwork"
                                                   ]
-                                 }
+                                 },
+                        "qualify":  true
                     },
                     {
                         "id":  "interests_depth_gigs_when_possible",
@@ -2366,6 +2512,7 @@
                     },
                     {
                         "id":  "interests_depth_crosswords_daily",
+                        "qualify":  true,
                         "part":  "depth",
                         "label":  "Crosswords daily",
                         "text":  "They finish the crossword most days.",
@@ -2385,6 +2532,234 @@
                                                       "interests_moving_badminton"
                                                   ]
                                  }
+                    },
+                    {
+                        "id":  "interests_depth_deep",
+                        "part":  "depth",
+                        "label":  "Goes deep",
+                        "text":  "When they get into something, they go deep.",
+                        "far":  [
+                                    "interests_depth_dabbler"
+                                ],
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_dabbler",
+                        "part":  "depth",
+                        "label":  "Dabbles happily",
+                        "text":  "They try a bit of everything and move on.",
+                        "far":  [
+                                    "interests_depth_deep"
+                                ],
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_one",
+                        "part":  "depth",
+                        "label":  "One big thing",
+                        "text":  "One big interest takes most of their free time.",
+                        "far":  [
+                                    "interests_depth_dabbler"
+                                ],
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_two_things",
+                        "part":  "depth",
+                        "label":  "Two things at once",
+                        "text":  "Two interests fill all their spare time.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_seasonal",
+                        "part":  "depth",
+                        "label":  "One at a time",
+                        "text":  "They go deep on one thing for a season, then move on.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_weekend_only",
+                        "part":  "depth",
+                        "label":  "Weekends only",
+                        "text":  "Their interests fit neatly into weekends.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_always_beginner",
+                        "part":  "depth",
+                        "label":  "Always a beginner",
+                        "text":  "They\u0027re happy being a beginner at things.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_expert",
+                        "part":  "depth",
+                        "label":  "Expert level",
+                        "text":  "They know their main interest inside out.",
+                        "near":  [
+                                     "interests_depth_deep"
+                                 ],
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_quiet_obsession",
+                        "part":  "depth",
+                        "label":  "Quiet obsession",
+                        "text":  "They\u0027ll talk about their thing for hours if you ask.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_late_starter",
+                        "part":  "depth",
+                        "label":  "Late starter",
+                        "text":  "They found their passion late and are making up time.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_reads_about_it",
+                        "part":  "depth",
+                        "label":  "Reads about it first",
+                        "text":  "They research a new hobby for weeks before starting.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_all_the_gear",
+                        "part":  "depth",
+                        "label":  "Buys all the gear",
+                        "text":  "They buy all the gear before the first lesson.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_asks_the_experts",
+                        "part":  "depth",
+                        "label":  "Asks the experts",
+                        "text":  "They ask questions of anyone who knows more.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_hobbies_come_and_go",
+                        "part":  "depth",
+                        "label":  "Hobbies come and go",
+                        "text":  "Hobbies come and go, and they enjoy each one.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_family_shared",
+                        "part":  "depth",
+                        "label":  "Shared with family",
+                        "text":  "Their main interest is one the whole family shares.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_career_tied",
+                        "part":  "depth",
+                        "label":  "Tied to their work",
+                        "text":  "Their deepest interest is connected to their work.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_no_time",
+                        "part":  "depth",
+                        "label":  "Wishes for more time",
+                        "text":  "They\u0027ve got more interests than free hours.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_sundays_saved",
+                        "part":  "depth",
+                        "label":  "Sundays saved for it",
+                        "text":  "Sundays are kept for the thing they love.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_long_project",
+                        "part":  "depth",
+                        "label":  "A long project",
+                        "text":  "They\u0027ve been working on the same project for years.",
+                        "near":  [
+                                     "interests_depth_deep"
+                                 ],
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_teaches_it",
+                        "part":  "depth",
+                        "label":  "Teaches it to others",
+                        "text":  "They teach their interest to anyone who asks.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_competes",
+                        "part":  "depth",
+                        "label":  "Competes in it",
+                        "text":  "They compete in their thing a couple of times a year.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_private_hobby",
+                        "part":  "depth",
+                        "label":  "A private hobby",
+                        "text":  "They keep one hobby entirely to themselves.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_morning_routine",
+                        "part":  "depth",
+                        "label":  "Part of the morning",
+                        "text":  "It\u0027s part of their morning routine, every day.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_collects_everything",
+                        "part":  "depth",
+                        "label":  "Collects everything about it",
+                        "text":  "They collect anything and everything to do with it.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_travels_for_it",
+                        "part":  "depth",
+                        "label":  "Travels for it",
+                        "text":  "They plan trips around their interest.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_online_community",
+                        "part":  "depth",
+                        "label":  "An online community",
+                        "text":  "They belong to a small online community about it.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_learns_hard_way",
+                        "part":  "depth",
+                        "label":  "Learns the hard way",
+                        "text":  "They learn by doing it wrong first.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_keeps_it_small",
+                        "part":  "depth",
+                        "label":  "Keeps it small",
+                        "text":  "They keep their hobbies small and cheap on purpose.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_someday_list",
+                        "part":  "depth",
+                        "label":  "A someday list",
+                        "text":  "They keep a list of things to try someday.",
+                        "legacy":  true
+                    },
+                    {
+                        "id":  "interests_depth_masters_one_skill",
+                        "part":  "depth",
+                        "label":  "Masters one skill",
+                        "text":  "They\u0027ve mastered one skill completely.",
+                        "near":  [
+                                     "interests_depth_expert"
+                                 ],
+                        "legacy":  true
                     }
                 ]
 }

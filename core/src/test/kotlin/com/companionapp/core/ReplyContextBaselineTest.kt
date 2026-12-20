@@ -41,7 +41,9 @@ class ReplyContextBaselineTest {
     )
     // Round 4, A5a/A5b: the selective exam_followup wire bytes moved 10351 -> 10348 (A5a WeekFacts projection)
     // and then 10348 -> 10202 (A5b sleep-only seed wording); updated deliberately with those changes.
-    private val pinnedCurrentWireBytes = 10595 to 10202 // full-card to selective exam_followup wire bytes
+    // Round 4, A-D2 (deliberate update): the student fixture now uses the distinct work_job_college_student
+    // split id (the old id keeps its authored "still studying" legacy wording), moving 10202 -> 10205.
+    private val pinnedCurrentWireBytes = 10595 to 10205 // full-card to selective exam_followup wire bytes
 
     private fun currentReport() = File("build/reports/round3-c4-current-context.txt").also { it.parentFile?.mkdirs() }
     private fun wireReport() = File("build/reports/round3-c4-wire.txt").also { it.parentFile?.mkdirs() }

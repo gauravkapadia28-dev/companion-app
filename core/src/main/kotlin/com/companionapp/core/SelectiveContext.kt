@@ -140,7 +140,7 @@ object SelectiveContext {
         facts: List<ContextFact>, castLine: String, correctionLines: List<String>, shapingLines: List<String>,
         reasons: List<String>, candidates: List<ContextFact>, included: List<String>, excluded: List<String>,
         ambiguous: Boolean, topicHints: String, offered: List<String> = emptyList(), blocked: Set<String> = emptySet(),
-        categories: List<String> = emptyList(),
+        categories: List<String> = emptyList(), relationshipNotes: List<String> = emptyList(),
     ): ContextSelection {
         val text = buildString {
             fun line(l: String, v: String) { if (v.isNotBlank()) appendLine("$l: ${v.trim()}") }
@@ -161,6 +161,7 @@ object SelectiveContext {
             fieldLine("biography", "Life so far")
             fieldLine("appearance", "How you look")
             for (c in correctionLines) appendLine("Correction: $c")
+            for (n in relationshipNotes) appendLine("About us: $n")
             if (shapingLines.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + shapingLines.joinToString("\n"))
         }.trim()
         return ContextSelection(mode, text, reasons, candidates, included, excluded, ambiguous, name, age, pronouns, city,
@@ -179,9 +180,11 @@ object SelectiveContext {
         loops: List<OpenLoop> = emptyList(), memories: List<Memory> = emptyList(), tagLine: String = "",
         options: Map<String, OptionFile> = emptyMap(),
         weekContent: WeekContent = WeekContent.EMPTY,
+        relationshipNotes: List<String> = emptyList(),
+        keptConflicts: Set<String> = emptySet(),
     ): ContextSelection {
         val name = card.name; val age = card.age; val pronouns = card.pronouns; val city = card.city
-        val personality = card.personality
+        val personality = safePersonality(card, options, weekContent, keptConflicts)
         val userText = incoming.joinToString(" ") { it.text }
         val userTokens = Words.tokens(userText).toSet()
         val readTokens = (read.topics.flatMap { Words.tokens(it) } + Words.tokens(read.query)).toSet()
@@ -198,7 +201,8 @@ object SelectiveContext {
         if (read.picture) {
             // Round 4, A5a: the one resolver read gives appearance picks (and their custom answers) as well
             // as authored notes; every other field stays out of a photo request.
-            val appearance = Facts.fieldFacts(card, "appearance", options, weekContent).filter { it.active }
+            val appearance = Facts.fieldFacts(card, "appearance", options, weekContent,
+                keptConflicts = keptConflicts).filter { it.active }
                 .mapIndexed { i, f ->
                     val id = if (f.origin == FactOrigin.NOTE) "appearance:$i" else f.sourceId
                     ContextFact(id, "appearance", "How you look", f.text, Words.tokens(f.text).toSet(), 1,
@@ -208,7 +212,16 @@ object SelectiveContext {
                 emptyList(), listOf("Photo request: kept appearance only."), appearance, appearance.map { it.id }, emptyList(), false,
                 displayHint(read.topics + read.query, Words.tokens(card.userName).toSet()))
         }
-        return selectByTopics(card, read, incoming, history, cast, events, loops, memories, tagLine, readTokens, userTokens, card, options, weekContent)
+        return selectByTopics(card, read, incoming, history, cast, events, loops, memories, tagLine, readTokens, userTokens, card, options, weekContent, relationshipNotes, keptConflicts)
+    }
+
+    /** Personality is always kept as identity; a disputed personality fact is never sent verbatim. */
+    private fun safePersonality(card: CharacterCard, options: Map<String, OptionFile>,
+                                weekContent: WeekContent, keptConflicts: Set<String>): String {
+        if (options.isEmpty()) return card.personality
+        val facts = Facts.fieldFacts(card, "personality", options, weekContent, keptConflicts = keptConflicts)
+        if (facts.none { it.conflicted }) return card.personality
+        return facts.filter { it.active }.joinToString(" ") { it.text }.trim()
     }
 
     private fun fieldValue(card: CharacterCard, field: String): String = when (field) {
@@ -222,9 +235,10 @@ object SelectiveContext {
         cast: List<CastMember>, events: List<ShapingEvent>, loops: List<OpenLoop>, memories: List<Memory>,
         tagLine: String, readTokens: Set<String>, userTokens: Set<String>, sourceCard: CharacterCard,
         options: Map<String, OptionFile>, weekContent: WeekContent = WeekContent.EMPTY,
+        relationshipNotes: List<String> = emptyList(), keptConflicts: Set<String> = emptySet(),
     ): ContextSelection {
         val name = card.name; val age = card.age; val pronouns = card.pronouns; val city = card.city
-        val personality = card.personality
+        val personality = safePersonality(card, options, weekContent, keptConflicts)
         val noteTokens = if (read.note.contains("correct", ignoreCase = true)) Words.tokens(read.note) else emptyList()
         val priority = readTokens + noteTokens
         val userOnly = userTokens - priority
@@ -241,6 +255,11 @@ object SelectiveContext {
             val ct = Words.tokens(c).toSet(); ct.any { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }
         }
         val correctionLines = relevantCorrections.map { it.replace(Regex("\\s+"), " ").take(240) }
+        // Round 4, A8: a relevant About us note is relationship context, never a numerical vote.
+        val relevantNotes = relationshipNotes.map { it.trim() }.filter { it.isNotEmpty() }.filter { n ->
+            val nt = Words.tokens(n).toSet()
+            nt.any { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }
+        }.take(2).map { it.replace(Regex("\\s+"), " ").take(240) }
 
         val blockedNames = (listOf(card.name, card.userName, card.city) + cast.map { it.name })
             .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -253,12 +272,16 @@ object SelectiveContext {
         for ((field, label) in FIELDS) {
             // Round 4, A5a: the one resolver read gives authored notes and picks (F-03), grouped week facts
             // for work, excludes a stale generated draft, and flags superseded facts for correction supersession.
-            val resolved = Facts.fieldFacts(card, field, options, weekContent, relevantCorrections, nameTokens)
+            val resolved = Facts.fieldFacts(card, field, options, weekContent, relevantCorrections, nameTokens,
+                keptConflicts)
             for (f in resolved) {
                 val id = if (f.origin == FactOrigin.NOTE && f.sourceId.startsWith("$field:note:"))
                     "$field:" + f.sourceId.substringAfterLast(':')
                 else f.sourceId
                 if (f.superseded) { supersededIds += id; continue }
+                // Round 4, A-D1 (D4): a disputed fact (either side of an unresolved contradiction) is not
+                // active and never reaches the prompt context.
+                if (!f.active) continue
                 allFacts += ContextFact(id, field, label, f.text, Words.tokens(f.text).toSet(),
                     fromPick = f.origin != FactOrigin.NOTE)
             }
@@ -319,7 +342,7 @@ object SelectiveContext {
         return render("topics", name, age, pronouns, city, personality, tagLine, selected, castLine, correctionLines,
             shapingLines, reasons.distinct(), selected, selected.map { it.id }, excluded, ambiguous, topicWords,
             blocked = (blockedNames + Privacy.detectProperNames(selected.joinToString(" ") { it.sentence })).toSet(),
-            categories = topicCategories(read.topics + listOf(read.query), hide))
+            categories = topicCategories(read.topics + listOf(read.query), hide), relationshipNotes = relevantNotes)
     }
 
     /** Short, locally derived topic words for the Why view: no contact data, user name, city or names. */
@@ -426,6 +449,8 @@ fun CompanionEngine.selectiveContextLocal(
         tagLine = tagLine,
         options = runCatching { behaviour().options }.getOrDefault(emptyMap()),
         weekContent = runCatching { behaviour().weekContent }.getOrDefault(WeekContent.EMPTY),
+        relationshipNotes = runCatching { UsNotes.all(store).map { it.text } }.getOrDefault(emptyList()),
+        keptConflicts = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet()),
     )
 }
 

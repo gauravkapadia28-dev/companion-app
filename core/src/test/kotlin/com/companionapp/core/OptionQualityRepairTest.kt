@@ -61,8 +61,10 @@ class OptionQualityRepairTest {
         assertTrue(item.text.trim() in text, "an old generated pick is not silently dropped from prose")
         assertFalse("now and then" in text, "old sometimes is never reinterpreted as Occasionally")
         assertTrue(interests.options.count { it.part != "depth" } >= 300)
-        // The 32 authored specifics still load and attach to their interests.
-        assertEquals(32, interests.options.count { it.part == "depth" })
+        // The 32 authored specifics still load and attach to their interests; 30 authored legacy depth
+        // meanings from the historical source resolve for old profiles only (A-D2).
+        assertEquals(32, interests.options.count { it.part == "depth" && !it.legacy })
+        assertEquals(30, interests.options.count { it.part == "depth" && it.legacy })
         val pair = OptionFit.fitting(interests, setOf("interests_outdoors_birdwatching"), allOptions = options)
             .filter { it.part == "depth" }
         assertTrue(pair.any { it.id == "interests_depth_birdwatching_dawn" })

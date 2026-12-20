@@ -153,7 +153,7 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             Section(d.summary.ifBlank { "Your edits" })
             d.notes.forEach { Note(it) }
             if (d.request.isNotBlank()) Note("You asked: ${d.request}")
-            if (d.edits.isEmpty()) Note("No field would change. Drop this draft and try saying it another way.")
+            if (d.edits.isEmpty() && d.cardAfter.isBlank()) Note("No field would change. Drop this draft and try saying it another way.")
             if (conflicts.isNotEmpty()) {
                 Section("Changed since this draft was made")
                 Note("These saved fields changed after the draft was made. Nothing is applied until you choose one for each.")
@@ -212,7 +212,7 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             }
             if (d.extraLines.isNotEmpty()) {
                 Section("What else changes")
-                Note("Values a changed tag sets, and any change to their usual hours. They save with this change.")
+                Note("Changed commitments, affected facts, and the values a changed tag sets or moves. They save with this change.")
                 d.extraLines.forEach { Text(it, modifier = Modifier.padding(vertical = 2.dp)) }
             }
             val hasKeptEdits = d.keptEdits().isNotEmpty()
@@ -229,11 +229,19 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
         Surface(tonalElevation = 3.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(enabled = ready, onClick = {
-                    val cs = runCatching { ev.applyDraft(d.id) }.getOrNull()
-                    if (cs == null) problem = if (ev.draftConflicts(d.id).isNotEmpty())
-                        "Some saved fields changed since this draft was made. Review them again before applying."
-                    else "Nothing to apply."
-                    else {
+                    val attempt = runCatching { ev.applyDraft(d.id) }
+                    val cs = attempt.getOrNull()
+                    if (attempt.isFailure) {
+                        // A persistence failure is distinct from an unavailable preview: the draft stays.
+                        problem = "Couldn't save that. Your draft is still here; try again."
+                    } else if (cs == null) {
+                        problem = if (ev.draftConflicts(d.id).isNotEmpty())
+                            "Some saved fields changed since this draft was made. Review them again before applying."
+                        else "Nothing to apply."
+                    } else {
+                        // The editing draft was resolved (applied): its private copy and picker navigation clear.
+                        com.companionapp.core.WhoDraftStore.clearAll(app.store)
+                        com.companionapp.core.PickerNavigation.clearAll(app.store)
                         messages.show("Changed", "See history") { onHistory() }
                         onApplied()
                     }
@@ -247,7 +255,13 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             title = { Text("Drop this draft?") },
             text = { Text("Nothing in it is applied, and what you described is gone. You can always describe it again.") },
             confirmButton = {
-                TextButton(onClick = { dropping = false; ev.dropDraft(d.id); onApplied() }) { Text("Drop draft") }
+                TextButton(onClick = {
+                    dropping = false
+                    ev.dropDraft(d.id)
+                    com.companionapp.core.WhoDraftStore.clearAll(app.store)
+                    com.companionapp.core.PickerNavigation.clearAll(app.store)
+                    onApplied()
+                }) { Text("Drop draft") }
             },
             dismissButton = { TextButton(onClick = { dropping = false }) { Text("Keep it") } },
         )

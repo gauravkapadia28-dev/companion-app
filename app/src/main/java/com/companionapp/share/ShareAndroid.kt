@@ -3,39 +3,81 @@ package com.companionapp.share
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import com.companionapp.core.ReceiverState
+import android.net.Uri
+import com.companionapp.CompanionApp
+import com.companionapp.core.LinkPeerState
+import com.companionapp.core.LinkSyncPlan
+import com.companionapp.core.LinkV2
 import com.companionapp.core.RetiredModuleData
 import com.companionapp.core.ShareContract
-import com.companionapp.core.SharePlan
 import com.companionapp.core.Store
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
 
-/** The explicit intent to Companion 2's receiving activity. It names the one component and nothing else. */
-fun shareIntent(plan: SharePlan.Launch): Intent = Intent()
-    .setClassName(ShareContract.PACKAGE, ShareContract.ACTIVITY)
-    .putExtra(ShareContract.EXTRA_MODE, plan.mode.wire)
-    .putExtra(ShareContract.EXTRA_SNAPSHOT_JSON, plan.snapshotJson)
+/** True when [packageName] is installed with exactly one current signer and it matches the pinned release certificate. */
+fun peerSignedWithReleaseKey(context: Context, packageName: String): Boolean {
+    val pm = context.packageManager
+    val signers = runCatching {
+        pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+    }.getOrNull() ?: return false
+    if (signers.hasMultipleSigners()) return false
+    val current = signers.apkContentsSigners?.singleOrNull() ?: return false
+    val digest = MessageDigest.getInstance("SHA-256").digest(current.toByteArray())
+    return MessageDigest.isEqual(digest, ShareContract.certBytes())
+}
 
 /**
- * Whether Companion 2 is installed with its receiving activity, and signed with exactly the
- * pinned release certificate. Seeing the package at all needs the <queries> entry in the
- * manifest. Only the current signer counts: a package with several signers, or a different
- * one, is a mismatch.
+ * Round 4, A7: the three allowed-peer states for the one Companion 2 screen. A missing v2 component
+ * on an installed, correctly signed Companion 2 is OUTDATED (Update Companion 2), never a generic share.
  */
-fun receiverState(context: Context): ReceiverState {
+fun linkPeerState(context: Context): LinkPeerState {
     val pm = context.packageManager
-    val component = Intent().setClassName(ShareContract.PACKAGE, ShareContract.ACTIVITY)
+    val component = Intent().setClassName(LinkV2.PEER_PACKAGE, LinkV2.PEER_RECEIVE_SYNC)
     val resolved = runCatching { pm.resolveActivity(component, 0) }.getOrNull()
-    if (resolved?.activityInfo?.packageName != ShareContract.PACKAGE) return ReceiverState.NOT_INSTALLED
-    val signers = runCatching {
-        pm.getPackageInfo(ShareContract.PACKAGE, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
-    }.getOrNull() ?: return ReceiverState.NOT_INSTALLED
-    if (signers.hasMultipleSigners()) return ReceiverState.SIGNATURE_MISMATCH
-    val current = signers.apkContentsSigners?.singleOrNull() ?: return ReceiverState.SIGNATURE_MISMATCH
-    val digest = MessageDigest.getInstance("SHA-256").digest(current.toByteArray())
-    return if (MessageDigest.isEqual(digest, ShareContract.certBytes())) ReceiverState.READY else ReceiverState.SIGNATURE_MISMATCH
+    if (resolved?.activityInfo?.packageName == LinkV2.PEER_PACKAGE) {
+        return if (peerSignedWithReleaseKey(context, LinkV2.PEER_PACKAGE)) LinkPeerState.READY else LinkPeerState.SIGNATURE_MISMATCH
+    }
+    val installed = runCatching { pm.getPackageInfo(LinkV2.PEER_PACKAGE, 0) }.getOrNull() != null
+    if (!installed) return LinkPeerState.NOT_INSTALLED
+    return if (peerSignedWithReleaseKey(context, LinkV2.PEER_PACKAGE)) LinkPeerState.OUTDATED else LinkPeerState.SIGNATURE_MISMATCH
+}
+
+/**
+ * Round 4, A7: the explicit forward intent. It names the exact v2 receiver component, passes only
+ * the short-lived content URI under content://com.companionapp.link/v2/ with temporary read permission
+ * for that receiver, and never carries the snapshot in extras or a chooser.
+ */
+fun linkSyncIntent(launch: LinkSyncPlan.Launch): Intent {
+    val uri = Uri.parse(launch.uri)
+    val intent = Intent()
+    intent.setClassName(LinkV2.PEER_PACKAGE, LinkV2.PEER_RECEIVE_SYNC)
+    intent.data = uri
+    intent.clipData = android.content.ClipData.newRawUri("snapshot", uri)
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return intent
+}
+
+
+/**
+ * Round 4, A2 (URI lifecycle): the Android half of [LinkAccessControl]. New access is invalidated first
+ * (the temporary read grant is revoked), then any active delivery is terminated. A fresh explicit retry
+ * launch regrants access only while the attempt is still valid; bytes already read cannot be recalled.
+ */
+class AndroidLinkAccess(private val app: CompanionApp) : com.companionapp.core.LinkAccessControl {
+    override fun terminate(transfer: String) {
+        runCatching {
+            app.revokeUriPermission(Uri.parse(LinkV2.URI_PREFIX + transfer), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        LinkProviderStreams.close(transfer)
+    }
+
+    override fun terminateAll() {
+        runCatching {
+            app.revokeUriPermission(Uri.parse("content://${LinkV2.AUTHORITY}"), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        LinkProviderStreams.closeAll()
+    }
 }
 
 /**

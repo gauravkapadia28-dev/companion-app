@@ -82,6 +82,7 @@ import com.companionapp.CompanionApp
 import com.companionapp.ExchangeScheduler
 import com.companionapp.core.Availability
 import com.companionapp.core.ChatText
+import com.companionapp.core.ComposerState
 import com.companionapp.core.Message
 import com.companionapp.core.NoticeKind
 import com.companionapp.core.Notices
@@ -140,7 +141,10 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val state = remember(stateBucket, version) { app.engine.liveState(now) }
     val lifeStatus = remember(stateBucket, version) { runCatching { app.engine.life.statusLine(now) }.getOrDefault(state.activity) }
     val lastUserId = visible.lastOrNull { it.role == Role.USER }?.id
-    var draft by remember { mutableStateOf(app.store.get(KEY_COMPOSER_DRAFT).orEmpty()) }
+    // Round 4, A-D1 (D9): one composer owner; a Send consumes its revision once, blank text never submits,
+    // and text typed while a send completes is kept as the next revision.
+    val composer = remember { ComposerState().also { it.restoreDraft(app.store.get(KEY_COMPOSER_DRAFT).orEmpty()) } }
+    var draft by remember { mutableStateOf(composer.text) }
     val scope = rememberCoroutineScope()
     var photoError by remember { mutableStateOf<String?>(null) }
     var pendingPhoto by remember { mutableStateOf<String?>(null) }
@@ -236,7 +240,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             runCatching { Images.save(app, uri) }
-                .onSuccess { path -> pendingPhoto = path; photoError = null }
+                .onSuccess { path -> pendingPhoto = path; composer.attachPhoto(path); photoError = null }
                 .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
         }
     }
@@ -505,7 +509,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 }
                 Text("Photo ready to send", style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f).padding(start = 8.dp))
-                TextButton(onClick = { pendingPhoto = null; Images.delete(app, path) }) { Text("✕") }
+                TextButton(onClick = { pendingPhoto = null; composer.attachPhoto(null); Images.delete(app, path) }) { Text("✕") }
             }
         }
         replyingTo?.let { r ->
@@ -522,9 +526,10 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             }
             OutlinedTextField(
                 value = draft, onValueChange = {
-                    draft = it
+                    composer.type(it)
+                    draft = composer.text
                     // Keep the user's own words locally through navigation and process death.
-                    app.store.put(KEY_COMPOSER_DRAFT, it.ifBlank { null })
+                    app.store.put(KEY_COMPOSER_DRAFT, composer.text.ifBlank { null })
                 },
                 placeholder = { Text("Message") },
                 modifier = Modifier.weight(1f), maxLines = 5,
@@ -534,20 +539,23 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 onClick = {
                     if (!hasKey) {
                         // No usable key: keep the message as an unsent local draft, never send or charge.
-                        app.store.put(KEY_COMPOSER_DRAFT, draft.ifBlank { null })
+                        app.store.put(KEY_COMPOSER_DRAFT, composer.text.ifBlank { null })
                         messages.show("Connect a key to send. Your message stays here.")
                     } else {
-                        val photo = pendingPhoto
-                        val due = if (photo != null) {
-                            app.engine.receiveUserImage(photo, draft)
-                        } else {
-                            app.engine.receiveUserMessage(draft, replyingTo?.id)
-                        }
-                        draft = ""
-                        app.store.put(KEY_COMPOSER_DRAFT, null)
+                        // Atomically claim this composer revision once: a rapid second tap gets null.
+                        val ticket = composer.consume() ?: return@Button
+                        val replyId = replyingTo?.id
+                        draft = composer.text
+                        app.store.put(KEY_COMPOSER_DRAFT, composer.text.ifBlank { null })
                         pendingPhoto = null
                         replyingTo = null
-                        app.scheduler.schedule(due)
+                        val photo = ticket.photoPath
+                        val due = if (photo != null) {
+                            app.engine.receiveUserImage(photo, ticket.text)
+                        } else {
+                            app.engine.receiveUserMessage(ticket.text, replyId)
+                        }
+                        if (due > 0L) app.scheduler.schedule(due)
                     }
                 },
                 modifier = Modifier.padding(start = 6.dp),

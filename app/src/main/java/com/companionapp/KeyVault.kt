@@ -29,20 +29,27 @@ class KeyVault(context: Context, private val alias: String = "companion-openrout
         return gen.generateKey()
     }
 
-    fun set(apiKey: String?) {
-        if (apiKey.isNullOrBlank()) {
-            prefs.edit().remove("${prefix}key").remove("${prefix}iv").apply()
-            cached = null
-            return
+    /**
+     * Round 4, A-D3 (D7): the write is durable before it reports success (`commit`, not `apply`), so a
+     * key promotion is only accepted after it is actually on disk. On failure the previous value is
+     * left in place and false is returned.
+     */
+    fun set(apiKey: String?): Boolean {
+        val trimmed = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        if (trimmed == null) {
+            val ok = prefs.edit().remove("${prefix}key").remove("${prefix}iv").commit()
+            if (ok) cached = null
+            return ok
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val enc = cipher.doFinal(apiKey.trim().toByteArray())
-        prefs.edit()
+        val enc = cipher.doFinal(trimmed.toByteArray())
+        val ok = prefs.edit()
             .putString("${prefix}key", Base64.encodeToString(enc, Base64.NO_WRAP))
             .putString("${prefix}iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .apply()
-        cached = apiKey.trim()
+            .commit()
+        if (ok) cached = trimmed
+        return ok
     }
 
     fun get(): String? {

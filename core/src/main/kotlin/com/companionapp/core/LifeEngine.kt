@@ -132,6 +132,17 @@ class LifeEngine(
         workStart = seed.workStart, workEnd = seed.workEnd, workPhone = normPhone(seed.workPhone))
 
     /**
+     * Round 4, A-D2: applies a reviewed Routine and hours Save in one step: the routine, its activity links,
+     * then replanning today and upcoming days. Nothing is written before this is called.
+     */
+    fun applySchedule(routine: Routine, links: WeekLinks): Boolean = synchronized(this) {
+        records.saveRoutine(routine)
+        WeekLinks.write(store, links)
+        replanFrom(dateOf(clock.now()))
+        true
+    }
+
+    /**
      * Its usual hours, read from the routine itself. One group per set of days its sleep blocks cover, with
      * the work blocks attached to the group whose days they fit inside. With no routine yet, or none with a
      * sleep or work block, the simple schedule seed stands in.
@@ -257,12 +268,12 @@ class LifeEngine(
             if (!isSleepBlock(b) || days(b.days) != gDays) continue
             sleepMatched = true
             if (oldWake == null) oldWake = minutesOf(b.end)
-            blocks[i] = b.copy(start = clockTime(sleep), end = clockTime(wake), kind = "sleep")
+            blocks[i] = b.copy(start = clockTime(sleep), end = clockTime(wake), kind = "sleep", jitterMinutes = 0)
             changed += i
         }
         if (!sleepMatched && blocks.none { isSleepBlock(it) }) {
             blocks += RoutineBlock(days = dayLabel(gDays), start = clockTime(sleep), end = clockTime(wake),
-                what = "asleep", where = "home", phone = "asleep", kind = "sleep", jitterMinutes = 20)
+                what = "asleep", where = "home", phone = "asleep", kind = "sleep", jitterMinutes = 0)
             changed += blocks.lastIndex
         }
 
@@ -274,12 +285,12 @@ class LifeEngine(
                 if (b.kind != "work" || days(b.days) != workDays) continue
                 workMatched = true
                 blocks[i] = b.copy(start = workStart?.let { clockTime(it) } ?: b.start,
-                    end = workEnd?.let { clockTime(it) } ?: b.end, phone = workPhone ?: normPhone(b.phone))
+                    end = workEnd?.let { clockTime(it) } ?: b.end, phone = workPhone ?: normPhone(b.phone), jitterMinutes = 0)
                 changed += i
             }
             if (!workMatched && blocks.none { it.kind == "work" } && workStart != null && workEnd != null) {
                 blocks += RoutineBlock(days = dayLabel(workDays), start = clockTime(workStart), end = clockTime(workEnd),
-                    what = "at work", where = "work", phone = workPhone ?: "nearby", kind = "work", jitterMinutes = 15)
+                    what = "at work", where = "work", phone = workPhone ?: "nearby", kind = "work", jitterMinutes = 0)
                 changed += blocks.lastIndex
             }
         }
@@ -441,7 +452,9 @@ class LifeEngine(
         if (rnd.nextDouble() >= b.chance) return null
         val st = time(b.start)
         val en = time(b.end)
-        val j = b.jitterMinutes.coerceAtLeast(0)
+        // Round 4, A5b: saved persistent blocks (blk_n) are exact commitments: zero jitter.
+        val persistent = b.id.isNotBlank() && b.id.startsWith("blk_") && b.id.removePrefix("blk_").all { it.isDigit() }
+        val j = if (persistent) 0 else b.jitterMinutes.coerceAtLeast(0)
         var s = at(startDay, st) + ((rnd.nextDouble() * 2 - 1) * j * 60_000).toLong()
         var e = at(if (!en.isAfter(st)) startDay.plusDays(1) else startDay, en) + ((rnd.nextDouble() * 2 - 1) * j * 60_000).toLong()
         if (e - s < 60_000L) e = s + 60_000L
@@ -489,12 +502,12 @@ class LifeEngine(
         val nextStart = at(d.plusDays(1), LocalTime.of(0, 0))
         val yesterday = d.minusDays(1)
         // Its routine pauses while it's away; only its sleep carries on.
-        val today = if (away == null) r.blocks.withIndex().mapNotNull { (i, b) -> blockOn(b, i, d) }
-        else r.blocks.withIndex().filter { isSleepBlock(it.value) }.mapNotNull { (i, b) -> blockOn(b, i, d) }
+        val today = if (away == null) r.blocks.withIndex().mapNotNull { (i, b) -> blockOn(b, i, d)?.let { it to b.id.isNotBlank() } }
+        else r.blocks.withIndex().filter { isSleepBlock(it.value) }.mapNotNull { (i, b) -> blockOn(b, i, d)?.let { it to b.id.isNotBlank() } }
         val tails = if (away != null) emptyList() else r.blocks.withIndex().filter { !isSleepBlock(it.value) }
-            .mapNotNull { (i, b) -> blockOn(b, i, yesterday) }
-            .filter { it.start < dayStart && it.end > dayStart }
-            .map { it.copy(start = dayStart) }
+            .mapNotNull { (i, b) -> blockOn(b, i, yesterday)?.let { it to b.id.isNotBlank() } }
+            .filter { it.first.start < dayStart && it.first.end > dayStart }
+            .map { it.first.copy(start = dayStart) to it.second }
         val morningSleepEnd = r.blocks.withIndex().filter { isSleepBlock(it.value) }
             .mapNotNull { (i, b) -> blockOn(b, i, yesterday) }
             .filter { it.start < dayStart && it.end > dayStart }.maxOfOrNull { it.end }
@@ -511,8 +524,12 @@ class LifeEngine(
             )
         }
         val tl = mutableListOf<PlanBlock>()
-        // Longer blocks first, so a lunch paints over the working day it sits inside.
-        (today + tails + awayBlocks).sortedByDescending { it.end - it.start }.forEach { paint(tl, it) }
+        // Longer blocks first, so a lunch paints over the working day it sits inside. Round 4, A5b:
+        // generated/legacy blocks paint first and blocks the owner set (persistent ids) paint last, so
+        // auto-filled lunch, commute or jitter can never clip a session the owner set.
+        (today + tails + awayBlocks.map { it to false })
+            .sortedWith(compareBy<Pair<PlanBlock, Boolean>> { if (it.second) 1 else 0 }.thenByDescending { it.first.end - it.first.start })
+            .forEach { paint(tl, it.first) }
         // Tonight's sleep starts in the evening and closes the day whole (its morning tail is tomorrow's).
         val tonight = tl.filter { it.kind == "sleep" && it.start >= at(d, LocalTime.of(12, 0)) }.maxByOrNull { it.start }
         val dayEnd = tonight?.start ?: nextStart
@@ -544,8 +561,10 @@ class LifeEngine(
             val dayOf = (d.toEpochDay() - LocalDate.parse(ill.start).toEpochDay()).toInt()
             blocks = blocks.map { b ->
                 when {
-                    b.kind == "work" && dayOf <= 1 -> b.copy(what = "working from home, feeling rough", where = "home", phone = "nearby")
-                    b.kind in setOf("exercise", "social") -> b.copy(what = "resting at home", where = "home", phone = "free", kind = "home")
+                    // Round 4, A5b: an illness shows the exception as resting/unavailable; it never turns an
+                    // in-person shift into remote work, and the routine's next normal shift is untouched.
+                    b.kind == "work" && dayOf <= 1 -> b.copy(what = "resting at home, unwell", where = "home", phone = "free", kind = "home")
+                    b.kind in setOf("exercise", "social") -> b.copy(what = "resting at home, unwell", where = "home", phone = "free", kind = "home")
                     else -> b
                 }
             }
@@ -568,7 +587,22 @@ class LifeEngine(
         store.records(LifeRecords.K_PLAN).forEach { (k, _) -> if (k >= d.toString()) store.putRecord(LifeRecords.K_PLAN, k, null) }
     }
 
+    /** Round 4, A5b: a changed local time zone invalidates future dated plans, never message timestamps. */
+    private fun noteZoneChange() {
+        val zone = clock.zone().id
+        val stored = store.get(KEY_ZONE)
+        if (stored == null) {
+            store.put(KEY_ZONE, zone)
+            return
+        }
+        if (stored != zone) {
+            store.put(KEY_ZONE, zone)
+            replanFrom(dateOf(clock.now()))
+        }
+    }
+
     fun ensureDay(d: LocalDate): DayPlan = synchronized(this) {
+        noteZoneChange()
         val today = dateOf(clock.now())
         illnessDraws.prune(today)
         records.plan(d.toString())?.let { return it }
@@ -680,6 +714,7 @@ class LifeEngine(
     }
 
     fun liveState(now: Long): LiveState {
+        noteZoneChange()
         val b = blockAt(now) ?: return LiveState(Availability.FREE, "free time", null)
         val avail = when (b.phone) {
             "asleep" -> Availability.ASLEEP
@@ -1404,6 +1439,7 @@ class LifeEngine(
         }
 
         const val KEY_SLEEP_TRANSLATED = "life.routine_sleep_translated"
+        const val KEY_ZONE = "life.zone"
 
         private fun minutesOf(t: LocalTime): Int = t.hour * 60 + t.minute
     }

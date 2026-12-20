@@ -40,6 +40,29 @@ interface Store {
     /** Visible messages whose time (sent, or delivered for the companion) falls in [start, end). */
     fun messagesBetween(start: Long, end: Long): List<Message>
 
+    /**
+     * Round 4, A7.1: a change revision for a captured generation check. Stores may return 0; the SQLite
+     * store returns a counter that advances on committed writes.
+     */
+    fun changeRevision(): Long = 0L
+
+    /**
+     * Round 4, A7.1: visible shared chat rows for a forward snapshot, newest first, keyset-paged by
+     * (deliverAt, id). Private, deleted, pending, notice, reaction and media rows never appear.
+     */
+    fun sharedMessagesDescending(cutoff: Long, beforeDeliverAt: Long, beforeId: Long, limit: Int): List<Message> =
+        recentMessages(Int.MAX_VALUE)
+            .filter { it.visibleAt(cutoff) && (it.role == Role.USER || it.role == Role.COMPANION) && it.kind in LinkV2.SHARED_MESSAGE_KINDS }
+            .filter { it.deliverAt < beforeDeliverAt || (it.deliverAt == beforeDeliverAt && it.id < beforeId) }
+            .sortedWith(compareByDescending<Message> { it.deliverAt }.thenByDescending { it.id })
+            .take(limit)
+
+    /** Number of eligible visible shared chat rows at [cutoff], used to count optional omissions. */
+    fun countSharedMessages(cutoff: Long): Int =
+        recentMessages(Int.MAX_VALUE).count {
+            it.visibleAt(cutoff) && (it.role == Role.USER || it.role == Role.COMPANION) && it.kind in LinkV2.SHARED_MESSAGE_KINDS
+        }
+
     fun addMemory(m: Memory): Long
     fun updateMemory(m: Memory)
     /** Puts a deleted memory back under its own id and contents, for Undo. */
@@ -77,6 +100,10 @@ class InMemoryStore : Store {
     private var nextMessageId = 1L
     private var inTransaction = false
     private var transactionFailed = false
+    private var revision = 0L
+
+    @Synchronized override fun changeRevision(): Long = revision
+    private fun touched() { revision++ }
 
     @Synchronized override fun <T> transaction(block: () -> T): T {
         if (inTransaction) {
@@ -127,12 +154,13 @@ class InMemoryStore : Store {
     @Synchronized override fun addMessage(m: Message): Long {
         val id = nextMessageId++
         messages += m.copy(id = id)
+        touched()
         return id
     }
 
     @Synchronized override fun updateMessage(m: Message) {
         val i = messages.indexOfFirst { it.id == m.id }
-        if (i >= 0) messages[i] = m
+        if (i >= 0) { messages[i] = m; touched() }
     }
 
     @Synchronized override fun message(id: Long): Message? = messages.firstOrNull { it.id == id }
@@ -184,12 +212,14 @@ class InMemoryStore : Store {
     @Synchronized override fun get(key: String) = kv[key]
     @Synchronized override fun put(key: String, value: String?) {
         if (value == null) kv.remove(key) else kv[key] = value
+        touched()
     }
 
     @Synchronized override fun nextId(counterKey: String): Long {
         val id = kv[counterKey]?.toLongOrNull() ?: 1L
         check(id < Long.MAX_VALUE) { "ID counter exhausted: $counterKey" }
         kv[counterKey] = (id + 1).toString()
+        touched()
         return id
     }
 
@@ -207,20 +237,21 @@ class InMemoryStore : Store {
     private var nextSumId = 1L
     private var nextTombId = 1L
 
-    @Synchronized override fun addMemory(m: Memory): Long { val id = nextMemId++; mems += m.copy(id = id); return id }
-    @Synchronized override fun updateMemory(m: Memory) { val i = mems.indexOfFirst { it.id == m.id }; if (i >= 0) mems[i] = m }
+    @Synchronized override fun addMemory(m: Memory): Long { val id = nextMemId++; mems += m.copy(id = id); touched(); return id }
+    @Synchronized override fun updateMemory(m: Memory) { val i = mems.indexOfFirst { it.id == m.id }; if (i >= 0) { mems[i] = m; touched() } }
     @Synchronized override fun restoreMemory(m: Memory) {
         mems.removeAll { it.id == m.id }
         mems.add(m)
         mems.sortBy { it.id }
         if (m.id >= nextMemId) nextMemId = m.id + 1
+        touched()
     }
     @Synchronized override fun memory(id: Long) =
         mems.firstOrNull { it.id == id && get(CaptureRevisions.PENDING_MEMORY_PREFIX + id) == null }
     @Synchronized override fun memories() =
         mems.filter { get(CaptureRevisions.PENDING_MEMORY_PREFIX + it.id) == null }
     @Synchronized override fun memoriesIncludingPending() = mems.toList()
-    @Synchronized override fun deleteMemories(ids: Collection<Long>) { mems.removeAll { it.id in ids } }
+    @Synchronized override fun deleteMemories(ids: Collection<Long>) { mems.removeAll { it.id in ids }; touched() }
 
     @Synchronized override fun addSummary(s: Summary): Long { val id = nextSumId++; sums += s.copy(id = id); return id }
     @Synchronized override fun updateSummary(s: Summary) { val i = sums.indexOfFirst { it.id == s.id }; if (i >= 0) sums[i] = s }
@@ -235,6 +266,7 @@ class InMemoryStore : Store {
     @Synchronized override fun putRecord(kind: String, key: String, json: String?) {
         val m = life.getOrPut(kind) { java.util.TreeMap() }
         if (json == null) m.remove(key) else m[key] = json
+        touched()
     }
     @Synchronized override fun record(kind: String, key: String) = life[kind]?.get(key)
     @Synchronized override fun records(kind: String) = life[kind]?.entries?.map { it.key to it.value } ?: emptyList()
@@ -247,7 +279,8 @@ class InMemoryStore : Store {
             "life" -> life.clear()
             "costs" -> costs.clear()
         }
+        touched()
     }
-    @Synchronized override fun deleteKvPrefix(prefix: String) { kv.keys.removeAll { it.startsWith(prefix) } }
+    @Synchronized override fun deleteKvPrefix(prefix: String) { kv.keys.removeAll { it.startsWith(prefix) }; touched() }
     @Synchronized override fun kvKeys(prefix: String) = kv.keys.filter { it.startsWith(prefix) }.sorted()
 }

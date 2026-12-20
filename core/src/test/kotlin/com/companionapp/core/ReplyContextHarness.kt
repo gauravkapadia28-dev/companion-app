@@ -112,7 +112,9 @@ object ReplyContextHarness {
         appearance = "short dark hair, round glasses, light brown eyes, average height",
         samples = "[banter] lol no way\n[comfort] ugh that's rough, come here\nhaha ok fine",
         picks = mapOf(
-            "work" to listOf("work_job_student"),
+            // Round 4, A-D2: the fixture is a college student, so it uses the distinct college-student id;
+            // the old work_job_student id now means the authored legacy "still studying" wording.
+            "work" to listOf("work_job_college_student"),
             "interests" to listOf("interest_music", "interest_sport"),
         ),
     )

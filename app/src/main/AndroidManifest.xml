@@ -36,6 +36,19 @@
 
         <receiver android:name=".OutreachReceiver" android:exported="false" />
         <receiver android:name=".NotifierReceiver" android:exported="false" />
+        <!-- Round 4, A8: explicit return receiver, transient and content-free; caller verified in code. -->
+        <activity
+            android:name=".share.ReceiveChangesV2Activity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Round 4, A7: unexported grant-capable read-only provider for one short-lived URI per attempt. -->
+        <provider
+            android:name=".share.LinkV2Provider"
+            android:authorities="com.companionapp.link"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

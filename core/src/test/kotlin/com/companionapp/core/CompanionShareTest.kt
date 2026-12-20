@@ -115,29 +115,32 @@ class CompanionShareTest {
     }
 
     @Test
-    fun onlyTheShareScreenSendsAndNothingStartsItAutomatically() {
-        // Source check over the app module: the snapshot extra and the share intent are used
-        // in exactly the two share files, and no worker, receiver, scheduler or alarm builds
-        // a snapshot or a share plan.
+    fun roundFourLinkV2HasOneScreenOneProviderAndNoAutomaticSend() {
+        // Round 4, A7/A8: the one Companion 2 screen plans and launches only from its Sync button; the
+        // manifest has the unexported read-only provider and the exported transient return activity.
         val appSrc = File("../app/src/main/java")
         assertTrue(appSrc.isDirectory, "app sources not found from ${File(".").absolutePath}")
         val files = appSrc.walkTopDown().filter { it.extension == "kt" }.toList()
-        val usesShareIntent = files.filter { f -> f.readText().let { "shareIntent(" in it || "EXTRA_SNAPSHOT_JSON" in it } }
-            .map { it.name }.toSet()
-        assertEquals(setOf("ShareAndroid.kt", "ShareScreen.kt"), usesShareIntent)
-        val buildsSnapshots = files.filter { f -> f.readText().let { "snapshotJson(" in it || "CompanionShare(" in it } }
-            .map { it.name }.toSet()
-        assertEquals(setOf("ShareScreen.kt"), buildsSnapshots)
-        // In the screen, the plan is made only inside tap(), and tap() is called only from button handlers.
+        val usesLinkIntent = files.filter { f -> f.readText().contains("linkSyncIntent(") }.map { it.name }.toSet()
+        assertEquals(setOf("ShareAndroid.kt", "ShareScreen.kt"), usesLinkIntent)
+        val buildsPlans = files.filter { f -> f.readText().contains("LinkSender.planSync(") }.map { it.name }.toSet()
+        assertEquals(setOf("ShareScreen.kt"), buildsPlans)
         val screen = files.single { it.name == "ShareScreen.kt" }.readText()
-        val calls = Regex("""\btap\(ShareMode\.""").findAll(screen).count()
-        val inClicks = Regex("""onClick = \{[^}]*\btap\(ShareMode\.""").findAll(screen).count()
-        assertEquals(calls, inClicks, "tap() must only be called from onClick handlers")
-        assertTrue(calls >= 2)
+        assertTrue(Regex("""onClick = \{[^}]*\btap\(\)""").containsMatchIn(screen), "tap() only from the Sync button")
         assertTrue("LaunchedEffect" !in screen && "DisposableEffect" !in screen, "no effect may start a send when the screen opens")
+        assertTrue("createChooser" !in screen && "EXTRA_SNAPSHOT_JSON" !in screen, "no chooser and no snapshot in extras")
+        val android = files.single { it.name == "ShareAndroid.kt" }.readText()
+        val v2Launch = android.substringAfter("fun linkSyncIntent(")
+        assertTrue("EXTRA_SNAPSHOT_JSON" !in v2Launch && "putExtra" !in v2Launch, "the v2 launch never puts the snapshot in Binder extras")
+        assertTrue("LinkV2Provider.kt" in files.map { it.name } && "ReceiveChangesV2Activity.kt" in files.map { it.name })
 
         val manifest = File("../app/src/main/AndroidManifest.xml").readText()
-        assertTrue("<service" !in manifest && "<provider" !in manifest, "sharing adds no service or provider")
+        assertTrue("<service" !in manifest, "sharing adds no service")
+        assertTrue("android:name=\".share.LinkV2Provider\"" in manifest)
+        assertTrue("android:authorities=\"${com.companionapp.core.LinkV2.AUTHORITY}\"" in manifest)
+        assertTrue("android:exported=\"false\"" in manifest)
+        assertTrue("android:grantUriPermissions=\"true\"" in manifest)
+        assertTrue("android:name=\".share.ReceiveChangesV2Activity\"" in manifest)
         assertTrue("""<package android:name="${ShareContract.PACKAGE}" />""" in manifest, "the queries entry for Companion 2 is present")
     }
 }

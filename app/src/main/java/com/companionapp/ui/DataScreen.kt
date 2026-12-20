@@ -35,7 +35,7 @@ import com.companionapp.Backup
 import com.companionapp.CompanionApp
 import com.companionapp.core.CardImport
 import com.companionapp.core.DataWiper
-import com.companionapp.core.ShareContract
+import com.companionapp.core.LinkState
 import com.companionapp.core.SettingsText
 import com.companionapp.core.Wellbeing
 import kotlinx.coroutines.launch
@@ -65,8 +65,6 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
     }
     val today = remember { app.engine.life.dateOf(app.clock.now()) }
     val lastBackup = remember(version) { lastBackupText(app) }
-    val sharedOn = remember(version) { app.settings().intimacyModule }
-    val lastShared = remember(version) { app.store.get(KEY_LAST_SHARED)?.toLongOrNull()?.let { sentFmt.format(Date(it)) } }
 
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
@@ -142,14 +140,16 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
 
             Section("Character card")
             OutlinedButton(onClick = { exportCard.launch("${app.engine.name(app.engine.character())}-card.json") }) { Text("Save as a character card") }
-            Note("A character card file other apps can read; this app reads back everything, including their voice and samples.")
+            Note("A character card file other apps can read; this app reads back all of their details, including their voice and samples.")
             OutlinedButton(onClick = { importCard.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
                 Text("Load a character card")
             }
             OutlinedButton(onClick = { exportChat.launch("chat-$today.txt") }) { Text("Save the chat as text") }
 
-            Section("Share with ${ShareContract.APP_NAME}")
-            SummaryRow("Share with ${ShareContract.APP_NAME}", SettingsText.share(sharedOn, lastShared), onClick = onShare)
+            Section("Companion 2")
+            val linkAllowed = remember(version) { LinkState.allowed(app.store, app.installationGeneration) }
+            val linkLast = remember(version) { LinkState.result(app.store).lastFullSuccessAt.takeIf { it > 0 }?.let { sentFmt.format(Date(it)) } }
+            SummaryRow("Companion 2", SettingsText.link(linkAllowed, linkLast), onClick = onShare)
 
             Note("Each of these is permanent. A backup first is a good idea.")
             Text("Delete", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error,

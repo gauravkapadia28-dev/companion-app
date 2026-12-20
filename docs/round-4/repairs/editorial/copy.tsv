@@ -1,0 +1,16 @@
+current_string	location	replacement
+You see what was found before anything opens.	FirstRunScreen.kt:304-306	"REVIEW: Clarify if space permits that import replaces only character details and keeps chat/life; the later confirmation says ""Replace details for [name], keep chat and life?"""
+You see what it replaces before it is restored.	FirstRunScreen.kt:307-309	REVIEW: Keep the explicit replacement scope in the restore confirmation and distinguish restore from import; no exact replacement was supplied.
+this app reads back everything, including their voice and samples.	DataScreen.kt:143	this app reads back all of their details, including their voice and samples.
+Their memory of you stays. / Delete their routine, people, storylines, diary, closeness and shared history?	DataScreen.kt:158-160	REVIEW: Explain the boundary between memory and shared history; do not infer the underlying wipe behaviour from these strings.
+Choices save on this phone as you go; nothing is finished or scored.	FirstRunScreen.kt:322	Choices are kept as a draft on this phone as you go; nothing is finished or scored. Save commits the draft; before Save it remains a draft.
+Nothing is saved until you save.	WhoTheyAreScreen.kt:279	Save commits the current form/choices; before Save, choices remain a draft on this phone. WeekEditor.kt:468 uses the same draft boundary.
+Left open for now; nothing is hidden for good.	StableOptionPicker.kt:187-196	Skipped for this visit only; nothing is hidden for good. Skipped answers can be edited in the family picker during this visit; skippedForNow is not a persisted preference.
+Anyone Family and Friends mention who isn't on the list yet.	LifeScreen.kt:456	Keep one to add them, or Skip it for this list. Skip filters the current proposals only.
+Skip keeps a reminder at the top of the chat until it's set up.	FirstRunScreen.kt:774-776	UNCERTAIN: Keep until the reminder behaviour is verified; no navigation claim is made.
+sort the key out later in Settings > Models and spending > Keys.	FirstRunScreen.kt:387	KEEP: The recovery destination is named; reachability from chat remains UNCERTAIN.
+These become their routine, which can be changed later in Routine and hours.	FirstRunScreen.kt:684	These seed their routine, which can be changed later in Routine and hours.
+This replaces everything written here about them with a sample character you can rewrite. Nothing is saved until you save.	WhoTheyAreScreen.kt:279,284-286	This replaces name, age, pronouns, relationship/kind, userName, city, work, personality, values, interests, biography, home, family, and friends with a sample character you can rewrite. Other settings stay unchanged. Nothing is saved until you save.
+Optional extra, only for paid work. / Add “[query]” in my own words	WeekEditor.kt:154-176,499	Optional extra, only for paid employment. Add “[query]” in my own words as a draft until Save.
+routine	TheirPageScreen.kt:170; WhoTheyAreScreen.kt:407	UNCERTAIN: Resolve the destination summary; usual hours live on Routine and hours. No navigation claim is made.
+Write it from my picks	StableOptionPicker.kt:374	UNCERTAIN: Do not claim overwrite or data loss; inspect the callback and test before changing copy.

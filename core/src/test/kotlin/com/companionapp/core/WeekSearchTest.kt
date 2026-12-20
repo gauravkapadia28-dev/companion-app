@@ -15,17 +15,18 @@ class WeekSearchTest {
     private fun ids(q: String) = hits(q).map { it.option.id }
 
     @Test fun theTenDirectedSearchesLeadWhereTheSheetSays() {
-        assertEquals("work_job_student", ids("college").first(), "college: College student first")
-        assertTrue("work_job_college_tutor" in ids("college"), "Tutors alongside college is offered too")
-        assertTrue(hits("college").first { it.option.id == "work_job_college_tutor" }.option.meaning.contains("tutor"))
+        assertEquals("work_job_college_student", ids("college").first(), "college: the distinct College student choice first")
+        assertTrue(ids("college").none { it == "work_job_student" },
+            "the old combined work_job_student id stays legacy and is not offered as a new result")
+        assertTrue("work_job_tutor_only" in ids("tutor"), "tutor: Tutors schoolkids is distinct: ${ids("tutor")}")
 
-        assertTrue("work_job_college_tutor" in ids("tutor") && "work_side_tuition" in ids("tutor"),
+        assertTrue("work_job_tutor_only" in ids("tutor") && "work_side_tuition" in ids("tutor"),
             "tutor: both assertions are shown: ${ids("tutor")}")
         assertTrue(hits("tutor").first { it.option.id == "work_side_tuition" }.option.meaning.contains("tuition"))
 
         assertEquals("work_teacher", ids("school").first(), "school: School teacher first")
-        assertTrue(ids("school").any { it == "week_care_help_school_runs" || it == "week_home_falls_school_runs" },
-            "School runs appears under care or household")
+        assertTrue(ids("school").any { it == "week_care_help_school_runs_new" || it == "week_home_falls_school_runs_new" },
+            "School runs appears under care or household with the corrected grammar")
         assertEquals("week_job_where_home", ids("WFH").first(), "WFH: Works from home first")
         assertEquals("work_side_used_books", ids("books").first(), "books: Sells used books first")
         assertTrue("week_vol_do_book_exchange" in ids("books") || "week_vol_where_library" in ids("books"))
@@ -33,10 +34,12 @@ class WeekSearchTest {
         assertTrue("work_job_auto_driver" in ids("driving"))
         assertEquals("week_study_kind_entrance_exams", ids("exams").first(), "exams: entrance exams first")
         assertTrue("week_study_takes_practice_exams" in ids("exams"))
-        assertEquals("work_job_between_jobs", ids("break").first(), "break: Between jobs first")
+        assertEquals("work_job_between_jobs_only", ids("break").first(), "break: the narrow Between jobs choice first")
         assertTrue(WeekSearch.search(content, all, "break").entrances.any { it.kind == "break" })
         assertEquals("work_nurse", ids("nurse").first(), "nurse: paid nurse first")
         assertTrue("week_study_subject_nursing" in ids("nurse"), "studying nursing is a separate path")
+        assertTrue("week_study_takes_placements_new" in ids("nurse"),
+            "clinical placement is an alternate path under study, never paid nursing")
         assertTrue(ids("home").take(2).any { it == "week_job_where_home" }, "home: Works from home is a direct hit")
         assertTrue("week_study_where_online" in ids("home"), "online study is offered separately")
         assertTrue(WeekSearch.search(content, all, "home").entrances.any { it.kind == "home" },
@@ -48,7 +51,7 @@ class WeekSearchTest {
         assertTrue("week_job_role_cafe_shift" in ids("cafe"), "cafe finds café without rewriting display spelling")
         assertTrue(hits("cafe").any { it.option.label == "Opens the café" } || "week_job_takes_opens_cafe" in ids("cafe"))
         assertEquals("week_job_where_home", ids("wfh").first(), "case is normalised")
-        assertEquals("work_job_college_tutor", ids("TUTOR").firstOrNull { it == "work_job_college_tutor" } ?: ids("TUTOR").first())
+        assertTrue("work_job_tutor_only" in ids("TUTOR"), "case is normalised for tutor too")
     }
 
     @Test fun wordStartsOutrankTextAnywhereAndStarterRowsStaySeparate() {
@@ -73,11 +76,11 @@ class WeekSearchTest {
 
         val college = WeekSearch.search(content, all, "college")
         assertFalse(college.suggestCustom, "an exact direct match needs no custom suggestion")
-        // Choosing the mapped hit asserts only college study, never a course list or enrolment fee.
+        // Choosing the college hit asserts only the college-student choice, never a course list or fee.
         val chosen = WeekSearch.choose(WeekPlan(), college.first!!.option, content, all)
         val a = chosen.plan.activities.single()
         assertEquals("study", a.kind)
-        assertEquals(listOf("week_study_kind_college"), a.choices.map { it.id })
+        assertEquals(listOf("work_job_college_student"), a.choices.map { it.id })
         // A side hit joins the "Anything else" list rather than creating an activity.
         val books = WeekSearch.search(content, all, "books")
         val side = WeekSearch.choose(WeekPlan(), books.first!!.option, content, all)

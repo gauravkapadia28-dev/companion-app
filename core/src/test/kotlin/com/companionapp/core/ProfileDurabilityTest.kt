@@ -92,7 +92,9 @@ class ProfileDurabilityTest {
         assertEquals(card.interests, applied.interests)
         val failing = engine(InMemoryStore(), FakeClient { _, _ -> throw LlmException("offline", 503) })
         val fallback = failing.writeFromPicks(card, "work")
-        assertTrue("college student" in fallback.lowercase(), "fallback keeps the selected facts")
+        // Round 4, A-D2: the old combined work_job_student pick resolves to its authored legacy wording
+        // (still studying), so the fallback keeps that selected legacy fact rather than silently promoting it.
+        assertTrue("still studying" in fallback.lowercase(), "fallback keeps the selected facts: $fallback")
         assertEquals("Third-year college student; tutors maths on weekends, in my own words.", card.work)
     }
 

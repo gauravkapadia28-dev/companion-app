@@ -17,6 +17,8 @@ class PictureMoments(
     private val save: suspend (ByteArray) -> String?,   // app-side: Images.saveGenerated
     private val delete: (String) -> Unit,                // app-side: engine.deleteImageFile
     private val people: () -> List<String> = { emptyList() },
+    /** Round 4, A-D3: false once a restore boundary replaced this engine's store (late image callback). */
+    private val current: () -> Boolean = { true },
 ) {
     sealed interface Decision { object Make : Decision; object AskFirst : Decision; object Nothing : Decision }
 
@@ -117,6 +119,9 @@ class PictureMoments(
             }
             val picture = maker.make(prompt, emptyList(), asked)
             if (picture.notTried != null) return picture
+            // Round 4, A-D3: a provider result from before a restore boundary saves no take and writes
+            // no store record onto the new store.
+            if (!current()) return ImagePicture(emptyList(), notTried = "A restore replaced the store while this picture was being made.")
             val takes = mutableListOf<StoredTake>()
             for (t in picture.takes) {
                 val bytes = t.bytes ?: continue
