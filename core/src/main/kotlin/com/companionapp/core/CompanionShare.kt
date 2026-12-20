@@ -18,7 +18,7 @@ object ShareContract {
     const val ACTIVITY = "com.companion2.app.share.ReceiveCompanionActivity"
 
     /** SHA-256 of Companion 2's release signing certificate. Nothing is sent to any other signer. */
-    const val CERT_SHA256 = "e4892f52b3dffd00ffd7895fddd3dcea0d7308eb41f8e2cdc867ffaa4ee284d6"
+    const val CERT_SHA256 = "64110b3182a87ff42ddbac3fdd7c4d8d464569a82bbb1eaa9109fd76d7bd732a"
 
     const val EXTRA_MODE = "com.companion2.extra.MODE"
     const val EXTRA_SNAPSHOT_JSON = "com.companion2.extra.SNAPSHOT_JSON"
