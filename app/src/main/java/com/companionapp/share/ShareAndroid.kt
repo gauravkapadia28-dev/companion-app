@@ -53,7 +53,6 @@ fun linkSyncIntent(launch: LinkSyncPlan.Launch): Intent {
     val intent = Intent()
     intent.setClassName(LinkV2.PEER_PACKAGE, LinkV2.PEER_RECEIVE_SYNC)
     intent.data = uri
-    intent.clipData = android.content.ClipData.newRawUri("snapshot", uri)
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     return intent
 }
