@@ -15,7 +15,7 @@
 ### Exactly what was measured (local)
 - `gradlew.bat :core:test --tests "*FirstRunTest" --tests "*EntryTest" --tests "*RestoreRecoveryTest" --tests "*EntryReviewTest" --tests "*CardImportTest" --offline` — passed.
 - `gradlew.bat :core:test --offline` — **BUILD SUCCESSFUL** (full core suite).
-- `ANDROID_HOME=C:\Users\Chinmay\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**.
+- `ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**.
 - Core fixtures: all 12 entry rows (empty/draft step 2/draft step 6/valid/unreadable/restored × key absent/present), 12 recovery injection points with OLD/NEW/∅ markers, generation and `SchedulerPolicy` results; refused-save and blank-name rollback; review pending Retry/Discard.
 
 ### Expected vs actual
@@ -73,7 +73,7 @@
 ### Exactly what was measured (local)
 - `gradlew.bat :core:test --tests "*WeekContentTest" --tests "*WeekTest" --tests "*WeekProofTest" --tests "*WeekEditTest" --tests "*WeekChangeTest" --tests "*WeekTypeChangeTest" --tests "*WeekRemovalTest" --tests "*WeekSidesTest" --tests "*WeekSearchTest" --offline` — passed (29 tests).
 - Full `gradlew.bat :core:test --offline` — **BUILD SUCCESSFUL**.
-- `ANDROID_HOME=C:\Users\Chinmay\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**; `week_content.json` present in merged debug assets.
+- `ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**; `week_content.json` present in merged debug assets.
 
 ### Expected vs actual
 - Expected: one study + two jobs with different feelings survive save/import; worked migration keeps ambiguous workplace/feeling unassigned and yields the same facts and ids on a second save; type change shows consequences and undo restores; removal names linked blocks and removes or detaches them; final removal saves an empty week with no replay; unsupported ids and unknown bundle ids keep their stored text; retired + studying and 48-year-old student are ordinary; school teacher is paid work; Architecture offers Study → Architecture and Paid work → Architect separately. **Actual:** all matched in core tests; app debug build compiled. Errors found while running the new tests were fixed before the pass: `work_side_none` meaning preserved as the catalogue's, search ranking reworked to exact-word/word-start with sides before in-activity details and an entrance boost for “break”, and a short-word matching bug (“a” prefixing every token) corrected.
@@ -100,7 +100,7 @@
 ### Exactly what was measured (local)
 - `gradlew.bat :core:test --tests "*OptionDetailsTest" --tests "*OptionCatalogTest" --tests "*OptionQualityRepairTest" --offline` — passed.
 - Full `gradlew.bat :core:test --offline` — **BUILD SUCCESSFUL** (763 tests, 1 skipped).
-- `ANDROID_HOME=C:\Users\Chinmay\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**. `behaviour/VERSION` unchanged (24).
+- `ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**. `behaviour/VERSION` unchanged (24).
 
 ### Expected vs actual
 - Expected: all eight catalogues load and validate with no generated depth; every base interest has its exact legacy ids and old meaning; frequency changes only its interest and deselect/undo links it; old `sometimes` resolves as Often (legacy) and never as Occasionally; the 32 authored details coexist with a frequency; the 11 SPLIT rows keep old text, default to the narrow label and offer the extra assertion separately; all 89 conflict-sheet pairs give their verdict in both directions; all 198 REVEAL ids carry a qualifying line; ordering/caps/folded groups/additions/age rule/duplicate tutoring; Prefer not to say and export/re-import; sync fallback and old-file-only reference. **Actual:** all matched in core tests; errors found while running were fixed (a new biography label exceeded the similarity rule against “The family shop” and was reworded; two biography splits were added; one test word-overlap check normalised word stems).
@@ -124,7 +124,7 @@
 ### Exactly what was measured (local)
 - `gradlew.bat :core:test --tests "*EffectiveFactsTest" --tests "*IntimacyBridgeTest" --tests "*SuggestContextTest" --offline` — passed (EffectiveFactsTest 9 tests).
 - Full `gradlew.bat :core:test --offline` — **BUILD SUCCESSFUL** (770 tests across 114 result files, 0 failures).
-- `ANDROID_HOME=C:\Users\Chinmay\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**.
+- `ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**.
 
 ### Expected vs actual
 - Expected: picked-only interest reaches suggestion, fill-rest (not asked), preview/accept provenance, profile freshness, reply selection, export and normal Sync; stale generated job excluded from active facts until reconciled while text is retained; label-only correction leaves draft/profile clean and a meaning change dirties; notes-only profile has no synthesized picks; legacy mixed field keeps note+pick and dedupes exact assertions; photo gets appearance picks only, greeting/sensitive stay minimal; structural edit is one History item with `bibleEdits` empty; conflicting Apply requires review again and unrelated edits survive. **Actual:** all matched in `EffectiveFactsTest`; existing core suite passed; app debug build succeeded.
@@ -152,7 +152,7 @@
 ### Exactly what was measured (local)
 - `gradlew.bat :core:test --tests "*TimetableClockTest" --tests "*UsualHoursTest" --tests "*TagEffectsTest" --tests "*TagApplyTest" --tests "*WeekRemovalTest" --offline` — passed (TimetableClockTest 7 tests).
 - Full `gradlew.bat :core:test --offline` — **BUILD SUCCESSFUL** (777 tests across 115 result files, 0 failures).
-- `ANDROID_HOME=C:\Users\Chinmay\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**.
+- `ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**.
 
 ### Expected vs actual
 - Expected: Fri 22:00→Sat 02:00 is one busy-away commitment across midnight ending at 02:00; adjacent Sat 02:00 block is busy nearby; explicit Sat 03:00 sleep is asleep until 10:00 and never moves to Sunday; Sat 10:00 free; Sunday night repeats with a Monday tail; MIRA Wed 10:30 studying until 12:00, Sat 08:00–14:00 away with no commute, Sunday free; fallback matches live times; equal/invalid/overlap edits are named and change nothing; a clashing tag shift is refused by name; a new card seeds only sleep; an old after-midnight sleep translates once; replanning removes stale crossing tails and keeps events. **Actual:** all matched in `TimetableClockTest`; existing suite passed after deliberate fixture updates; app debug build succeeded.
@@ -181,7 +181,7 @@
 ### Exactly what was measured (local)
 - `gradlew.bat :core:test --tests "*ExperienceJourneyTest" --tests "*StudentWeekScenarioTest" --tests "*OutreachTest" --offline` — passed (35 tests; ExperienceJourneyTest 17).
 - Full `gradlew.bat :core:test --offline` — **BUILD SUCCESSFUL** (795 tests across 116 result files, 0 failures).
-- `ANDROID_HOME=C:\Users\Chinmay\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**. `behaviour/VERSION` unchanged (24).
+- `ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL**. `behaviour/VERSION` unchanged (24).
 
 ### Expected vs actual
 - Expected: Friday review carries studio project + Friday thread, no grade/invented outcome; a later dinner question does not drag the biography back; interview stays the owner's event. Saturday keeps quote target, reaction identity, order; away delays; repeated Get reply now is harmless and Responding until delivery; force skips timing only while link/revision/empty checks stay. Interruptions I-01…I-06 keep durable markers with the stated provider deltas (0 / 0 / 1 compose in flight / atomic / 0 on recovery / second message keeps its own turn). Sunday correction retitles loop + opening, no Monday reminder, Friday critique separate; closing a loop drops its opening; quiet pauses with 0 calls. Tuesday opening yields; quiet/daily limit/catch-up explanations are plain. Shift removal/trip changes today/planning/future plans and keeps the past, family still available, big moves wait for approval. Partner switch changes register, keeps Bond and controls, Undo skips later manual changes by name. Hair change reaches both picture paths with nothing stale or unrelated; one request, two takes; images-off/$0.05/failed-take guards hold. Disabled web/outreach/sharing make no outbound call; key errors name one service; failed calls are logged; restore clears old grants/routes; update+rollback keep ids and unknowns. **Actual:** all matched in the new core tests; app debug build succeeded.
@@ -208,7 +208,7 @@
 ### Exactly what was measured (local)
 - `gradlew.bat :core:test --tests "*Round4GapClosureTest" --tests "*UsualHoursTest" --tests "*CompanionShareTest" --tests "*ScoutTest" --offline` — passed.
 - `gradlew.bat :core:test --offline` — **BUILD SUCCESSFUL** (847 tests, 121 result files, 0 failures, 1 skipped).
-- `ANDROID_HOME=C:\Users\Chinmay\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL** (debug APK assembled).
+- `ANDROID_HOME=%USERPROFILE%\AppData\Local\Android\Sdk gradlew.bat -PwithApp=true :app:assembleDebug --offline` — **BUILD SUCCESSFUL** (debug APK assembled).
 - New local fixtures: `LinkForwardTest` F01–F10 + partial result; `LinkSnapshotTest` capability map, typed week/long fields, dependency/invalidation, facts coverage, priority/order, capacity large-row-then-short-row, oversize profile; `LinkWireTest` paired statuses, 32 KiB boundary, strict JSON, text limits, supplementary characters; `LinkReturnTest` R01–R10, crash before/after commit, worked Undo, conditional Undo, supplemental details, forgotten memory, memory limit; `Round4GapClosureTest` 11 gap cases; `ScoutTest` picked-only case.
 
 ### Expected vs actual
