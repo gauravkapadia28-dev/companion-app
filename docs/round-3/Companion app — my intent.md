@@ -1,6 +1,59 @@
 # Companion app: My intent
 
-This document records what I had asked for, suggested, decided, corrected or ruled out about his Android companion app, in his own words where possible. Each item gives the date (UTC) and where he said it. Where a later word of his replaced an earlier one, it is marked under “Replaced earlier words”, and only the latest counts as current. Claude’s suggestions appear only where he accepted them, and those are marked as accepted.
+## Current direction · 21 December 2026
+
+The owner approved four stages for Companion. Map navigation at a high level, plan one screen at a time, design the processes behind the features, then reconcile and validate the build plan. Explain how the app makes decisions and carries changes through to other features. Keep examples where they show what a process must achieve.
+
+**After Stage 2, pause for an interactive review.** Give the owner a lightweight site or PWA based on the PRD at that point so they can try the experience before deeper work. DeepSeek Flash can build it. Mistral 5 Nano can help prepare or check it. The [tracker](../round-5/tracker.md) records the handoff and review.
+
+Design freely, especially during character creation. Keep useful parts of the old Android app at any scale. Upgrade in place if straightforward. If adapting the old app takes more work than a new build with selected parts reused, take the latter approach.
+
+The Bio accepts up to 2,000 words. Use at most 500 words for stress tests. Keep import, backup, restore and switching simple. Finalise them after the rest of the app is built and the data to preserve is known. Set aside inactive-companion behaviour entirely for now.
+
+## Direction from 20 December 2026
+
+This update records the owner's pasted Companion feedback and follow-up instructions in the Codex planning conversation on 20 December 2026 UTC. It applies to **Companion only**. Earlier decisions below still stand where compatible. The [working PRD](../round-5/prd.md) contains proposals. The [tracker](../round-5/tracker.md) records progress.
+
+### Depth on the user's terms
+
+“We're going to make every imaginable option customisable in the app regardless. They only show up when relevant.”
+
+Almost every field is optional. Someone can describe a character in their own words, add a field the app has never offered, or expand a detail as far as they want. Keep each setup screen minimal, with Skip at the top right, collapsible groups and subtle animation. Each screen can suggest useful next fields. Let the simplest related field appear before suggesting a more specific one. Use what the person has already entered, in any order, to narrow the suggestions.
+
+The owner reported lag even with an empty profile. Responsiveness matters from the first interaction. A larger catalogue alone does little for the problems he identified. A scar or birthmark can be anywhere the user specifies. Height needs a numerical entry. Clothing colours, tones and styles have different meanings. “Climbing steadily” and “Steady climb” should not compete as near-identical options. Personality suggestions should fit the character already described.
+
+### What the user can define
+
+The first screen offers API keys for OpenRouter, DeepSeek and Refuseless, plus import and backup restore. Let the user choose any combination of providers and assign broad tasks such as chat and in-app help without requiring detailed routing decisions.
+
+| Section | What the owner wants to express |
+| --- | --- |
+| Character creation | Name, age, gender, an optional image, a short physical description and a Bio of up to 2,000 words. The description can guide a portrait using Muse and Flux. Offer a jump to Physical Features and a chance to revisit it later. |
+| Relationship | The relationship in the user's own words, up to 50 words. Where they met, up to 100 words, with a jump to Life Story. How long they have known each other and how the relationship changed across periods. |
+| Physical Features | Height, weight, build, face, skin, eyes, hair, distinctive features, accessories and clothing, including what they wear in different situations. |
+| Life Story | Key events, where they grew up, what the place was like and how growing up there felt. Connect to friends, family and behaviour where relevant. |
+| Residence | Where they live, who lives with them and what the place is like. Let the user decide how much to describe. |
+| Behaviour | A personality description can inform tags and smaller behaviours. Include major and minor habits, values, motivations with optional reasons, responses to stress and ways of showing care. Suggest links to life events. Allow apparent opposites to coexist when they make sense in context. |
+
+After Behaviour, the user can explore Friends, Family, Interests, Career or Student Life, How they text and Routines in any order. All can be added or revised later.
+
+### Help, memory and a life over time
+
+* **Floating helper.** Help fill or fix any part of the profile. Group long answers such as the Bio by relevance, keep the original text, tag it and use it to populate applicable fields further ahead. A user should not have to repeat information already given.
+* **Ideas for any field.** Adapt creative-writing prompts to each field. A simpler, inexpensive model can suggest options even for a new field with no prepared choices. Quality still matters. A compact prompt (“<50”, unit unspecified) was an idea to explore. A stronger model may help distinguish conflicting behaviours from meaningful paradoxes.
+* **Evolving organisation.** New fields should be easy to categorise, tag, store and retrieve. The owner proposed linked Markdown trees, indexes at each level and tag searches. The underlying storage design remains open.
+* **Long chats.** Track topic relevance and elapsed time separately. Information can age even when nobody sends another message. Keep dated, tagged logs so older material can be found again. For a reply, future event or message prepared while the app is closed, select relevant personality, history, memories and conversation. Decide how much earlier dialogue to use verbatim, how long ago it happened and what has changed since.
+* **Memory and future events.** Define the Memory Manager's responsibilities in a later pass. Build on the existing behaviour and event processes to emulate the companion's life in real time. Keep useful work, reconcile conflicts and remove assumptions that flatten the character.
+
+### How this planning round should proceed
+
+“Run skeletal passes first” was the owner's direction for the section outlines. Work across sessions with groups of simpler sub-agents on one section at a time. Outline all sections before refining any in detail. Then revisit sections as needed, plan screens individually and refine the single working PRD over multiple passes. Keep the tracker current. Use the existing app and earlier decisions as sources. No outside research is needed for this planning work.
+
+“Even with any number of refinement passes, the point is to not over-engineer.” The number of passes is flexible. Avoid turning every possible answer into a separate setting, visible question or processing step.
+
+## Earlier intent record · 10–19 December 2026
+
+The original record below collects the owner's requests, decisions and corrections in his words where possible. Dates are UTC. Later instructions take precedence. Changes are noted under “Replaced earlier words”.
 
 Sources read: his messages in the main channel, research-and-planning-for-companion-app, vibe-code-prevention, v2, adding-a-module, feedback-and-improvements-round-1 and feedback-and-improvements-round-2 (top-level messages and the threads where he replied), the “Decided so far” table in the design doc, and his Claude Code sessions as session search shows them. Built in four passes on 19 Dec 2026; “How this was made” at the end says what could not be read.
 
@@ -76,7 +129,7 @@ Channel short names: Main (main channel), Research (research-and-planning-for-co
 * **Same for other fields, consistent with each other.** “Similar for personality, tags, values, interests, life so far, home, family, friends, (I know the parts should make sense with each other, and match other fields)” (02:33, R2)
 * **Physical description.** “Physical description of the companion during profile generation with a plethora of options.” (02:33, R2)
 
-### His feedback on build 192 (18 Dec 19:40, R2), current
+### His feedback on build 192 (18 Dec 19:40, R2)
 
 He listed these as problems to fix:
 
@@ -137,7 +190,7 @@ He listed these as problems to fix:
 * **Self-updating model check.** “That small script can run, and take it ahead on its own, I don’t need to recheck.” (18 Dec, R2) He asked whether the nightly check should be weekly; Claude kept it nightly at about a hundredth of a cent, and he said “You can continue”. (18 Dec, R2)
 * **Abliterated models.** He asked whether any cheap, fairly smart, ZDR abliterated models are worth adding (18 Dec, R2). None exist on OpenRouter.
 * **Decision models.** ZDR if possible, “the smarter free one if not.” (18 Dec, R2)
-* **Web search.** On the DeepSeek Search API: “Deepseek it is I guess. Try to make the searches careful then.” (12 Dec, Research). The DeepSeek key “is only to be used for searches, nothing else.” (14 Dec, v2)
+* **Web search.** On the DeepSeek Search API: “Deepseek it is I guess. Try to make the searches careful then.” (12 Dec, Research). The earlier direction that the DeepSeek key “is only to be used for searches, nothing else” (14 Dec, v2) was broadened by the provider choices requested on 20 Dec.
 * **Cost.** He asked about the monthly cost after the first month (12 Dec, Research). Claude Duet credits and his Claude Code limits also matter to him: “I’m trying to save Duet credits too” (18 Dec, R2).
 
 ## 9\. Where it runs, sync and sharing
@@ -159,6 +212,8 @@ He listed these as problems to fix:
 * Merges he approved: “Yes, merge 23”, “Yes, merge both” (24 and 25), “Merge 26”. (16 Dec, Module)
 
 ## 11\. Build process and how he works with builders
+
+The named builder lineups and build sequences below describe earlier rounds. For current planning, follow the 20 and 21 December instructions above, with the later decisions taking precedence.
 
 * **Order of work.** “consider what the app is supposed to emulate, then conduct research for the ideal way to implement those. After all the research is done, we’ll analyse how to put it all together, and create the final build plan.” (11 Dec, Research) “You can detail this in multiple passes and chunk, focusing depth to where it’s needed.” (11 Dec, Research)
 * **Decisions mostly delegated.** “‘you, for decisions only.’ This will become complex, and I won’t be able to help much. I’ve described my intent, and unless there’s major conflict, you can handle it.” (13 Dec, VCP)
@@ -195,6 +250,9 @@ He listed these as problems to fix:
 
 ## Replaced earlier words
 
+* The 18 Dec request for hundreds of options is qualified by the 20 Dec feedback. Preserve breadth through custom entry and relevant suggestions. Option counts alone do not establish quality.
+* The 14 Dec DeepSeek search-only direction gives way to user-selected provider roles on 20 Dec. The owner has not specified how to migrate previously saved keys.
+* The 20 Dec request for detailed section planning was clarified later that day. Complete the skeletal passes first. Detailed work follows across separate passes.
 * A PWA “if that’s easier” (10 Dec) was replaced by a native app if a PWA can’t run background work, with scripts synced from GitHub (11 Dec).
 * No generated photos (11 Dec) was replaced by generated pictures with Muse Image 2 and Flux 3.1 (18 Dec).
 * Models “similar to deepseek v4.1 flash and v4 Pro” (14 Dec) were replaced by a rotating pool: around V4 Flash or better, ZDR, unrestricted, near Flash’s off-peak price (18 Dec).
@@ -209,7 +267,7 @@ He listed these as problems to fix:
 3. **Friction limits.** You quoted the friction caps (hurt lasts longer, slow repair after a brush-off, a hard cap on sulks) with no verdict. Should these stand as defaults the user can edit, like closeness growth? Answer: Yes
 4. **The guilt-trip scan.** You excluded the outbound guards, then said “The user should be able to change this, if we include it.” Is it in as an editable setting, or out? Answer: Editable
 5. **“Two options each time”.** Is that two takes of the same picture, one from each model, as built, or two different pictures to pick from? Answer: two takes of the same picture, one from each model
-6. **Switching companions.** You asked what could change in a companion that isn’t loaded. Should an unloaded companion pause completely, or keep living its life in the background? Answer: Keep living
+6. **Switching companions.** The earlier answer was “Keep living”. On 21 December the owner set inactive-companion behaviour aside entirely for now.
 7. **Decision models.** The free fallback may keep prompts. Should a free, non-ZDR model ever see profile items, or should the app skip the decision step when no ZDR model is free? Answer: Route between different ones on each query and a non-ZDR model seeing profile items should be fine.
 
 ## How this was made
