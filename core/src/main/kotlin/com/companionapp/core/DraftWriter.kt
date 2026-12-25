@@ -91,6 +91,9 @@ class DraftWriter<T>(
                 lastError = null
             } catch (failure: Throwable) {
                 lastError = failure
+                // Keep the failed snapshot available for a later flush without requiring the caller
+                // to type or submit it again. A newer pending snapshot always wins.
+                synchronized(lock) { if (pending == null) pending = state }
             } finally {
                 counter.incrementAndGet()
                 after?.invoke()
@@ -111,6 +114,7 @@ class DraftWriter<T>(
             lastError = null
         } catch (failure: Throwable) {
             lastError = failure
+            synchronized(lock) { if (pending == null) pending = state }
         } finally {
             counter.incrementAndGet()
         }

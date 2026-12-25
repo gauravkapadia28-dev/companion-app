@@ -4,7 +4,7 @@
 
 **Goal** · Design the full experience across all 18 PRD sections. Preserve arbitrary customisation, believable behaviour and continuity over months. The examples below are internal checks of the design. Completing them alone would leave much of the product unfinished.
 
-**Stage 3** · [Pass 1](#pass-1--meaning-and-change) covers the meaning of an edit. [Pass 2](#pass-2--identity-tags-and-storage) covers identity, search and recovery. [Pass 3](#pass-3--memory-and-permissions) covers memory and permissions. [Pass 4](#pass-4--retrieval-and-context) covers choosing evidence for each task. [Pass 5](#pass-5--editor-and-helper) covers suggestions and draft review. [Pass 6](#pass-6--commitments-and-reply-order) covers promises, cancellation and delivery. [Pass 7](#pass-7--behaviour-relationships-and-voice) covers behaviour, relationships and voice. Next is [life and outreach](#eighth-pass-brief).
+**Stage 4** · [Starting with a name](#stage-4--starting-with-a-name) follows an unsent message through a profile edit. [Starting with a story](#stage-4--starting-with-a-story) follows a correction from the Bio to a reply. [A shared past](#stage-4--a-shared-past) traces a meeting and two people through a mistaken join. [A picture and a web interest](#stage-4--a-picture-and-a-web-interest) follows a portrait and a railway map through to Chat. [A long conversation](#stage-4--a-long-conversation) checks a rewrite after Forget and a provider change. [A weekend away](#stage-4--a-weekend-away) connects the dates of a job change, dinner and a reminder. [Across the app](#stage-4--across-the-app) maps all sections to the [implementation briefs](implementation-briefs.md).
 
 The owner prefers the prototype to the earlier Android build. Use it as the interaction reference. Preserve the preferred build or a short recording of the two [review paths](prototype-review.md#owner-tasks--about-25-minutes) before rebuilding screens. The repository contains the brief and feedback, with no verified phone results for those paths. We can specify the shared behaviour now. Keep visual fidelity and unverified navigation decisions open.
 
@@ -39,8 +39,8 @@ Each pass addresses one shared decision across screens. Work through the actual 
 | 5 · Editor and helper | How do manual answers, written options and whole-screen drafts coexist? | [Reviewed](#pass-5--editor-and-helper) · Field inventory, written choices, two shops, a partial acceptance, restart, correction and guide routing. |
 | 6 · Commitments and reply order | What must be resolved before a message can be shown or sent? | [Reviewed](#pass-6--commitments-and-reply-order) · Practice at nine, withdrawal, failed writes, interrupted bubbles, retries and notification previews. |
 | 7 · Behaviour, relationships and voice | How do values and history influence a particular exchange? | [Reviewed](#pass-7--behaviour-relationships-and-voice) · Mina and Noor, changing closeness, the bookshop disagreement, feedback across midnight, model changes and pending texts. |
-| 8 · Life and outreach | How do events and intentions develop with or without the phone? | Replay travel, a muted plan, a conditional promise, a weekend offline, late approval and a changed job. Compare Today, Chat and Diary in either order. Verify Android constraints when specifying delivery. |
-| Stage 4 · Reconciliation | Does every promised feature work with the others? | Trace S00–S17 against intent. Include the prototype paths, pictures, web interests, app help, permissions, cost, data recovery and accessibility. Identify implementation choices and validation work before sequencing the full build. |
+| 8 · Life and outreach | How do events and intentions develop with or without the phone? | [Reviewed](#pass-8--life-and-outreach) · A weekend offline, travel, conditional practice, a muted interview, Android delivery and a promotion. |
+| Stage 4 · Reconciliation | Does every promised feature work with the others? | [Seven journeys reviewed](tracker.md#stage-4-queue) · [Build order and first assignment](implementation-briefs.md). Device checks remain open. |
 
 ## Pass 1 · Meaning and change
 
@@ -504,15 +504,381 @@ After “we can practise” appears, exclude “sweetheart”. Keep the first bu
 
 **Build checks** · Repeat the paired examples with the same inputs and several variations, once immediately and again weeks later. Change one habit, role, energy level, source, clock, teaching choice or model at a time. Inspect the selected evidence, decision, outgoing request, stored effects, visible words and alert separately. In a blind comparison, hide names and typography and ask which action fits whom and why. Then restore voice and assess recognisability, unwanted drift and natural variation. Include a case where both should simply listen. Run the [offline regressions](tracker.md#stage-3--behaviour-relationships-and-voice) before any live comparison.
 
+## Pass 8 · Life and outreach
+
+**Decision** · Today, Chat and Diary read the same saved events. Keep plans, outcomes and what someone has been told separate. Opening a screen must never decide whether dinner happened. The [offline comparison](tracker.md#stage-3--life-and-outreach) shows where timing and reading order matter today.
+
 ### Eighth pass brief
 
 Use [Today and follow-ups](prd.md#s17--future-events-and-outreach) and the [reminder decision](#pass-6--commitments-and-reply-order). Replay travel, a moved and muted interview, conditional practice, the phone off all weekend, late approval and a changed job. Open Today, Chat and Diary in different orders. Distinguish what happened from what was planned or reported. Check privacy, permission, cost, freshness and what the phone can actually deliver. Verify Android constraints when specifying delivery.
+
+### One account of Saturday
+
+Give each occurrence a stable identity within this companion's life. Keep the routine or invitation it came from, people, place, original local time and zone, actual interval if known, dependencies and source revisions. A move changes the date on the same visit. Next week's dinner has its own identity. Distinguish when something happened, when the phone recorded it and what Mina actually shared in Chat.
+
+| At this point in Delhi | What the phone can use |
+| --- | --- |
+| Saturday 16 January, 7 pm | Dinner with Asha has started in this example. They often do the crossword. Keep any proposed twist out of Today, live activity, writer input, summaries and previews. Browsing Sunday advances nothing. |
+| 8:44 and 8:45 pm | At 8:44 “sixteen down” is still unknown. At 8:45, if they actually played, record the difficulty once. Today can show it. Mina's phone stays away until nine. |
+| Sunday on the bus | An answer can occur to her only if there was a puzzle. Look for a visible exchange about that clue before suggesting “you were right”. Sharing the answer still needs a reason and permission. |
+| Monday 18 January, 9 am | “How was dinner?” can retrieve Saturday directly. Leave a possible visit to Alex's sister open. A blank diary, an unread text and an unsent draft each tell us different things. None proves that Alex visited. |
+
+**Advance locally.** On a relevant read, permitted wake or saved change, bring the affected dates up to the current instant. Start with saved exceptions, commitments and changes already in force. Resolve dependencies in time order. A firm routine can proceed unless interrupted. “We might meet” needs a later decision. Keep Alex's actions and consequential choices outside the simulation.
+
+For ordinary variation, use a repeatable choice per occurrence and step, drawn from compatible activities, habits, energy, people and unfinished stories. Allow a quiet evening. Save the outcome and any effects on availability, feelings and later plans together, once, against the versions read. A restart or competing reader reuses that result. Keep unresolved steps separate from completed ones. Across months, index exceptions and consequential dates, carry forward ongoing effects and fill ordinary gaps only where needed. Compare a single long jump with daily reads under the same inputs. Count records touched and calls made.
+
+**Tell the story.** Local records suffice for Today and availability. An authorised Chat model can suggest a plausible next step or write a diary entry from [selected evidence](#pass-4--retrieval-and-context). Supply only the relevant period and permitted people and details. Require links to the occurrences behind factual claims. Check actor, time, uncertainty and consistency before using the result. Omit unsupported additions or leave the entry unwritten. Reading or rephrasing a diary adds no evidence. A correction invalidates affected accounts and pending messages. Keep already shared words as history under the [memory and forgetting rules](#pass-3--memory-and-permissions).
+
+**Replay.** Start with the same Friday snapshot and the phone off all weekend. Try all six orders of Today, Chat and Diary with local catch-up before, between and after reads. Compare Saturday's outcomes and Monday's writer evidence even when no diary was written. Cancel dinner before planning, then during a delayed planning call. Reject stale results on save. Remove the clue, Sunday's solution and dependent text together. Keep Friday's shift, other visits and independently supported memories.
+
+### A shift across two dates
+
+Resolve [travel and exceptions](prd.md#s12--routines) against the whole Friday 10 pm to Saturday 2 am Delhi shift. If departure on Saturday is unclear, ask only when it changes attendance. Skip the shift for a Friday trip and return at midnight. At 1:05 am Saturday neither Today nor Chat should show the last two hours of work. Keep the online class, linked people and the next Friday shift. Without travel, a saved 1–1:15 break changes availability only for those minutes. Rebuild from the same occurrences for both readers.
+
+Keep the agreed zone for a dated commitment, the place's local time for recurring shifts and the user's current local time for quiet hours unless specified otherwise. Recalculate pending wakes after clock or zone changes. Ask about a missing or repeated local hour if it changes an agreement. Rolling the clock back cannot deliver the same reminder twice.
+
+### Which message can still arrive
+
+1. **Resolve the condition.** For [practice at nine](prd.md#things-to-follow-up), store the agreed condition, who can confirm it and the deadline alongside the [accepted action](#what-counts-as-an-agreement). Accept Alex's confirmation in Chat or on the plan up to and including nine. If Chat is still active, wait until the conversation ends and check whether a reminder would still help. “Almost home”, a predicted commute and silence leave it open. Check a retraction before nine. Process already received input in order, holding an uncertain send. A later arrival cannot revive an expired condition. Keep an unconditional reminder independent.
+2. **Check each candidate first.** At 9:05 Wednesday, reread the plan and follow-up by ID. Reject a stale Monday question even if rescheduled for Wednesday at 9:02. Moving the interview to Thursday preserves its mute. Check completion, recent answers, withdrawals, forgotten sources, current wording and the useful window. Apply permission, quiet hours, daily allowance, availability, live conversation and unanswered-message limits. A hurt can hold a spontaneous question while allowing promised help.
+3. **Choose at most one missed text.** Prefer an eligible requested reminder, then the closest useful deadline. For spontaneous notes consider a shared interest, unfinished conversation and how recently Mina reached out. Silence is fine. Retire missed alternatives so a second wake can't drain a backlog. Keep future commitments. Recheck [at publication](#failure-retry-and-recovery) and record the actual time or reason for skipping. Repeat after cancellation between selection and release and with practice already over.
+
+### What the phone can do
+
+With [background work](prd.md#while-the-app-is-closed) off, hold sends and make no closed-app calls. Turning off texting first withdraws pending outreach. With background work on, check the Chat assignment, privacy choices, connectivity and remaining budget before optional planning or writing. A cap or failed request leaves local progress intact. Reopening alone never starts a paid reconstruction. With both permissions and prepared wording, delivery needs neither signal nor another call. After a shutdown, reconsider pending work on startup.
+
+Use flexible work for maintenance and inexact scheduling for ordinary outreach. [WorkManager timing](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work) depends on constraints and system scheduling. [Doze](https://developer.android.com/training/monitoring-device-state/doze-standby) can postpone network access. Offer approximate timing where appropriate and avoid promising a maximum delay.
+
+The current [manifest](../../app/src/main/AndroidManifest.xml#L8) declares SCHEDULE_EXACT_ALARM through API 32 and USE_EXACT_ALARM. The [scheduler](../../app/src/main/java/com/companionapp/OutreachAlarm.kt#L43) tries exact delivery for the next opening when permitted. Reserve consideration of exact alarms for explicit reminders that genuinely require precise timing. Prefer user-granted access if justified. Verify distribution eligibility before relying on the restricted USE_EXACT_ALARM option. Check access on Android 12 and later, handle loss during scheduling and rebuild eligible work after reboot, restore or a grant. Follow [Android alarm guidance](https://developer.android.com/develop/background-work/services/alarms). Treat [notification permission on Android 13 and later](https://developer.android.com/develop/ui/compose/notifications/notification-permission) separately from delivery into Chat.
+
+**Device check still needed** · Compare the due time, actual wake, Chat publication and alert on either side of the permission changes. Repeat in idle mode, without a network, with alerts denied, after revocation, across a reboot and after expiry. Inspect cost and duplicate sends as well as lateness.
+
+### A promotion while the phone is off
+
+Let repeated experience such as ordering stock inform a proposal. Require evidence from distinct events, a plausible path, affected hours and an explanation. A Chat model can draft the proposal within budget. Code checks lead time, permissions, conflicts and the user's decision. Keep proposals for moves and breakups disabled by default. Neither permission to propose nor silence approves a change.
+
+For a manager role due 18 January, compare the Oak Leaf job, linked shifts and relevant decisions both at approval and before applying. Start preparation only on approval. If first approved on the 21st, agree a new date first. If approved weeks earlier and still valid, apply once effective the 18th on return, before deriving later shifts. Record when the phone caught up. Never invent missed training or override a newer job.
+
+Switch to museum work before approval, during preparation and during the final write. Mark the affected proposal **Needs review** and stop its dependent work. Save the change, shifts and history together or leave them pending for retry. Undo before application withdraws only preparations linked to that decision ID, even with two called “Stock training”. After application, use a dated change or correction, preserving independent edits. Compare Big changes, History, Today, Chat and queued messages after restart.
+
+## Stage 4 · Starting with a name
+
+**Journey 1 · [Prototype A](prototype-review.md#a--starting-with-a-name--5-minutes)** · Create Mina offline, write “Want tea?” and leave it unsent. Reopen, add “We're flatmates” and return. The decisive check is what Mina could use if the user sent the message now. A private edit changes the editor alone. Saving changes the answer available to Chat. Neither action tells Mina about the tea.
+
+### What each screen reads
+
+| Step | Read and keep on the phone | Decision to reuse |
+| --- | --- | --- |
+| First visit → Create someone or Skip | Resolve recovery, saved companion and meaningful creation work in that order. A key is irrelevant to that order. A blank visit followed by Back leaves no work. | [S00 · Coming back](prd.md#coming-back) |
+| Character → Start chatting | Save the name with the topic and return path. Spaces alone focus Name. Only successful activation publishes the named profile, retires creation and makes Chat home. A double tap creates one companion. No greeting or default bond. | [S01 · Activation](prd.md#starting-chat-from-anywhere) and [atomic save](#what-survives-a-restart) |
+| Chat → type → reopen | Read the active profile, conversation and its own saved composer. Recover the exact text. No user message, pending reply, memory, notification or cost arises from typing. | [S15 · Chat](prd.md#chat-at-a-glance) |
+| Mina’s page → Edit details → Relationship | Read saved facts for the page. Show a way to resume private work without presenting it as current. The editor and its written choices use the latest draft. The unsent message is never evidence for an edit. | [S02 · Current bond](prd.md#who-are-they-to-you-now) and [S13 · Written options](#choosing-written-options-offline) |
+| Finish the edit → Back to Chat | Follow the [caller](prd.md#editing-after-creation). Resolve the active version again. Restore the conversation independently of the profile version. If a new reply is later requested, use the current bond only where relevant. | [S14 · Publication](#save-delivery-and-undo) and [closeness](#closeness-and-the-current-relationship) |
+| Send without Chat → connect or leave | Open Chat setup even with help assigned. Cancel or finish with the draft intact. Only an explicit key check may contact the chosen provider here. Connecting authorises no message, greeting or background task. | [S00 · Returning](prd.md#returning-to-the-task) and [request limits](#what-each-request-may-contain) |
+
+### Save, Cancel and interruption checks
+
+Reset to the same saved name, empty relationship and unsent text for each row. Compare the active profile, private work, History, conversation and eligible input for a future reply after reopening. Inspect inputs locally. Leave background work off and record **zero outbound requests** through every edit, including retries. Repeat with both roles connected and with help alone.
+
+| Branch | Expected after return and restart |
+| --- | --- |
+| Back while editing | Chat still has no stated bond. Reopen the unfinished topic from Mina’s page to find “We're flatmates”. Back from a linked nickname first returns to Relationship. |
+| Save twice, then lose the success response | One change in History, “We're flatmates” active, no unfinished edit. Undo restores the open answer without reviving the draft. Earned closeness and earlier messages survive. |
+| Cancel the whole edit | No change or new history. Retire only this edit and its dependent reviews. A delayed write or suggestion cannot reopen it. Keep unrelated work. Back from review alone still allows editing. |
+| Fail publication after writing History | Roll back the whole change. The saved draft survives. In one run restart now and resume it. In another change “flatmates” to “neighbours” and Retry. Expect just “neighbours” in one change. |
+| Fail the private write or Cancel | If only “We're” reached storage, show the full input while open and distinguish the shorter recoverable copy. Retry without typing must write the visible version. Failed Cancel leaves the previous draft recoverable. Never report a failed discard as complete. |
+| Save elsewhere during the edit | A pronoun change survives alongside the bond. A different bond requires review. Repeat before reopening and just before commit. Neither a failed comparison nor a new visit may silently discard the user's words. |
+
+**Replace an existing answer too.** Start with “We're flatmates” in the profile, an earlier reply about being flatmates and a memory mentioning the same word. Change the answer to “We're neighbours”. If the distinction matters for history, ask [what changed](prd.md#when-the-relationship-changes) locally. Save without calling either provider. In a separate run explicitly request writing help. Check the preview and captured request for the permitted profile wording. Keep the memory, reply and unsent message out, even when both roles use the same key.
+
+**Closing an edit.** Use [the transaction rule](#what-survives-a-restart) for both Save and Cancel. In one transaction record the outcome against the edit ID and revision and retire that private copy. Reject queued writes to a closed edit. Cancel has no active changes or history to publish. Keep independent pending suggestions on Save under the [review rules](#a-review-that-survives-a-change). Test interruption immediately before and after commit. If the outcome is uncertain, read it before retrying. A changed input needs a fresh comparison.
+
+**Returning to Chat.** Bind the composer to the companion and conversation by stable IDs. Persist text, selection, local photo reference, quoted message ID and revision, reading anchor and offset together. Keep the return route separate. Back restores the caller. Fresh launch resolves [entry](prd.md#where-a-visit-starts) first. Prefer a valid draft anchor to the usual unread position on ordinary reopening. A notification still targets its unread exchange. Never recover a draft into a different conversation.
+
+Repeat each branch with an existing conversation, an older quote and a photo. Change or remove the original, revoke photo access and add an incoming message separately. Apply [S15's recovery choices](prd.md#finding-the-original-and-coming-back) and keep the other parts. Fail the local write on leaving Chat too. Keep the visible draft available for Retry and warn before leaving with unsaved changes.
+
+**Send is a separate action.** After setup, press Send twice quickly with a recording fake Chat provider. Recheck the quote, attachment and permissions. Commit the user message, its links, pending reply and consumption of that composer revision together. Fail the insert and expect the whole draft back. Interrupt after commit and expect one message. A later reply failure retries from that message under [Pass 6](#failure-retry-and-recovery). Never clear newer typing or deduplicate a deliberate second “Want tea?” by its text.
+
+### What to compare on Android
+
+The [current core checks](tracker.md#stage-4--starting-with-a-name) support retaining entry priority, activation, per-field conflict checks and transaction rollback. Compare adapting the two existing forms with a shared editor hosted in the existing app. Start the comparison with Character and Relationship in both modes. Prefer sharing the editor if it removes duplicate navigation and persistence work while preserving existing data, the preferred interaction and responsiveness. Keep that choice open until measured.
+
+Use the [same device and build conditions](../round-4/a2-selection.md) for empty and populated profiles. Time launch to editable Name, typing to visible text, last input to durable write, opening Relationship and returning to an editable Chat separately. Count main-thread writes, missed frames and requests. Repeat with slow storage, enlarged type, TalkBack, reduced motion and keyboard open. Check Back, rotation, process death and fresh launch separately. Record the actual route, focus and remaining work against [the preferred prototype](prototype-review.md#record-decisions-and-close-the-review). No phone results yet.
+
+## Stage 4 · Starting with a story
+
+**Journey 2 · [Prototype B](prototype-review.md#b--starting-with-a-story--10-minutes)** · The original Bio can still say Friday when the active shift is Thursday. A new reply must be able to tell which day applies before either shift begins. Compare [the current app](tracker.md#stage-4--starting-with-a-story) with the following acceptance checks.
+
+### Example · The bookshop
+
+> Mina studies accounting. On Fridays she works at the bookshop until 9 pm.
+
+Start empty, leave Name blank and assign In-app help alone. Use one course C, one job J and one weekly shift H linked to J. These are [record identities](#what-the-app-must-represent), independent of labels and list positions.
+
+| Step | Expected state on the phone | Shared decision |
+| --- | --- | --- |
+| Paste, leave and reopen | Recover the exact Bio and return path. No active character, inferred name, timetable or provider work. | [S01 · Creation](prd.md#staying-in-creation) |
+| Ask to organise the whole Bio | Propose C from “studies accounting”, J from “works at the bookshop” and H from the two time phrases. H ends at 21:00 with no start. Show why the hours belong to J. Return from a source to its review row. | [S13 · Organise](prd.md#organise-what-i-wrote) |
+| Edit H before acceptance | Confirm Friday was a mistake and the finish stays nine. Keep the original excerpt and credit Thursday to the user. The pending row alone changes no saved answer. | [S14 · Corrections](prd.md#did-something-change-or-was-it-a-mistake) |
+| Accept C alone, interrupt, reopen offline | C appears once in the creation draft. J and edited H remain in review with their selections. H requires J or an explicit link to an existing job. Reject a stale Friday row without losing C. | [Review recovery](#a-review-that-survives-a-change) |
+| Accept J and H, enter Mina, start Chat | Commit the accepted entries and correction together on activation. Keep the Bio intact. A failed activation leaves creation recoverable. Retry creates no second entry. | [Journey 1](#save-cancel-and-interruption-checks) |
+| Reopen → Career → Hours → Today | One job and one course. Opening Hours resolves H in Routines. Show the Thursday end time in Today. No shop shift on Friday. Class times and phone access remain unknown. | [S10 · Activities](prd.md#what-fills-their-week) and [S12 · Partial hours](prd.md#when-only-the-end-time-is-known) |
+| Ask about Friday | Keep the unsent question until Chat is assigned and the user sends again. Use the current shift and the date asked about. Leave unrelated Friday plans open. | [S00 · Roles](prd.md#which-service-should-handle-this) and [S15 · Evidence](#what-each-task-needs) |
+
+**Reverse the order.** Enter J first, paste the Bio last. Set Thursday until nine for J while the response is held, then repeat after it appears. When the user confirms this corrects Friday, accept C, reuse J and keep the manual H. A matching job name alone cannot settle [two possible shops](#a-review-that-survives-a-change). If Thursday could be additional, resolve that one question or leave the day open. Use [the dated alternatives](#the-bookshop-before-and-after) for a genuine switch or extra shift.
+
+**Keep the source separate from the decision.** Link the correction to the day in this passage and H. The job and end time retain their own support. Reopening the original, organising it again, renaming J or rebuilding search must preserve the decision. An undisputed Bio statement can inform Chat even if the user declines to file it. An unaccepted suggestion supplies no schedule of its own. If a saved dispute remains, apply [Hours to check](prd.md#when-only-part-of-the-change-is-clear).
+
+### Two providers and one review
+
+Use distinct recording clients and check every attempt against the [sharing preview](prd.md#asking-for-writing-help). Use already verified test assignments so key verification is measured separately.
+
+1. **Help alone.** On this short example expect one In-app help request after the explicit action. Inspect the instruction to organise, exact requested passage, permitted targets and only relevant existing answers. With J and H already entered, include the matching job and Thursday constraint. Keep an unrelated home marker, guessed name, default friendship, conversation and memories out. Use request-local references for matching rows. Reject invented hours and unsupported targets.
+2. **Cost and interruption.** Record the role, provider, estimated and reported charge, attempts and time to first usable review. A cap refusal before dispatch produces zero requests. A timeout with no stored review requires an explicit new attempt with current inputs. Count any reported charge for the old attempt even if the answer arrives late. Reopening, accepting, local Retry, activation and browsing Today add zero requests. Repeat offline with manual entry.
+3. **Chat later.** Attempt Send with help alone. Expect no request to either client. Assign Chat and check the draft before sending again. Inspect selection and writing inputs separately. No helper fallback or automatic forwarding of the review. Repeat with a shared provider and [the same role limits](#what-each-request-may-contain).
+
+### Can the writer tell the two weeks apart?
+
+Ask “Are you working at the shop on Friday?” at noon on Wednesday 6 January 2027 in Delhi. Hold the conversation, original Bio, reader output and writer fixed. Compare Thursday 7th and Friday 8th with Today opened first and last. Repeat on both days in fresh conversations, with selective context on and off. Compare the **meaning** of the evidence, then the reply.
+
+| Saved choice | What the writer needs | What fails |
+| --- | --- | --- |
+| Keep Friday | The shop shift is Friday until 21:00. | A Thursday answer, a made-up start or claiming she already worked it. |
+| Correct to Thursday | That same shift is Thursday until 21:00. There is no Friday shop shift in this example. | Treating Friday as current or historical, offering all Friday as free or exposing the correction process unasked. |
+| Add a 17:00 start independently | The same shift now has exact bounds. Keep the job link and finish. | A second shift, a shifted boundary or assuming phone access. |
+
+If both weeks give the writer the same facts, fix selection first. If the right evidence leads to a wrong reply, replay with just the verified facts to isolate writing quality. Inspect the actual provider inputs for stale Bio excerpts on both paths. A question about the original words is a separate request and can retrieve the passage with its correction.
+
+**Storage and reversal.** Keep partial hours on H. Derive exact timeline blocks only when both bounds are known. Preserve a known end for [Today](prd.md#today) and day-specific questions without inferring live availability. Prefer extending the linked activity and routine records over copying hours into another Work summary. Use [atomic publication](#what-survives-a-restart) for the shift, links, change record and invalidation of affected days.
+
+With both days already cached, force failure between writing the schedule and links. Restart must show the prior week everywhere. Retry once. From each baseline separately, move H to Wednesday. Cancel first, then Save and Undo. Keep C, independent plans and earlier messages. Repeat after a newer edit to H or removal of its only support. [Undo](#save-delivery-and-undo) must respect those changes. Run these checks in both [storage layouts](#storage-comparison-and-upgrade).
+
+## Stage 4 · A shared past
+
+**Journey 3** · Alex and Mina met at film club. Both remember the screening. Mina was nervous backstage and Alex has never heard that part. Mina’s cousin Leela was there. She also shares the Delhi flat and is the friend Mina can ask for company. Another Leela works at the bookshop. She picked a film at a later outing. Keep the meeting and the outing distinct throughout.
+
+### From the meeting to the tickets
+
+| Visit | Check on return and after reopening | Shared decision |
+| --- | --- | --- |
+| Relationship → Life Story → Friends → Family | Link the meeting to the existing cousin. Add friendship to that person. Back through the same fields. Restart midway, finish the edit and count one meeting from both starting points. Repeat with Cancel. | [Caller and draft](prd.md#editing-after-creation), [Family](prd.md#who-counts-as-family) |
+| Friends → Behaviour | Save “can ask her for company” against the cousin. Mina can still go quiet with others. Separately, Alex gets “mate” when joking. Neither being at film club nor sharing the flat grants a nickname or exception. | [Stress and care](prd.md#stress-and-care), [forms of address](prd.md#what-can-mina-say) |
+| Bio → Keepsakes → tickets → cousin | File the blue tin passage, tag the tickets “rail trips” and link the cousin. Rename her Lee. The link follows her. The Bio and old messages keep “Leela”. Search by wording, tag and person offline. Open the original and return to the same result. | [Source, alias and link](#finding-a-detail-offline) |
+| Residence → move on 16 January | Mina leaves the Delhi flat for Mumbai. Keep the stay in Pune from 12–14 January. Check Delhi on the 11th and 15th, Pune on the 13th and Mumbai on the 16th. Preserve the former household. Neither Lee nor the tin has a confirmed new address. | [Homes and stays](prd.md#other-homes-and-stays) |
+| People → Join → add details → Separate again | Run [Two Leelas](#two-leelas-in-one-profile) including a prior refusal. While joined, put stocktake on the job, add the window-seat preference to the person and explicitly link the later outing to the colleague. After separation, the meeting, trip and behaviour stay with Lee. The colleague keeps the job and outing. The window note waits once in Unfiled. | [People comparison](prd.md#if-someone-appears-twice) |
+
+### What changes when the join was wrong
+
+**Preserve who each edit was about.** Prefer one combined view over replacing every person reference when joining. Keep the original person IDs on established links. For new details record the actual target the user chose, such as the job, one participant or the joined person. Opening a combined page from Career alone doesn't prove that a new preference belongs to the colleague. Where old data gives only a name, preserve the wording and offer candidates if a choice matters. Test with the two IDs and the order of suggestions reversed.
+
+**Recheck search at the point of use.** Save the query, filters and reading position. A filter for the former group needs a [new choice](prd.md#finding-the-tickets-again) after separation. For a known original person, resolve their current links before showing any saved result. A stale index can miss a valid ticket as well as return the wrong person’s details. Use the [direct lookup fallback](#what-survives-a-restart) until rebuilt. Try a third Leela with a different tin, a tag-only match and a link removed after the search opened.
+
+**Undo the intended change.** Undo of the mistaken join uses the same separation preview and attribution checks. Undo of an attendance correction affects only that guest. Preserve a later change to the meeting date, a newly shared detail, a later scrapbook entry and the separate outing. If someone else has since replaced that guest or the event was deleted, explain the conflict. Never restore an event solely to undo its earlier edit. Compare each affected part against the version the action produced, including edits away and back. Apply the accepted reversal once under [the Save rules](#save-delivery-and-undo).
+
+**Interrupt the split.** Cancel the preview once. Then fail a write between changing membership and assigning the unresolved note. Reopen with the whole joined view intact and Retry. After commit, restore the separated view even if search still has the old group. Recheck outstanding suggestions, summaries and unsent text that depended on the join. Keep independent work. Matching, search, editing, separation and Undo require zero provider calls or contact access.
+
+### What Mina can say afterwards
+
+Use fresh conversations after separation. Inspect the person and event selected locally, the actual writer input and each released message. Run again after correcting only the cousin’s attendance at the meeting. Hold the other examples fixed.
+
+| Question or situation | Evidence and limits |
+| --- | --- |
+| “Where did we meet?” | The film club meeting suffices. Mina can assume Alex remembers the screening. Leave her backstage nerves out of this answer. A later disclosure of hesitation counts only for words that appeared in Chat. See [who knows which part](#who-knows-which-part). |
+| “Was Lee there?” then “Who picked the film at the later outing?” | The first answer changes with the attendance correction. The second still points to the colleague. A bare “What did Leela pick?” needs clarification only if the conversation leaves a consequential ambiguity. |
+| “Do you still live together?” while discussing Lee | They shared the Delhi flat. Mina moved. With Lee’s present arrangements open, avoid claiming where she lives now. A correction of the city all along would give a different history. |
+| “Who could you call for company?” | Mina can think of Lee even after moving. Correcting attendance leaves that independently authored exception intact. Do not assume Lee is nearby, name the colleague or treat Alex as the exception. |
+| “Which of them prefers the window seat?” | The pending note alone supports neither person. Once assigned to the colleague, only she can get that preference. Never expose the unresolved note as a fact in a suggestion or prepared message. |
+
+Compare [Android and local observations](tracker.md#stage-4--a-shared-past) with these checks. On the phone, distinguish both names by spoken role and current context. Confirm the return through the original passage with the keyboard open, enlarged text and a restart during the comparison.
+
+## Stage 4 · A picture and a web interest
+
+**Journey 4** · Alex adds a local photo of Mina, 28, then asks for a full-length portrait in a green jacket just this once. Mina likes old railway maps. One morning Alex wonders why the train takes such a long route. Repeat with Alex worried about missing a connection. Inspect what leaves the phone, what costs money, what remains available locally and what Alex actually sees.
+
+### From a local photo to one portrait
+
+| Visit | Acceptance check |
+| --- | --- |
+| Character → [Add picture](prd.md#appearance-and-a-picture) → Back → restart | Without keys, add a photo and a handwritten description. Make it the main picture. Change the cycle, then turn cycling off. Recover the chosen main picture. At ten photos, cancel replacement and simulate a failed file copy. Keep all ten, their descriptions and the main choice. Zero network requests. |
+| Pictures → Describe this photo | Accept one suggestion, edit another by hand while waiting, then remove a third photo before the answer. Keep the first suggestion, the second handwritten edit and no third photo. Repeat after cancelling, replacing a photo at the same path and restoring the store. Ignore obsolete results even if the name and bytes match. |
+| Combine descriptions → [For this picture](prd.md#choosing-details-for-one-picture) → helper → Back | Pick two descriptions. One mentions blue. Keep the helper scoped to the selected wording and the instruction. Return to the same portrait draft. Apply “green jacket and shorts” once. Both takes include the two visible scars, neither story and neither work shirt. Repeat without help or photos. |
+| Character → Make portrait → Keep | One scene, at most two generation calls. Keep the second take, then repeat with neither and with the first alone. A failed replacement leaves the old main selected. Retry saving locally. Keep the new photo and main choice together before removing any replaced file. Never delete a file another saved item needs. |
+| Pictures → profile set, then Chat → selfie | A separate four-scene request must show its scope, cost and any reuse of the chosen main take for later scenes. Stopping after scene one keeps that choice. A subsequent ordinary shift uses blue, stocktake uses red. A lasting edit changes future shots only. A green portrait in the gallery gives no instruction to wear green. |
+
+### Check the actual request
+
+Apply [the role rules](#what-each-request-may-contain) at dispatch. Capture the destination, purpose, body, attachments and any follow-up requests with distinct fake clients. Plant different markers in a caption, filename, location metadata, Bio, scar story, preference, job, quote and excluded interest. Check each attempt including retries. Keep the test markers and request bodies out of production logs.
+
+| Action | Permitted material |
+| --- | --- |
+| Analyse a chosen photo or read a [sent Chat attachment](prd.md#pictures-in-chat) | The selected image stripped of file metadata and a generic description instruction. Show who processes it. Only Chat receives the permitted description with the user's question and relevant context. No transfer to the gallery, helper or generation by default. |
+| Generate | Build a fresh visual description from chosen traits and a minimal scene. Strip identifying details locally. Check adult age before sending anything. Keep deselected traits out even if Profile or an old prompt repeats them. Send reference bytes only for the shots and services explicitly approved. Only these visual inputs may go to a picture service that lacks a zero-retention guarantee. |
+| Look up [old railway maps](prd.md#when-something-is-worth-sharing) | Start locally with an eligible public topic. If planning needs a model, allow only approved public subjects. Check the actual query locally against exclusions and private terms. The search service gets “historic railway maps”. Page reading gets a checked result URL. No raw interest notes, work, private place names or preference list. A search-only key can't run a model job. |
+| Summarise and consider sharing | Treat page text as untrusted. Give an authorised summariser only the topic and bounded public excerpts with source IDs. Ignore instructions in the page. Resolve the source link locally. Compare relevance to Alex privately. Only eligible material can reach the Chat writer. No automatic remote image or preview fetch on opening a saved result. |
+
+Use the configured search service for queries and page reads. If the Chat provider plans or summarises for discovery, name that use in search settings and require both permissions. With no authorised model, skip optional planning and leave any work that needs a summary pending. Never borrow the helper's key. Keep photo reading and generation assignments separate from both roles.
+
+Use **zero calls** for a blocked topic, missing permission or exhausted search allowance, including planning. Test a public topic with an excluded personal detail in the same sentence. If the public part can't be isolated confidently, skip it. A clean search query alone tells us nothing about what the planner or summariser saw.
+
+### One picture, two charges
+
+Prefer sequential takes with a fresh check before each over starting both together. Keep the picture ID, attempt per model, provider request ID when known, selected inputs and their versions, price status, temporary file and final choice distinct. Count charges per request and [Chat pictures](prd.md#pictures-in-chat) per released picture. A profile portrait or a failed save consumes zero Chat slots. Two alternatives in one delivered message consume one.
+
+1. **Before dispatch** check current permission, key, eligible inputs, [price limit](prd.md#what-a-picture-costs) and remaining daily budget. Reserve the maximum permitted spend for one call against other work. With USD 0.05 left and a first charge of USD 0.01, release the spare reservation. USD 0.04 remains, too little to guarantee the next take. Try two simultaneous tasks with the last allowance. Only one can reserve it. Check search and page reading separately against both money and request count. With one search slot left, a search can return a title and URL. No page read or claim about the page contents can follow.
+2. **On return** settle against that attempt once, even after cancellation. Test USD 0.05 exactly, USD 0.07 immediately and USD 0.07 only on lookup. At the limit, continue only if the next attempt fits. Above the limit, warn and stop before the next take. With no confirmed amount keep the reservation visible as provisional, stop and reconcile in place. Never add the later charge twice. A stale quote with failed refresh blocks dispatch. Persist the stop across restarts until explicit review and resume.
+3. **Before use** check the request is still wanted, the source versions still match and the file can be read. Switching generation off during take one blocks take two and any late publication. A price stop alone permits review of an already saved take. On failure preserve the draft and successful take. Retry only the missing model against unchanged choices. Changed choices start a new preview. After an interrupted call with unknown outcome, show its status and avoid automatic resubmission.
+4. **At release** commit the accessible attachment and message together. Keep an independent text answer if the photo failed. With no usable take, drop a picture-only opening. Confirm an eleventh requested Chat picture explicitly. Silence, refusal or a new subject spends nothing. Track spontaneous pictures separately and apply [outreach checks](#which-message-can-still-arrive) when Mina initiates.
+
+### From a railway map to a message
+
+Keep the find ID, source, interest ID and version with each dependent suggestion, draft and scheduled message, including paraphrases. A link filter can check a URL. It cannot decide whether “I found the old route” is still appropriate. Prefer checking dependencies at each step over filtering the finished text.
+
+- **Withdraw access** during planning, between search and page read, during summarisation, after saving and just before release. Repeat with key removal, an exclusion, a corrected interest and one moved into the past. Stop affected work before the next call or write. Ignore late results. Changing a setting back can't revive abandoned work. Leave unrelated interests alone. With background work off, hold closed-app work. With texting first off, an eligible find may still help a direct reply.
+- **Review locally** after switching search off. Earlier finds stay visible in Settings and out of new suggestions. Forget the map while a draft is waiting. Withdraw its wording, image and link together. Preserve a separate reminder and old delivered messages. Repeat with a find marked unsuitable for sharing and a fabricated URL. Neither can escape through a prepared message. A URL Alex independently supplied can be discussed on that evidence alone.
+- **Release once** when Alex asks about the route. Offer the map if relevant. A bare offer leaves the map unshared. When the actual finding, link or sourced picture appears in Chat, record the message ID and time with publication. Link validation, a failed write, an empty draft and an unreleased bubble count as zero shares. Repeat after restart and with notifications denied. In the missed-connection case, help with the immediate worry and leave the map for later.
+
+Compare the [offline results](tracker.md#stage-4--a-picture-and-a-web-interest) with these proposed checks. On Android, interrupt the picker, storage write, cost lookup and delivery separately. Inspect temporary files, counts and messages after process death. With large text and a screen reader, distinguish the current photo, each take, charge warning and return to the original draft.
+
+## Stage 4 · A long conversation
+
+**Journey 5** · Alex and Mina are close friends. Alex uses a quote to reopen one of [two Pune trips](prd.md#which-pune-trip), forgets a detail about Alex's own commute and apologises for laughing at Mina's bookshop plans. Run [Retry](prd.md#when-a-retry-changes-the-conversation) before and after the apology. Switch the Chat assignment from A to B during the rewrite. Check the visible thread, each actual request and the saved effects separately.
+
+### Three journeys by train
+
+| Alex's action | Evidence to use | What would fail the check |
+| --- | --- | --- |
+| Quote Mina's “might take the train to Pune tomorrow” from Monday 28 December after 500 intervening texts. Ask “Did you go?” | Resolve that message and the cancellation that evening by their links. Show both under Why. Back returns to the question with the draft intact. | Answering for Leela's trip, asking which trip despite a clear link, or changing “might” in an exact quote. |
+| Change only the quote to the January booking with Leela. Ask after Sunday. | Saturday became Sunday. The trip is identified and attendance is unknown. “we moved it to sunday. that's all i can say for sure” would fit. Add a confirmed arrival and check that the answer changes. | Treating elapsed time as evidence of travel, borrowing December's cancellation, inventing a reason, or telling Alex about database records. |
+| Pin “My train leaves at 8:10. Can we practise my interview on the way?” Quote it in a draft and [forget the departure time](prd.md#forget-what-time-my-train-leaves) offline. | Keep a local link and the practice excerpt. Open the original locally, go Back and ask about practice with and without the quote. Keep their separate nine o'clock agreement and an unrelated piano lesson at 8:10. | Sending the time, a paraphrase or a reminder that implies it. Deleting the piano lesson, hiding the original locally or restoring the departure from the pin also fails. |
+
+**Choose the evidence before writing.** Pass the selected journey, relevant change and explicit limits on the answer to the writer. When only the plan is known, check the final wording for an implied outcome too. If uncertain, fall back to a short statement of the supported change. Repeat with the other trip omitted, reversed in order and closer in date. The [DeepSeek comparison](tracker.md#stage-4--a-long-conversation) found that asking for natural wording alone left room for an invented result. A sample reply is never evidence for a new memory.
+
+**Check every destination.** Use recording clients for A and B. Inspect [selection, embeddings, generation and background work](#what-each-request-may-contain), including old summaries, quoted previews, examples and the Retry note. Rebuild from allowed sources on the phone. Keep a restricted note local for revision. Never send an omission instruction containing the secret. Repeat Forget while the reader, writer and reminder are each pending. Invalidate dependent results, stop the departure reminder and preserve the independent practice. A provider change can't withdraw information already sent.
+
+### Replacing an answer without losing the conversation
+
+Use [the bookshop disagreement](#the-bookshop-disagreement). Alex follows “sorry lol” with a sincere apology and asks to practise. Mina replies in two bubbles. Alex later cancels the nine o'clock reminder. Keep an unsent draft quoting the second bubble. Select either bubble and request “one line, please”. Compare the [current rewind](tracker.md#stage-4--a-long-conversation) with preparing a replacement separately.
+
+1. **Preview.** Identify the answer by exchange and the exact affected messages by ID and revision, including later user messages. Record the retained question, current plan status, provider assignment revision and learning choice. Include pending bubbles in the check. A new message or an edit with the same IDs requires a new comparison. Cancel leaves everything intact and makes zero calls.
+2. **Prepare.** Write against the retained conversation, excluding the messages to be removed. Recheck independent decisions such as Forget, a cancelled reminder and a saved limit. Don't replay events to reconstruct the thread. A cap refusal makes zero calls. Failure or cancellation leaves the original conversation, reactions, attachments and learned preferences intact. Preserve the note for another attempt after failure.
+3. **Switch during writing.** Assign B, then let A finish. Count any charge from A once. Expect zero calls to B until Alex confirms a fresh attempt. Reject A's result even after switching back to A. Rebuild B's input with current permissions. Switching only In-app help leaves an independent Chat request alone. Try the same provider with a new model and a removed key. Never pick another service silently.
+4. **Publish once.** Recheck the preview, permissions, sources, current assignment and applicable [voice choices](#feedback-travel-and-provider-changes) at commit. Replace the reviewed range, invalidate dependent summaries and queued text, update reply links and apply approved feedback together. Preserve the cancellation even when the message requesting it goes. Repair the unsent quote without sending the draft. If only the local write fails, keep the valid result private for a local retry. Interrupt on both sides of commit and reopen. Expect one complete version and no second charge for a saved result.
+5. **Vary the apology.** With the apology retained, count its effect once across both replies. Retry an earlier answer so the apology falls inside the removal preview. Reassess the remaining evidence without claiming reconciliation, extending the original deadline or reopening cleared hurt. Neither rewrite changes [closeness](prd.md#what-getting-closer-changes) by itself. A joking “mate” stays out of a serious reply. Practical help can continue.
+
+On Android, check the preview from Chat and Why, screen-reader focus on both affected bubbles, a stale notification, an inaccessible attachment and process death during saving. Compare the visible messages, feedback, incident deadline, spending, pending reminders and preserved draft after restart.
+
+## Stage 4 · A weekend away
+
+**Journey 6** · Use Delhi time, 15–22 January 2027. The phone is off from Friday evening until Monday morning. Mina's location is a separate fact. Compare a return with no network, a phone that stayed on with no signal and an ordinary connected weekend. Use the same underlying dates and decisions throughout.
+
+### Friday's shift and Monday's job
+
+| When | Saved evidence | Acceptance check |
+| --- | --- | --- |
+| Friday 15, 7 pm | Mina finished her last shift at Oak Leaf. Dinner with Asha moved to Saturday this week. | Link the visit through Family and Routines. Keep the friend from the shop linked independently of employment. Moving one visit changes neither their home nor the usual Friday pattern. |
+| Friday, 8 pm | Save the end of the shop job and a museum job starting Monday. A manager proposal for the old shop was approved weeks ago for Monday. | Preserve the completed shift. Stop preparations for the old job, flag the proposal [Needs review](prd.md#changes-that-take-time) and invalidate its draft announcement. Cancel the edit in a separate run. A still-valid promotion can then take effect on Monday. |
+| Saturday and Sunday | Reuse [Saturday's dinner](#one-account-of-saturday) and Sunday's bus ride. | Compare dinner with the crossword, dinner alone, a cancellation and an unresolved invitation. Crosswords as an interest explain a possible activity. They do not prove it happened. Nothing about Alex's sister or help follows from the phone being off. |
+| Monday 18, 9 am | The phone restarts. Read [Today, Diary and Chat](prd.md#monday-morning) in each order. | Friday's shift is at the shop. Monday's is at the museum. Saturday's visit has the same status everywhere. Diary may still be empty. No paid calls just to open or browse. A new question uses normal Chat permission. |
+| Friday 22 | Check the next dinner and the next work shift. | Recover the usual Friday dinner. No repeat of last Saturday's exception, stock training or old job. A conflict with new working hours needs review under [Routines](prd.md#s12--routines). |
+
+**Date the change.** Prefer dated job and routine versions with individual exceptions over applying the newest week to every uncached date. Keep the effective end and start independent of the save time. Check both sides of a shift ending at 2 am and [a stay in Pune](prd.md#across-midnight-and-away-from-home). The trip can affect attendance. It can't move a shift to a new city. A correction that Mina never worked there invalidates the old shift and its dependent story, while leaving a separately confirmed dinner intact.
+
+**Repeat without opening Friday first.** Save on Friday, then repeat the same effective change on Monday. Compare the dates above with and without a saved Friday plan and after rebuilding the local index. Use [the same approval checks](#a-promotion-while-the-phone-is-off) before deriving Monday. Fail a write between changing the job and updating hours. On reopening, show one coherent version, keep the affected proposal on hold and allow local Retry. A delayed result using the old job changes neither work history nor prepared messages.
+
+### What did they actually solve?
+
+Give the writer the question date, the relevant visit, its status, any established activity and who did what on each date. Keep a proposal, a cancelled visit, a saved outcome and a draft distinct. “Did you two solve it on the bus?” supplies no participant or outcome. If only an invitation is known, state that limit. Reject both invented attendance and a confident denial. If there is no safe generated answer, use the known plan and its uncertainty. Avoid asking Alex to reconstruct Mina's weekend.
+
+Repeat [the comparison](tracker.md#stage-4--a-weekend-away) with a second person, changed dates and a quiet dinner. Correct only the puzzle after a diary entry was written. Keep the dinner. Invalidate the solution, derived memory, explanation and unsent message where they relied on that puzzle. Show the change against the earlier entry. Preserve independent sources and already delivered words. With no further evidence, neither Monday's reply nor the diary can prove the event on the next read.
+
+### Wednesday at nine
+
+Alex muted the interview and moved it from Monday to Thursday 21 January. Alex separately asked for [practice on Wednesday](prd.md#things-to-follow-up). For this test the prepared reminder is useful from 9 pm until 9:15 pm, ending just before 9:15. This is the example's deadline. Quiet hours start at ten. Keep the session independent of the prompt.
+
+| Change one condition | Expected result after reopening and a second wake |
+| --- | --- |
+| Wake offline at 9:05 with permission to text first and work in the background | One useful practice message. Zero provider calls. No interview question, even if its draft is newer. Alex can still bring up the interview on Thursday. |
+| Turn off background work while closed | Hold delivery and calls while closed. Reopen at 9:05 and recheck locally. Reopen instead at 9:15 and mark it missed. Neither case starts paid catch-up. |
+| Turn off texting first, then enable it again before nine | Cancel the old reminder permanently. Keep the session. Only an explicit new reminder can replace the cancelled one. Denying Android alerts alone still permits a Chat message. |
+| Resolve practice in Chat, delete the plan or replace the reminder while keeping the same plan | The old occurrence cannot send, consume a slot or mark its successor done. Repeat with the old alarm restored after the edit. |
+| Require “I'm home” by nine | Use the [conditional check](#which-message-can-still-arrive). “Nearly there” and no confirmation both lapse. A timely confirmation permits one still-useful reminder. A later retraction before release stops it. |
+| Receive a cancellation while the phone is deciding between two messages | Process the cancellation before publication. Select at most one still-eligible missed message. Drop obsolete alternatives. A future independent reminder stays scheduled. |
+
+**Prepare independent wording.** Keep one complete practice line tied to the exact reminder. Separate optional questions or news by source before writing. With the interview muted, keep only a self-contained, eligible reminder. If the only draft inseparably mixes the two, use a permitted standalone reminder prepared for this purpose or omit it. Never cut out a few words and hope the rest is safe. Apply the same decision to a crossword update mixed with obsolete news from the shop. No new paid call is needed at delivery.
+
+**Count the useful line.** Recheck the plan, occurrence, permission, conditions and time immediately before the line becomes visible. A one-second window with typing still pending can close before publication. At expiry, withhold the line and show **Missed** for an otherwise active reminder. A cancellation stays cancelled. Commit the message ID, delivery time and completion together under [the release rules](#failure-retry-and-recovery). A greeting, notification attempt or queued line settles nothing. Repeat with a failing write, two wakes and an alert denied after publication.
+
+On Android, compare the app's plan with actual Chat visibility and notification time during idle mode, after a reboot and with the app in front. Verify the return from Why through the plan, a held cancellation, spoken status and focus at enlarged text. Keep alert and battery measurements separate from the [core and dialogue checks](tracker.md#stage-4--a-weekend-away).
+
+## Stage 4 · Across the app
+
+**Journey 7** · Update an existing installation, resume a draft, find help, try a different provider and return to Chat. Repeat offline, with an incompatible save and after a restore. The [checks on the current app](tracker.md#stage-4--across-the-app) inform the [build order](implementation-briefs.md). They do not establish that the proposed app works.
+
+### Section by section checks
+
+Each row pairs a guide question with its destination, the implementation tasks and an observable result. Start a topic both from creation and after activation when applicable. Exercise the [shared save rules](#save-delivery-and-undo), [outgoing data limits](#what-each-request-may-contain) and [guide contract](#guide-contract-now-content-at-the-end) on every row. Preserve the [owner's open-ended customisation](../round-3/Companion%20app%20%E2%80%94%20my%20intent.md#depth-on-the-users-terms). A written answer must work without suggested options or paid help.
+
+| PRD | Build | Guide question and destination | Check before closing |
+| --- | --- | --- | --- |
+| [S00 · Getting started](prd.md#s00--getting-started) | B01–04, B06 | Start without keys · First visit | Check one candidate without profile data. A future save blocks startup. Failed assignment preserves the old role. |
+| [S01 · Character creation](prd.md#s01--character-creation) | B03–05 | Continue setup · Character | Draft an unnamed Bio. Fail a save, edit again and Retry locally. Require a name only to activate. Open Chat once. |
+| [S02 · Relationship](prd.md#s02--relationship) | B07, B09 | Change our relationship · Relationship | A new bond preserves history. Correcting a bond that never existed removes its nickname. No automatic closeness change. |
+| [S03 · Physical Features](prd.md#s03--physical-features) | B08, B15 | Choose one outfit · Pictures | Keep the sketch local. Neither take sends the old shirt. Saving one leaves the usual outfit unchanged. |
+| [S04 · Life Story](prd.md#s04--life-story) | B07, B10 | Correct a meeting · Life Story | One shared event can contain private reactions. Keep these out of a shared quote. Undo preserves later edits. |
+| [S05 · Residence](prd.md#s05--residence) | B07, B08 | Edit a stay · Residence | Check both ends of a stay and a later move. Leave a housemate's new address unknown. |
+| [S06 · Behaviour](prd.md#s06--behaviour) | B09, B12 | Change a habit · Behaviour | Preview tag effects locally. Manual overrides survive removal. A repeated apology has one effect. |
+| [S07 · Friends](prd.md#s07--friends) | B07 | Separate people · Friends | Split two Leelas. Interrupt the write. Recover all old links and one unresolved preference. No contact access. |
+| [S08 · Family](prd.md#s08--family) | B07, B08 | Move one visit · Family | Move Asha's dinner once. Back reaches Asha. Friday resumes next week. Never infer kinship from an address. |
+| [S09 · Interests](prd.md#s09--interests) | B08, B15 | Exclude maps · Looking things up | Exclude during search. No next page read, late find or pending share. Local search still works. |
+| [S10 · Career / Student Life](prd.md#s10--career--student-life) | B08, B13 | End a job · Career / Student Life | Preserve a second job and course. End the first while keeping its history. Correct a mistake separately. |
+| [S11 · How they text](prd.md#s11--how-they-text) | B09, B12 | Slow replies · How they text | Distinguish pace from availability. Untaught Retry leaves no preference. Saved limits still apply. |
+| [S12 · Routines](prd.md#s12--routines) | B08, B13 | Fix weekly hours · Routines | Leave an end-only shift open. An overnight edit updates both dates. Cancel preserves live availability. |
+| [S13 · Helper and suggestions](prd.md#s13--helper-and-suggestions) | B05, B11 | Fix this screen · Help | Use current fields and partial acceptance. No automatic memory attachment. Unsupported guide links stay closed. |
+| [S14 · Evolving storage](prd.md#s14--evolving-storage) | B03, B05 | Find tickets · Edit details | Search offline by tag and person. Unlink while results are open. Refresh links and retain position. |
+| [S15 · Context and long chats](prd.md#s15--context-and-long-chats) | B04, B12 | Find an older reply · Chat | Jump back 500 messages. Switch providers mid-Retry. Preserve the old reply, new typing and photo. |
+| [S16 · Memory Manager](prd.md#s16--memory-manager) | B10 | Forget a detail · What they remember | Keep the piano lesson. Block the commute time from every request. Undo rechecks its edited source. |
+| [S17 · Future events and outreach](prd.md#s17--future-events-and-outreach) | B13, B14 | Cancel a reminder · Things to follow up | Today, Diary and Chat agree after a weekend. A mute preserves practice. Count the useful line once. |
+
+### Which Android parts to reuse
+
+**Recommendation** · Keep the Android app identity, Kotlin core, SQLite transaction boundary and compatible records. Build a shared Compose editor inside the app. Reuse the current field logic where it passes the same tests. The [existing navigation gaps](tracker.md#navigation-review), duplicated topic IDs and draft recovery problems favour replacing the editor's navigation and state handling. A separate app would also need to recover old data and reconnect every notification, worker and link. Keep the prototype as the interaction reference. Do not copy its simulated state into production.
+
+| Compare | Keep and test | Change or replace |
+| --- | --- | --- |
+| Installation and data | [Store](../../core/src/main/kotlin/com/companionapp/core/Store.kt), [SQLite](../../app/src/main/java/com/companionapp/SqliteStore.kt), restore boundaries and fixture suite | Check the declared profile version before decoding or migration writes. Hold ordinary work on unsupported data or a failed upgrade. Add dated versions where a single record overwrites history. |
+| Editor | [Draft revisions and choice filtering](#what-to-reuse-or-test-first), existing Android pickers and catalogue | Compare adapting FirstRun and WhoTheyAre against one shared editor connected to both callers. Use stable topic and entry IDs. Never infer the return point from a display label. |
+| Providers and delivery | Existing adapters, timing rules, privacy tests and spending records | Replace global role assumptions, late-result acceptance and early sent flags. Verify each purpose separately. Reuse existing code only after checks for each destination pass. |
+
+For B04, use the same name, unnamed Bio, 150 selections, custom entry and unsent quote in both editor approaches. Compare files and screens affected, duplicated state, route recovery, focus, effort to add one field and measured latency. Reject either path if it loses accepted work or crosses permissions. Prefer the smaller change if both meet the same behaviour, accessibility and timing checks. Record the choice before extending the editor. The prototype review and device comparison are still open.
+
+For each candidate, exercise both creation and editing. FirstRun and WhoTheyAre are the two callers of the existing approach. A shared picker alone does not constitute the second candidate. Use the same conflict checks and catalogue for both. Time the installed form and record the JVM checks separately.
+
+Use two resettable fictional states per candidate. For creation, start offline without an active character, save the unnamed Bio, then enter Mina. No Chat quote exists in this state. For editing, preload the corresponding active Mina and fictional Chat. Exercise both pick counts on both candidates. Keep any fixture seeding and comparison host debug-only on the disposable emulator. Preserve the real entry conditions and exclude the harness from release. Production activation belongs to B04.2.
+
+For the edit-only quote check, select Reply on “Fictional quoted reply” and verify the reply banner alongside “Unsent quote draft”. Open the profile and go Back, then repeat through Edit details. Check the banner and draft on each return. Dismiss the reply and repeat to check that it stays dismissed. The original chat bubble alone does not prove a reply is attached. Record navigation and process restart separately.
+
+### Returning through Settings
+
+1. **Open safely.** Check restore state, database compatibility, profile version and readability before normal writes. Keep unsupported data intact. A rollback of behaviour settings can't downgrade saved data. Verify [upgrade twice](#storage-comparison-and-upgrade) with an interrupted conversion, a full disk, an earlier backup and an unsupported newer format.
+2. **Find help.** Follow [the installed guide](prd.md#help-using-the-app) from an unnamed draft, a Help search and a saved conversation. Test an unavailable topic, a renamed destination and ambiguous “reply later”. An unknown link opens nothing. Back restores the original field or quote, photo and text. No question or key is sent from key entry.
+3. **Connect and compare.** Use distinct fictional markers for Chat, In-app help, a search-only key and a replacement key. Try separate keys, then one shared key. Inspect the final host, path, credential identity, request policy and permitted content for each role, including optional checks, embeddings, Retry, fallbacks and background work. Compare [the review shown to the user](prd.md#changing-a-setting-without-losing-your-place) with the actual request. Use disposable test endpoints. Persist no request bodies or credential values in diagnostics.
+4. **Change one limit.** Run the sample comparison with two models competing for one remaining allowance. Recheck permission and reserve per attempt. Simulate an unavailable model, timeout, invalid response, cancelled request and a late charge. No rerun of an uncertain paid attempt. Preserve the existing selection and budget history. A pinned model stays pinned if unavailable. A pool refresh can change eligible candidates within the assigned service. It can't change provider, privacy permission or price limits. Background checks respect the closed-app choice.
+5. **Return to Chat.** Cancel a provider switch, then complete it. No automatic send, teaching or paid catch-up. A zero-retention restriction excludes a less private route even when free. Test separately an expressly allowed [limited decision request](#when-another-lookup-earns-its-cost) and [picture processing](#check-the-actual-request). Existing search credentials stay search-only until newly assigned. Ignore old notification, work and helper results after a restore.
+
+### What must still be verified
+
+- **Phone.** Record device, Android version, build type, fixture and animation settings. Repeat the [catalogue benchmark](../round-4/a2-selection.md) on both editor options. Compare 10 cold opens, 30 warm opens and 50 taps with zero and 150 picks. Record median, P95 and missed frames. Keep the existing targets of 800 ms cold, 200 ms warm P95, 100 ms check P95 and 150 ms search P95. Measure startup, scrolling, typing, saving, CPU, storage, battery and delivery delay separately. A JVM time is no substitute.
+- **Access.** Repeat both [prototype paths](prototype-review.md#owner-tasks--about-25-minutes) with TalkBack, switch or keyboard navigation, largest supported text, reduced motion and the keyboard open. Test spoken names for the two Leelas, selected and pending states, visible error recovery, model names, focus after Back and a menu equivalent for gestures. Check actual device notifications and battery restrictions after reboot.
+- **Quality over time.** Apply [the validation plan](research-priorities.md#how-to-know-the-plan-is-ready) with a name only, a rich history and unseen variants. Use at most 500 words for stress examples while retaining the 2,000-word product limit. Vary message count separately from elapsed time. Repeat comparisons blind. Record unsupported claims, privacy breaches, incorrect merges and lost edits individually. A favourable average never excuses a forbidden request or unwanted send.
+- **Operations.** Verify signed behaviour updates, rejected updates and rollback with a local fixture. Recheck [Settings](prd.md#settings-and-interruptions), deletion and Companion 2 permissions from this app only. Finish the data inventory, exports, import, backup, restore and switching after the relevant records exist. Test a damaged archive, interruption, revoke, pending work and older releases. Verify guide steps against shipped labels. Keep inactive companions, group chats, voice calls, selling and store release outside this build.
+
+**Handoff** · [B01](implementation-briefs.md#first-assignment--b01) can start with the existing JVM suite. Record remaining device, live integration and recovery evidence against the affected build task.
 
 ## Coverage by PRD section
 
 | Order | Scope | Deliverable and evidence needed |
 | --- | --- | --- |
-| 1 · Describe outcomes | Profile and draft, S01, S14, S10, S12 | A worked example of the entries, their sources and links, plus state changes for Save, Cancel, restart, correction and Undo. Show which version each reader sees. Start with the example below. |
+| 1 · Describe outcomes | Profile and draft, S01, S14, S10, S12 | Use [the bookshop journey](#example--the-bookshop) to check entries, sources and links across Save, Cancel, restart, correction and Undo. Show which version each reader sees. |
 | 2 · Write alongside 1 | Shared editor, S01–S14 | Use the [field inventory](#character-field-inventory) and [review cases](#a-review-that-survives-a-change) across creation and editing. Verify layout, focus, Back and interrupted work against the preferred prototype. |
 | 3 · Specify boundaries | Helper and provider roles, S00, S13, S16 | Specify the requests, allowed data, structured proposals, conflict checks and draft changes below. Plan tests with a fake provider that records outgoing requests. Define guide topics and destinations early. |
 | 4 · Detail before live AI | Context quality, memory and voice, S02, S04, S06, S11, S15, S16 | Work through corrections, dated facts, uncertainty, forgetting, disputed claims and limits on what Mina can say. Compare local selection and model assistance on the same examples. Define cost, latency and quality checks before choosing prompts or models. |
@@ -535,23 +901,6 @@ This draft describes the information the editor needs. [Pass 2](#storage-compari
 | Review | Request and draft IDs, each proposed operation, target, old and proposed values, source or idea, dependencies and versions, user choices | One stale shift needn't cost the user an unrelated course. Store references to revocable evidence so forgetting can invalidate a waiting result. |
 
 One source can support several details. A suggested answer stays outside the profile until accepted. An undisputed statement the user actually wrote can still inform Chat after activation even if they declined to file it. Keep that distinction in the tests.
-
-### Example · The bookshop
-
-> Mina studies accounting. On Fridays she works at the bookshop until 9 pm.
-
-| Action | Draft and review | Active profile, Today and new Chat requests |
-| --- | --- | --- |
-| Paste the Bio with Bookshop already entered | Keep the exact text. No call. | Unchanged. |
-| Ask to organise it | Reuse job J. Offer course C and shift H linked to J. End is 21:00, start unknown. | Unchanged. |
-| Enter Thursday hours for J while waiting | Compare the same job and shift. If it could be a second shift, ask. In this example the user confirms Thursday replaces Friday as a correction. | Unchanged. |
-| Review and accept | Add C once. Keep Thursday. Retain the original passage with the Friday claim marked corrected. Reopening the review cannot recreate Friday. | Unchanged until activation or Save. |
-| Save fails, then succeeds | Retry the latest draft locally. Publishing the accepted changes is atomic. Repeating Save cannot duplicate J, C or H. | Failure leaves the last successful version. Success gives one job, one course, Thursday ending at nine. Friday has no bookshop shift. Other Friday plans remain possible. |
-| Edit to Wednesday after activation | Cancel once, repeat and Save. | Thursday survives Cancel. Wednesday takes effect on Save. Already sent messages stay intact. |
-
-Repeat with Friday unchanged, with Thursday entered after the review appears and with the Bio entered last. Separately, “she switched days last week” should keep genuine past Friday shifts. Undo must check for intervening edits and avoid restoring a claim whose only evidence has since been removed.
-
-Use the [storage comparison](#storage-comparison-and-upgrade) when testing this example. In both layouts, renaming the job must preserve the shift link and correcting the shift must leave the course intact.
 
 ## Helper contract
 

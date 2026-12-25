@@ -56,6 +56,7 @@ object OutreachAlarm {
 
     /** Sends whatever is due. In the background the bubbles land together, each with a notification. */
     suspend fun deliver(app: CompanionApp) {
+        if (!app.readiness().allowsWork) return
         val fg = app.isForeground()
         val r = runCatching { app.engine.outreach.deliverDue(background = !fg) }.getOrNull()
         if (r != null) {
@@ -67,6 +68,7 @@ object OutreachAlarm {
 
     /** The midday replan, at the behaviour layer's time each day. */
     fun scheduleMidday(app: CompanionApp, replace: Boolean = false) {
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return
         val now = app.clock.now()
         val t = runCatching { LocalTime.parse(app.behaviour.outreach.middayAt) }.getOrDefault(LocalTime.of(13, 0))
         val today = app.clock.zoned(now).toLocalDate()
@@ -82,6 +84,7 @@ object OutreachAlarm {
 
     /** Plans today's openings now, if that hasn't happened yet (phone off overnight, no network). */
     fun catchUp(app: CompanionApp) {
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return
         val now = app.clock.now()
         if (app.engine.outreach.plannedToday(now) || app.clock.zoned(now).hour < 4) return
         WorkManager.getInstance(app).enqueueUniqueWork(CATCH_UP, ExistingWorkPolicy.KEEP,
@@ -135,6 +138,7 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED &&
             action != "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED") return
         val app = context.applicationContext as CompanionApp
+        if (!app.initialized) return
         OutreachAlarm.schedule(app)
         app.memoryScheduler.schedule()
     }

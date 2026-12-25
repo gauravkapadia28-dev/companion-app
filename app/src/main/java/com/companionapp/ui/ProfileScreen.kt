@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CardMigration
+import com.companionapp.core.HistoryText
 import com.companionapp.core.ProfileLength
 import com.companionapp.core.ProfileVoice
 import kotlinx.coroutines.launch
@@ -84,7 +85,15 @@ fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
         handEdited = false
         if (!shape) {
             messages.show(if (id == null) "Nothing to save." else "Saved", if (id == null) null else "Undo") {
-                id?.let { app.engine.evolution.undo(it) }
+                id?.let {
+                    val result = app.engine.evolution.undoWithResult(it)
+                    val note = HistoryText.skippedNote(result.skippedFields)
+                    messages.show(when {
+                        !result.undone -> "Couldn't undo that one."
+                        note != null -> "Undone. $note"
+                        else -> "Undone"
+                    })
+                }
             }
             return
         }

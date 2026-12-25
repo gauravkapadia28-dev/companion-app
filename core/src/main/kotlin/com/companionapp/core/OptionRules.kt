@@ -163,6 +163,25 @@ object OptionRules {
         return field to item.part
     }
 
+    /** Conservative superset of both sides of every rule in exclusive, in catalogue order. */
+    internal fun possibleBlockers(items: List<OptionItem>) = items.filter {
+        it.id in LIVES_ALONE || it.id in NO_PETS || it.id in SIBLINGS_ONLY ||
+            it.part == "with" || it.part == "pets" || it.part == "siblings" || it.part == "hair_colour"
+    }
+
+    /** Only linked pairs can have a far hint. Check both directions, including across fields.
+     * Delegate the verdict so compatible, review-only and exclusive pairs keep their precedence. */
+    internal class FarHints(picked: List<OptionItem>, private val all: Map<String, OptionFile>) {
+        private val ids = picked.mapTo(hashSetOf()) { it.id }
+        private val incoming = buildMap<String, MutableList<String>> {
+            for (item in picked) for (target in item.far) getOrPut(target) { mutableListOf() }.add(item.id)
+        }
+
+        fun matches(option: OptionItem): Boolean =
+            incoming[option.id].orEmpty().any { farHint(it, option.id, all) } ||
+                option.far.any { it in ids && farHint(it, option.id, all) }
+    }
+
     fun exclusive(a: String, b: String, all: Map<String, OptionFile>): Boolean {
         if (a == b) return false
         val pa = partOf(a, all) ?: return false

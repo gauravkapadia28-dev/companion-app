@@ -19,7 +19,7 @@ class ReceiveChangesV2Activity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = applicationContext as? CompanionApp
-        if (app == null || !app.initialized) {
+        if (app == null || !app.initialized || !app.readiness().allowsWork) {
             finishWith(LinkV2.Status.STORAGE)
             return
         }

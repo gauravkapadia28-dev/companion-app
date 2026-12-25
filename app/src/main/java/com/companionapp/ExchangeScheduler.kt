@@ -52,10 +52,12 @@ class ExchangeScheduler(private val app: CompanionApp) {
 
     /** Commits a held delete when its deadline passes; call it right after the engine's holdDelete(). */
     fun scheduleDeleteCommit(deadline: Long) {
+        if (!app.readiness().allowsWork) return
         val delayMs = (deadline - app.clock.now()).coerceAtLeast(0) + 50
         deleteJob?.cancel()
         deleteJob = app.scope.launch {
             delay(delayMs)
+            if (!app.readiness().allowsWork) return@launch
             // The usual delete path runs when the hold ends; memory capture follows it, as for an edit.
             if (app.engine.commitDueDeletes()) app.memoryScheduler.schedule()
         }
@@ -188,6 +190,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
          */
         suspend fun runRetryAndDeliver(app: CompanionApp, messageId: Long, note: String = "",
                                        teachVoice: Boolean = true): ExchangeOutcome? {
+            if (!app.readiness().allowsWork) return ExchangeOutcome.Nothing
             val out = app.engine.retry(messageId, note, teachVoice) ?: return null
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
             when (out) {

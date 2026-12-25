@@ -34,6 +34,10 @@ object Notifier {
 
     @Synchronized
     fun show(app: CompanionApp, m: Message) {
+        if (!app.readiness().allowsWork) {
+            clear(app)
+            return
+        }
         if (!canNotify(app)) return
         pending += m
         if (pending.size > 8) pending.removeAt(0)
@@ -112,6 +116,10 @@ object Notifier {
 class NotifierReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as? CompanionApp ?: return
+        if (!app.initialized || !app.readiness().allowsWork) {
+            Notifier.clear(app)
+            return
+        }
         when (intent.action) {
             Notifier.ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)

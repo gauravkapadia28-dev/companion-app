@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.Backup
 import com.companionapp.CompanionApp
+import com.companionapp.core.CardMigration
+import com.companionapp.core.Readiness
 import kotlinx.coroutines.launch
 
 /**
@@ -122,6 +124,51 @@ fun UnreadableCardScreen(app: CompanionApp, onRetry: () -> Unit, onRestore: () -
     }
 }
 
+/** A readable card whose independent data version is not supported by this build. */
+@Composable
+fun UnsupportedVersionScreen(
+    app: CompanionApp,
+    unsupported: Readiness.UnsupportedVersion,
+    onRetry: () -> Unit,
+    onRestore: () -> Unit,
+) {
+    val future = unsupported.reason == CardMigration.UnsupportedReason.FUTURE
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(if (future) "This save needs a newer version of Companion" else "The saved version is malformed",
+            style = MaterialTheme.typography.headlineSmall)
+        Note(if (future) {
+            "The saved companion is unchanged. Update Companion, then choose Check again. You can also restore a backup."
+        } else {
+            "The saved companion is unchanged. Retry after checking the save, or restore a backup."
+        })
+        Row2 {
+            Button(onClick = onRetry) { Text(if (future) "Check again" else "Retry") }
+            OutlinedButton(onClick = onRestore) { Text("Restore") }
+        }
+    }
+}
+
+/** A supported conversion was interrupted or failed; the original remains available for retry or restore. */
+@Composable
+fun MigrationFailedScreen(app: CompanionApp, reason: String, onRetry: () -> Unit, onRestore: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Couldn't update the saved companion", style = MaterialTheme.typography.headlineSmall)
+        Note("The original data is preserved. Retry the conversion, or restore a backup. ${reason.takeIf { it.isNotBlank() }.orEmpty()}")
+        Row2 {
+            Button(onClick = onRetry) { Text("Retry") }
+            OutlinedButton(onClick = onRestore) { Text("Restore") }
+        }
+    }
+}
+
 @Composable
 private fun Row2(content: @Composable () -> Unit) {
     androidx.compose.foundation.layout.Row(
@@ -136,6 +183,7 @@ private fun Row2(content: @Composable () -> Unit) {
  */
 @Composable
 fun InterruptedRestoreScreen(app: CompanionApp, onRetry: () -> Unit, onRestore: () -> Unit) {
+    var problem by remember { mutableStateOf<String?>(null) }
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -143,8 +191,13 @@ fun InterruptedRestoreScreen(app: CompanionApp, onRetry: () -> Unit, onRestore: 
     ) {
         Text("Finishing a restore", style = MaterialTheme.typography.headlineSmall)
         Note("A restore was interrupted. Recovery is checked before the live data, schedules or any worker run.")
+        problem?.let { Note(it) }
         Row2 {
-            Button(onClick = { app.retryStartupRecovery(); onRetry() }) { Text("Retry") }
+            Button(onClick = {
+                val retried = app.retryInterruptedRestore()
+                problem = app.startupProblem
+                if (retried) onRetry()
+            }) { Text("Retry") }
             OutlinedButton(onClick = onRestore) { Text("Restore") }
         }
     }

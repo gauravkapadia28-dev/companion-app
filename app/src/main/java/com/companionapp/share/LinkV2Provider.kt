@@ -79,7 +79,7 @@ class LinkV2Provider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw SecurityException("The link provider is read-only.")
         val app = context?.applicationContext as? CompanionApp ?: throw FileNotFoundException("Not ready")
-        if (!app.initialized) throw FileNotFoundException("Not ready")
+        if (!app.initialized || !app.readiness().allowsWork) throw FileNotFoundException("Not ready")
         if (uri.authority != LinkV2.AUTHORITY) throw FileNotFoundException("Unknown authority")
         val segments = uri.pathSegments
         if (segments.size != 2 || segments[0] != "v2") throw FileNotFoundException("Unknown path")

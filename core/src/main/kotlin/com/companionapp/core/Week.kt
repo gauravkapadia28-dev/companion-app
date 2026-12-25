@@ -52,6 +52,8 @@ data class WeekChoice(
     val question: String = "",
     val label: String = "",
     val meaning: String = "",
+    /** Revision of this chosen entry; moves and edits never retarget it by label. */
+    val version: Int = 0,
 )
 
 /** A detail written in the owner's own words for one question of one activity. */
@@ -61,6 +63,7 @@ data class WeekCustom(
     val questionId: String = "",
     val question: String = "",
     val text: String,
+    val version: Int = 0,
 )
 
 /** One activity: a course, a job, a side business, caring, a search, a household, volunteering or a break. */
@@ -84,6 +87,9 @@ data class WeekActivity(
     val pastNote: String = "",
     /** Legacy pick ids this activity was projected from, for edit history and rollback. Not a derived fact. */
     val legacyFrom: List<String> = emptyList(),
+    /** Revision of this activity and high-water mark for its custom-entry IDs. */
+    val version: Int = 0,
+    val retiredCustomNumber: Int = 0,
 )
 
 /** One line under "Anything else they do regularly?": a kept side activity, with its own instance id. */
@@ -96,6 +102,7 @@ data class WeekSide(
     val group: String = "",
     /** Legacy pick ids this side came from, for rollback. */
     val legacyFrom: List<String> = emptyList(),
+    val version: Int = 0,
 )
 
 /** "Other week details": a saved detail whose owner is ambiguous or unknown; can be assigned or removed. */
@@ -106,6 +113,7 @@ data class WeekDetail(
     val question: String = "",
     /** The original pick id when this came from legacy data. */
     val source: String = "",
+    val version: Int = 0,
 )
 
 /** Compatibility evidence: an original legacy pick kept for export history and rollback. Never a derived fact. */
@@ -128,6 +136,8 @@ data class WeekPlan(
     val legacy: List<WeekLegacyPick> = emptyList(),
     /** Avoid reusing the ID of a detached commitment when another activity is added. */
     val retiredActivityNumber: Int = 0,
+    /** High-water mark for side instance IDs, including sides promoted or removed. */
+    val retiredSideNumber: Int = 0,
 ) {
     val isEmpty: Boolean get() = activities.isEmpty() && also.isEmpty() && unassigned.isEmpty()
     val isNotEmpty: Boolean get() = !isEmpty

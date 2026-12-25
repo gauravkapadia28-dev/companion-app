@@ -144,6 +144,12 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
     var problem by remember(d.id) { mutableStateOf<String?>(null) }
     // Round 4, A5a: saved paths that changed since the draft was made must be reviewed again, never overwritten.
     val conflicts = remember(d.id, version) { ev.draftConflicts(d.id) }
+    fun retirePrivateCopy() {
+        if (d.editId.isBlank()) return
+        check(com.companionapp.core.WhoDraftStore.closeByVisit(app.store, d.editId, d.editRevision)) {
+            "The private draft changed; review it again."
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Check what this changes", onBack = onBack) {
@@ -229,7 +235,7 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
         Surface(tonalElevation = 3.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(enabled = ready, onClick = {
-                    val attempt = runCatching { ev.applyDraft(d.id) }
+                    val attempt = runCatching { ev.applyDraft(d.id, ::retirePrivateCopy) }
                     val cs = attempt.getOrNull()
                     if (attempt.isFailure) {
                         // A persistence failure is distinct from an unavailable preview: the draft stays.
@@ -239,9 +245,6 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
                             "Some saved fields changed since this draft was made. Review them again before applying."
                         else "Nothing to apply."
                     } else {
-                        // The editing draft was resolved (applied): its private copy and picker navigation clear.
-                        com.companionapp.core.WhoDraftStore.clearAll(app.store)
-                        com.companionapp.core.PickerNavigation.clearAll(app.store)
                         messages.show("Changed", "See history") { onHistory() }
                         onApplied()
                     }
@@ -256,11 +259,10 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             text = { Text("Nothing in it is applied, and what you described is gone. You can always describe it again.") },
             confirmButton = {
                 TextButton(onClick = {
+                    val attempt = runCatching { ev.dropDraft(d.id, ::retirePrivateCopy) }
                     dropping = false
-                    ev.dropDraft(d.id)
-                    com.companionapp.core.WhoDraftStore.clearAll(app.store)
-                    com.companionapp.core.PickerNavigation.clearAll(app.store)
-                    onApplied()
+                    if (attempt.isFailure) problem = "Couldn't drop that. Your draft is still here; try again."
+                    else onApplied()
                 }) { Text("Drop draft") }
             },
             dismissButton = { TextButton(onClick = { dropping = false }) { Text("Keep it") } },

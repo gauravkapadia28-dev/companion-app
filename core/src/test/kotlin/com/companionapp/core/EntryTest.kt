@@ -74,6 +74,28 @@ class EntryTest {
         }
     }
 
+    @Test fun unsupportedStoredMarkerOpensRecoveryInsteadOfChat() {
+        val store = InMemoryStore()
+        store.put(CompanionEngine.KEY_CHARACTER, """{"name":"Mira"}""")
+        store.put(CardMigration.KEY_DATA_VERSION, "99")
+        val d = Entry.decideFor(store, hasKey = false, restoreMarker = false, hasStoredCard = true, cardUnreadable = false)
+        assertIs<Entry.Destination.Recovery>(d, "an incompatible save must never open ordinary Chat")
+    }
+
+    @Test fun failedMigrationOpensRecoveryButRestoreReviewStaysOnTheReviewPath() {
+        val store = InMemoryStore()
+        FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_BASICS, card = FirstRun.State().card.copy(name = "Mira")))
+        val failed = Entry.decideFor(store, hasKey = false, restoreMarker = false, hasStoredCard = true,
+            cardUnreadable = false, readiness = Readiness.MigrationFailed("disk full"))
+        assertIs<Entry.Destination.Recovery>(failed)
+        val review = Entry.decideFor(store, hasKey = false, restoreMarker = false, hasStoredCard = true,
+            cardUnreadable = false, readiness = Readiness.PendingReview)
+        assertIs<Entry.Destination.Chat>(review, "the existing Chat review card remains the explicit recovery path")
+        val restored = Entry.decideFor(store, hasKey = false, restoreMarker = true, hasStoredCard = true,
+            cardUnreadable = false, readiness = Readiness.PendingReview)
+        assertIs<Entry.Destination.Recovery>(restored, "an interrupted restore still outranks review")
+    }
+
     @Test fun restoreMarkerWinsOverEverythingElse() {
         val store = InMemoryStore()
         FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_BASICS))

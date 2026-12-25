@@ -39,9 +39,9 @@ Chat
 | First visit ([S00](#s00--getting-started)) | Create someone → Character. Choose providers for Chat or In-app help here, or skip connection and start locally. |
 | Import a character or restore a backup | Start from First visit or Settings → Your data. Cancel to return there. After success, open the saved companion or resume creation as appropriate. |
 | Unfinished creation | Resume the last topic with the route back to the earlier draft intact. Back from the start of creation returns to First visit with the draft available. Starting over requires a deliberate discard. |
-| Saved companion, even without a key | Open Chat at unread messages or the latest exchange. Resume unfinished profile work through their page. Back from Chat leaves the app. |
+| Saved companion, even without a key | Open [Chat](#chat-at-a-glance) with any unsent message. Resume [unfinished profile work](#editing-after-creation) through their page. Back from Chat leaves the app. |
 | Message notification | Open that conversation at the unread exchange. Reply and Mark as read can stay in the notification. Ignore stale links after a restore. |
-| Interrupted restore or unreadable companion | Recovery takes precedence over every entry. Retry or restore, then check again which start applies. Never offer to create over unreadable data. |
+| Interrupted restore, incompatible data or unreadable companion | [Recovery](#opening-an-older-or-newer-save) takes precedence over every entry. Retry or restore, then check again which start applies. Never offer to create over unreadable data. |
 
 ### Creating someone and coming back
 
@@ -54,6 +54,16 @@ From Behaviour, choose Chat or explore [Friends (S07)](#s07--friends), [Family (
 **How the user arrived determines the return.** Skip keeps the work and advances on the guided path. On a side trip, finishing or skipping returns to the exact place the user left. Back retraces one visit at a time, preserving drafts and position. Opening a topic directly later never starts the guided path.
 
 > From Relationship, open the film club meeting in Life Story, then Leela in Friends. Back returns to the meeting, then to the relationship draft. Continuing from there leads to Physical Features. When Life Story comes up again, the meeting is already there.
+
+### Editing after creation
+
+From Chat, tap Mina’s name → **Edit details** → **Relationship**. Even if the user skipped this topic, they can start here. Type “We're flatmates”. The editor keeps those words on the phone. Mina still uses the last saved relationship. The message waiting in Chat stays private.
+
+- **Back** from a linked detail returns to the field that opened it. Back from the topic keeps unfinished work under **Edit details**. Show which topic to resume. After a fresh launch, Chat opens first.
+- **Save** applies the edit and any confirmed linked changes together. **Cancel** discards this edit and its pending suggestions. Both return to the list of topics in this example. Back through Mina’s page leads to the same Chat. A direct link from elsewhere returns to its caller.
+- **If saving fails**, show which answer is still in use. Keep the new words in the editor for **Retry**, even if the user keeps writing. If the phone can't keep the draft either, warn before leaving. A restart can recover only the last copy saved on the phone. If Cancel fails, say the draft is still there and offer to try again.
+
+Saving, cancelling and coming back need no provider. A saved relationship can guide the next reply. It leaves earlier messages, earned closeness and the user's unsent words alone.
 
 ### Jumps within a profile
 
@@ -97,6 +107,24 @@ From Behaviour, choose Chat or explore [Friends (S07)](#s07--friends), [Family (
 | Developer | Testing, diagnostics, model checks, behaviour updates and rollback. |
 
 **Go directly to the missing step.** A missing connection leads to the relevant provider role, a spending warning to the limit and a phone setup warning to the Android permissions involved. Return from these detours to the original task, even if cancelled or unsuccessful. Keep the text, quoted message, selected photo or helper draft. Nothing sends just because the user came back.
+
+### Changing a setting without losing your place
+
+With a photo and quoted reply waiting in Chat, open **Models and spending**. Show today's spend, any charges still being checked, the daily limit and when it resets. Let the user inspect a call by purpose, provider, model, time, cost and outcome. Show retries separately, including a billed result that arrived too late to use. Keep keys and private text out of the list. Raising a limit returns to the blocked task. Ask before retrying it.
+
+**Reply model** and **Reading model** show the current choice in full, including an automatic choice. Let long names wrap. The model pool explains which options are eligible, when it was checked and why a choice is unavailable. Automatic rotation stays within the assigned service, privacy choices and budget. If nothing fits, explain what stopped and keep the user's work. A failed check leaves the last working settings intact.
+
+**When the limit blocks a message.** Alex tries to send a quoted reply with a photo. The limit stops the request before it leaves the phone, so there’s no new charge. Whether Alex raises the limit or cancels, return to the same text, quote and photo. Wait for Alex to choose to send again.
+
+In **Try a message**, start with a sample the user can change. Show which models will receive it and the potential cost before running the comparison. Send only the displayed sample. Keep the replies out of Chat, learning and plans. Comparing doesn't change the selected model. Applying a choice is a separate action.
+
+In **Chat**, keep read receipts on by default. Turning them off hides read status without moving the unread position or changing reply timing. Let the user adjust typing and pacing separately, review the editable checks for pressure or guilt, and return to the same draft. Keep a way to use every swipe action from a labelled menu.
+
+### Opening an older or newer save
+
+After an update, check the saved companion before resuming a draft, opening a notification or doing background work. A successful update returns to the same place. Keep the original words, people, photos, exclusions and unfinished work. Local checks cost nothing.
+
+If the data needs a newer app, say **This save needs a newer version of Companion**. Keep it untouched and offer **Check again** after updating. If conversion failed, offer **Retry** and the existing recovery options. Never start a new companion over the old one. After a restore, review pending requests before anything resumes. A previous installation’s permissions and notification links can't authorise new work.
 
 The [navigation review](tracker.md#navigation-review) flags missing paths in Android and decisions for screen planning.
 
@@ -220,7 +248,9 @@ If a connection fails, keep the draft and any working key. Let the user retry, c
 
 In Settings, users can reassign roles or remove a key. Before switching Chat, explain that the new provider may receive relevant excerpts from earlier conversations. Let the user decide whether to retry unfinished requests. Removing Chat leaves the conversation readable. A helper connected with another key keeps working.
 
-Ask about web search and picture generation when the user wants those features. An existing DeepSeek key saved for searches stays limited to searches until the user chooses another use.
+Ask about web search and picture generation when the user wants those features. An existing DeepSeek key saved for searches stays limited to searches until the user chooses another use. Show which service will receive the material, what it can receive and how it counts towards today's spending. A picture service may keep what it receives. Offer a way to continue locally. Turning a feature off stops further requests and discards unfinished results. It can't recall a request already sent or undo its charge.
+
+When a task needs an exception to the usual privacy limits, explain exactly what could leave the phone before the user allows it. For example, an optional model helping choose profile details may receive a few eligible clues. Declining leaves selection on the phone if no permitted model is available. Consent to [picture processing](#appearance-and-a-picture) applies only to the chosen visual task.
 
 ## S01 · Character creation
 
@@ -263,7 +293,7 @@ If saving fails, stay with the visible draft and say “Couldn’t save your cha
 
 Only a successful **Start chatting** save makes this the active companion. Open Chat once with the authored Bio, chosen picture and accepted details in place. Leave unreviewed suggestions available in their topics. Chat can use an undisputed fact the user wrote in the Bio even if its suggested field is blank. Open immediately without a key. Don’t send a greeting or wait for the helper.
 
-If that save fails, keep the draft and offer Start chatting again. After success, reopening goes to Chat. Tap their name → Edit details → Character to return here. In that visit, **Save** replaces the creation actions. Unfinished writing stays private until saved and any linked changes are confirmed. Back returns to the editor’s starting point.
+If that save fails, keep the draft and offer Start chatting again. After success, reopening goes to Chat. Tap their name → Edit details → Character to return here. In that visit, use [Save, Cancel and Back](#editing-after-creation) in place of the creation actions.
 
 ### A Bio and individual answers
 
@@ -279,13 +309,23 @@ Life Story can use the childhood in Pune and the move to Mumbai. Residence can s
 
 If the user already entered Delhi, reuse it without asking again. If they entered another city, leave their answer in place and offer to resolve the difference. A correction updates the linked detail while the original passage remains available for reference.
 
+When a correction leaves the original words in place, show it beside the passage. For example, beside “On Fridays” show **Corrected to Thursdays**. Tap to see [the shift](#when-only-the-end-time-is-known). Back returns to those words. Copying the original Bio still gives the user exactly what they wrote.
+
 ### Appearance and a picture
 
 A short sketch can stand alone. “Short curls and a scar” is enough. Let the user jump to Physical Features and return to the same draft, or expand the sketch when they reach that section later. Either way, they edit one description.
 
 **Add picture** offers a photo from the phone or a generated portrait. A selected photo appears beside Name and stays local unless the user asks for analysis. Cancelling or failing to open a replacement keeps the previous picture. The user can change or remove it later.
 
-For a generated portrait, use the visual details the user chose. Explain the cost and require a current age of 18 or over for generation. Offer two takes of the same portrait, one from Muse Image 2 and one from Flux 3.1. They can keep either or return to Character without one.
+In **Pictures**, keep up to ten photos. Choose one as the main picture or let them cycle daily or weekly. At ten, ask which one to replace before making or adding another. Keep the original until the replacement saves. Changing the main picture or cycling through photos works offline.
+
+**Describe this photo** sends just the selected photo for analysis. Show the description for review. Let the user write their own, keep it with the photo or combine chosen descriptions into a draft for a portrait. Review the result before use. A late suggestion can't replace a newer edit or bring a removed photo back.
+
+For a generated portrait, require a current age of 18 or over. Show [the chosen details](#choosing-details-for-one-picture), any photo explicitly selected as a reference and the possible cost for both takes. **Make portrait** requests one scene, once each from Muse Image 2 and Flux 3.1. Choosing a main photo or approving its description leaves the photo itself out of both requests.
+
+Show each available take with **Keep** and offer **Keep neither**. If only one succeeds, let the user keep it or retry just the missing take at the displayed cost. If saving fails, offer **Try saving again** without generating again. Leave the previous portrait in place until the choice saves.
+
+For a set of four profile pictures, go to **Pictures**. Show the scenes and potential cost for the whole set. Ask before reusing the chosen main take as a reference for the others. Let the user stop between scenes and keep their earlier choices.
 
 **Walkthrough.** Paste the Pune story without a name. Ask for help, accept the childhood detail and leave Residence for later. Open Friends → Start chatting → Back. Restart and check that Friends reopens. This time add Mina’s name and start chatting without a Chat key. Reopen the app. Chat should be home, and Mina’s page should lead back to the full Bio, the childhood detail and the pending Residence suggestion.
 
@@ -349,7 +389,7 @@ At the same closeness, Mina as a confidant might ask “want to talk it through?
 
 During creation, **Skip** and **Next** keep the draft and continue to [Physical Features](#s03--physical-features). Back returns to Character. A visit from another topic returns there instead. [Start chatting](#starting-chat-from-anywhere) works here too. Keep the same local save, Retry and resume behaviour as Character.
 
-After creation, **Save** replaces the setup actions. If the user edits the meeting or a nickname during this visit, keep those linked edits in the same draft. Returning from the jump shows the proposed change here. Chat continues to use the saved account until the user confirms the edits. Cancelling the whole edit leaves the meeting and nickname as they were.
+When [editing after creation](#editing-after-creation), keep changes to the meeting or a nickname in the same relationship draft. Returning from the jump shows the proposed change here. Cancelling the whole edit leaves the meeting and nickname as they were.
 
 **Walkthrough.** Write “friends” and add “mate when we’re joking”. Open the film club meeting in Life Story and add Leela in Friends. Go Back twice. The current answer and a single meeting should be there. Later, save “dating since June”, then correct June to July. Reopen Relationship. There should be one dating period starting in July, the original meeting, the same joking nickname and unchanged earned closeness.
 
@@ -404,6 +444,12 @@ Opening Physical Features from a portrait shows **For this picture** and a short
 
 **Use for this picture** returns to the portrait draft. Back or Skip leaves its previous selection intact. Changing the selection costs nothing and never starts generation. If generation fails, keep the selection available to retry and the previous picture intact. Cancelling the portrait drops the one-off choices. Even keeping the finished photo leaves the usual look unchanged. To make a lasting change, open **Edit saved appearance** explicitly.
 
+### What a picture costs
+
+The app sets a limit of USD 0.05 per take. Allow up to USD 0.10 of the daily budget for two takes. Show the estimate and the limit separately. Skip a take if its price can't be checked, exceeds the limit or the remaining budget can't cover the full limit. Explain why. Cancelling, discarding a take or choosing neither may still leave a charge.
+
+If a completed take costs more than USD 0.05 or its charge can't be confirmed, stop all further generation, including pictures Mina might send. Show the amount or **Cost unconfirmed** here and in Settings → Pictures. Keep any usable take available for review. Explain what happened before the user can resume. Resuming never repeats an old request.
+
 ### Leaving Physical Features
 
 On the guided path, Back returns to Relationship. **Skip** and **Next** keep the draft and continue to Life Story. A jump from Character returns to the same sketch and position. Keep the [local draft, Retry and Start chatting](#staying-in-creation) behaviour. After creation, **Save** updates the shared appearance for future pictures. Previously saved photos stay as they are.
@@ -456,6 +502,8 @@ Mina might then text “want a distraction?” while the user waits for results.
 
 Under **How much of this story do you already know?**, the user can describe what’s already shared or leave it open. They might remember meeting Mina at film club and have no idea how she felt that evening. Adding the event during setup never counts as telling it in chat.
 
+“We both remember the screening. I didn’t know she was nervous backstage” can stay in the user's own words. If Mina later says “i nearly didn't go”, that shares her hesitation. It still leaves room for the user to learn what happened backstage. Correcting who came along needn't make Mina tell the whole story again.
+
 Mina can say “I told you about the shop” if she actually mentioned it in a message that appeared in Chat. If she only mentioned the shop, leave her hours and why she kept the receipt open. A waiting text, a diary entry and a change in the editor tell the user nothing in conversation. If the user says they already knew something, Mina can take that for granted without inventing an earlier conversation.
 
 ### When a story changes
@@ -470,6 +518,8 @@ Show the affected details together before applying a correction. Keep unrelated 
 | “These days Mina asks how the exam went.” | Change how she responds now. Keep the earlier habit and the story that shaped it. |
 
 If a correction or deletion happens while a reply is being written, hold back any unsent claim that depends on the old account. A late reply must never restore the story or mark the corrected version as already told.
+
+In History, **Undo** shows what can still be restored. Undoing “Leela wasn’t there” can put her back while keeping a more precise date added later. If the user has since corrected that same guest to Asha, show the two choices and keep Asha unless they decide otherwise. If they deleted the meeting, leave it deleted.
 
 ### Leaving Life Story
 
@@ -530,6 +580,8 @@ Offer **Add another home** and **Add a temporary stay**. Let the user choose a p
 | A visit to Asha in Pune from 1 to 14 December | The Delhi flat stays home. Today and Chat place Mina in Pune through the 14th and back in Delhi on the 15th, assuming no other plans. Visiting her childhood city leaves the house she’s staying in unspecified. |
 | “She moved to Mumbai on the 16th.” | Show the Delhi flat as a former home in Life Story. Ask what came with her where it matters. The balcony stays in Delhi. The basil might move. Leela’s plans are her own. |
 | “I meant Mumbai all along.” | Correct the city on the same flat. Keep its household and balcony. Leave the Pune visit intact and avoid inventing a move. |
+
+Suppose Mina keeps train tickets in a blue tin. Moving to Mumbai leaves the tickets linked to the same trips. If the tin used to sit on the Delhi balcony, leave its new location open. Mina might say “they’re in the blue tin. still trying to find it after the move” if she knows she brought it with her.
 
 For a dated stay, show any clashes with [Routines](#s12--routines). Mina can miss an in-person bookshop shift and still attend her online class. Let the user adjust just the affected commitments. A move proposed by the companion still needs [approval](#changes-that-take-time).
 
@@ -602,6 +654,8 @@ Mina tells the user she'd love to run a bookshop. “I'd worry about giving up a
 By default, hurt can outlast a good mood. Let the user turn this off, clear a particular hurt or adjust how quickly mild hurt fades, how long any hurt can last and how long Mina might be quieter after making up. Count from the original incident, including time apart. An apology can shorten that time, never extend it. If the feeling fades on its own, don't invent a reconciliation.
 
 Show when a current hurt will fade at the latest. Shortening that limit can bring the end forward. A longer limit applies to future incidents. Turning hurt back on leaves a cleared incident in the past.
+
+If Alex rewrites Mina's answer to an apology, the same apology can help only once. If [Retry](#when-a-retry-changes-the-conversation) would remove the apology itself, flag that in the preview. Afterwards, use what remains of the conversation. Don't assume they made up, restart the hurt or extend its deadline.
 
 Keep Mina's usual reply timing. If it still bothers her, she may bring it up gently once in conversation. She can still offer care without pressing for an apology.
 
@@ -678,6 +732,8 @@ Suppose Leela appears in Family as Mina's cousin and in Career as a colleague. F
 **Join** shows one person with both roles. Keep each story and link with the entry it came from. If the names differ, let the user choose the name to display. Leave the wording of old stories and messages intact.
 
 **Separate again** previews where later changes will go. The tickets stay with the cousin. A note entered against the bookshop job stays with the colleague. For “Prefers the window seat” added to the joined person, ask “Which Leela?” If the user leaves it open, keep one copy under **Unfiled** with a way back to both choices. Mina shouldn't attribute it to either person yet.
+
+If the user goes to History and chooses **Undo** on the join, show the same preview. Keep later corrections. For example, if they explicitly chose the colleague as the person who picked a film, the choice stays with her. If they only wrote “Leela picked it” while the entries were joined, leave the person open. Keep the film and the outing.
 
 Save these decisions with the rest of the edit. Cancel keeps the previous arrangement. Correcting who went on one trip only needs a change to that trip.
 
@@ -819,7 +875,9 @@ Inside an interest, show **Looking things up · Off** when web search is off. Ta
 
 When search is on, offer **Exclude from searches** for this interest in those settings. Show **Excluded** on the entry until the user allows it again. Mina can still talk about maps without looking for more. If search is unavailable, keep the entry usable and show why in settings. [Background work](#while-the-app-is-closed) and [texting first](#when-to-wait) each need their own permission.
 
-Once a topic is excluded, corrected away or moved to the past, stop new searches and page reads for it. Discard late results and withdraw unsent suggestions based on that interest. Keep earlier finds available for review or **Forget**. Switching off web search stops further requests across all topics.
+Once a topic is excluded, corrected away or moved to the past, stop new searches and page reads for it. Discard late results and withdraw unsent suggestions based on that interest. Keep earlier finds available for review or **Forget**. Switching off web search stops further requests across all topics. Apply the same rule to unsent messages, including a remark about the map with no link. Leave the rest of the conversation alone.
+
+In **What they found**, show the source, date, reason for the search and whether Mina actually shared it. Let the user open the source deliberately. A saved map can stay here without ever entering Chat. **Forget** removes the find and any pending use of it. An earlier delivered message stays where it was. If the user wants that gone too, take them to the message.
 
 ### Leaving Interests
 
@@ -884,6 +942,8 @@ Open **Bookshop** to change it. If the user simply says “remove it”, ask whe
 List the affected hours, including any linked commute. If Mina still needs the time for something else, let the user keep that slot, describe its purpose and choose when she can check her phone. Leave unrelated plans alone. A friend from the shop stays a friend. If the job was a mistake, let the user correct how they met.
 
 After saving, Today and Chat should agree. Drop unsent news about a shift that no longer exists. Keep a promise to practise at nine if it still fits. If the only timing was “after work”, leave the time open.
+
+Suppose Mina finishes her last bookshop shift on Friday at 7 pm. At eight, the user enters a museum job starting Monday. Opening Friday for the first time on Monday should still show the bookshop. The same applies if they looked at Friday before making the change. Keep [Saturday's dinner](#monday-morning) where they moved it, even though the shop hours have ended.
 
 ### When only part of the change is clear
 
@@ -955,7 +1015,7 @@ Use the revised wording in notifications too. If Mina refers back to a message c
 
 Long-press a reply in Chat and choose **Retry**. Show which messages the retry will replace or remove. Let the user add a note. **Also teach their voice** starts checked when learning is enabled. Untick it for a one-off request. When learning is off, show **This reply only** in its place.
 
-Show the replacement straight away. If the retry fails, keep the note and choice for **Try again**. Apply the feedback to future messages only once a replacement succeeds. The next ordinary exchange follows Mina’s usual timing.
+Start the replacement straight away. Keep the original visible until the [replacement saves](#when-a-retry-changes-the-conversation). If the retry fails, keep the note and choice for **Try again**. Apply the feedback to future messages only once a replacement succeeds. The next ordinary exchange follows Mina’s usual timing.
 
 When the user chooses to teach, respect how long the request applies. “Less joking today” expires at the end of the day. Keep “Never joke about my exams” as an editable limit across later retries. “Make it funnier” still leaves exams alone. The feedback itself says nothing about whether an exam is coming up.
 
@@ -1004,6 +1064,12 @@ Let the user describe when the companion sleeps, wakes up, spends time with peop
 Knowing Mina studies accounting and works at a bookshop leaves her hours open. “She goes straight to the shop after class twice a week” gives her day a rhythm even if the user never names the days. Keep exact times when they matter, including shifts that run past midnight.
 
 Under **When?**, accept a description, a regular time or a single date. Leave days and times blank until chosen. “Hours vary” can sit alongside a fixed Friday shift. **Where and with whom?** links existing places and people. **Can they check their phone?** can vary within a shift. Offer [custom details](#a-field-of-their-own) here too.
+
+### When only the end time is known
+
+“She works at the bookshop on Thursdays until 9 pm” is enough to save. Show **Bookshop · Thursdays until 9 pm** in Career and Routines. On Thursday, [Today](#today) can show **Bookshop · Ends at 9 pm · Start unknown** without filling the afternoon with work. Leave phone access open too.
+
+Mina can answer “what day do you work?” and “when does your shift end?” If asked about a call at five, she can't tell from that end time whether she’ll be at work or free. Adding a 5 pm start later completes the same shift. At nine the scheduled shift ends. Whether she actually finished on time is a separate question.
 
 ### What changes this week?
 
@@ -1108,7 +1174,11 @@ If the helper can only read part of the requested text, highlight the unread por
 
 “Studies accounting” and “works at the bookshop” belong together in **Career / Student Life**. “On Fridays” and “until 9 pm” describe the same job in **Routines**. If the job is already there, offer to add just the hours. If the user mentioned Friday dinners with Asha, the helper might ask “How does dinner with Asha fit around the shift?” Leave both plans alone while that's open.
 
-Let the user accept a group, rewrite or dismiss individual suggestions, or come back later. If they change the shift to Thursday while the helper is working, accepting the group can still add accounting. Leave out the outdated Friday hours. Check for newer text, selections and requests to leave a topic alone both when showing suggestions and when applying them.
+Let the user change Friday to Thursday in the review before accepting anything. Show **Thursday · Edited by you** beside the original “On Fridays”. If the user meant “Thursday, same finish”, keep [9 pm](#when-only-the-end-time-is-known). If they simply add Thursday elsewhere, ask whether it replaces Friday or is another shift. A correction leaves no former Friday shift. A real change can keep the [earlier schedule](#when-only-part-of-the-change-is-clear).
+
+The user can add just Accounting to the draft, close the app and resume with the edited shift still waiting. If they select the hours alone, offer to include the new job or link an existing one. A change made inside the review stays there until accepted. If the user starts Chat first, show which changes are still waiting for review.
+
+If they already corrected the shift in Routines while the helper was working, leave the outdated Friday hours out of the group. Check for newer text, selections and requests to leave a topic alone both when showing suggestions and when applying them.
 
 ~~~text
 From your Bio                           Close
@@ -1124,6 +1194,8 @@ Routines
 ~~~
 
 Tap a row to see its source and destination together. Opening the original highlights the passage. Back returns to the same row. Under **Fill gaps**, label invented answers **Ideas** and keep them separate from **From your Bio**. A suggestion to file or tag a detail can be declined while keeping the detail itself.
+
+**Walkthrough.** Add the job and corrected shift. Enter Mina’s name and start Chat. Reopen the app and ask “Are you working at the shop on Friday?” Once connected, Mina might say “no, my shift’s thursday, until nine”. Leave the rest of Friday open. Repeat with the original day accepted. This time expect “yeah, until nine” and a Friday shift in Today.
 
 ### What does dismissing a suggestion mean?
 
@@ -1217,6 +1289,8 @@ Search the whole profile by default, including unfiled details. Let the user nar
 
 Show why a result matched when it might surprise the user. After a rename, “Keepsakes” can find **Things she saves · Formerly Keepsakes**. Searching “Leela” can find her old name in the text. Choosing **Linked to Lee** shows only confirmed links to that person. If “rail trips” is listed under “travel”, show those matches separately from entries tagged “travel” directly. The user can ignore related results.
 
+After [separating two people](#if-someone-appears-twice), returning to a search for “blue tin” keeps the words and other filters. If the person filter referred to both together, offer **Lee · Cousin** and **Leela · Bookshop** before showing results for either. A filter that already singled out the cousin still finds her tickets. Searching for “window seat” across the profile can still find the unfiled note.
+
 Let the user go from the tickets to the original passage in the full Bio and back again. That link should still lead to the right sentence after they add a paragraph above it. If they rename Keepsakes to “Things she saves” or move it under **Life Story**, keep both entries and their links.
 
 On the entry, **Move this detail** moves just the tickets. In the field menu, **Move Keepsakes** shows both entries going with it. If a rewritten Bio leaves two plausible source passages, let the user choose the right one or leave the entry unlinked.
@@ -1266,7 +1340,7 @@ Let the user pick up an old thread without retelling it. Start with what they're
 
 ### Chat at a glance
 
-Open at the first unread message or the latest exchange. Tap Mina’s picture or name for her page. Keep Settings within reach. Here the user has picked an older message to reply to.
+Open at the first unread message or the latest exchange. If the user left a draft while reading further up, reopen where they were writing, even after a restart. Keep **New messages ↓** available for anything newer. Tap Mina’s picture or name for her page. Keep Settings within reach. Here the user has picked an older message to reply to.
 
 ~~~text
 Mina                                      Settings
@@ -1280,7 +1354,15 @@ leela and i moved our train to sunday
 [Photo]  Did you go?                         [Send]
 ~~~
 
-Swipe right on a message or hold it and choose **Reply**. The dated preview stays above the draft. **×** removes only the quote. Mina can quote a particular message too. Hold a message to react with one emoji, including one from the keyboard, or to copy, save, edit, restore the original or delete where available. Offer Undo after deletion.
+Swipe right on a message or hold it and choose **Reply**. The dated preview stays above the draft. **×** removes only the quote. Mina can quote a particular message too. Hold a message to react with one emoji, including one from the keyboard, or to copy, save, edit, restore the original or delete where available. Offer Undo after deletion. A reaction stays attached to the message. It can prompt a response when the exchange calls for one. Removing it before Mina responds withdraws that cue.
+
+### Pictures in Chat
+
+Attaching a photo keeps it in the draft until **Send**. Explain who can read the photo before it leaves the phone. Send only the photo for description. Chat can use the description alongside the user's question. If reading fails, keep the message and offer **Try reading again**. Mina shouldn't guess what's in the photo. Sending a photo here never adds it to Pictures or makes it a reference.
+
+A request for a selfie can use the [picture settings and limits](#what-a-picture-costs). Show both available takes together as one picture. Keep an ordinary reply readable if the picture fails. Only say a photo arrived once it opens. After ten requested pictures in a day, ask before making another. A change of subject lets the request lapse.
+
+Let the user turn off spontaneous pictures while still asking for one. By default, the daily limit varies between two and four. Mina can send none. A photo that starts a conversation also needs permission to text first. A [map found online](#when-something-is-worth-sharing) can be shared with its source. Opening its picture doesn't use the generation allowance.
 
 ### Finding the original and coming back
 
@@ -1292,11 +1374,29 @@ Keep the reading position, draft, photo and reply target together through interr
 
 ### Waiting for Mina
 
-Without a Chat connection, keep the draft through setup and wait for **Send**. If a sent message still needs an answer, **Get reply now** skips the wait once. Show progress until Mina answers or offer **Try again** on the same message. After a restore, let the user review a pending request and retry or discard it.
+Without a Chat connection, **Send** opens the [Chat choice](#connect-api-keys). Keep the draft through setup and wait for another **Send**. If the phone can't add the message to Chat, keep it ready to send and say it hasn't gone out.
+
+If a sent message still needs an answer, **Get reply now** skips the wait once. Show progress until Mina answers or offer **Try again** on the same message. After a restore, let the user review a pending request and retry or discard it.
 
 Hold Mina’s reply and choose **Retry** to change the conversation from there. Highlight the whole answer and any later messages that would be removed, including the user’s. Allow an optional comment. **Cancel** keeps everything. On confirmation, request a fresh answer straight away. If it fails, keep the conversation and comment available for another try. Preserve any unsent draft and recheck its quote.
 
 If the answer being retried involved a reminder, include its current status in the preview. “A little shorter” can change Mina's wording. It can't book another reminder or bring back one the user cancelled, even if Retry removes the cancellation message. Offer a link to the plan for changes.
+
+### When a retry changes the conversation
+
+> Alex · I said “sorry lol” earlier. I was wrong to laugh. Can we still practise?
+>
+> Mina · thanks for saying that
+>
+> Mina · i need a bit, but yes. nine still works
+
+Hold either line from Mina and choose **Retry**. Show both lines together, any later messages that would be removed and the [choice to teach her voice](#what-should-a-retry-teach). “One line, please” can change both lines into one. Alex's apology still stands. Retrying an earlier answer could remove it. Show that difference before Alex decides.
+
+If a message arrives or changes while the replacement is being written, keep the conversation and offer **Review changes** before another attempt. Never remove a message the user didn't review. If they switch Chat providers, keep the old reply and the unsent note. Name the new provider and wait for the user to try again. A late answer from the previous provider can't replace the conversation or teach Mina anything.
+
+**Try again** finishes the work that failed. If the new answer is ready and only saving failed, try saving it again locally while it's still valid. Leave an unrelated draft alone. If its quote disappeared, offer [another reply target](#finding-the-original-and-coming-back).
+
+**Switching back during Retry.** Alex starts a rewrite with one Chat provider, switches to another and then switches back. Even if the first answer arrives now, keep the old conversation. Show any charge for that attempt once in [Models and spending](#changing-a-setting-without-losing-your-place). Neither switch starts another request. Changing only In-app help leaves the Chat rewrite running.
 
 ### Can you remind me at nine?
 
@@ -1437,6 +1537,8 @@ Drop a guess that the user must leave home by eight if the train was the only re
 
 If the user replies to the original and asks what they wrote, Mina can quote the second sentence as an excerpt. For the exact time or the whole message, let the user open the original on their phone. Following the link doesn't undo the request to forget.
 
+If the original is already attached to a draft, refresh the quote to show only the usable excerpt and label it **Excerpt**. Keep **View original** local. If nothing can be quoted safely, offer **Send without quote** or **Choose another message**. Check the user's own words separately, including a [Retry comment](#when-a-retry-changes-the-conversation). Let them revise those words before sending.
+
 Keep the forgotten time out of new provider requests, even an instruction to omit it from a summary. Separate the usable parts on the phone first. If that would still reveal the time, leave the passage out. Apply the same check to old summaries and late results before using them in replies, diaries or plans. Remove the influence of forgotten memories from [editing suggestions](#memory-while-editing), including waiting reviews. Explain that forgetting can't recall information already sent.
 
 Confirm the change locally, even offline. If it can't be saved, say so, offer **Retry** and hold affected requests and reminders. If the user later types the excluded detail in a new draft, keep it on the phone and offer to edit the draft or review **Forgotten on purpose** before sending. Never silently change their message or take typing it as permission.
@@ -1475,9 +1577,13 @@ From Mina’s page, open **Their life → Today**. Start with what she’s doing
 
 Tap dinner to reveal who’s there and what changed. Expand the row briefly in place and respect reduced motion. **Edit this visit** opens the same occurrence in [Routines](#s12--routines), with the usual helper available there. Back restores Saturday and the place in the list. Keep plans separate from what actually happened. Show a quiet day as it is. Opening Today costs nothing.
 
+Show [a shift with only an end time](#when-only-the-end-time-is-known) on its day even when it can't yet go under **Now**. Let the user add the missing time from there.
+
 ### What happens while they're apart?
 
 Mina covers the late shift on Friday, so dinner with Asha moves to Saturday. At seven they're sitting down to eat. Mina can look forward to the crossword. At a quarter to nine they get stuck on sixteen down. From then on she can mention the tricky clue.
+
+At 8:44, even expanding dinner or browsing Sunday should give nothing away. At 8:45 the clue can appear under dinner. Mina still has her phone put away until nine.
 
 On Sunday the answer comes to her on the bus. If the user helped puzzle over the clue in chat, she might text “got it! asha was right about the silent letter”. Otherwise the story can wait until the user asks about her weekend.
 
@@ -1488,6 +1594,22 @@ Suppose instead that the phone was off from Friday to Monday. The user asks “H
 - **Dinner happened.** If Mina and Asha tried the crossword, she can tell the story on Monday even without a Saturday diary entry. She can't thank the user for helping unless they actually did.
 - **“We might meet.”** Leave the visit open unless something in Mina's day settles it. Writing a draft about the crossword doesn't establish that they played. If Asha cancelled before dinner, keep Friday's shift and drop the crossword story and any text that depended on it.
 - **“I might visit my sister.”** Only the user can tell Mina how their weekend went. She can ask “did you end up going?” Leave the visit open in her diary too.
+
+Open Diary first on Monday. Saturday can say **No entry yet**. Ask about dinner, then open Saturday in Today. Reverse the order and check the same details. If the user corrects the story, show which part of an older entry has changed. Editing the wording of that entry alone leaves the visit and the conversation as they were.
+
+### Monday morning
+
+Open Chat where the user left it. If they ask “How was dinner?”, a confirmed meal and an uncertain invitation call for different answers.
+
+| What Mina knows | What she might say |
+| --- | --- |
+| She and Asha were stuck on Saturday. Mina solved it alone the next day. | “we got stuck on sixteen down. came to me on the bus yesterday” |
+| They ate together but never opened the crossword. | “we had dinner but didn't get to the puzzle” |
+| Only a suggestion to meet survives. | “we talked about saturday. i can't say for sure how it turned out” |
+
+If Alex says “did you two solve it on the bus?”, the question alone doesn't put Asha on the bus. Open **Why they said this** to see which parts came from Saturday and which came from Sunday. If Alex corrects just the crossword, keep the meal and update anything that depended on the puzzle, including unsent news. Leave the [usual Friday visits](#what-changes-over-time) alone.
+
+From **Today**, Monday's museum shift opens the current job. If an earlier bookshop promotion needs attention, show **Needs review** in [Big changes](#changes-that-take-time) with the conflicting dates. Back returns to the same day. Opening the app offline should still let Alex inspect these changes, the blank Diary and the moved interview.
 
 ### Things to follow up
 
@@ -1507,6 +1629,10 @@ Under **You two**, show **Your things** and **Mina’s things** with the nearest
 Tap the interview to see the source, change the date or record the outcome. **Mute** stops check-ins about this plan. Replacing Monday with Thursday keeps it muted. **Unmute** allows future check-ins. **Done** and **Called off** close the item. Offer Undo for each quick action. Leave the separately requested reminder alone.
 
 Open practice and choose **Cancel reminder** to keep the session without the text. **Called off** on practice stops both. Either change works offline and updates [Chat](#can-you-remind-me-at-nine) too. If the reminder already appeared, show when it was sent. Cancelling can't take back a message the user may already have seen.
+
+A reminder should make sense by itself. If Mina planned to add “any news about the interview?” and Alex mutes that topic, she can still send “time to practise?” Leave the question out of both Chat and its notification. If the reminder was already handled in their conversation, don't send it again.
+
+“If I get home by nine, remind me then” needs a way for Mina to know. She can ask “shall I remind you at nine if you tell me you're home by then?” If agreed, show **Waiting for you to say you’re home · Until 9 pm**. The user can tell Mina in Chat or tap **I’m home** on the plan. “On my way” leaves it waiting. With no word by nine, let it lapse and keep practice on the list. An ordinary reminder at nine needs no update from the user.
 
 If the phone can't save a cancellation, show **Couldn’t save cancellation** with **Retry** and hold the affected text. If even the pending request couldn't be saved, warn that the reminder may still go out after a restart.
 
@@ -1534,12 +1660,18 @@ For example, show “Quiet hours start at 9 pm” beside a clashing reminder. Of
 
 Without a signal, a working phone can still deliver a prepared text locally if background work is allowed. Keep it in the conversation and send it only once.
 
-If the phone was off, discard anything expired, answered or withdrawn before choosing at most one missed message. An answered interview question shouldn't crowd out a reminder that's still useful. Once practice is over, let the reminder go.
+If the phone can only deliver approximately, offer **Around 9 pm** before agreeing. Let the user keep practice without a reminder instead. A late message should show when it actually arrived.
+
+Count the reminder when the words that tell Alex to practise appear. A greeting or typing indicator doesn't count. If the useful time passes first, show **Missed** beside the reminder in [Things to follow up](#things-to-follow-up). Keep the practice session and its outcome separate. Alex might have practised without a prompt.
+
+If the phone was off, discard anything expired, answered, muted or withdrawn before choosing at most one missed message. Give a still useful reminder the user requested priority over a spontaneous check-in. Once practice is over, let the reminder go.
 
 Remember two choices across restarts.
 
 - **Texting first.** If the user turns this off, withdraw pending check-ins, reminders and other messages Mina would start. Turning it back on starts fresh.
 - **Background work.** Ask separately and explain which calls may cost money. With permission, Mina's day can continue within the user's spending limit even if the user always starts the conversation. Without it, hold pending sends and make no calls while the app is closed. Reopening alone shouldn't trigger paid work to recreate missed days.
+
+If the user reopens the app while background work is off, check whether a prepared reminder is still useful before showing it. If they turned off texting first, show **Reminder cancelled** on the plan. Turning it back on lets them set a new reminder. Never deliver the withdrawn one.
 
 ### Changes that take time
 
@@ -1549,9 +1681,9 @@ The options for the companion to initiate a move or a breakup stay off by defaul
 
 Open **You two → Big changes** even after dismissing a notice. Under **Waiting for you**, show the reason, preparations, proposed date and affected shifts. **Approve** moves the proposal to **Coming up**, with those details still available. **Decline** closes it. Back leaves the decision open. Undo returns the proposal to **Waiting for you** and withdraws any preparations started by that decision. Keep a paid **Review now** separate from reading or deciding.
 
-If the date has passed, offer a new start date before approval. If Mina [leaves the shop](#when-a-job-ends-or-was-entered-by-mistake), stop preparations and mark the proposal **Needs review**. Keep the newer job intact. Once a valid change takes effect, show the new shifts in Today and link to the change in History.
+If the date has passed without approval, offer a new start date before approval. If the user already approved and the phone was off on the agreed day, keep that date as long as the change still fits. If Mina [leaves the shop](#when-a-job-ends-or-was-entered-by-mistake), stop preparations and mark the proposal **Needs review**. Keep the newer job intact. Once a valid change takes effect, show the new shifts in Today and link to the change in History.
 
-**Walkthrough.** Mute Monday’s interview, move it to Thursday and restart. Check that it still says **Muted**. Leave Wednesday’s practice reminder in place with quiet hours starting at ten. With both permissions on, take the phone offline after the reminder is prepared. It should appear once at nine. Reconnect and share “I got the job!” No interview question should follow. Separately, approve the bookshop promotion and change Mina’s job before the start date. On that date, check Today, Chat and Big changes against the newer job.
+**Walkthrough.** Mute Monday’s interview, move it to Thursday and restart. Check that it still says **Muted**. Leave Wednesday’s practice reminder in place with quiet hours starting at ten. With both permissions on, disconnect the network after the reminder is prepared. Wake the phone at nine and check for one reminder. Repeat with the phone off until 9:05 while practice is still ahead, then with it off until practice is over. Expect one late reminder in the first case and none in the second. Reconnect and share “I got the job!” No interview question should follow. Separately, approve the bookshop promotion and change Mina’s job before the start date. On that date, check Today, Chat and Big changes against the newer job.
 
 ---
 

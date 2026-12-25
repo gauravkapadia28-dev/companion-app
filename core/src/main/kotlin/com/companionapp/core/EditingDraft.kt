@@ -1,6 +1,8 @@
 package com.companionapp.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Round 4, A-D1 (D8, A2): one draft owner per person and editing visit. Every mutation — including Undo
@@ -20,6 +22,9 @@ class EditingDraft(
     var card: CharacterCard = initial
         private set
     var revision: Long = 0L
+        private set
+    /** Top-level fields where the saved card and this draft made different changes since the draft base. */
+    var restoreConflicts: Set<String> = emptySet()
         private set
     val dirty: Boolean get() = card != base
 
@@ -53,12 +58,55 @@ class EditingDraft(
     fun snapshot(savedAt: Long = 0L): WhoDraft =
         WhoDraft(personKey, visitId, revision, cardJson(card), cardJson(base), savedAt)
 
-    /** Restores a privately persisted draft only when it belongs to this person and base revision. */
+    /**
+     * Restores a private draft for this person. Independent saved changes are carried into the new
+     * base; a field changed differently in both places is reported and refused rather than overwritten.
+     */
     fun restore(snapshot: WhoDraft): Boolean {
-        if (snapshot.personKey != personKey || snapshot.base != cardJson(base)) return false
+        restoreConflicts = emptySet()
+        if (snapshot.personKey != personKey || snapshot.status != "open") return false
+        val oldBase = decode(snapshot.base) ?: return false
         val restored = decode(snapshot.card) ?: return false
-        card = restored
-        revision = snapshot.revision
+        if (oldBase == base) {
+            card = restored
+            revision = snapshot.revision
+            return true
+        }
+        if (restored == oldBase) return false
+
+        val beforeJson = lenientJson.parseToJsonElement(cardJson(oldBase)).jsonObject
+        val draftJson = lenientJson.parseToJsonElement(cardJson(restored)).jsonObject
+        val currentJson = lenientJson.parseToJsonElement(cardJson(base)).jsonObject
+        val fields = beforeJson.keys + draftJson.keys + currentJson.keys
+        val draftChanged = fields.filter { beforeJson[it] != draftJson[it] }.toSet()
+        val currentChanged = fields.filter { beforeJson[it] != currentJson[it] }.toSet()
+        val conflicts = currentChanged.filter { it in draftChanged && currentJson[it] != draftJson[it] }.toSet()
+        restoreConflicts = conflicts
+
+        val merged = currentJson.toMutableMap()
+        for (field in draftChanged) {
+            val value = draftJson[field]
+            if (value == null) merged.remove(field) else merged[field] = value
+        }
+        val mergedCard = decode(JsonObject(merged).toString()) ?: return false
+        card = mergedCard
+        revision = maxOf(snapshot.revision, revision) + 1
+        return conflicts.isEmpty()
+    }
+
+    /** Keeps the newer saved value for the named conflict fields while retaining the other private edits. */
+    fun keepSaved(fields: Set<String>): Boolean {
+        if (!restoreConflicts.containsAll(fields)) return false
+        val currentJson = lenientJson.parseToJsonElement(cardJson(base)).jsonObject
+        val draftJson = lenientJson.parseToJsonElement(cardJson(card)).jsonObject.toMutableMap()
+        for (field in fields) {
+            val value = currentJson[field]
+            if (value == null) draftJson.remove(field) else draftJson[field] = value
+        }
+        val resolved = decode(JsonObject(draftJson).toString()) ?: return false
+        card = resolved
+        restoreConflicts = restoreConflicts - fields
+        revision++
         return true
     }
 
@@ -78,6 +126,8 @@ data class WhoDraft(
     val card: String,
     val base: String,
     val savedAt: Long = 0L,
+    /** open or closed; a closed tombstone rejects late writes from this visit. */
+    val status: String = "open",
 )
 
 object WhoDraftStore {
@@ -85,11 +135,79 @@ object WhoDraftStore {
 
     fun key(personKey: String): String = KEY_PREFIX + personKey.ifBlank { "local" }
 
-    fun read(store: Store, personKey: String): WhoDraft? = store.get(key(personKey))
-        ?.let { runCatching { lenientJson.decodeFromString(WhoDraft.serializer(), it) }.getOrNull() }
+    private fun decode(raw: String?): WhoDraft? = raw?.let {
+        runCatching { lenientJson.decodeFromString(WhoDraft.serializer(), it) }.getOrNull()
+    }
 
-    fun write(store: Store, draft: WhoDraft) =
-        store.put(key(draft.personKey), lenientJson.encodeToString(WhoDraft.serializer(), draft))
+    private fun encode(draft: WhoDraft): String = lenientJson.encodeToString(WhoDraft.serializer(), draft)
+
+    private fun closed(draft: WhoDraft): WhoDraft = draft.copy(
+        status = "closed", revision = draft.revision + 1, card = "", base = "",
+    )
+
+    fun read(store: Store, personKey: String): WhoDraft? = decode(store.get(key(personKey)))
+        ?.takeIf { it.status == "open" }
+
+    /** Writes only the current open visit and never lets an older snapshot replace a newer one. */
+    fun write(store: Store, draft: WhoDraft): Boolean = store.transaction {
+        val current = decode(store.get(key(draft.personKey)))
+        val allowed = draft.status == "open" && when {
+            current == null -> true
+            current.status != "open" -> false
+            current.visitId != draft.visitId -> false
+            current.revision > draft.revision -> false
+            else -> true
+        }
+        if (allowed) store.put(key(draft.personKey), encode(draft))
+        allowed
+    }
+
+    /** Explicitly starts a new visit; a late writer for the closed visit cannot call this successfully. */
+    fun start(store: Store, draft: WhoDraft): Boolean = store.transaction {
+        val current = decode(store.get(key(draft.personKey)))
+        val allowed = when {
+            current == null -> true
+            current.status != "open" -> current.visitId != draft.visitId
+            current.visitId != draft.visitId -> false
+            current.revision > draft.revision -> false
+            else -> true
+        }
+        if (allowed) store.put(key(draft.personKey), encode(draft.copy(status = "open")))
+        allowed
+    }
+
+    /** Closes exactly the supplied visit/revision, or records a tombstone if no snapshot reached disk. */
+    fun close(store: Store, draft: WhoDraft): Boolean = store.transaction {
+        val key = key(draft.personKey)
+        val current = decode(store.get(key))
+        when {
+            current == null -> {
+                store.put(key, encode(closed(draft)))
+                true
+            }
+            current.visitId != draft.visitId -> false
+            current.status != "open" -> true
+            current.revision != draft.revision -> false
+            else -> {
+                store.put(key, encode(closed(current)))
+                true
+            }
+        }
+    }
+
+    /** Retires only the review's originating visit. Missing or replaced visits are not silently cleared. */
+    fun closeByVisit(store: Store, visitId: String, revision: Long): Boolean = store.transaction {
+        val matches = store.kvKeys(KEY_PREFIX).mapNotNull { key ->
+            decode(store.get(key))?.let { key to it }
+        }.filter { it.second.visitId == visitId }
+        if (matches.isEmpty()) return@transaction false
+        if (matches.any { it.second.status == "open" && it.second.revision != revision }) return@transaction false
+        if (matches.any { it.second.status != "open" && it.second.status != "closed" }) return@transaction false
+        matches.forEach { (key, current) ->
+            if (current.status == "open") store.put(key, encode(closed(current)))
+        }
+        true
+    }
 
     fun clear(store: Store, personKey: String) = store.put(key(personKey), null)
 

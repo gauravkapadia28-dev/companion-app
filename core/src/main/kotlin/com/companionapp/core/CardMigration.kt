@@ -25,6 +25,48 @@ object CardMigration {
 
     data class Result(val card: JsonObject, val profileWasInReplies: Boolean)
 
+    enum class UnsupportedReason { FUTURE, MALFORMED }
+
+    /** A read-only description of the stored profile and its independent data-version marker. */
+    sealed interface ProfileDecision {
+        data object Absent : ProfileDecision
+        data class Current(val version: Int?) : ProfileDecision
+        data class Legacy(val version: Int?) : ProfileDecision
+        data object Unreadable : ProfileDecision
+        data class Unsupported(val reason: UnsupportedReason, val marker: String?) : ProfileDecision
+    }
+
+    /**
+     * Classifies the raw card without writing or migrating it. JSON readability is checked separately by the
+     * engine because an old shape may need the supported conversion before it can be decoded.
+     */
+    fun decide(raw: String?, marker: String?): ProfileDecision {
+        if (raw == null) {
+            if (marker != null) {
+                val version = marker.toIntOrNull() ?: return ProfileDecision.Unsupported(UnsupportedReason.MALFORMED, marker)
+                if (version > VERSION) return ProfileDecision.Unsupported(UnsupportedReason.FUTURE, marker)
+                if (version < 1) return ProfileDecision.Unsupported(UnsupportedReason.MALFORMED, marker)
+            }
+            return ProfileDecision.Absent
+        }
+        val o = runCatching { lenientJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+            ?: return ProfileDecision.Unreadable
+        val version: Int?
+        if (marker == null) {
+            version = null
+        } else {
+            version = marker.toIntOrNull() ?: return ProfileDecision.Unsupported(
+                UnsupportedReason.MALFORMED, marker)
+        }
+        if (version != null && version > VERSION) return ProfileDecision.Unsupported(UnsupportedReason.FUTURE, marker)
+        if (version != null && version < 1) return ProfileDecision.Unsupported(UnsupportedReason.MALFORMED, marker)
+        return if (needs(o) || version == null || version < VERSION) {
+            ProfileDecision.Legacy(version)
+        } else {
+            ProfileDecision.Current(version)
+        }
+    }
+
     /** Whether a stored card is still in the old shape. */
     fun needs(o: JsonObject): Boolean = "neverList" in o || "profileInReplies" in o || "replyPace" !in o
 

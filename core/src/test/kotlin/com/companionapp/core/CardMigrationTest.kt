@@ -10,6 +10,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -18,11 +19,68 @@ class CardMigrationTest {
     private val fixture = File("src/test/resources/fixtures/card-v1.json").readText()
     private val tags = repoBehaviour().tags.tags
 
-    private fun engine(store: Store = InMemoryStore()): CompanionEngine {
+    private class RecordingStore(private val backing: InMemoryStore = InMemoryStore()) : Store by backing {
+        val writes = mutableListOf<String>()
+        var failVersionWrite = false
+
+        override fun put(key: String, value: String?) {
+            writes += "put:$key"
+            if (failVersionWrite && key == CardMigration.KEY_DATA_VERSION) error("test interruption")
+            backing.put(key, value)
+        }
+
+        override fun putRecord(kind: String, key: String, json: String?) {
+            writes += "record:$kind/$key"
+            backing.putRecord(kind, key, json)
+        }
+
+        override fun nextId(counterKey: String): Long {
+            writes += "nextId:$counterKey"
+            return backing.nextId(counterKey)
+        }
+    }
+
+    private fun engine(store: Store = InMemoryStore(), client: FakeClient = FakeClient { _, _ -> "{}" }): CompanionEngine {
         val clock = FixedClock(FixedClock(0).at(LocalDate.of(2026, 12, 12), LocalTime.of(20, 0)))
         val b = repoBehaviour()
         val s = UserSettings()
-        return CompanionEngine(store, Router(FakeClient { _, _ -> "{}" }, store, { b }, { s }, clock), { b }, { s }, clock, Random(7))
+        return CompanionEngine(store, Router(client, store, { b }, { s }, clock), { b }, { s }, clock, Random(7))
+    }
+
+    private fun withUnknownProperty(raw: String): String {
+        val o = lenientJson.parseToJsonElement(raw).jsonObject.toMutableMap()
+        o["futureOnly"] = JsonPrimitive("keep-me")
+        return JsonObject(o).toString()
+    }
+
+    private fun snapshot(store: Store): List<Any?> = listOf(
+        store.get(CompanionEngine.KEY_CHARACTER),
+        store.get(CardMigration.KEY_BEFORE),
+        store.get(CardMigration.KEY_DATA_VERSION),
+        store.get(CompanionEngine.KEY_SETTINGS),
+        store.record(LifeRecords.K_ROUTINE, "routine"),
+        store.records(LifeRecords.K_FESTIVALS),
+        store.records(Evolution.K_PROPOSAL),
+        store.records(Evolution.K_DRAFT),
+        store.get(CompanionEngine.KEY_PENDING_TURN),
+        store.recentMessages(Int.MAX_VALUE),
+    )
+
+    private fun seedSnapshot(store: RecordingStore, e: CompanionEngine, raw: String, marker: String?) {
+        store.put(CompanionEngine.KEY_CHARACTER, raw)
+        store.put(CardMigration.KEY_DATA_VERSION, marker)
+        store.put(CardMigration.KEY_BEFORE, "previous-copy")
+        store.put(CompanionEngine.KEY_SETTINGS, """{"web":false}""")
+        LifeRecords(store).saveRoutine(Routine(listOf(RoutineBlock(
+            days = "Sat,Sun", start = "00:45", end = "09:30", what = "asleep",
+            phone = "asleep", kind = "sleep", jitterMinutes = 0,
+        ))))
+        e.evolution.saveProposal(Proposal("p1", "small", "habit", "Quieter", "why",
+            edits = mapOf("neverList" to "never shout", "profileInReplies" to "true"), createdAt = 1))
+        e.evolution.saveDraft(ShapingDraft("d1", "be gentler", "gentler",
+            mapOf("neverList" to "never mock them", "personality" to "gentle"), emptyList(), 1))
+        val pendingId = store.addMessage(Message(role = Role.USER, text = "unchanged", createdAt = 0))
+        store.put(CompanionEngine.KEY_PENDING_TURN, PendingTurn(1, 0, pendingId, null).encode())
     }
 
     private fun migrated(): CharacterCard =
@@ -107,6 +165,152 @@ class CardMigrationTest {
         store.put(CompanionEngine.KEY_CHARACTER, fixture); store.put(CardMigration.KEY_DATA_VERSION, null)
         assertTrue(e.migrateData())
         assertEquals("babe", e.character().neverWords)
+    }
+
+    @Test fun futureOldShapeIsBlockedBeforeAnyMigrationWrite() {
+        val store = RecordingStore()
+        val client = FakeClient { _, _ -> error("unexpected provider call") }
+        val e = engine(store, client)
+        val raw = withUnknownProperty(fixture)
+        seedSnapshot(store, e, raw, "99")
+        val before = snapshot(store)
+        store.writes.clear()
+
+        assertFalse(e.migrateData(), "a readable card marked as a future version must not be migrated")
+        assertEquals("Asha", e.character().name, "the unsupported card stays readable without legacy conversion")
+        assertEquals(before, snapshot(store), "the complete saved snapshot stays byte-for-byte intact")
+        assertTrue(store.writes.isEmpty(), "attempted writes: ${store.writes}")
+        assertTrue(client.calls.isEmpty() && client.embedded.isEmpty(), "no provider call is allowed")
+    }
+
+    @Test fun futureCurrentShapeIsBlockedBeforeAnyWriteOrProviderCall() {
+        val store = RecordingStore()
+        val client = FakeClient { _, _ -> error("unexpected provider call") }
+        val e = engine(store, client)
+        val raw = withUnknownProperty(CardMigration.migrate(fixture, tags).card.toString())
+        seedSnapshot(store, e, raw, "99")
+        val before = snapshot(store)
+        store.writes.clear()
+
+        assertFalse(e.migrateData())
+        assertEquals(Readiness.UnsupportedVersion(CardMigration.UnsupportedReason.FUTURE, "99"), e.readiness())
+        assertFalse(e.readiness().allowsWork)
+        assertFalse(e.saveCharacter(CharacterCard(name = "Must not overwrite")))
+        assertEquals(before, snapshot(store))
+        assertTrue(store.writes.isEmpty(), "attempted writes: ${store.writes}")
+        assertTrue(client.calls.isEmpty() && client.embedded.isEmpty())
+    }
+
+    @Test fun futureMarkerWithUndecodableCardStaysUnsupported() {
+        val store = RecordingStore()
+        val e = engine(store)
+        store.put(CompanionEngine.KEY_CHARACTER, """{"name":"Asha","replyPace":{"speed":2}}""")
+        store.put(CardMigration.KEY_DATA_VERSION, "99")
+        store.writes.clear()
+
+        assertEquals(Readiness.UnsupportedVersion(CardMigration.UnsupportedReason.FUTURE, "99"), e.readiness())
+        assertFalse(e.saveCharacter(CharacterCard(name = "Must not overwrite")))
+        assertTrue(store.writes.isEmpty(), "attempted writes: ${store.writes}")
+    }
+
+    @Test fun malformedExplicitMarkerIsBlockedWithItsOwnRecoveryReason() {
+        for (marker in listOf("not-a-version", "2.5", "")) {
+            val store = RecordingStore()
+            val client = FakeClient { _, _ -> error("unexpected provider call") }
+            val e = engine(store, client)
+            seedSnapshot(store, e, withUnknownProperty(fixture), marker)
+            val before = snapshot(store)
+            store.writes.clear()
+
+            assertFalse(e.migrateData(), "marker '$marker' must not be treated as legacy")
+            assertEquals(Readiness.UnsupportedVersion(CardMigration.UnsupportedReason.MALFORMED, marker), e.readiness())
+            assertEquals(before, snapshot(store))
+            assertTrue(store.writes.isEmpty(), "attempted writes for '$marker': ${store.writes}")
+            assertTrue(client.calls.isEmpty() && client.embedded.isEmpty())
+        }
+    }
+
+    @Test fun unsupportedCardCannotClearOrReplayPendingReview() {
+        val store = RecordingStore()
+        val e = engine(store)
+        seedSnapshot(store, e, withUnknownProperty(fixture), "99")
+        Entry.markReviewPending(store)
+        val before = snapshot(store)
+        store.writes.clear()
+        assertNull(e.retryPendingReview())
+        assertEquals(Readiness.UnsupportedVersion(CardMigration.UnsupportedReason.FUTURE, "99"), e.readiness())
+        assertEquals(before, snapshot(store))
+        assertTrue(store.writes.isEmpty(), "attempted writes: ${store.writes}")
+    }
+
+    @Test fun currentDataAndFreshInstallRemainStable() {
+        val currentStore = RecordingStore()
+        val currentEngine = engine(currentStore)
+        val current = withUnknownProperty(CardMigration.migrate(fixture, tags).card.toString())
+        seedSnapshot(currentStore, currentEngine, current, CardMigration.VERSION.toString())
+        val currentBefore = snapshot(currentStore)
+        currentStore.writes.clear()
+        assertFalse(currentEngine.migrateData())
+        assertEquals(Readiness.Ready, currentEngine.readiness())
+        assertEquals(currentBefore, snapshot(currentStore))
+        assertTrue(currentStore.writes.isEmpty(), "current data attempted writes: ${currentStore.writes}")
+
+        val freshStore = RecordingStore()
+        val freshEngine = engine(freshStore)
+        val freshBefore = snapshot(freshStore)
+        freshStore.writes.clear()
+        assertEquals(Readiness.AbsentSetup, freshEngine.readiness())
+        assertTrue(freshEngine.readiness().allowsWork)
+        assertFalse(freshEngine.migrateData())
+        assertEquals(freshBefore, snapshot(freshStore))
+        assertTrue(freshStore.writes.isEmpty(), "fresh install attempted writes: ${freshStore.writes}")
+
+        val markerOnlyStore = RecordingStore()
+        markerOnlyStore.put(CardMigration.KEY_DATA_VERSION, "99")
+        val markerOnlyEngine = engine(markerOnlyStore)
+        val markerOnlyBefore = snapshot(markerOnlyStore)
+        markerOnlyStore.writes.clear()
+        assertEquals(Readiness.UnsupportedVersion(CardMigration.UnsupportedReason.FUTURE, "99"), markerOnlyEngine.readiness())
+        assertFalse(markerOnlyEngine.migrateData())
+        assertEquals(markerOnlyBefore, snapshot(markerOnlyStore), "a marker-only incompatible store is not fresh setup")
+        assertTrue(markerOnlyStore.writes.isEmpty())
+    }
+
+    @Test fun invalidJsonKeepsCorruptRecoveryPrecedenceAndDoesNotWrite() {
+        val store = RecordingStore()
+        val e = engine(store)
+        store.put(CompanionEngine.KEY_CHARACTER, "{broken")
+        store.put(CardMigration.KEY_DATA_VERSION, "99")
+        val before = snapshot(store)
+        store.writes.clear()
+        assertEquals(Readiness.CorruptCard, e.readiness())
+        assertFalse(e.migrateData())
+        assertEquals(before, snapshot(store))
+        assertTrue(store.writes.isEmpty(), "attempted writes: ${store.writes}")
+    }
+
+    @Test fun interruptedSupportedUpgradeRollsBackAndDeliberateRetrySucceedsOnce() {
+        val store = RecordingStore()
+        val client = FakeClient { _, _ -> error("unexpected provider call") }
+        val e = engine(store, client)
+        seedSnapshot(store, e, fixture, "1")
+        val before = snapshot(store)
+        store.writes.clear()
+        store.failVersionWrite = true
+        assertFailsWith<IllegalStateException> { e.migrateData() }
+        store.failVersionWrite = false
+        assertEquals(before, snapshot(store), "the final marker failure rolls back every earlier write")
+        assertTrue(store.writes.isNotEmpty(), "the attempted writes must be recorded even after rollback")
+
+        val reopened = engine(store, client)
+        assertTrue(reopened.readiness().allowsWork)
+        assertTrue(reopened.migrateData(), "a deliberate retry of the supported upgrade succeeds")
+        assertEquals("2", store.get(CardMigration.KEY_DATA_VERSION))
+        assertEquals(fixture, store.get(CardMigration.KEY_BEFORE), "the original supported card is kept")
+        val after = snapshot(store)
+        assertFalse(reopened.migrateData(), "the completed upgrade runs only once")
+        assertEquals(after, snapshot(store))
+        assertTrue(client.calls.isEmpty() && client.embedded.isEmpty())
     }
 
     @Test fun unmigratedCardIsReadInMemoryWithoutSaving() {

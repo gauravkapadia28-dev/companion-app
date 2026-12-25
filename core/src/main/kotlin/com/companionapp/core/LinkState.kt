@@ -1,6 +1,7 @@
 package com.companionapp.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -216,16 +217,24 @@ object LinkState {
     fun clearReceipts(store: Store, grant: String) = store.deleteKvPrefix("$KEY_RECEIPT_PREFIX$grant.")
 
     /**
-     * A local card save bumps the version of every writable field whose saved value or dependency changed.
-     * Changing an unrelated memory never touches these; changing the tags that own a setting does.
+     * A local card save bumps the version of every saved card field whose value changed, plus any tracked
+     * field whose dependencies changed. Changing an unrelated memory never touches these; changing the tags
+     * that own a setting does. Versions, rather than values alone, also detect an edit away and back.
      */
     fun onCardSaved(store: Store, before: CharacterCard?, after: CharacterCard, tags: List<Tag> = emptyList()) {
         if (before == null) return
+        val changed = mutableSetOf<String>()
         for (field in LinkCapabilities.TRACKED_FIELDS) {
             if (LinkCapabilities.changeSignature(before, field, tags) != LinkCapabilities.changeSignature(after, field, tags)) {
-                bumpFieldVersion(store, field)
+                changed += field
             }
         }
+        val beforeJson = lenientJson.encodeToJsonElement(CharacterCard.serializer(), before).jsonObject
+        val afterJson = lenientJson.encodeToJsonElement(CharacterCard.serializer(), after).jsonObject
+        for (field in beforeJson.keys + afterJson.keys) {
+            if (beforeJson[field] != afterJson[field]) changed += field
+        }
+        for (field in changed) bumpFieldVersion(store, field)
     }
 
     /** A new grant (Allow on) or revocation (Allow off): old attempts and receipts never carry over. */

@@ -70,6 +70,8 @@ data class PickerVisit(
                 .toMutableSet()
             val picked = all.values.flatMap { f -> f.options.filter { it.id in pickedIds } }
             val nearOfPicks = picked.flatMap { it.near }.toSet()
+            val blockers = OptionRules.possibleBlockers(picked)
+            val hints = OptionRules.FarHints(picked, all)
             val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
             val proseTokens = Words.tokens(prose).filter { it.length >= 3 }.toSet()
             val order = file.parts.filter { it.id !in hidden }.associate { part ->
@@ -80,7 +82,7 @@ data class PickerVisit(
                         // Legacy combined wordings and duplicate ids are kept for old profiles only.
                         !o.legacy &&
                             // Only a true exclusive state blocks; a legacy far edge is just a ranking hint.
-                            picked.none { p -> OptionRules.exclusive(p.id, o.id, all) } &&
+                            blockers.none { p -> OptionRules.exclusive(p.id, o.id, all) } &&
                             (age == null || ((o.whenRule.ageMin ?: 0) <= age && age <= (o.whenRule.ageMax ?: Int.MAX_VALUE))) &&
                             (o.whenRule.needsAny.isEmpty() || o.whenRule.needsAny.any { it in pickedIds }) &&
                             (o.whenRule.relationshipKinds.isEmpty() || o.whenRule.relationshipKinds.any { it.trim().lowercase() == kind })
@@ -90,7 +92,7 @@ data class PickerVisit(
                     val priority = when {
                         directMatch(o, proseTokens) -> 0
                         o.id in nearOfPicks || o.near.any { it in pickedIds } -> 1
-                        picked.any { p -> OptionRules.farHint(p.id, o.id, all) } -> 3
+                        hints.matches(o) -> 3
                         else -> 2
                     }
                     Triple(o, priority, index)

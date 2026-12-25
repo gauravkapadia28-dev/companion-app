@@ -314,4 +314,59 @@ class OptionCatalogTest {
             lenientJson.decodeFromString(CharacterCard.serializer(), it).picks
         })
     }
+
+    @Test fun narrowedChecksMatchFullRulesIncludingBothFarDirections() {
+        val all = repoBehaviour().options
+        val items = all.values.flatMap { it.options }
+        val selected = items.filter { it.part in setOf("with", "pets", "siblings", "hair_colour") ||
+            it.id in OptionRules.LIVES_ALONE || it.id in OptionRules.NO_PETS || it.id in OptionRules.SIBLINGS_ONLY }
+        val expected = selected.flatMap { a ->
+            selected.filter { b -> a.id < b.id && OptionRules.exclusive(a.id, b.id, all) }.map { a.id to it.id }
+        }
+        assertTrue(expected.isNotEmpty())
+        assertEquals(expected, OptionFit.pickedConflicts(items.map { it.id }.toSet(), all))
+
+        val source = items.first().copy(id = "source", far = listOf("out"))
+        val targets = listOf(source.copy(id = "out", far = emptyList()),
+            source.copy(id = "in", far = listOf("source")), source.copy(id = "other", far = emptyList()))
+        val files = mapOf("a" to OptionFile("a", options = listOf(source)), "b" to OptionFile("b", options = targets))
+        val hints = OptionRules.FarHints(listOf(source), files)
+        assertEquals(listOf(true, true, false), targets.map { hints.matches(it) })
+        assertFalse(OptionRules.FarHints(emptyList(), files).matches(targets.first()))
+    }
+
+    @Test fun wholeFormWith150PicksOpensWithin500ms() {
+        val all = repoBehaviour().options
+        val ids = all.getValue("interests").options.take(150).map { it.id }
+        val card = CharacterCard(picks = mapOf("interests" to ids))
+        val picked = ids.toSet()
+        assertEquals(150, picked.size)
+        val fields = listOf("work", "appearance", "personality", "values", "interests",
+            "biography", "home", "family", "friends")
+        val started = System.nanoTime()
+        for (field in fields) {
+            val file = all.getValue(field)
+            // Exercise even the unshared workload so the core bound is independent of Compose reuse.
+            Facts.contradictions(card, all)
+            val visit = PickerVisit.start(file, all, card.picks, null, "")
+            visit.withNewEligible(file, all, card.picks, null, "")
+            OptionFit.conflicts(file, picked, allOptions = all)
+        }
+        val elapsed = (System.nanoTime() - started) / 1_000_000
+        println("Whole form: ${elapsed}ms")
+        assertTrue(elapsed < 500, "Whole form took ${elapsed}ms")
+    }
+
+    @Test fun largePickConflictCheckCompletesWithinFiveSeconds() {
+        val options = repoBehaviour().options
+        val picks = options.getValue("interests").options.take(150).map { it.id }.toSet()
+        assertEquals(150, picks.size)
+        val started = System.nanoTime()
+        OptionFit.pickedConflicts(picks, options)
+        OptionFit.fitting(options.getValue("interests"), picks, allOptions = options)
+        val card = CharacterCard(picks = mapOf("interests" to picks.toList()))
+        repeat(50) { Facts.contradictions(card, options) }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue(elapsedMs < 5_000, "150-pick conflict, fitting and repeated fact checks took ${elapsedMs}ms")
+    }
 }

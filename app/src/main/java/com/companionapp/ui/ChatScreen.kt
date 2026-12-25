@@ -115,7 +115,7 @@ const val KEY_WAY_BACK = "chat.way_back_seen"
 @Composable
 fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
                onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, onConnect: () -> Unit = onSettings,
-               focusMessage: Long? = null) {
+               focusMessage: Long? = null, replyTarget: Long?, onReplyTarget: (Long?) -> Unit) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -244,7 +244,14 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
         }
     }
-    var replyingTo by remember { mutableStateOf<Message?>(null) }
+    val replyingTo = remember(replyTarget, version, pendingDeleteId) {
+        replyTarget?.let { app.store.message(it) }?.takeIf {
+            it.visibleAt(now) && it.id != pendingDeleteId && it.kind != Message.KIND_REACTION
+        }
+    }
+    LaunchedEffect(replyTarget, replyingTo) {
+        if (replyTarget != null && replyingTo == null) onReplyTarget(null)
+    }
     var acting by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
     var retrying by remember { mutableStateOf<Message?>(null) }
@@ -443,7 +450,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                                     outlined = m.id in retryOutline,
                                     onLongPress = { if (m.kind != Message.KIND_PICTURE) acting = m },
                                     onShowOriginal = { showingOriginal = m },
-                                    onQuoteTap = ::jumpToMessage, onReply = { replyingTo = m }, onDoubleTap = { heart(m) },
+                                    onQuoteTap = ::jumpToMessage, onReply = { onReplyTarget(m.id) }, onDoubleTap = { heart(m) },
                                     tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
                                 if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                                     Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
@@ -517,7 +524,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Replying to $who: " + r.text.take(60), style = MaterialTheme.typography.bodySmall,
                     maxLines = 1, modifier = Modifier.weight(1f))
-                TextButton(onClick = { replyingTo = null }) { Text("✕") }
+                TextButton(onClick = { onReplyTarget(null) }) { Text("✕") }
             }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -548,7 +555,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                         draft = composer.text
                         app.store.put(KEY_COMPOSER_DRAFT, composer.text.ifBlank { null })
                         pendingPhoto = null
-                        replyingTo = null
+                        onReplyTarget(null)
                         val photo = ticket.photoPath
                         val due = if (photo != null) {
                             app.engine.receiveUserImage(photo, ticket.text)
@@ -570,7 +577,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             m = m,
             now = now,
             onDismiss = { acting = null },
-            onReply = if (m.kind == Message.KIND_REACTION) null else ({ replyingTo = m; acting = null }),
+            onReply = if (m.kind == Message.KIND_REACTION) null else ({ onReplyTarget(m.id); acting = null }),
             onCopy = if (m.kind != Message.KIND_IMAGE && m.text.isNotBlank()) ({
                 clipboard.setText(AnnotatedString(m.text))
                 messages.show("Copied")

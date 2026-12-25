@@ -100,10 +100,23 @@ object WeekRoutine {
  * role, title, array index or number of activities: operations take persistent activity ids.
  */
 object WeekEdit {
+    /** Duplicate or blank activity identities make ID-based edit and Undo ambiguous. */
+    fun duplicateActivityIds(plan: WeekPlan): List<String> {
+        val seen = mutableSetOf<String>()
+        val duplicates = linkedSetOf<String>()
+        for (activity in plan.activities) {
+            if (activity.id.isBlank()) duplicates += "(blank)"
+            else if (!seen.add(activity.id)) duplicates += activity.id
+        }
+        return duplicates.toList()
+    }
+
     /** A new persistent activity id, never reusing an existing one. */
     fun nextActivityId(plan: WeekPlan): String {
         val used = plan.activities.map { it.id }.toSet()
-        var n = maxOf(plan.activities.size, plan.retiredActivityNumber.coerceIn(0, Int.MAX_VALUE - 1)) + 1
+        val highest = plan.activities.mapNotNull { it.id.removePrefix("act_").toIntOrNull() }
+            .filter { it >= 0 }.maxOrNull() ?: 0
+        var n = maxOf(highest, plan.retiredActivityNumber.coerceIn(0, Int.MAX_VALUE - 1)) + 1
         while ("act_$n" in used) n++
         return "act_$n"
     }
@@ -116,9 +129,12 @@ object WeekEdit {
 
     private fun nextCustomId(activity: WeekActivity): String {
         val used = activity.custom.map { it.id }.toSet()
-        var n = activity.custom.size + 1
-        while ("${activity.id}_w$n" in used) n++
-        return "${activity.id}_w$n"
+        val prefix = "${activity.id}_w"
+        val highest = activity.custom.mapNotNull { it.id.removePrefix(prefix).toIntOrNull() }
+            .filter { it >= 0 }.maxOrNull() ?: 0
+        var n = maxOf(highest, activity.retiredCustomNumber) + 1
+        while ("$prefix$n" in used) n++
+        return "$prefix$n"
     }
 
     fun titleFor(kind: String, option: WeekOption): String = when (kind) {
@@ -190,11 +206,21 @@ object WeekEdit {
     }
 
     fun removeCustom(plan: WeekPlan, activityId: String, customId: String): WeekPlan =
-        update(plan, activityId) { a -> a.copy(custom = a.custom.filterNot { it.id == customId }) }
+        update(plan, activityId) { a ->
+            val removed = a.custom.firstOrNull { it.id == customId }
+            val retired = removed?.id?.removePrefix("${a.id}_w")?.toIntOrNull() ?: 0
+            a.copy(
+                custom = a.custom.filterNot { it.id == customId },
+                retiredCustomNumber = maxOf(a.retiredCustomNumber, retired),
+            )
+        }
 
     fun setCustom(plan: WeekPlan, activityId: String, customId: String, text: String): WeekPlan =
         update(plan, activityId) { a ->
-            a.copy(custom = a.custom.map { if (it.id == customId) it.copy(text = text.trim()) else it })
+            val next = text.trim()
+            a.copy(custom = a.custom.map {
+                if (it.id == customId && it.text != next) it.copy(text = next, version = it.version + 1) else it
+            })
         }
 
     fun rename(plan: WeekPlan, activityId: String, title: String, label: String? = null): WeekPlan =
@@ -207,10 +233,10 @@ object WeekEdit {
 
     /** "These describe different periods": moves an older activity into an editable past note on confirmation. */
     fun markPast(plan: WeekPlan, activityId: String, note: String): WeekPlan =
-        update(plan, activityId) { a -> a.copy(past = true, pastNote = note.trim()) }
+        update(plan, activityId, revise = false) { a -> a.copy(past = true, pastNote = note.trim()) }
 
     fun unmarkPast(plan: WeekPlan, activityId: String): WeekPlan =
-        update(plan, activityId) { a -> a.copy(past = false, pastNote = "") }
+        update(plan, activityId, revise = false) { a -> a.copy(past = false, pastNote = "") }
 
     /** Move up: order changes, never ids or facts ("Changing the order on screen is not a new job"). */
     fun moveUp(plan: WeekPlan, activityId: String): WeekPlan {
@@ -221,8 +247,19 @@ object WeekEdit {
         return plan.copy(activities = list)
     }
 
-    private fun update(plan: WeekPlan, activityId: String, f: (WeekActivity) -> WeekActivity): WeekPlan =
-        plan.copy(activities = plan.activities.map { if (it.id == activityId) f(it) else it })
+    private fun update(plan: WeekPlan, activityId: String, revise: Boolean = true,
+                       f: (WeekActivity) -> WeekActivity): WeekPlan =
+        plan.copy(activities = plan.activities.map { current ->
+            if (current.id != activityId) current
+            else {
+                val next = f(current)
+                when {
+                    next == current -> current
+                    revise -> next.copy(version = current.version + 1)
+                    else -> next
+                }
+            }
+        })
 
     /** Undo restores the whole group exactly as it was. */
     fun undo(previous: WeekPlan): WeekPlan = previous
@@ -295,14 +332,22 @@ object WeekEdit {
         val cleaned = if (def.id == Weeks.SIDE_NONE) emptyList() else plan.also.filterNot { it.id == Weeks.SIDE_NONE }
         val used = (plan.also + plan.activities.flatMap { a -> a.choices.map { WeekSide(it.instanceId, it.id, it.label, it.meaning) } })
             .map { it.instanceId }.toSet()
-        var n = cleaned.size + 1
+        val highest = plan.also.mapNotNull { it.instanceId.removePrefix("side_").toIntOrNull() }
+            .filter { it >= 0 }.maxOrNull() ?: 0
+        var n = maxOf(highest, plan.retiredSideNumber) + 1
         while ("side_$n" in used) n++
         val next = WeekSide("side_$n", def.id, def.label, def.meaning, def.group)
         return plan.copy(also = cleaned + next)
     }
 
-    fun removeSide(plan: WeekPlan, instanceId: String): WeekPlan =
-        plan.copy(also = plan.also.filterNot { it.instanceId == instanceId })
+    fun removeSide(plan: WeekPlan, instanceId: String): WeekPlan {
+        val side = plan.also.firstOrNull { it.instanceId == instanceId } ?: return plan
+        val retired = side.instanceId.removePrefix("side_").toIntOrNull() ?: 0
+        return plan.copy(
+            also = plan.also.filterNot { it.instanceId == instanceId },
+            retiredSideNumber = maxOf(plan.retiredSideNumber, retired),
+        )
+    }
 
     /** A side that is already in the list or already promoted to an activity is not suggested again. */
     fun sideRepresented(plan: WeekPlan, def: WeekSideDef): Boolean =
@@ -323,7 +368,8 @@ object WeekEdit {
         )
         val activity = WeekActivity(id = id, kind = kind, title = side.label, choices = listOf(choice),
             legacyFrom = side.legacyFrom)
-        return plan.copy(activities = plan.activities + activity, also = plan.also.filterNot { it.instanceId == instanceId })
+        val withoutSide = removeSide(plan, instanceId)
+        return withoutSide.copy(activities = withoutSide.activities + activity)
     }
 
     // ---- "Other week details" ----
@@ -334,12 +380,10 @@ object WeekEdit {
         val choice = WeekChoice(
             instanceId = "${activityId}_${questionId}_${detail.id}", id = detail.source.ifBlank { detail.id },
             questionId = questionId, question = content.question(questionId)?.label ?: detail.question,
-            label = detail.text.take(OptionValidator.LABEL_MAX), meaning = detail.text,
+            label = detail.text.take(OptionValidator.LABEL_MAX), meaning = detail.text, version = detail.version,
         )
-        return plan.copy(
-            activities = plan.activities.map { if (it.id == activityId) it.copy(choices = it.choices + choice) else it },
-            unassigned = plan.unassigned.filterNot { it.id == detailId },
-        )
+        val withChoice = update(plan, activityId) { it.copy(choices = it.choices + choice) }
+        return withChoice.copy(unassigned = withChoice.unassigned.filterNot { it.id == detailId })
     }
 
     fun removeDetail(plan: WeekPlan, detailId: String): WeekPlan =
@@ -380,7 +424,7 @@ object WeekEdit {
         val moved = reassign.map { c ->
             WeekDetail(id = "detail_${old.id}_${c.instanceId}", text = c.meaning.ifBlank { c.label }, question = "Other week details", source = c.id)
         }
-        val newActivity = old.copy(kind = newKind, choices = stays)
+        val newActivity = old.copy(kind = newKind, choices = stays, version = old.version + 1)
         val next = plan.copy(
             activities = plan.activities.map { if (it.id == activityId) newActivity else it },
             unassigned = plan.unassigned + moved.filter { d -> plan.unassigned.none { it.id == d.id } },

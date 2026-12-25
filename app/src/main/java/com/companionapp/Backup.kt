@@ -335,6 +335,10 @@ object Backup {
         require(duplicates.isEmpty()) {
             "That card has more than one detail with the same ID (" + duplicates.joinToString(", ") + "), so it wasn't loaded."
         }
+        val activityDuplicates = card.week?.let { com.companionapp.core.WeekEdit.duplicateActivityIds(it) }.orEmpty()
+        require(activityDuplicates.isEmpty()) {
+            "That card has more than one activity with the same ID (" + activityDuplicates.joinToString(", ") + "), so it wasn't loaded."
+        }
         val before = runCatching { app.engine.character() }.getOrNull()
         // A different card is a new person (A7 ownership): retire the old link identity and grant.
         // A rename of the same card keeps its id. Round 4, A-D1 (D10): the replacement, the new link
@@ -344,6 +348,7 @@ object Backup {
             val replaced = try {
                 app.store.transaction {
                     check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
+                    com.companionapp.core.WeekLinks.write(app.store, com.companionapp.core.WeekLinks())
                     com.companionapp.core.LinkState.replaceForNewPerson(app.store)
                 }
                 true
@@ -359,6 +364,7 @@ object Backup {
             val saved = try {
                 app.store.transaction {
                     check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
+                    com.companionapp.core.WeekLinks.write(app.store, com.companionapp.core.WeekLinks())
                 }
                 true
             } catch (_: Exception) {

@@ -2,8 +2,8 @@ package com.companionapp.core
 
 /**
  * One readiness result for Root, First Run and a restored navigation stack (Round 4, A1.1).
- * The order is fixed: an interrupted restore is recovered first, then an unreadable saved person,
- * then a valid saved person, and only then the creation draft.
+ * The order is fixed: an interrupted restore is recovered first, then an unreadable or unsupported
+ * saved person, then pending review or a valid saved person, and only then the creation draft.
  */
 object Entry {
     /** The installation-local permission for work without the app open (A1.2). Holds the generation it was granted for. */
@@ -52,9 +52,14 @@ object Entry {
         cardUnreadable: Boolean,
         draft: FirstRun.DraftReading,
         hasKey: Boolean,
+        readiness: Readiness? = null,
     ): Destination = when {
         restoreMarker -> Destination.Recovery("A restore was interrupted. Finishing it first.")
-        hasStoredCard && cardUnreadable -> Destination.Unreadable(hasKey)
+        readiness is Readiness.StoreUnverified -> Destination.Recovery("Recovery must finish before the saved data can be opened.")
+        hasStoredCard && cardUnreadable || readiness is Readiness.CorruptCard -> Destination.Unreadable(hasKey)
+        readiness is Readiness.MigrationFailed -> Destination.Recovery(readiness.reason)
+        readiness is Readiness.UnsupportedVersion -> Destination.Recovery("This save needs a newer version of Companion or a restore.")
+        readiness is Readiness.PendingReview -> Destination.Chat(hasKey)
         hasStoredCard -> Destination.Chat(hasKey)
         draft.corrupt -> Destination.Welcome(null, null, corrupt = true, hasKey = hasKey)
         !draft.present || !draft.real -> Destination.Welcome(null, null, corrupt = false, hasKey = hasKey)
@@ -71,7 +76,23 @@ object Entry {
         restoreMarker: Boolean,
         hasStoredCard: Boolean,
         cardUnreadable: Boolean,
-    ): Destination = decide(restoreMarker, hasStoredCard, cardUnreadable, FirstRun.readDraft(store), hasKey)
+        readiness: Readiness? = null,
+    ): Destination {
+        val effective = readiness ?: run {
+            val profile = CardMigration.decide(store.get(CompanionEngine.KEY_CHARACTER), store.get(CardMigration.KEY_DATA_VERSION))
+            val unsupported = (profile as? CardMigration.ProfileDecision.Unsupported)?.let {
+                Readiness.UnsupportedVersion(it.reason, it.marker)
+            }
+            Readiness.decide(
+                restoreBlocked = restoreMarker,
+                hasStoredCard = hasStoredCard,
+                cardUnreadable = cardUnreadable,
+                reviewPending = reviewPending(store),
+                unsupported = unsupported,
+            )
+        }
+        return decide(restoreMarker, hasStoredCard, cardUnreadable, FirstRun.readDraft(store), hasKey, effective)
+    }
 
     /** A saved navigation stack belongs to one person and installation generation; anything else is stale. */
     fun stackIsCurrent(savedGeneration: Long?, currentGeneration: Long): Boolean =

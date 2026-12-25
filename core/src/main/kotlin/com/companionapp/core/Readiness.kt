@@ -2,16 +2,20 @@ package com.companionapp.core
 
 /**
  * Round 4, A1: one readiness decision derived from the current storage and restore state. Recovery is a
- * hard generation boundary: while a hard state ([StoreUnverified], [CorruptCard] or [PendingReview])
+ * hard generation boundary: while a hard state ([StoreUnverified], [CorruptCard], [UnsupportedVersion]
+ * or [PendingReview])
  * holds, no pending turn may be recovered or mutated, no work may be scheduled or executed, and nothing
  * may dispatch to a provider. A key check explicitly requested during healthy setup is unaffected; this
  * only gates work and dispatch.
  *
- * The five states are distinguished on purpose:
+ * The states are distinguished on purpose:
  *  - [StoreUnverified]: an interrupted/unverifiable restore still holds the store quarantined (or this
  *    engine belongs to an older store generation). The live store is never opened to test readiness.
  *  - [CorruptCard]: a card is persisted but cannot be decoded. Nothing may silently deserialize it into
  *    a default person and nothing may write over it.
+ *  - [UnsupportedVersion]: the card's explicit data version is newer or malformed. The saved bytes stay
+ *    untouched and the reason remains available for recovery.
+ *  - [MigrationFailed]: a supported conversion failed. Ordinary work stays held until a deliberate retry.
  *  - [PendingReview]: restored data with unresolved provider work. Only an explicit Review retry or
  *    discard may proceed; nothing replays automatically.
  *  - [AbsentSetup]: no saved person and no real draft. The established blank-companion path for a fresh
@@ -21,6 +25,8 @@ package com.companionapp.core
 sealed interface Readiness {
     data object StoreUnverified : Readiness
     data object CorruptCard : Readiness
+    data class UnsupportedVersion(val reason: CardMigration.UnsupportedReason, val marker: String?) : Readiness
+    data class MigrationFailed(val reason: String) : Readiness
     data object PendingReview : Readiness
     data object AbsentSetup : Readiness
     data object Ready : Readiness
@@ -56,9 +62,13 @@ sealed interface Readiness {
             hasStoredCard: Boolean,
             cardUnreadable: Boolean,
             reviewPending: Boolean,
+            unsupported: UnsupportedVersion? = null,
+            migrationFailed: MigrationFailed? = null,
         ): Readiness = when {
             restoreBlocked -> StoreUnverified
             hasStoredCard && cardUnreadable -> CorruptCard
+            migrationFailed != null -> migrationFailed
+            unsupported != null -> unsupported
             reviewPending -> PendingReview
             hasStoredCard -> Ready
             else -> AbsentSetup

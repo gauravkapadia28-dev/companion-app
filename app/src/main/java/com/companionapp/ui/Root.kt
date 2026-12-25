@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,8 +24,12 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.companionapp.CompanionApp
 import com.companionapp.core.Entry
+import com.companionapp.core.Readiness
 import com.companionapp.core.RestoreRecovery
 
 object Screens {
@@ -131,6 +136,15 @@ data class Route(val screen: String, val arg: Long? = null, val text: String? = 
 fun Root(app: CompanionApp) {
     // One readiness result decides the route (A1.1): recovery, unreadable person, chat, draft or welcome.
     var destTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) destTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val readiness = remember(destTick) { app.readiness() }
     val destination = remember(destTick) {
         Entry.decideFor(
             app.store,
@@ -138,6 +152,7 @@ fun Root(app: CompanionApp) {
             restoreMarker = RestoreRecovery.hasPendingRecord(app.recoveryPaths),
             hasStoredCard = app.engine.hasCharacter(),
             cardUnreadable = app.engine.storedCardUnreadable(),
+            readiness = readiness,
         )
     }
     val first = when (destination) {
@@ -145,9 +160,16 @@ fun Root(app: CompanionApp) {
         is Entry.Destination.Chat -> Route(Screens.CHAT)
         is Entry.Destination.Draft, is Entry.Destination.Welcome -> Route(Screens.FIRST_RUN)
     }
-    val personExists = app.engine.hasCharacter() && !app.engine.storedCardUnreadable()
+    val personExists = app.engine.hasCharacter() && (readiness.allowsWork || readiness is Readiness.PendingReview)
     val personKey = remember(destTick) { runCatching { if (personExists) app.engine.character().name else "" }.getOrDefault("") }
     val meta = "meta:${app.installationGeneration}:${personKey}"
+    // Keep only the ID across child routes. Never carry a reply into another installation or person.
+    val replyOwner = remember(destTick, personExists) {
+        if (personExists) com.companionapp.core.LinkState.person(app.store) else null
+    }
+    var replyTarget by remember(app.installationGeneration, personExists, replyOwner) {
+        mutableStateOf<Long?>(null)
+    }
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Route>, String>(
         save = { list -> listOf(meta) + list.map { it.encode() } },
         restore = { saved ->
@@ -204,9 +226,13 @@ fun Root(app: CompanionApp) {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 when (current.screen) {
                     Screens.FIRST_RUN -> FirstRunScreen(app, onDone = { reset(Route(Screens.CHAT)) })
-                    Screens.RECOVERY -> when (destination) {
-                        is Entry.Destination.Unreadable -> UnreadableCardScreen(app,
-                            onRetry = { destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                    Screens.RECOVERY -> when (val currentReadiness = app.readiness()) {
+                        is Readiness.UnsupportedVersion -> UnsupportedVersionScreen(app, currentReadiness,
+                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                        is Readiness.MigrationFailed -> MigrationFailedScreen(app, currentReadiness.reason,
+                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                        is Readiness.CorruptCard -> UnreadableCardScreen(app,
+                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.DATA)) })
                         else -> InterruptedRestoreScreen(app,
                             onRetry = { destTick++ }, onRestore = { push(Route(Screens.DATA)) })
                     }
@@ -293,7 +319,7 @@ fun Root(app: CompanionApp) {
                         onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
                         onCap = { push(Route(Screens.MODELS, text = "cap")) },
                         onConnect = { push(Route(Screens.KEYS)) },
-                        focusMessage = current.arg)
+                        focusMessage = current.arg, replyTarget = replyTarget, onReplyTarget = { replyTarget = it })
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }

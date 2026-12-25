@@ -41,6 +41,42 @@ object SupplementalDetails {
     fun hasId(card: CharacterCard, id: String): Boolean =
         card.additionalDetails.values.any { list -> list.any { it.id == id } }
 
+    /** Finds an entry by its stable ID without relying on its current topic or wording. */
+    fun find(card: CharacterCard, id: String): Pair<String, SupplementalDetail>? {
+        for ((topic, list) in card.additionalDetails) {
+            val detail = list.firstOrNull { it.id == id } ?: continue
+            return topic to detail
+        }
+        return null
+    }
+
+    /** Moves one entry to another topic, preserving its ID and wording and advancing only its revision. */
+    fun move(card: CharacterCard, fromTopic: String, toTopic: String, id: String): CharacterCard {
+        require(fromTopic != toTopic) { "The source and destination topics must differ." }
+        require(toTopic.isNotBlank()) { "A detail needs a destination topic." }
+        val source = all(card, fromTopic)
+        val detail = source.firstOrNull { it.id == id }
+            ?: throw IllegalArgumentException("Detail $id is not in $fromTopic.")
+        require(all(card, toTopic).none { it.id == id }) { "Duplicate detail ID: $id" }
+        val remaining = source.filterNot { it.id == id }
+        val map = card.additionalDetails.toMutableMap()
+        if (remaining.isEmpty()) map.remove(fromTopic) else map[fromTopic] = remaining
+        map[toTopic] = all(card, toTopic) + detail.copy(version = detail.version + 1)
+        return card.copy(additionalDetails = map)
+    }
+
+    /** Renames a field without changing any entry ID, revision, text or link. Existing destinations are never merged. */
+    fun renameTopic(card: CharacterCard, fromTopic: String, toTopic: String): CharacterCard {
+        require(fromTopic != toTopic) { "The source and destination topics must differ." }
+        require(toTopic.isNotBlank()) { "A field needs a name." }
+        require(card.additionalDetails.containsKey(fromTopic)) { "Field $fromTopic does not exist." }
+        require(!card.additionalDetails.containsKey(toTopic)) { "Field $toTopic already exists; refusing to merge fields." }
+        val map = card.additionalDetails.toMutableMap()
+        val entries = map.remove(fromTopic) ?: emptyList()
+        map[toTopic] = entries
+        return card.copy(additionalDetails = map)
+    }
+
     /**
      * Round 4, A-D3 (D12): reserves every imported detail ID in [store] so a later local add or
      * approved return can never allocate the same ID. Joins an outer store transaction; the counter

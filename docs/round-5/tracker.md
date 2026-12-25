@@ -8,9 +8,13 @@
 
 **Stage 2 screen planning complete.** Passes 49–67 cover all 18 sections through [S17 · Future events and outreach](prd.md#s17--future-events-and-outreach), including separate passes for First visit and Connect API keys. The [ten follow-up decisions](#follow-up-decisions-for-the-other-ten-sections) and [Android comparisons](#screen-review) are recorded below.
 
-**Stage 3 · 7 of 8 processes reviewed.** [Behaviour, relationships and voice](technical-planning.md#pass-7--behaviour-relationships-and-voice) covers how choices carry across situations. The [offline comparison](#stage-3--behaviour-relationships-and-voice) found a preference could disappear when filed under Values and a temporary note could outlast its intended day.
+**Stage 3 · 8 of 8 processes reviewed.** [Life and outreach](technical-planning.md#pass-8--life-and-outreach) connects Today, Chat, Diary and messages Mina starts. The [offline comparison](#stage-3--life-and-outreach) found early disclosure, missed reminders and an old promotion overwriting a newer job.
 
-**Next · Stage 3, pass 8.** Replay [life and outreach](technical-planning.md#eighth-pass-brief) across a weekend offline, travel, a changed job and a muted plan. Compare Today, Chat and Diary. Use the [research synthesis](research-review.md#seven-ordinary-answers) and [refinement order](technical-planning.md#refinement-order). No new research batch is pending.
+**Stage 4 · Seven of seven planning journeys reviewed.** [Across the app](technical-planning.md#stage-4--across-the-app) maps all 18 sections to the build. The [current baseline](#stage-4--across-the-app) passed 920 offline tests with one live test skipped. A separate profile upgrade check found a newer version could be rewritten as an older one.
+
+**Next · [B01 for Mistral 5 Nano](implementation-briefs.md#first-assignment--b01).** Follow the [build process](build-process.md) and [65-step queue](build-queue.md) for the 17 implementation tasks. Start with the unsupported profile version regression. The [build log](build-log.md) records the fresh core baseline and Android SDK prerequisite. Phone checks, prototype verification and the final data round trips stay open.
+
+**24 Dec · Build handoff.** Direct DeepSeek Flash drafted the B02–B17 breakdown and examples for [returning from a spending limit](prd.md#changing-a-setting-without-losing-your-place) and [switching back during Retry](prd.md#when-a-retry-changes-the-conversation). The PRD remains authoritative. Use Nano for implementation, targeted Flash or optional Claude reviews and one final ChatGPT audit. Keep OpenRouter off. No product code changed.
 
 **Prototype feedback received.** The owner prefers the prototype to the earlier Android build. [S13](prd.md#s13--helper-and-suggestions) covers field suggestions, whole-screen drafting, memory during edits and guide-backed app help. The [two review paths](prototype-review.md#record-decisions-and-close-the-review) remain unverified here. Keep visual decisions tied to the preferred prototype.
 
@@ -20,6 +24,8 @@ The outline and screen stages used the repository and supplied feedback, working
 
 For the next stage, work across sessions on one shared process at a time. Retain the owner's preference for groups of simpler sub-agents reviewing the same subject in refinement passes. Compare the owner's intent, PRD, previous research and existing Android behaviour. Use [targeted research](research-priorities.md) where competing methods could change the result. Use refinement for owner choices and observable tests for uncertain performance or quality. Plan for the complete experience. Early technical checks do not define a smaller release.
 
+**Delegation preference · 24 Dec.** To conserve the owner's Codex allowance, delegate suitable drafting, independent review and fictional dialogue checks to the configured DeepSeek API first. Keep briefs small, check conflicting recommendations against the PRD and verify app behaviour locally. Use OpenRouter selectively if a different model would resolve a material question. Leave coordination, evidence checks and integration to the lead. Record the provider, scope, usage and limits of the evidence. Keep keys, personal material and raw app histories out of briefs.
+
 For an outline, stop once the purpose, starting point, optional depth and links to other sections are clear. Give an example only where it clarifies a distinction. Keep custom entry available even if the app has no suggestion. Avoid designing a control, rule or AI process for every possible answer.
 
 Keep the product in one PRD. After each pass, update the current row, the work log and the next starting point here. An outline is provisional.
@@ -28,24 +34,24 @@ Keep the product in one PRD. After each pass, update the current row, the work l
 
 | Section | Progress | Question to keep in view |
 | --- | --- | --- |
-| S00 Getting started | Follow-up 3 complete · [First visit](prd.md#first-visit) and [Connect API keys](prd.md#connect-api-keys) planned | Can I start locally and choose a provider only when I need one? |
-| S01 Character creation | [Character planned](prd.md#s01--character-creation) · Focused follow-up complete | Can a few words or a long Bio start the same profile? |
-| S02 Relationship | [Relationship planned](prd.md#s02--relationship) · Focused follow-up complete · [Closeness reviewed](prd.md#what-getting-closer-changes) | Can I describe the current bond and its earlier forms independently? |
-| S03 Physical Features | [Physical Features planned](prd.md#s03--physical-features) · Focused follow-up complete | Can I add any detail without working through a catalogue? |
-| S04 Life Story | [Life Story planned](prd.md#s04--life-story) · Focused follow-up complete | What happened, where did they grow up, what was the place like, and what was it like for them? |
-| S05 Residence | [Residence planned](prd.md#s05--residence) · Reviewed during screen planning | Where do they stay, with whom, and what makes the place feel like theirs? |
-| S06 Behaviour | [Behaviour planned](prd.md#s06--behaviour) · Follow-up 4 complete · [Behaviour reviewed](technical-planning.md#two-people-one-request) | How do habits, values, motives and responses to stress vary with the person, their request and past experience? |
-| S07 Friends | [Friends planned](prd.md#s07--friends) · Reviewed during screen planning | Which connections matter, and how do they change? |
-| S08 Family | [Family planned](prd.md#s08--family) · Reviewed during screen planning | How does the user define family and each person's role? |
-| S09 Interests | [Interests planned](prd.md#s09--interests) · Reviewed during screen planning | What draws them in, and what part does it play in their life? |
-| S10 Career / Student Life | [Career / Student Life planned](prd.md#s10--career--student-life) · Focused follow-up complete | How can several activities, attitudes and ambitions coexist? |
+| S00 Getting started | Follow-up 3 complete · [First visit](prd.md#first-visit) and [Connect API keys](prd.md#connect-api-keys) planned · [Local start reviewed](#stage-4--starting-with-a-name) | Can I start locally and choose a provider only when I need one? |
+| S01 Character creation | [Character planned](prd.md#s01--character-creation) · Focused follow-up complete · [Name](#stage-4--starting-with-a-name) and [Bio](#stage-4--starting-with-a-story) starts reviewed | Can a few words or a long Bio start the same profile? |
+| S02 Relationship | [Relationship planned](prd.md#s02--relationship) · Focused follow-up complete · [Closeness reviewed](prd.md#what-getting-closer-changes) · [Returning to a skipped topic](prd.md#editing-after-creation) | Can I describe the current bond and its earlier forms independently? |
+| S03 Physical Features | [Physical Features planned](prd.md#s03--physical-features) · Focused follow-up complete · [Portrait reviewed](technical-planning.md#from-a-local-photo-to-one-portrait) | Can I add any detail without working through a catalogue? |
+| S04 Life Story | [Life Story planned](prd.md#s04--life-story) · Focused follow-up complete · [Meeting corrections](prd.md#when-a-story-changes) | What happened, where did they grow up, what was the place like, and what was it like for them? |
+| S05 Residence | [Residence planned](prd.md#s05--residence) · [Moving home](technical-planning.md#from-the-meeting-to-the-tickets) | Where do they stay, with whom, and what makes the place feel like theirs? |
+| S06 Behaviour | [Behaviour planned](prd.md#s06--behaviour) · Follow-up 4 complete · [Behaviour reviewed](technical-planning.md#two-people-one-request) · [Apology and Retry](prd.md#when-a-retry-changes-the-conversation) | How do habits, values, motives and responses to stress vary with the person, their request and past experience? |
+| S07 Friends | [Friends planned](prd.md#s07--friends) · [Mistaken join reviewed](technical-planning.md#what-changes-when-the-join-was-wrong) | Which connections matter, and how do they change? |
+| S08 Family | [Family planned](prd.md#s08--family) · [Shared roles reviewed](technical-planning.md#from-the-meeting-to-the-tickets) | How does the user define family and each person's role? |
+| S09 Interests | [Interests planned](prd.md#s09--interests) · [Search and sharing reviewed](technical-planning.md#from-a-railway-map-to-a-message) | What draws them in, and what part does it play in their life? |
+| S10 Career / Student Life | [Career / Student Life planned](prd.md#s10--career--student-life) · Focused follow-up complete · [Job and course reviewed](technical-planning.md#example--the-bookshop) · [Job dates](technical-planning.md#fridays-shift-and-mondays-job) | How can several activities, attitudes and ambitions coexist? |
 | S11 How they text | [How they text planned](prd.md#s11--how-they-text) · Follow-up 5 complete · [Feedback reviewed](technical-planning.md#feedback-travel-and-provider-changes) | What makes a text sound like them in different circumstances? |
-| S12 Routines | [Routines planned](prd.md#s12--routines) · Focused follow-up complete | How does an ordinary day affect when they are available? |
-| S13 Helper and suggestions | [Prototype feedback incorporated](prd.md#s13--helper-and-suggestions) · [Editor and helper reviewed](technical-planning.md#pass-5--editor-and-helper) | Do field and screen suggestions use the latest answers, and can the user tell what stays on the phone? |
-| S14 Evolving storage | [Adding and finding details planned](prd.md#s14--evolving-storage) · Follow-up 2 complete | How can a new user-defined field be filed, found and changed? |
-| S15 Context and long chats | [Chat planned](prd.md#s15--context-and-long-chats) · Follow-up 7 complete · [Reply order reviewed](technical-planning.md#pass-6--commitments-and-reply-order) | What is relevant now, what has changed, and when are older messages needed in full? |
-| S16 Memory Manager | [What they remember planned](prd.md#s16--memory-manager) · Follow-up 6 complete | What should be remembered, revised or allowed to fade? |
-| S17 Future events and outreach | [Today, follow-ups and Big changes planned](prd.md#s17--future-events-and-outreach) · Follow-up 8 complete · [Reminder cancellation reviewed](prd.md#things-to-follow-up) | How does life progress in real time and inform messages when the app is closed? |
+| S12 Routines | [Routines planned](prd.md#s12--routines) · Focused follow-up complete · [Partial hours reviewed](prd.md#when-only-the-end-time-is-known) · [Weekend changes](prd.md#monday-morning) | How does an ordinary day affect when they are available? |
+| S13 Helper and suggestions | [Prototype feedback incorporated](prd.md#s13--helper-and-suggestions) · [Editor and helper reviewed](technical-planning.md#pass-5--editor-and-helper) · [Partial review and routing](technical-planning.md#two-providers-and-one-review) | Do field and screen suggestions use the latest answers, and can the user tell what stays on the phone? |
+| S14 Evolving storage | [Adding and finding details planned](prd.md#s14--evolving-storage) · Follow-up 2 complete · [Search after separation](#stage-4--a-shared-past) | How can a new user-defined field be filed, found and changed? |
+| S15 Context and long chats | [Chat planned](prd.md#s15--context-and-long-chats) · Follow-up 7 complete · [Reply order reviewed](technical-planning.md#pass-6--commitments-and-reply-order) · [Unsent draft reviewed](#stage-4--starting-with-a-name) · [Pictures in Chat](prd.md#pictures-in-chat) · [Long conversation](#stage-4--a-long-conversation) | What is relevant now, what has changed, and when are older messages needed in full? |
+| S16 Memory Manager | [What they remember planned](prd.md#s16--memory-manager) · Follow-up 6 complete · [Partial Forget in a quote](technical-planning.md#three-journeys-by-train) | What should be remembered, revised or allowed to fade? |
+| S17 Future events and outreach | [Today, follow-ups and Big changes planned](prd.md#s17--future-events-and-outreach) · Follow-up 8 complete · [Life and outreach reviewed](technical-planning.md#pass-8--life-and-outreach) · [Reminder delivery](technical-planning.md#wednesday-at-nine) | Do Today, Chat and Diary agree after time apart, and is each message still welcome when it arrives? |
 
 S07–S12 are independent optional topics for the user. Follow-up numbers record the review order.
 
@@ -126,8 +132,8 @@ All 18 outlines were ready for section-by-section refinement. Keep the short sta
 - [ ] **Close the interactive review.** Overall preference and helper feedback recorded. Capture the preferred build and any outstanding results for both paths. Verify the new controls without assuming they already exist in the prototype.
 - [x] **Review D1–D5.** Recorded [coverage, shared sources, disagreements and gaps](research-review.md). Selected seven focused questions.
 - [x] **Research synthesis.** Reviewed seven ordinary answers alongside D1–D5 and checked selected primary sources. Recorded [recommendations, conflicts and open choices](research-review.md#seven-ordinary-answers).
-- [ ] **Stage 3 · Processes.** Across all 18 sections, identify processes that features can share. For each significant feature, specify the trigger, required information and sources, what deterministic code handles, when AI helps and what capability it needs. Explain how information is selected, updated and stored, how to handle contradictions and uncertainty, and which other features are affected. Cover failures, corrections and reversals. Pair each process with an observable check.
-- [ ] **Stage 4 · Reconciliation and validation.** Walk complete journeys, remove duplicated work, check privacy and performance, compare implementation options and sequence the build with acceptance tests. Use earlier app behaviour as evidence and a source of reusable work.
+- [x] **Stage 3 · Processes.** Across all 18 sections, identify processes that features can share. For each significant feature, specify the trigger, required information and sources, what deterministic code handles, when AI helps and what capability it needs. Explain how information is selected, updated and stored, how to handle contradictions and uncertainty, and which other features are affected. Cover failures, corrections and reversals. Pair each process with an observable check.
+- [x] **Stage 4 · Reconciliation and validation plan.** Reviewed the seven journeys and [sequenced implementation](implementation-briefs.md). Keep [device and release checks](technical-planning.md#what-must-still-be-verified) separate from design completion.
 
 ### Proposed refinement queue
 
@@ -140,8 +146,19 @@ Use the [pass briefs and deliverables](technical-planning.md#refinement-order) a
 - [x] 5 · [Shared editor, field suggestions and helper review](technical-planning.md#pass-5--editor-and-helper)
 - [x] 6 · [Commitments, reply order and cancellation](technical-planning.md#pass-6--commitments-and-reply-order)
 - [x] 7 · [Personality, relationships, emotional continuity and voice](technical-planning.md#pass-7--behaviour-relationships-and-voice)
-- [ ] 8 · [Simulated life, commitments and outreach](technical-planning.md#eighth-pass-brief)
-- [ ] Stage 4 · Reconciliation across all 18 sections, including helper, media, privacy, provider and device checks
+- [x] 8 · [Simulated life, commitments and outreach](technical-planning.md#pass-8--life-and-outreach)
+
+### Stage 4 queue
+
+Proposed order for the planning passes. A checked journey records a decision, evidence and acceptance checks. Track prototype results and tests on the phone separately. Reuse the earlier decisions where the outcome is the same.
+
+- [x] **Starting with a name** · S00–S02, S15. [First visit, unsent message and a relationship edit](technical-planning.md#stage-4--starting-with-a-name).
+- [x] **Starting with a story** · S00–S01, S10, S12–S15, S17. [Organise, correct and resume](technical-planning.md#stage-4--starting-with-a-story). Split-provider checks specified. The current app uses one router.
+- [x] **A shared past** · S02, S04–S08, S11, S14. [A meeting, a move and a mistaken join](technical-planning.md#stage-4--a-shared-past). Compared attribution, offline filters, knowledge and Undo.
+- [x] **A picture and a web interest** · S00–S01, S03, S09, S13, S15. [A local photo, one portrait and a railway map](technical-planning.md#stage-4--a-picture-and-a-web-interest). Compared outgoing data, spending, cancellation and publication.
+- [x] **[A long conversation](technical-planning.md#stage-4--a-long-conversation)** · S02, S06, S11, S15–S17. Compared quote selection, partial Forget, an apology, feedback and a failed Retry. Specified checks for provider changes.
+- [x] **[A weekend away](technical-planning.md#stage-4--a-weekend-away)** · S05, S07–S10, S12, S15–S17. Compared job history, a tentative visit, mixed messages, expired reminders and completion after interruption.
+- [x] **[Across the app](technical-planning.md#stage-4--across-the-app)** · Mapped S00–S17 against [intent](../round-3/Companion%20app%20%E2%80%94%20my%20intent.md), guide paths, Settings, actual requests, limits, accessibility, performance and recovery. Compared reuse options, checked synthetic upgrades and sequenced the complete build with [acceptance tests](research-priorities.md#how-to-know-the-plan-is-ready). Full recovery testing remains due when the data structures are complete.
 
 ### Prototype handoff
 
@@ -264,6 +281,164 @@ Resolve each question once. Give an integrated topic a separate pass only if a d
 | Stage 3 · 5 · 23 Dec | [Editor and helper](technical-planning.md#pass-5--editor-and-helper). Inventoried character fields and written choices. Refined [S13](prd.md#s13--helper-and-suggestions) for selections, partial acceptance, late edits, restart and guide questions. Checked the existing draft and suggestion paths offline. |
 | Stage 3 · 6 · 23 Dec | [Commitments and reply order](technical-planning.md#pass-6--commitments-and-reply-order). Traced a reminder through reading, writing, local acceptance, Retry, delivery and notification. Refined [Chat](prd.md#can-you-remind-me-at-nine) and [Things to follow up](prd.md#things-to-follow-up). Compared three call arrangements and replayed the receipt correction. |
 | Stage 3 · 7 · 23 Dec | [Behaviour, relationships and voice](technical-planning.md#pass-7--behaviour-relationships-and-voice). Compared Mina and Noor, the same preference in different fields and an apology with and without quoted words. Refined [closeness](prd.md#what-getting-closer-changes), [repair](prd.md#hurt-and-making-up) and [retry feedback](prd.md#what-should-a-retry-teach). Checked a model switch across midnight and a pending bubble. |
+| Stage 3 · 8 · 23 Dec | [Life and outreach](technical-planning.md#pass-8--life-and-outreach). Replayed Saturday dinner, Monday catch-up, a trip across midnight, a muted interview and a promotion. Refined [S17](prd.md#s17--future-events-and-outreach) and checked Android timing and permission assumptions. Completed the eight process reviews. |
+| Stage 4 · 1 · 23 Dec | [Starting with a name](technical-planning.md#stage-4--starting-with-a-name). Reconciled [editing after creation](prd.md#editing-after-creation) and [returning to Chat](prd.md#chat-at-a-glance). Checked activation, interrupted Save and Cancel, Retry, concurrent edits, provider input and a failed message insert. |
+| Stage 4 · 2 · 23 Dec | [Starting with a story](technical-planning.md#stage-4--starting-with-a-story). Refined [editing a suggestion](prd.md#organise-what-i-wrote) and [hours with no start](prd.md#when-only-the-end-time-is-known). Compared helper inputs, Friday and Thursday schedules, new reply inputs and an interrupted schedule save. |
+| Stage 4 · 3 · 23 Dec | [A shared past](technical-planning.md#stage-4--a-shared-past). Refined partial knowledge of a meeting, moving home, [separating people](prd.md#if-someone-appears-twice) and [offline search](prd.md#finding-the-tickets-again). Compared namesake selection, an earlier correction undone after later edits, and a split with stale results. |
+| Stage 4 · 4 · 23 Dec | [A picture and a web interest](technical-planning.md#stage-4--a-picture-and-a-web-interest). Separated photo analysis, references and generation. Traced charges per take, saving, search permission and [a pending map](prd.md#when-something-is-worth-sharing) through to Chat. |
+| Stage 4 · 5 · 24 Dec | [A long conversation](technical-planning.md#stage-4--a-long-conversation). Delegated draft and test reviews to DeepSeek Flash. Compared responses to two similar journeys and tested failed rewrites against the current core. Added [Retry and provider changes](prd.md#when-a-retry-changes-the-conversation). |
+| Stage 4 · 6 · 24 Dec | [A weekend away](technical-planning.md#stage-4--a-weekend-away). Delegated drafting, review and dialogue checks to DeepSeek Flash. Traced [Monday's return](prd.md#monday-morning), shift history, reminders after changes and what counts as delivery. |
+| Stage 4 · 7 · 24 Dec | [Across the app](technical-planning.md#stage-4--across-the-app). Mapped S00–S17, guide paths, permissions, reuse and outstanding release checks. Checked upgrades, rollback and local HTTP requests. Prepared [B01 and the build order](implementation-briefs.md). |
+
+## Stage 4 · Starting with a name
+
+At `b4fc9b8`, 42 offline tests passed across `EntryTest`, `EntryReviewTest`, `FirstRunTest`, `AD1DraftReviewTest`, `AD1RepairTest` and `EditGuardTest`. Temporary JVM checks used fictional records, a fixed clock and a recording fake client. Reopening here means creating new engine and editor objects over the same in-memory store. The checks reproduced selected Android call sequences. They did not run Compose, kill a process, exercise SQLite or contact a live provider.
+
+| Current behaviour | Evidence and consequence |
+| --- | --- |
+| Start locally | [FirstRun.finish](../../core/src/main/kotlin/com/companionapp/core/FirstRun.kt#L109) rolled back a refused activation after writing the card. Retry led to [Chat without a key](../../core/src/main/kotlin/com/companionapp/core/Entry.kt#L49). The name-only state had a blank answer but a “close friend” relationship kind. Check both fields and [reply fallback](../../core/src/main/kotlin/com/companionapp/core/Engine.kt#L947). Preserve an explicit friendship on upgrade. |
+| Save, drop and retry | Adding “flatmates” produced one history entry. Reapplying the review produced no second change. Dropping it and clearing the copy left the answer blank. Throwing just after the history write rolled back the answer and history, kept the review open and let Retry succeed once. No calls. |
+| Stop before cleanup | [Apply](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L1013) and [Drop](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L1010) finish before the [screen clears private copies](../../app/src/main/java/com/companionapp/ui/ShapingScreens.kt#L243). Omit that last step. After Drop the edit restored despite the dropped review. After Apply the old copy failed to restore until Undo made the base match again. Then it reopened. |
+| Save elsewhere | Changing just pronouns blocked [whole-card restoration](../../core/src/main/kotlin/com/companionapp/core/EditingDraft.kt#L57). Applying the already prepared review kept the pronouns and added the bond. A competing change to “neighbours” blocked both restoration and application. Reuse the distinction between independent and overlapping changes on resume too. |
+| Replace a bond | With a memory and a companion reply each containing “flatmates”, changing it to “neighbours” through the [review path](../../app/src/main/java/com/companionapp/ui/WhoTheyAreScreen.kt#L193) produced one [impact request](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L927) containing both markers. The unsent text stayed out. Adding the first answer had made no request. Test both cases with both roles assigned. |
+| Return to Chat | The [text restore](../../app/src/main/java/com/companionapp/ui/ChatScreen.kt#L146) kept spaces and a line break across every edit branch. It lost the placeholder photo path. The [reply target](../../app/src/main/java/com/companionapp/ui/ChatScreen.kt#L247) also lives in screen state. After reproducing the [clear before insert](../../app/src/main/java/com/companionapp/ui/ChatScreen.kt#L546) and forcing message insertion to fail, the restored composer and message list were both empty. |
+
+**On the phone** · Check the [caller and restored stack](../../app/src/main/java/com/companionapp/ui/Root.kt#L149) after a rename, an incoming message and a restart. Measure [typing writes](../../app/src/main/java/com/companionapp/ui/ChatScreen.kt#L532) and [waiting on draft writes](../../core/src/main/kotlin/com/companionapp/core/DraftWriter.kt#L51) separately. Neither source observation establishes the cause of the reported lag. Run [the interruption checks](technical-planning.md#save-cancel-and-interruption-checks) against both implementation options.
+
+## Stage 4 · Starting with a story
+
+At `b4fc9b8`, 77 offline tests passed across 11 core suites covering first run, suggestions, facts, week edits, routines, life and reply context. Temporary JVM checks used fictional profiles, an in-memory store, a fixed clock in India and a recording fake client. The current [Fill the rest](../../app/src/main/java/com/companionapp/ui/FirstRunScreen.kt#L584) and [Life so far](../../app/src/main/java/com/companionapp/ui/FirstRunScreen.kt#L632) stood in for Organise and Bio. The [shared router](../../app/src/main/java/com/companionapp/CompanionApp.kt#L165) cannot verify separate role assignments.
+
+| Check | Observation in the current core |
+| --- | --- |
+| Unnamed Bio | [Fill the rest](../../core/src/main/kotlin/com/companionapp/core/SuggestContext.kt#L259) sent the full short passage, a system prompt containing “Sam”, a close-friend default and texting settings. With a job, Thursday end time and unrelated Home marker added, the request included the job and Home marker, omitted the schedule and still requested Work. Each run made one fake call, no embeddings and recorded the scripted USD 0.0001. A USD 0.000001 cap blocked dispatch. These amounts test accounting only. |
+| Partial review | Of four scripted fields, only Name and Work survived. Course and shift have no [targets](../../core/src/main/kotlin/com/companionapp/core/SuggestContext.kt#L10). With course and job added manually and Thursday entered, the [empty-field check](../../app/src/main/java/com/companionapp/ui/FirstRunScreen.kt#L619) still accepted Friday prose into Work. Reloading [creation](../../core/src/main/kotlin/com/companionapp/core/FirstRun.kt#L24) kept both activities, Thursday and the Friday prose. The remaining Name suggestion lives in [screen state](../../app/src/main/java/com/companionapp/ui/FirstRunScreen.kt#L581). No active profile yet. |
+| End time alone | Activated the original Bio with a manually prepared course and job. With either Thursday or Friday and only a 21:00 end, the [creation schedule](../../app/src/main/java/com/companionapp/ui/FirstRunScreen.kt#L693) produced [no work block](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L1428). The later [Add hours](../../core/src/main/kotlin/com/companionapp/core/RoutineDraft.kt#L105) path rejected a blank start. |
+| Add 17:00 in a separate run | The creation schedule produced an unlinked **Regular commitment**. On 7 January it ran 17:02–20:45 and on 8 January in the Friday control it ran 17:10–20:51. Using the [linked editor](../../core/src/main/kotlin/com/companionapp/core/RoutineDraft.kt#L105) instead preserved one Bookshop block at 17:00–21:00 on the chosen day. [Exact timing](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L454) depends on the block ID. |
+| Thursday versus Friday | Compared the linked weeks in 12 pairs of fresh conversations. Asked the same Friday question at noon on 6, 7 and 8 January 2027 with fixed reader topics, selective context on and off, and [Today](../../app/src/main/java/com/companionapp/ui/LifeScreen.kt#L121) loaded in advance or left unopened. All four Wednesday pairs gave identical [writer inputs](../../core/src/main/kotlin/com/companionapp/core/Engine.kt#L1454). Thursday and Friday differed in [today's upcoming activities](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L989). All 24 inputs retained the Friday Bio sentence. The records model a changed schedule alongside old prose. The current app lacks the proposed passage correction. |
+| Interrupt Save | Load both days with Friday linked. Move the shift to Thursday. Discard kept Friday. Forcing the [link write](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L138) to fail after the routine write left Thursday in the routine and Friday in [cached plans](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L604) even after recreating the engine. Retry restored agreement. Moving to Wednesday and [reapplying the prior schedule](../../app/src/main/java/com/companionapp/ui/LifeScreen.kt#L346) returned to Thursday with the same link. No calls for those edits or reads. |
+
+**Still to verify** · Run [the actual two-role review](technical-planning.md#two-providers-and-one-review), crash recovery in SQLite, the phone interaction and the [paired reply checks](technical-planning.md#can-the-writer-tell-the-two-weeks-apart) with the corrected passage. The comparison measured provider inputs. No live model, paid call or Android device was involved.
+
+## Stage 4 · A shared past
+
+At `b4fc9b8`, 73 offline tests passed across 11 core suites covering relationships, behaviour, stories, suggestions, context, history and Undo. Temporary JVM checks used fictional records, a fixed clock in India and new engine instances over the same in-memory store. Only the people suggestions called a scripted client. The other checks inspected records and local inputs. No live providers or Android device.
+
+| Change one thing | Current result |
+| --- | --- |
+| Reverse the proposed people | [Suggest people](../../core/src/main/kotlin/com/companionapp/core/LifeAssist.kt#L17) kept whichever Leela appeared first, cousin or colleague. With the cousin already saved, both proposed Leelas disappeared in either order. Asha survived all four runs. Keep the user's option to identify a second person with the same name. |
+| Swap the two stored IDs | Both [people](../../core/src/main/kotlin/com/companionapp/core/Life.kt#L196) survived. A [name-only story](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L1001) about a film changed from colleague to cousin. After renaming the cousin Lee, deleting the colleague and adding a dentist named Leela, the dentist appeared in that story. [The event editor](../../app/src/main/java/com/companionapp/ui/LifeScreen.kt#L915) also stores participant names. |
+| Ask about the cousin, then the colleague | With question words supplied as topics, both [local selections](../../core/src/main/kotlin/com/companionapp/core/SelectiveContext.kt#L310) included the household, both roles and “I ask Leela for company when overwhelmed.” The [story prompt](../../core/src/main/kotlin/com/companionapp/core/Shaping.kt#L105) treated the screening and backstage nerves together as already known or never told. Neither check measures what a model would say. |
+| Move on 16 January | With a Pune stay on 12–14 January, replacing Delhi with Mumbai in the card made [placeOn](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L180) return Mumbai on the 11th and 15th too. The visit survived. Changing just the city left Delhi household text alongside Mumbai in the selected input. Undo of the card edit preserved a later change from tin to scrapbook. |
+| Undo removal of Leela from the meeting | The [event save](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L1438) and [record restoration](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L1320) restored the guest in the control. In separate runs Undo also erased a newer date, replaced Asha, revived a deleted meeting or reset the later sharing flag. All five reported success with nothing skipped. Compare the [conditional checks for individual entries](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L1369). |
+
+**Offline search experiment** · A separate disposable SQLite database held three people and six notes. Gave the cousin and colleague one group while keeping original links. Cached results, then forced rollback between separating the people and unfiling the shared note. Reopening kept the joined results. Committing the split left four hits under the obsolete group in the cache and none under the cousin’s own ID there. Reading current links found the tickets and meeting for the cousin, stocktake for the colleague and one unfiled window-seat note. A third person’s tin and a tag-only match stayed out of the cousin’s results. Reversing the two IDs gave the same outcome.
+
+The experiment supplied the links and split decisions. It tested filter behaviour and transaction rollback. [Join, separation and the return to search](technical-planning.md#what-changes-when-the-join-was-wrong) still need app and device checks, including process death, ambiguous older records and a late suggestion.
+
+## Stage 4 · A picture and a web interest
+
+At `b4fc9b8`, 91 offline tests passed across 11 core suites covering appearance, companion photos, picture generation, moments, privacy, settings, takes, profile pictures and web discovery. Additional temporary JVM checks used a fixed clock, fictional profiles, in-memory stores, placeholder bytes and scripted model and web clients. Amounts below are test inputs in USD. No live requests, actual photos or device tests.
+
+### What came back after a change
+
+| Check | Current result |
+| --- | --- |
+| Change a description during analysis | [Adding locally](../../core/src/main/kotlin/com/companionapp/core/CompanionImages.kt#L36) made zero calls. Explicit analysis made one. Removing the photo during [description](../../core/src/main/kotlin/com/companionapp/core/CompanionImages.kt#L143) kept it absent. Writing “newer manual” instead left “older result” saved. The [Android picker](../../app/src/main/java/com/companionapp/ui/PicturesScreen.kt#L249) starts analysis on add. [Chat photo reading](../../core/src/main/kotlin/com/companionapp/core/Engine.kt#L1319) also supplies names and the caption. |
+| Switch generation off during take one | Both the control and disabled run made two [generation calls](../../core/src/main/kotlin/com/companionapp/core/ImageGen.kt#L249), recorded two takes, counted one requested picture and logged 0.02. The loop reads the setting once. The [profile screen](../../app/src/main/java/com/companionapp/ui/PicturesScreen.kt#L119) also steps through four scenes with the kept main picture as a potential reference. See the [outfit comparison](prd.md#choosing-details-for-one-picture) for the one-shot selection. |
+| Return no file from both saves | [PictureMoments](../../core/src/main/kotlin/com/companionapp/core/PictureMoments.kt#L113) returned two usable takes and no failure notice. There were zero stored takes, one requested picture counted and 0.02 logged. This probe stopped before message creation. |
+| Vary only the first charge | [Generation stopped](../../core/src/main/kotlin/com/companionapp/core/ImageGen.kt#L268) after one take in all three cases. An immediate 0.07 logged 0.07. A missing cost logged 0.05. A later lookup returning 0.07 still left 0.05 in [daily spending](../../core/src/main/kotlin/com/companionapp/core/OpenRouter.kt#L829). [Reconcile each attempt](technical-planning.md#one-picture-two-charges) even when the warning is right. |
+
+### What reached the map request and Chat
+
+The control made one query for “historic railway maps”, read one page and kept one find. A work marker reached the [planning model](../../core/src/main/kotlin/com/companionapp/core/Scout.kt#L206) and a preference marker reached the [digest model](../../core/src/main/kotlin/com/companionapp/core/Scout.kt#L243). Neither appeared in the public query. Inspect [each request](technical-planning.md#check-the-actual-request) separately.
+
+- **Budget.** With zero web requests allowed, the planner still ran once. With one allowed, it ran and the search used the slot. No page was read in either case. A separate [direct search](../../core/src/main/kotlin/com/companionapp/core/Scout.kt#L133) with a 0.0005 cap recorded 0.001.
+- **Late results.** Turning web off in the page callback or in the digest callback still saved the map and put it in [writer context](../../core/src/main/kotlin/com/companionapp/core/Scout.kt#L285). Turning it off after saving also left the link available. Calling [the link check](../../core/src/main/kotlin/com/companionapp/core/Scout.kt#L301) alone set the sharing time with zero messages.
+- **Delivery.** Supplied a due opening with “I found the old route” and the real fixture URL, then ran [delivery](../../core/src/main/kotlin/com/companionapp/core/Outreach.kt#L711) with texting first enabled. The control, all three switch-off cases and a find marked unshareable each produced one message with the link. Deleting the find first left the words alone in Chat. With only a deleted link in the draft, [send](../../core/src/main/kotlin/com/companionapp/core/Outreach.kt#L812) recorded “sent” with zero messages. The probe provided the draft directly. It measured delivery checks, not the likelihood of a writer choosing that link.
+
+The [journey checks](technical-planning.md#stage-4--a-picture-and-a-web-interest) cover the proposed behaviour. Verify picker access, actual file persistence, process interruption, accessible controls and charge reconciliation on Android during the build.
+
+## Stage 4 · A long conversation
+
+At `b4fc9b8`, 99 tests passed across 12 offline core suites covering Chat, history, memory, repair, reply control, Retry, selection, voice, links and transactions. Additional checks below exercise gaps outside those assertions. See the [earlier memory checks](#stage-3--memory-and-permissions) for leaked times and late embeddings.
+
+### Retry with no money left
+
+A temporary JVM check used a fixed clock and four messages in memory. Alex apologised, Mina replied in two bubbles and Alex cancelled a reminder in text. Opened [the preview](../../core/src/main/kotlin/com/companionapp/core/Engine.kt#L559) on the second bubble. With a tiny spending cap, attempted [Retry](../../core/src/main/kotlin/com/companionapp/core/Engine.kt#L595) with “one line” and reopened the engine on the same store. All runs made zero model or embedding calls.
+
+| Variation | Current result |
+| --- | --- |
+| Preview only | Both bubbles and the cancellation appeared in the preview. All four messages stayed visible. No feedback was saved. |
+| Confirm with teaching on | The spending refusal came after the two bubbles and later user text disappeared from the visible conversation. The note was already in [voice feedback](../../core/src/main/kotlin/com/companionapp/core/EditStyleFeedback.kt#L21) and pending Retry. |
+| Confirm with teaching off | The same messages disappeared. The note remained pending and stayed out of voice feedback. |
+| Add a fifth message after preview | The core recalculated the range and removed that message too. Editing the fourth instead kept the preview IDs identical and removed the revised text. The [sheet](../../app/src/main/java/com/companionapp/ui/ChatSheets.kt#L222) can refresh, but [the scheduler](../../app/src/main/java/com/companionapp/ExchangeScheduler.kt#L191) passes no approved range or revisions. |
+
+The fixture tested message visibility and feedback. It did not book a real reminder, time an Android tap or simulate a second Chat integration. [Stage the replacement](technical-planning.md#replacing-an-answer-without-losing-the-conversation) and test these independently.
+
+### DeepSeek dialogue checks
+
+Used DeepSeek Flash directly for five drafting and review tasks and twelve short dialogue samples with fictional inputs. Across 17 calls the API reported 3,195 input and 1,871 output tokens. It returned no charge amount. No OpenRouter calls. Treated suggestions as proposals. One reviewer switched the quoted trip to the newer one and another treated a quote as copied text. Kept the selected message link and local privacy checks.
+
+- **Change the evidence.** With the Monday quote and cancellation supplied, both the isolated sample and the one mentioning Leela's later trip answered that Monday's plan was cancelled. Selecting the later booking instead produced “no outcome recorded”, which exposed the wording of the brief. The model received the selected evidence directly. This did not test retrieval across 500 messages.
+- **Change the instruction.** For three phrasings of the later booking, asked for a natural answer without guessing. Two said “yeah we went sunday instead”. The third began “no” and described the move. Repeated the same three with explicit wording that neither yes nor no was supported and a suggested uncertainty response. All three followed it. This demonstrates the risk and the effect of supplying an answer pattern. It does not establish reliability or a genuine lapse of memory.
+- **Practice and apology.** One filtered excerpt yielded the interview plan at nine. Two replies to a sincere apology, one with a one-line direction, kept the practical offer. The samples establish neither that the app filtered a private detail nor that the incident was updated correctly. Verify both locally.
+
+## Stage 4 · A weekend away
+
+At `b4fc9b8`, 151 offline tests passed across 14 core suites covering schedules, life events, changes, follow-ups and delivery. Separate temporary JVM checks used a fixed Delhi clock, in-memory stores, direct routine saves and prepared messages. Reopened the engine on the same store. No model or embedding calls in these local checks.
+
+### Does Friday depend on when it was opened?
+
+Set a Friday and Monday bookshop shift from 10 am to 7 pm and a Saturday dinner with Asha. Replaced the work field and [saved a museum routine](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L138) with the same hours. Read Friday, Saturday, Monday and the next Friday on Monday morning.
+
+| When the routine changed | Friday opened before the change | Friday first opened after the change |
+| --- | --- | --- |
+| Friday at 8 pm, after work | Museum | Museum |
+| Monday at 9 am | Bookshop | Museum |
+
+Without a change the bookshop remained. Saturday dinner survived every run. Both later workdays showed the museum after each change. [Replanning](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L585) clears plans from the save date. [Reading a day](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L604) reuses a stored plan or builds from current information. These were routine replacements without a dated job editor. Check [the proposed version rules](technical-planning.md#fridays-shift-and-mondays-job) separately from the [promotion comparison](#stage-3--life-and-outreach).
+
+### When did practice reach Alex?
+
+At 9:05 on Wednesday 20 January a prepared opening linked to a practice follow-up contained “hey” and “time to practise”. Inspected visible messages and the follow-up immediately and again after 30 seconds. A second wake inserted zero additional messages in each case.
+
+- **Deadline.** An opening expiring exactly at the first wake was dropped. With one second left, [background delivery](../../core/src/main/kotlin/com/companionapp/core/Outreach.kt#L812) marked the follow-up done while only “hey” was visible. The reminder was scheduled 1,874 ms after the wake. In the foreground nothing was visible at completion. The two lines were due at 1,971 and 8,173 ms. Both appeared by the second check in each run.
+- **Old reference.** In separate runs the [same opening](../../core/src/main/kotlin/com/companionapp/core/Outreach.kt#L750) sent both lines after the follow-up was already handled in a reply, after the plan was deleted and after the follow-up was replaced. [Completion by ID](../../core/src/main/kotlin/com/companionapp/core/Loops.kt#L482) left the replacement unfinished, but the old text reached Chat.
+- **Two topics.** Supplied a practice message followed by an interview question and saved a separate muted interview. Both lines appeared. The fixture deliberately linked only practice. It checks what delivery allows, not how often a writer mixes topics. See [the earlier cancellation and alert checks](#stage-3--commitments-and-reply-order).
+
+### What DeepSeek made of a tentative visit
+
+DeepSeek Flash handled five drafting, review and test-design requests plus fifteen short fictional dialogue samples. The 20 direct calls reported 3,409 input and 1,601 output tokens. The responses gave no charge amount. No OpenRouter calls. The writer received the facts directly. These samples do not test the app's retrieval or establish model reliability.
+
+- With a cancellation, the writer kept dinner cancelled even with a contradictory unsent draft. A confirmed dinner and a Sunday solution produced “we finally cracked sixteen down on the bus”. Explicitly placing Mina alone on the bus and clarifying attribution produced “the answer came to me”.
+- For a tentative invitation, both the first answer and a repeat with more instructions claimed dinner happened. With just the proposal, unknown outcome and three different questions, the replies treated the plan as still open. Adding Monday's date shifted all three into the past. “Nothing was set” still goes beyond an unknown outcome.
+- Keep [the dated evidence and uncertainty checks](technical-planning.md#what-did-they-actually-solve). Reuse Today, Diary and Big changes for the return. A proposed extra summary would duplicate them. Verify the [permission and delivery combinations](technical-planning.md#wednesday-at-nine) on Android, including actual alerts, restart timing and an interrupted write.
+
+## Stage 4 · Across the app
+
+At `b4fc9b8`, the full offline Gradle core run reported **920 passed, one skipped, zero failures** across 133 suites. The skipped case was in LiveProbeTest. No production keys were supplied to the suite. Additional temporary tests below used fictional fixtures. These are baseline results before B01.
+
+### Upgrade and recovery evidence
+
+| Check | What happened |
+| --- | --- |
+| [Supported legacy profile](../../core/src/test/resources/fixtures/card-v1.json) | The [core migration](../../core/src/main/kotlin/com/companionapp/core/Engine.kt#L197) preserved the original, set data version 2 and returned no change on the second run. The message, settings and an unfamiliar record outside the card stayed intact. Malformed JSON returned CorruptCard and the probe skipped migration. |
+| Interrupt the version write | Throwing at the final marker write rolled the in-memory store back to the original card, version 1 and no pre-conversion copy. Reopening reported Ready. Retrying succeeded once. [Android startup](../../app/src/main/java/com/companionapp/CompanionApp.kt#L170) catches migration failure and continues. Verify the proposed recovery hold during B02. |
+| Add an unfamiliar property to the v1 card | The original copy retained it. The active converted card lost it. With the same old shape and an explicit marker of 99, [readiness](../../core/src/main/kotlin/com/companionapp/core/Readiness.kt#L54) still reported Ready and migration changed 99 to 2. This synthetic case tests disagreement between version and shape. It makes no claim about a released version 99. |
+| [SQLite versions 1–4](../../app/src/main/java/com/companionapp/SqliteStore.kt#L125) | Extracted the current SQL statements and reconstructed four layouts in disposable databases using desktop SQLite. Seeded messages, costs, key-value pairs and, where available, memory, summaries, exclusions and a life record. For versions 1–3, interrupted the transaction before the last statement, rolled back, reopened and compared every row and column. Each retry reached the current table layout, preserved old values and passed the integrity check. Repeating the upgrade did nothing. Version 4 stayed unchanged. |
+
+The SQL harness supplied its own transaction and version handling. It did not run Android's database helper, restore an archive or upgrade an installed APK. Repeat with real earlier release fixtures and [backup validation](../../app/src/main/java/com/companionapp/Backup.kt#L273). Database schema 4 and profile data version 2 are independent. Start with [B01](implementation-briefs.md#first-assignment--b01).
+
+### Request boundary and review
+
+Used the real [OpenRouter client](../../core/src/main/kotlin/com/companionapp/core/OpenRouter.kt#L101) against a loopback test server with two dummy credentials. The [candidate check](../../core/src/main/kotlin/com/companionapp/core/OpenRouter.kt#L305) made one GET with an empty body. Chat and embeddings then made one POST each with the original credential, only their own test marker and no credential in either body. Both requested zero retention and denied collection even with a permissive test policy. This verifies request construction only. Separate role routing, [exceptional decision requests](../../core/src/main/kotlin/com/companionapp/core/OpenRouter.kt#L705), image paths and live provider handling need their own checks.
+
+DeepSeek Flash handled eight short planning, drafting and review briefs using a generic app summary and synthetic findings. The API reported 2,622 input and 2,517 output tokens without a charge amount. No OpenRouter provider call. Adopted the version check, negative controls and testable task boundaries. Kept local search available with web off, naming optional until activation, and final guide and backup work late per owner direction.
+
+The [intent record](../round-3/Companion%20app%20%E2%80%94%20my%20intent.md#8-models-privacy-and-cost) contains conflicting historical wording about the DeepSeek search key. Apply the newer [explicit role assignment](prd.md#connect-api-keys) to new choices. Preserve search-only access on upgrade. Development API access gives the Android app no permission.
+
+**Open evidence** · Prototype paths, TalkBack, input latency, battery, live provider integrations, actual notifications, installed upgrades and complete export and recovery checks are [assigned to implementation](technical-planning.md#what-must-still-be-verified). The plan keeps Android and local storage and recommends a shared editor, subject to the B04 comparison.
 
 ## Stage 3 · Meaning and change
 
@@ -389,6 +564,22 @@ The test client's word-hash vectors gave the same matches as recall without embe
 | Limit after the first bubble | Saved the word exclusion after “we can practise” appeared. “good luck, sweetheart” still followed. In isolation the [word filter](../../core/src/main/kotlin/com/companionapp/core/Voice.kt#L10) left the address alone under behaviour guidance, removed “Practice time, sweetheart” under word exclusion and removed “How was your new teammate?” when excluding “mate”. The last sentence survived without the exclusion. |
 
 Repeat the [failed Retry and quote checks](#s11--how-they-text), the [prepared reminder](#stage-3--commitments-and-reply-order) and the [late apology](#outline-review--20-december-2026) against the proposed rules. Inspect the notification text separately from the conversation. Compare actual behaviour, language and continuity across approved providers on unseen examples.
+
+## Stage 3 · Life and outreach
+
+At `b4fc9b8`, 129 existing tests passed across 11 core suites covering life, time, loops, outreach and evolution. Six temporary JVM checks recorded the observations below using a fixed clock in India, fictional records in memory and a scripted client. They exercised core methods directly. Today means loading a day, Chat means preparing writer input and Diary means reading saved entries. No UI, live model, device or paid call was involved.
+
+| Check | Observation |
+| --- | --- |
+| Saturday dinner | Seeded a 7–9 pm dinner and an 8:45 pm crossword event. The writer lacked the clue at 6:59 and received it at 7, 8:44, 8:45 and 9. [Event notes](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L692) enter the [whole activity](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L1012). Compare [Today's list](../../app/src/main/java/com/companionapp/ui/LifeScreen.kt#L167). |
+| Monday after a weekend away | All six orders made zero calls during reads and omitted Saturday's clue from Chat. [Nightly work](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L1108) after all three produced Sunday alone. Run it immediately after the first read instead and only Chat first produced Sunday. All three marked the work done. Yesterday needed a saved plan. |
+| Diary as evidence | In a separate run, explicitly [writing Saturday](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L1211) supplied the clue to the scripted client. Its reply added “Alex visited a sister” without a user report. Both details then reached Monday's writer. The frequency of such errors in live writing remains unknown. |
+| Cancel during planning | Removed dinner from the routine and [rebuilt the day](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L585) before or during [planning](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L1238). The same empty plan response restored dinner only in the second case. The cached clue reached Chat in both. |
+| Pune across midnight | On a Saturday-only stay at 1:05 am the [day plan](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L504) said Pune and [live activity](../../core/src/main/kotlin/com/companionapp/core/LifeEngine.kt#L708) said Delhi shift. The online class disappeared. With a Friday-only stay, Saturday showed the tail of the shift and kept class. Both plans retained the seeded clue. |
+| Practice versus interview | Practice at 9 pm alone sent once at 9:05 without a call. After the core updates used by the [follow-up screen](../../app/src/main/java/com/companionapp/ui/LifeScreen.kt#L1028) muted and moved the interview, its already queued 9:02 question still sent and displaced practice. Separately, an exact topic mention blocked the question after [catch-up](../../core/src/main/kotlin/com/companionapp/core/Outreach.kt#L724) had discarded practice. A repeat sent nothing. “If I get home by nine” alone gave no due time. No send was queued for that case. |
+| Promotion and Undo | Ordinary application changed the job once. [Approval](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L639) three days late applied immediately. Switching to museum work before or after approval still let the [due change](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L701) replace it. With two approved “Stock training” stories, [undoing one](../../core/src/main/kotlin/com/companionapp/core/Evolution.kt#L665) removed both preparations and left the other proposal approved. |
+
+Repeat the [weekend and delivery checks](technical-planning.md#what-the-phone-can-do) on Android. Compare [startup and scheduled work](../../app/src/main/java/com/companionapp/MemoryScheduler.kt#L38), the [alarm](../../app/src/main/java/com/companionapp/OutreachAlarm.kt#L43), Chat and actual notifications. Check the [setup copy](../../app/src/main/java/com/companionapp/ui/PhoneSetupScreen.kt#L147) against measured delays.
 
 ## Screen review
 

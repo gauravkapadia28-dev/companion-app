@@ -252,6 +252,7 @@ fun PickedField(
     all: Map<String, OptionFile>,
     latest: () -> CharacterCard,
     onCard: (CharacterCard) -> Unit,
+    formConflicts: List<Facts.Contradiction>? = null,
     write: suspend (CharacterCard, String) -> String,
 ) {
     var keptOwnWords by remember(field) { mutableStateOf(false) }
@@ -319,9 +320,9 @@ fun PickedField(
     var keptConflicts by remember(field) {
         mutableStateOf(appContext?.let { ConflictLedger.read(it.store) } ?: emptySet())
     }
-    val fieldConflicts = remember(card, all, keptConflicts) {
+    val fieldConflicts = remember(field, card, all, keptConflicts, formConflicts) {
         val notes = Facts.sentences(SuggestFields.value(card, field))
-        Facts.contradictions(card, all).filter { c ->
+        (formConflicts ?: Facts.contradictions(card, all)).filter { c ->
             Facts.conflictKey(c) !in keptConflicts && when (c.kind) {
                 "exclusive_picks" -> card.picks[field].orEmpty().any { it == c.a || it == c.b } ||
                     c.field == field

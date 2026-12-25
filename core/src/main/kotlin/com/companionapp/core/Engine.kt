@@ -159,9 +159,20 @@ class CompanionEngine(
      * for example from an undo or a restore. Null when it can't be read.
      */
     private fun decodeCard(raw: String): CharacterCard? = runCatching {
-        val json = if (CardMigration.needs(raw)) CardMigration.migrate(raw, behaviour().tags.tags).card.toString() else raw
+        val decision = CardMigration.decide(raw, store.get(CardMigration.KEY_DATA_VERSION))
+        val json = if (decision is CardMigration.ProfileDecision.Legacy && CardMigration.needs(raw))
+            CardMigration.migrate(raw, behaviour().tags.tags).card.toString() else raw
         CardMigration.withCurrentPickIds(lenientJson.decodeFromString(CharacterCard.serializer(), json))
     }.getOrNull()
+
+    /** The one read-only profile decision shared by readiness, decoding and the migration entry. */
+    private fun profileDecision(): CardMigration.ProfileDecision {
+        val raw = store.get(KEY_CHARACTER)
+        val decision = CardMigration.decide(raw, store.get(CardMigration.KEY_DATA_VERSION))
+        if (raw == null || decision is CardMigration.ProfileDecision.Unreadable ||
+            decision is CardMigration.ProfileDecision.Unsupported) return decision
+        return if (decodeCard(raw) == null) CardMigration.ProfileDecision.Unreadable else decision
+    }
 
     /**
      * Saves the card, unless the stored card exists and can't be read: [character] would have handed out a blank card,
@@ -169,6 +180,7 @@ class CompanionEngine(
      */
     fun saveCharacter(c: CharacterCard): Boolean {
         val stored = store.get(KEY_CHARACTER)
+        if (profileDecision() is CardMigration.ProfileDecision.Unsupported) return false
         val before = stored?.let { decodeCard(it) }
         if (stored != null && before == null) {
             if (store.get(KEY_UNREADABLE_NOTICE) == null) {
@@ -195,33 +207,34 @@ class CompanionEngine(
      * safe to run again. Returns true when it changed something.
      */
     fun migrateData(): Boolean = store.transaction {
-        // Round 4, A5b: translate the old after-midnight sleep convention once, independently of the data move.
-        val routineChanged = runCatching { life.translateLegacySleepOnce() }.getOrDefault(false)
-        val version = store.get(CardMigration.KEY_DATA_VERSION)?.toIntOrNull() ?: 1
-        val raw = store.get(KEY_CHARACTER)
-        val cardNeeds = raw != null && CardMigration.needs(raw)
-        if (version >= CardMigration.VERSION && !cardNeeds) return@transaction routineChanged
-        if (raw != null && cardNeeds) {
-            val result = runCatching { CardMigration.migrate(raw, behaviour().tags.tags) }.getOrNull()
-            if (result != null) {
-                val card = runCatching { lenientJson.decodeFromString(CharacterCard.serializer(), result.card.toString()) }.getOrNull()
-                if (card != null) {
+        when (val decision = profileDecision()) {
+            is CardMigration.ProfileDecision.Legacy -> {
+                // Round 4, A5b: translate the old after-midnight sleep convention once, independently of the data move.
+                runCatching { life.translateLegacySleepOnce() }.getOrDefault(false)
+                val raw = store.get(KEY_CHARACTER)
+                if (raw != null && CardMigration.needs(raw)) {
+                    val result = runCatching { CardMigration.migrate(raw, behaviour().tags.tags) }.getOrNull()
+                        ?: error("The supported card conversion failed")
+                    val card = runCatching {
+                        lenientJson.decodeFromString(CharacterCard.serializer(), result.card.toString())
+                    }.getOrNull() ?: error("The supported card conversion produced an unreadable card")
                     store.put(CardMigration.KEY_BEFORE, raw)
                     store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), card))
                     if (result.profileWasInReplies) store.put(CardMigration.KEY_PROFILE_NOTE, "1")
                 }
+                life.records.migrateFestivals(character().city)
+                evolution.migrateEdits()
+                store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
+                true
             }
+            else -> false
         }
-        life.records.migrateFestivals(character().city)
-        evolution.migrateEdits()
-        store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
-        true
     }
 
     fun hasCharacter() = store.get(KEY_CHARACTER) != null
 
     /** True when a card is stored but can't be read: [character] hands out a blank, so nothing may write over it. */
-    fun storedCardUnreadable(): Boolean = store.get(KEY_CHARACTER)?.let { decodeCard(it) == null } ?: false
+    fun storedCardUnreadable(): Boolean = profileDecision() is CardMigration.ProfileDecision.Unreadable
 
     // ---- readiness (Round 4, A1) ----
 
@@ -242,12 +255,18 @@ class CompanionEngine(
      * The one readiness decision from current storage and restore state (A1). Checked before recovering or
      * mutating a pending turn, before scheduling and executing work, and immediately before dispatch.
      */
-    fun readiness(): Readiness = Readiness.decide(
-        restoreBlocked = !generationIsCurrent(),
-        hasStoredCard = hasCharacter(),
-        cardUnreadable = storedCardUnreadable(),
-        reviewPending = Entry.reviewPending(store),
-    )
+    fun readiness(): Readiness {
+        val decision = profileDecision()
+        return Readiness.decide(
+            restoreBlocked = !generationIsCurrent(),
+            hasStoredCard = decision !is CardMigration.ProfileDecision.Absent,
+            cardUnreadable = decision is CardMigration.ProfileDecision.Unreadable,
+            reviewPending = Entry.reviewPending(store),
+            unsupported = (decision as? CardMigration.ProfileDecision.Unsupported)?.let {
+                Readiness.UnsupportedVersion(it.reason, it.marker)
+            },
+        )
+    }
 
     // ---- state ----
 
@@ -439,7 +458,9 @@ class CompanionEngine(
      * quarantined store: those need Retry of the restore or a Restore first.
      */
     fun retryPendingReview(): Long? = store.transaction {
-        if (!readiness().let { it !is Readiness.CorruptCard && it !is Readiness.StoreUnverified }) {
+        if (!readiness().let {
+            it !is Readiness.CorruptCard && it !is Readiness.StoreUnverified && it !is Readiness.UnsupportedVersion
+        }) {
             return@transaction null
         }
         Entry.clearReviewPending(store)

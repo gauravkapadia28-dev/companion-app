@@ -84,16 +84,30 @@ data class MemorySnap(
     val createdAt: Long, val source: String, val pinned: Boolean = false,
 )
 
-/** Only the changed properties, with their exact serialized values on either side of the edit. */
+/** Only the changed properties, with their exact serialized values and After versions on either side of the edit. */
 @Serializable
-data class CardPatch(val before: JsonObject, val after: JsonObject) {
+data class CardPatch(
+    val before: JsonObject,
+    val after: JsonObject,
+    /** Version captured after this edit; empty on older records, which retain value-based Undo. */
+    val afterVersions: Map<String, Long> = emptyMap(),
+) {
     val fields: Set<String> get() = before.keys + after.keys
 
-    internal fun restore(current: JsonObject): Pair<JsonObject, Set<String>> {
+    internal fun captureAfterVersions(store: Store): CardPatch = copy(
+        afterVersions = fields.associateWith { LinkState.fieldVersion(store, it) },
+    )
+
+    internal fun restore(
+        current: JsonObject,
+        currentVersion: (String) -> Long = { 0L },
+        allowVersionDrift: Set<String> = emptySet(),
+    ): Pair<JsonObject, Set<String>> {
         val restored = current.toMutableMap()
         val skipped = mutableSetOf<String>()
         for (field in fields) {
-            if (current[field] != after[field]) {
+            val versionChanged = afterVersions[field]?.let { it != currentVersion(field) } == true && field !in allowVersionDrift
+            if (versionChanged || current[field] != after[field]) {
                 skipped += field
             } else {
                 val old = before[field]
@@ -274,6 +288,9 @@ data class ShapingDraft(
     val extraLines: List<String> = emptyList(),
     /** Round 4, A-D1: tag provenance ledger committed with the card and routine in the same transaction. */
     val tagLedgerAfter: String = "",
+    /** Originating private editor visit, when this review was created by Who they are. */
+    val editId: String = "",
+    val editRevision: Long = 0L,
 ) {
     fun keptEdits(): Map<String, String> = edits.filterKeys { it !in skipped }
 }
@@ -826,7 +843,9 @@ class Evolution(private val engine: CompanionEngine) {
      */
     suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio",
                                cardAfter: CharacterCard? = null, routineAfter: Routine? = null,
-                               extraLines: List<String> = emptyList(), tagLedgerAfter: TagLedger? = null): ShapingDraft? {
+                               extraLines: List<String> = emptyList(), tagLedgerAfter: TagLedger? = null,
+                               editId: String = "", editRevision: Long = 0L,
+                               isCurrent: () -> Boolean = { true }): ShapingDraft? {
         val card = engine.character()
         val editable = cfg().editableFields.toSet()
         val changed = edits.filter { (k, v) -> k in editable && fieldOf(card, k) != v }
@@ -841,7 +860,9 @@ class Evolution(private val engine: CompanionEngine) {
             baseCard = undoCardJson(card).toString(),
             routineAfter = routineAfter?.let { lenientJson.encodeToString(Routine.serializer(), it) }.orEmpty(),
             extraLines = extraLines,
-            tagLedgerAfter = tagLedgerAfter?.let { lenientJson.encodeToString(TagLedger.serializer(), it) }.orEmpty())
+            tagLedgerAfter = tagLedgerAfter?.let { lenientJson.encodeToString(TagLedger.serializer(), it) }.orEmpty(),
+            editId = editId, editRevision = editRevision)
+        if (!isCurrent()) return null
         saveDraft(d)
         return d
     }
@@ -1007,27 +1028,59 @@ class Evolution(private val engine: CompanionEngine) {
     fun unconfirmed(d: ShapingDraft): List<Effect> =
         if (d.keptEdits().isEmpty()) emptyList() else d.effects.filter { !it.confirmed }
 
-    fun dropDraft(draftId: String) { draft(draftId)?.let { saveDraft(it.copy(status = "dropped")) } }
-
-    /** Applies the edit and every chosen resolution together, as one change you can undo. */
-    fun applyDraft(draftId: String): ChangeSet? {
-        val cs = store.transaction { applyDraftInTransaction(draftId) }
-        if (cs != null) life.replanFrom(today())
-        return cs
+    /** Drops an open draft and retires its private copy in the same transaction. */
+    fun dropDraft(draftId: String, retire: (() -> Unit)? = null) {
+        store.transaction {
+            val d = draft(draftId) ?: return@transaction
+            if (d.status == "open") {
+                if (d.editId.isBlank()) saveDraft(d.copy(status = "dropped"))
+                else dropEditReviews(d.editId)
+                retire?.invoke()
+            }
+        }
     }
 
-    private fun applyDraftInTransaction(draftId: String): ChangeSet? {
-        val d = draft(draftId)?.takeIf { it.status == "open" } ?: return null
+    /** Drops every open review belonging to one editor visit, without touching other visits. */
+    fun dropEditReviews(editId: String): Int = store.transaction {
+        val open = drafts().filter { it.status == "open" && it.editId == editId }
+        open.forEach { saveDraft(it.copy(status = "dropped")) }
+        open.size
+    }
+
+    /**
+     * Applies the edit and every chosen resolution together, as one change you can undo.
+     * [retire] is synchronous store work for the private editor copy; it commits or rolls back with
+     * the History entry and the draft's applied status. The draft ID and its change ID make an exact
+     * retry return the original change instead of publishing it again.
+     */
+    fun applyDraft(draftId: String, retire: (() -> Unit)? = null): ChangeSet? {
+        val result = store.transaction { applyDraftInTransaction(draftId, retire) }
+        if (result.published) life.replanFrom(today())
+        return result.change
+    }
+
+    private data class DraftApplication(val change: ChangeSet?, val published: Boolean)
+
+    private fun applyDraftInTransaction(draftId: String, retire: (() -> Unit)?): DraftApplication {
+        val existing = draft(draftId) ?: return DraftApplication(null, false)
+        if (existing.status == "applied") {
+            val changeId = existing.changeId ?: return DraftApplication(null, false)
+            val change = get(K_CHANGE, changeId, ChangeSet.serializer()) ?: return DraftApplication(null, false)
+            // A replay only reads the committed outcome; it must not clear a newer editor visit.
+            return DraftApplication(change, false)
+        }
+        val d = existing.takeIf { it.status == "open" } ?: return DraftApplication(null, false)
         val edits = d.keptEdits()
         if (edits.isEmpty() && d.cardAfter.isBlank()) {
             saveDraft(d.copy(status = "dropped"))
-            return null
+            retire?.invoke()
+            return DraftApplication(null, false)
         }
         // Effects don't record their originating fields, so keep the existing confirmations.
-        if (unconfirmed(d).isNotEmpty()) return null
+        if (unconfirmed(d).isNotEmpty()) return DraftApplication(null, false)
         val card = engine.character()
         // Round 4, A5a: compare again against the latest committed state; a changed path needs review again.
-        if (conflictsFor(d, card).isNotEmpty()) return null
+        if (conflictsFor(d, card).isNotEmpty()) return DraftApplication(null, false)
         val tx = Tx("Studio: ${d.summary.ifBlank { d.request }.take(120)}", "shaping")
         // A draft from a tag pick carries the whole card and the routine it moves; an ordinary one applies its
         // edits. A whole-card draft writes only the paths that differ from its base revision onto the current
@@ -1089,7 +1142,8 @@ class Evolution(private val engine: CompanionEngine) {
         }
         val cs = tx.commit()
         saveDraft(d.copy(status = "applied", changeId = cs.id))
-        return cs
+        retire?.invoke()
+        return DraftApplication(cs, true)
     }
 
     private fun decodeCard(json: String): CharacterCard? =
@@ -1297,6 +1351,19 @@ class Evolution(private val engine: CompanionEngine) {
     /** Inside the return's own transaction: stores the one "From Companion 2" History entry. */
     fun recordLinkChange(change: ChangeSet) = put(K_CHANGE, change.id, ChangeSet.serializer(), change)
 
+    /** Later recorded writes to one card field, ordered by their captured versions when available. */
+    private fun laterCardChanges(all: List<ChangeSet>, cs: ChangeSet, field: String): List<ChangeSet> {
+        val targetVersion = cs.cardPatch?.afterVersions?.get(field)
+        return all.filter { later ->
+            if (later.id == cs.id) return@filter false
+            val laterPatch = later.cardPatch ?: return@filter false
+            if (field !in laterPatch.fields) return@filter false
+            val laterVersion = laterPatch.afterVersions[field]
+            if (targetVersion != null && laterVersion != null) laterVersion > targetVersion
+            else later.at >= cs.at
+        }
+    }
+
     private fun undoInTransaction(changeId: String): UndoResult {
         val cs = get(K_CHANGE, changeId, ChangeSet.serializer())?.takeUnless { it.undone } ?: return UndoResult(false)
         if (cs.linkUndo != null) return undoLinkInTransaction(cs)
@@ -1308,14 +1375,25 @@ class Evolution(private val engine: CompanionEngine) {
             // card over the real one. Leave the card alone (as saveCharacter does) and report its fields as skipped.
             skipped = cs.cardPatch?.fields ?: setOf("the companion")
         } else if (cs.cardPatch != null || before != null) {
-            val current = undoCardJson(engine.character())
+            val currentCard = engine.character()
+            val current = undoCardJson(currentCard)
             val patch = cs.cardPatch ?: legacyCardPatch(
                 undoCardJson(checkNotNull(before)), current, cs.lines,
                 linkedProposals.firstOrNull()?.edits ?: drafts().firstOrNull { it.changeId == cs.id }?.keptEdits(),
             )
-            val (restored, conflicts) = patch.restore(current)
+            val all = history()
+            val allowVersionDrift = patch.fields.filter { field ->
+                if (!patch.afterVersions.containsKey(field)) return@filter false
+                val later = laterCardChanges(all, cs, field)
+                later.isNotEmpty() && later.all { it.undone }
+            }.toSet()
+            val (restored, conflicts) = patch.restore(current, { LinkState.fieldVersion(store, it) }, allowVersionDrift)
             skipped = conflicts
-            if (restored != current) store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
+            if (restored != current) {
+                store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
+                val restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
+                LinkState.onCardSaved(store, currentCard, restoredCard, engine.behaviour().tags.tags)
+            }
         }
         cs.records.reversed().forEach { store.putRecord(it.kind, it.key, it.json) }
         if (cs.tagLedgerChanged) store.put(TagEffects.KEY_LEDGER, cs.tagLedgerBefore)
@@ -1461,7 +1539,7 @@ class Evolution(private val engine: CompanionEngine) {
 
     /** Records a studio edit as one History entry and returns its id for Undo, or null when nothing changed. */
     fun recordStudioEdit(before: CharacterCard, after: CharacterCard): String? {
-        val patch = CardPatch.between(undoCardJson(before), undoCardJson(after))
+        val patch = CardPatch.between(undoCardJson(before), undoCardJson(after)).captureAfterVersions(store)
         if (patch.fields.isEmpty()) return null
         val id = life.records.newId("cs")
         put(K_CHANGE, id, ChangeSet.serializer(), ChangeSet(id, clock.now(), "Studio edit", "studio",
@@ -1647,7 +1725,9 @@ class Evolution(private val engine: CompanionEngine) {
         fun addMemory(m: Memory) { memAdded += store.addMemory(m) }
 
         fun commit(): ChangeSet {
-            val patch = cardBefore?.let { CardPatch.between(it, undoCardJson(engine.character())) }
+            val patch = cardBefore?.let {
+                CardPatch.between(it, undoCardJson(engine.character())).captureAfterVersions(store)
+            }
             val cs = ChangeSet(id, clock.now(), title, source, records = snaps, memoriesBefore = memBefore,
                 memoriesAdded = memAdded, lines = lines, cardPatch = patch?.takeIf { it.fields.isNotEmpty() },
                 tagLedgerBefore = ledgerBefore, tagLedgerChanged = ledgerTouched,

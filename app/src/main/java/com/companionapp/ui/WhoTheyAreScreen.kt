@@ -81,15 +81,40 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     // Round 4, A-D1 (D8): one draft owner per person and visit; the draft card is persisted privately and
     // restored after rotation or a child editor, while saved-state bundles carry compact navigation only.
     val personKey = remember { runCatching { LinkState.person(app.store) }.getOrNull().orEmpty().ifBlank { "local" } }
+    val initialSnapshot = remember(personKey) { WhoDraftStore.read(app.store, personKey) }
     val draftOwner = remember(personKey) {
-        EditingDraft(personKey, saved).also { owner ->
-            WhoDraftStore.read(app.store, personKey)?.let { owner.restore(it) }
+        EditingDraft(personKey, saved,
+            visitId = initialSnapshot?.visitId ?: java.util.UUID.randomUUID().toString()).also { owner ->
+            initialSnapshot?.let { snapshot ->
+                // Restore independent saved fields into the visible draft even when another field
+                // needs an explicit conflict decision. The saved card remains the base.
+                owner.restore(snapshot)
+            }
         }
     }
+    val editGeneration = remember(personKey) { java.util.concurrent.atomic.AtomicLong(0) }
+    val restRequest = remember(personKey) { java.util.concurrent.atomic.AtomicLong(0) }
+    val activateDraft = remember(personKey) { java.util.concurrent.atomic.AtomicBoolean(initialSnapshot == null) }
+    val draftMutated = remember(personKey) { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var restoreConflict by remember(personKey) { mutableStateOf(draftOwner.restoreConflicts) }
     val writer = remember(personKey) {
-        DraftWriter<WhoDraft>({ snap -> WhoDraftStore.write(app.store, snap) }, maxDelayMs = 250)
+        DraftWriter<WhoDraft>({ snap ->
+            if (activateDraft.get()) {
+                check(WhoDraftStore.start(app.store, snap)) { "The draft visit changed; review it again." }
+                activateDraft.set(false)
+            } else {
+                WhoDraftStore.write(app.store, snap)
+            }
+            Unit
+        }, maxDelayMs = 250)
     }
-    DisposableEffect(personKey) { onDispose { writer.flush() } }
+    DisposableEffect(personKey) {
+        onDispose {
+            editGeneration.incrementAndGet()
+            restRequest.incrementAndGet()
+            writer.flush()
+        }
+    }
     var c by remember(personKey) { mutableStateOf(draftOwner.card) }
     // Round 4, A8: the card as this editor's base. A return accepted elsewhere while this screen is
     // dirty must never be overwritten silently by saving the old base.
@@ -105,7 +130,27 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     fun persistDraft(typing: Boolean = false) {
         writer.submit(draftOwner.snapshot(app.clock.now()), typing)
     }
+    fun closePrivateDraft(): Boolean {
+        // Restore can advance the in-memory revision while merging independent saved fields. If the
+        // user has not mutated since then, close the exact snapshot that is actually on disk.
+        val snapshot = if (!draftMutated.get()) {
+            WhoDraftStore.read(app.store, personKey) ?: draftOwner.snapshot(app.clock.now())
+        } else draftOwner.snapshot(app.clock.now())
+        val closed = app.store.transaction {
+            val closed = WhoDraftStore.close(app.store, snapshot)
+            if (closed) engine.evolution.dropEditReviews(snapshot.visitId)
+            closed
+        }
+        if (closed) {
+            activateDraft.set(false)
+            editGeneration.incrementAndGet()
+            restRequest.incrementAndGet()
+        }
+        return closed
+    }
     fun setCard(next: CharacterCard) {
+        draftMutated.set(true)
+        editGeneration.incrementAndGet()
         draftOwner.set(next)
         c = draftOwner.card
         persistDraft()
@@ -128,18 +173,24 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         if (restBusy) return
         restBusy = true
         restNote = null
+        val generation = editGeneration.get()
+        val request = restRequest.incrementAndGet()
         app.scope.launch {
             val got = try {
                 engine.fillRest(currentCard)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CapReachedException) {
-                restNote = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
+                if (editGeneration.get() == generation && restRequest.get() == request) {
+                    restNote = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
+                }
                 emptyMap()
             } catch (_: Exception) {
                 emptyMap()
             }
+            if (restRequest.get() != request) return@launch
             restBusy = false
+            if (editGeneration.get() != generation) return@launch
             if (got.isNotEmpty()) {
                 restDrafts = got
                 restNote = null
@@ -151,6 +202,10 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     }
 
     fun save() {
+        if (restoreConflict.isNotEmpty()) {
+            messages.show("A newer saved edit conflicts with your private draft. Choose the saved values before saving; your words are still here.")
+            return
+        }
         if (saving != null || !dirty) return
         // Recheck the persisted version before planning (Round 4, A-D1: never overwrite an accepted external change).
         if (engine.character() != openedCard) {
@@ -187,21 +242,38 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         // Flush any queued private draft writes before the review opens, so a late write can never recreate
         // the draft after Apply or Drop clears it.
         writer.flush()
-        saving = "Working out what else this touches…"
+        if (writer.lastError != null) {
+            messages.show("Couldn't save the private draft. Your edits are still here; try again.")
+            return
+        }
+        val generation = editGeneration.get()
+        val editId = draftOwner.visitId
+        val editRevision = draftOwner.revision
+        saving = "Working out what else this touchesâ€¦"
         app.scope.launch {
             val result = try {
                 if (savePlan.requiresModel) {
                     Result.success(ev.draftFromEdits(savePlan.textEdits, "Edited in Who they are", cardAfter = after,
-                        routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger))
+                        routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger,
+                        editId = editId, editRevision = editRevision,
+                        isCurrent = { editGeneration.get() == generation && draftOwner.visitId == editId &&
+                            draftOwner.revision == editRevision }))
                 } else {
                     // Mechanical change: no model call, the local review lines carry the whole review.
                     Result.success(ev.draftFromEdits(emptyMap(), "Edited in Who they are", cardAfter = after,
-                        routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger))
+                        routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger,
+                        editId = editId, editRevision = editRevision,
+                        isCurrent = { editGeneration.get() == generation && draftOwner.visitId == editId &&
+                            draftOwner.revision == editRevision }))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Result.failure(e)
+            }
+            if (editGeneration.get() != generation || draftOwner.visitId != editId || draftOwner.revision != editRevision) {
+                if (editGeneration.get() == generation) saving = null
+                return@launch
             }
             val draft = result.getOrNull()
             saving = null
@@ -232,13 +304,29 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         onBack = onBack,
         dirty = dirty,
         onDiscard = {
-            // Discard restores the last persisted version exactly and clears the private draft.
             val now = engine.character()
             writer.flush()
-            draftOwner.markPersisted(now)
-            c = draftOwner.card
-            openedCard = now
-            WhoDraftStore.clear(app.store, personKey)
+            if (writer.lastError != null) {
+                messages.show("Couldn't discard that. Your draft is still here; try again.")
+                false
+            } else {
+                val closeResult = runCatching { closePrivateDraft() }
+                if (closeResult.isFailure) {
+                    messages.show("Couldn't discard that. Your draft is still here; try again.")
+                    false
+                } else if (!closeResult.getOrDefault(false)) {
+                    messages.show("The draft changed while you were closing it. Review it before discarding again.")
+                    false
+                } else {
+                    draftOwner.markPersisted(now)
+                    restoreConflict = emptySet()
+                    restDrafts = emptyMap()
+                    failedPreview = null
+                    c = draftOwner.card
+                    openedCard = now
+                    true
+                }
+            }
         },
         onSave = ::save,
         saveEnabled = c.name.isNotBlank() && saving == null,
@@ -248,7 +336,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 IconButton(onClick = { overflow = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (restBusy) "Filling the rest…" else "Fill the rest") },
+                        text = { Text(if (restBusy) "Filling the restâ€¦" else "Fill the rest") },
                         enabled = !restBusy && SuggestFields.empty(c).isNotEmpty(),
                         onClick = { overflow = false; fillRest() },
                     )
@@ -275,12 +363,33 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             )
         }
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            if (restoreConflict.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Your draft needs a conflict check", style = MaterialTheme.typography.titleSmall)
+                        Note("A newer saved edit changed ${restoreConflict.joinToString(", ")}. Your private words are still here; nothing was overwritten.")
+                        TextButton(onClick = {
+                            if (draftOwner.keepSaved(restoreConflict)) {
+                                draftMutated.set(true)
+                                editGeneration.incrementAndGet()
+                                restoreConflict = draftOwner.restoreConflicts
+                                c = draftOwner.card
+                                persistDraft()
+                                if (!draftOwner.dirty) {
+                                    writer.flush()
+                                    if (writer.lastError == null) WhoDraftStore.clear(app.store, personKey)
+                                }
+                            }
+                        }) { Text("Use saved values") }
+                    }
+                }
+            }
             failedPreview?.let { p ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Couldn't check what this changes. Nothing was saved.", style = MaterialTheme.typography.titleSmall)
                         Note("Known direct changes only; knock-on effects weren't checked:")
-                        p.edits.keys.sorted().forEach { key -> Note("• ${whoFieldLabels[key] ?: key} changes") }
+                        p.edits.keys.sorted().forEach { key -> Note("â€¢ ${whoFieldLabels[key] ?: key} changes") }
                         p.lines.forEach { Note(it) }
                         Row {
                             TextButton(onClick = { failedPreview = null; save() }) { Text("Retry") }
@@ -344,6 +453,16 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
+    val options = app.behaviour.options
+    val conflicts = remember(card, options) {
+        com.companionapp.core.Facts.contradictions(card, options)
+    }
+    @Composable
+    fun picked(field: String) {
+        PickedField(field, card, options, { latest }, { set(it) }, conflicts) { c, f ->
+            engine.writeFromPicks(c, f)
+        }
+    }
     fun suggest(field: String): suspend (List<String>) -> List<String> =
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
 
@@ -366,23 +485,23 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
         WeekSection(app = app, card = card, latest = { latest }, onCard = { set(it) })
         AdditionalDetails("work", card, { set(it) })
     } else {
-        PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+        picked("work")
     }
     FieldHistory(history["work"].orEmpty()) { set(latest.copy(work = it)) }
 
     Section("How they look")
     SuggestField("How they look", card.appearance, { set(latest.copy(appearance = it)) }, minLines = 2, scope = scope,
         suggest = suggest("appearance"))
-    PickedField("appearance", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    picked("appearance")
     FieldHistory(history["appearance"].orEmpty()) { set(latest.copy(appearance = it)) }
 
     Section("Personality")
     SuggestField("Personality", card.personality, { set(latest.copy(personality = it)) }, minLines = 3, scope = scope,
         suggest = suggest("personality"))
-    PickedField("personality", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    picked("personality")
     FieldHistory(history["personality"].orEmpty()) { set(latest.copy(personality = it)) }
     PersonalityTags(app, card) { update -> set(latest.copy(tags = update(latest.tags))) }
-    // Same concrete preview as first run (A2 §6): what adding or removing the picked tags will change.
+    // Same concrete preview as first run (A2 Â§6): what adding or removing the picked tags will change.
     run {
         val beforeTags = engine.tagVocab.parse(saved.tags)
         val afterTags = engine.tagVocab.parse(card.tags)
@@ -398,17 +517,17 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     TagText.pickedLines(card, app.engine.behaviour().tags.tags).forEach { Note(it) }
     Note("A tag with no setting only guides how they write.")
     SuggestField("Values", card.values, { set(latest.copy(values = it)) }, minLines = 2, scope = scope, suggest = suggest("values"))
-    PickedField("values", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    picked("values")
     FieldHistory(history["values"].orEmpty()) { set(latest.copy(values = it)) }
     SuggestField("Interests", card.interests, { set(latest.copy(interests = it)) }, minLines = 2, scope = scope,
         suggest = suggest("interests"))
-    PickedField("interests", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    picked("interests")
     FieldHistory(history["interests"].orEmpty()) { set(latest.copy(interests = it)) }
 
     Section("Their story")
     SuggestField("Life so far", card.biography, { set(latest.copy(biography = it)) }, minLines = 4, scope = scope,
         suggest = suggest("biography"))
-    PickedField("biography", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    picked("biography")
     if (onShaping != null && card.picks["biography"].orEmpty().isNotEmpty()) {
         Note("A chosen life event can shape how they are now: who was involved, how it was processed, and how often it still shows.")
         TextButton(onClick = onShaping) { Text("Open the shaping editor") }
@@ -416,14 +535,14 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     FieldHistory(history["biography"].orEmpty()) { set(latest.copy(biography = it)) }
     SuggestField("Home", card.home, { set(latest.copy(home = it)) }, minLines = 2, scope = scope, suggest = suggest("home"),
         hint = "Where and how they live: flat, flatmates, plants, the noisy street")
-    PickedField("home", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    picked("home")
     FieldHistory(history["home"].orEmpty()) { set(latest.copy(home = it)) }
     SuggestField("Family", card.family, { set(latest.copy(family = it)) }, minLines = 2, scope = scope, suggest = suggest("family"))
-    PickedField("family", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    picked("family")
     FieldHistory(history["family"].orEmpty()) { set(latest.copy(family = it)) }
     SuggestField("Friends", card.friends, { set(latest.copy(friends = it)) }, minLines = 2, scope = scope, suggest = suggest("friends"),
         hint = "Names and a line each. Their people grow on People too.")
-    PickedField("friends", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+    picked("friends")
     FieldHistory(history["friends"].orEmpty()) { set(latest.copy(friends = it)) }
     Note("Their usual hours live on Routine and hours.")
 }
@@ -446,7 +565,7 @@ internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -
     }
     if (ownWords) {
         Field("In your own words", card.relationship, { onChange(card.copy(relationship = it)) },
-            hint = "best friend from college, flatmate of three years…")
+            hint = "best friend from college, flatmate of three yearsâ€¦")
         Text("Talks like", style = MaterialTheme.typography.labelLarge)
         ChipGroup {
             kinds.forEach { (k, label) ->

@@ -76,6 +76,12 @@ object CardImport {
                 error = "This Companion card has more than one detail with the same ID (" +
                     duplicates.joinToString(", ") + "), so it couldn't be read.")
         }
+        val activityDuplicates = card.week?.let { WeekEdit.duplicateActivityIds(it) }.orEmpty()
+        if (activityDuplicates.isNotEmpty()) {
+            return Preview(true, null, emptyList(), emptyList(), emptyList(),
+                error = "This Companion card has more than one activity with the same ID (" +
+                    activityDuplicates.joinToString(", ") + "), so it couldn't be read.")
+        }
         val sections = buildList {
             if (card.name.isNotBlank()) add("Name")
             if (card.age.isNotBlank() || card.pronouns.isNotBlank()) add("About them")

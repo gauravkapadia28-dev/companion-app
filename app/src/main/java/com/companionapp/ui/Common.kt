@@ -52,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.HistoryText
 import com.companionapp.core.UserSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -298,7 +299,15 @@ class Choices(val app: CompanionApp, val messages: BottomMessages) {
 
     fun saveCard(change: (CharacterCard) -> CharacterCard): String? {
         val id = app.engine.evolution.saveStudioEdit(change(app.engine.character()))
-        if (id != null) messages.show("Saved", "Undo") { app.engine.evolution.undo(id) }
+        if (id != null) messages.show("Saved", "Undo") {
+            val result = app.engine.evolution.undoWithResult(id)
+            val note = HistoryText.skippedNote(result.skippedFields)
+            messages.show(when {
+                !result.undone -> "Couldn't undo that one."
+                note != null -> "Undone. $note"
+                else -> "Undone"
+            })
+        }
         return id
     }
 }
@@ -331,7 +340,7 @@ fun FormScreen(
     onSave: (() -> Unit)?,
     saveEnabled: Boolean = true,
     saving: Boolean = false,
-    onDiscard: (() -> Unit)? = null,
+    onDiscard: (() -> Boolean)? = null,
     actions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -354,7 +363,10 @@ fun FormScreen(
                     if (onSave != null) {
                         TextButton(enabled = saveEnabled && !saving, onClick = { asking = false; onSave() }) { Text("Save") }
                     }
-                    TextButton(onClick = { asking = false; onDiscard?.invoke(); onBack?.invoke() }) { Text("Discard") }
+                    TextButton(onClick = {
+                        asking = false
+                        if (onDiscard?.invoke() ?: true) onBack?.invoke()
+                    }) { Text("Discard") }
                 }
             },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },

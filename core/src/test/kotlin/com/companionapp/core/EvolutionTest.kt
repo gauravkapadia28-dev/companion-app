@@ -327,7 +327,11 @@ class EvolutionTest {
         assertEquals("designer at Studio Kiln", e.character().work)
         assertEquals("Riya works at Studio Kiln making mugs", e.store.memory(mem)!!.text)
         assertTrue(e.store.memories().none { it.text.contains("wasn't right") })
-        assertNull(e.evolution.applyDraft(draft.id), "a draft applies once")
+        val retry = assertNotNull(e.evolution.applyDraft(draft.id))
+        assertEquals(cs.id, retry.id, "a retry returns the original change without applying it again")
+        assertEquals(e.evolution.history().single(), retry, "the stored History state, including Undo, is returned")
+        assertEquals(1, e.evolution.history().size)
+        assertEquals("designer at Studio Kiln", e.character().work)
     }
 
     @Test fun shapingUsesOldTermsOnlyFromSentencesTheGuardLetsItChange() = runTest {

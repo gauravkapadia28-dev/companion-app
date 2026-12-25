@@ -77,7 +77,14 @@ data class OptionFile(
     val options: List<OptionItem> = emptyList(),
 ) {
     fun part(id: String): OptionPart? = parts.firstOrNull { it.id == id }
-    fun byId(id: String): OptionItem? = options.firstOrNull { it.id == id }
+
+    private val optionIndex by lazy {
+        val index = mutableMapOf<String, OptionItem>()
+        for (option in options) if (option.id !in index) index[option.id] = option
+        index
+    }
+
+    fun byId(id: String): OptionItem? = optionIndex[id]
 
     companion object {
         const val STATUS_SEED = "seed"
@@ -235,11 +242,13 @@ object OptionFit {
     ): List<OptionItem> {
         val pickedItems = allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }
         val nearOfPicks = pickedItems.flatMap { it.near }.toSet()
+        val blockers = OptionRules.possibleBlockers(pickedItems)
+        val hints = OptionRules.FarHints(pickedItems, allOptions)
         val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
         val ok = file.options.filter { o ->
             o.id !in picked && !o.legacy &&
                 (part == null || o.part == part) &&
-                pickedItems.none { p -> OptionRules.exclusive(p.id, o.id, allOptions) } &&
+                blockers.none { p -> OptionRules.exclusive(p.id, o.id, allOptions) } &&
                 (age == null || ((o.whenRule.ageMin ?: 0) <= age && age <= (o.whenRule.ageMax ?: Int.MAX_VALUE))) &&
                 (o.whenRule.needsAny.isEmpty() || o.whenRule.needsAny.any { it in picked }) &&
                 (o.whenRule.relationshipKinds.isEmpty() || o.whenRule.relationshipKinds.any { it.trim().lowercase() == kind })
@@ -247,7 +256,7 @@ object OptionFit {
         val rnd = Random(seed)
         val near = ok.filter { it.id in nearOfPicks || it.near.any { n -> n in picked } }
         val nearIds = near.map { it.id }.toSet()
-        val farHint = ok.filter { it.id !in nearIds && pickedItems.any { p -> OptionRules.farHint(p.id, it.id, allOptions) } }
+        val farHint = ok.filter { it.id !in nearIds && hints.matches(it) }
         val farIds = farHint.map { it.id }.toSet()
         val rest = ok.filter { it.id !in nearIds && it.id !in farIds }
         return near.shuffled(rnd) + rest.shuffled(rnd) + farHint.shuffled(rnd)
@@ -304,7 +313,7 @@ object OptionFit {
         part: String? = null,
         allOptions: Map<String, OptionFile> = mapOf(file.field to file),
     ): List<OptionConflict> {
-        val pickedItems = allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }
+        val pickedItems = OptionRules.possibleBlockers(allOptions.values.flatMap { f -> f.options.filter { it.id in picked } })
         val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
         return file.options.mapNotNull { o ->
             if (o.legacy || o.id in picked || (part != null && o.part != part)) return@mapNotNull null
@@ -323,7 +332,7 @@ object OptionFit {
         picked: Set<String>,
         allOptions: Map<String, OptionFile>,
     ): List<Pair<String, String>> {
-        val items = allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }
+        val items = OptionRules.possibleBlockers(allOptions.values.flatMap { f -> f.options.filter { it.id in picked } })
         val out = linkedSetOf<Pair<String, String>>()
         for (a in items) for (b in items) {
             if (a.id < b.id && OptionRules.exclusive(a.id, b.id, allOptions)) out += a.id to b.id

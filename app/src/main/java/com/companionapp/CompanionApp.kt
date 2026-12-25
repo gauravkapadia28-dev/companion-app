@@ -27,6 +27,7 @@ import com.companionapp.core.LinkStaging
 import com.companionapp.core.RestoreRecovery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 class CompanionApp : Application() {
     lateinit var store: SqliteStore
@@ -71,6 +72,9 @@ class CompanionApp : Application() {
     /** Set when a restore marker could not be resolved: nothing on the live store is touched. */
     var startupProblem: String? = null
         private set
+    /** Set when a supported data conversion failed; Retry must explicitly clear and retry it. */
+    var migrationProblem: String? = null
+        private set
     var initialized: Boolean = false
         private set
 
@@ -108,11 +112,54 @@ class CompanionApp : Application() {
         initialize()
     }
 
-    /** Safe retry from the recovery screen. Returns true once the app is ready. */
+    /** Safe retry from the recovery screen. Returns true once the live store can be opened. */
     fun retryStartupRecovery(): Boolean {
-        if (initialized) return true
-        runStartupRecovery()
-        return initialized
+        if (!initialized) {
+            runStartupRecovery()
+            return initialized && startupProblem == null
+        }
+        if (startupProblem != null) return false
+        retryMigration()
+        return startupProblem == null && migrationProblem == null
+    }
+
+    /**
+     * A restore marker can appear after the store has already opened. File replacement is not safe
+     * against that open store: stop its jobs, close it, recover the files, and restart so ordinary
+     * startup verifies the outcome before opening the live store again.
+     */
+    fun retryInterruptedRestore(): Boolean {
+        if (!RestoreRecovery.hasPendingRecord(recoveryPaths)) return retryStartupRecovery()
+        if (initialized) {
+            try {
+                runBlocking {
+                    backgroundJobs.stopForRestore {
+                        runCatching { androidx.work.WorkManager.getInstance(this@CompanionApp).cancelAllWork() }
+                        OutreachAlarm.cancelAll(this@CompanionApp)
+                        store.close()
+                    }
+                }
+            } catch (failure: Throwable) {
+                startupProblem = failure.message ?: "The live store could not be closed for recovery."
+                return false
+            }
+            initialized = false
+        }
+        val outcome = runCatching { RestoreRecovery.recover(recoveryPaths) }.getOrElse {
+            RestoreRecovery.Outcome.Unverifiable(it.message ?: "The restore couldn't be recovered.")
+        }
+        recoveryOutcome = outcome
+        startupProblem = if (outcome is RestoreRecovery.Outcome.Unverifiable) outcome.reason else null
+        restartAfterRecovery()
+        return false
+    }
+
+    private fun restartAfterRecovery() {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)
+        if (intent != null) {
+            startActivity(android.content.Intent.makeRestartActivityTask(intent.component))
+        }
+        kotlin.system.exitProcess(0)
     }
 
     /** Background provider work is allowed only for an opted-in installation of the current generation. */
@@ -125,14 +172,15 @@ class CompanionApp : Application() {
      * decides from the current storage (absent setup, corrupt card, pending review, ready).
      */
     fun readiness(): Readiness {
-        if (startupProblem != null) return Readiness.StoreUnverified
-        if (!initialized || !::engine.isInitialized) return Readiness.StoreUnverified
+        if (startupProblem != null || !initialized || !::engine.isInitialized ||
+            RestoreRecovery.hasPendingRecord(recoveryPaths)) return Readiness.StoreUnverified
+        migrationProblem?.let { return Readiness.MigrationFailed(it) }
         return engine.readiness()
     }
 
     /** An explicit enable from Settings; schedules the local timers again for this installation. */
     fun enableBackgroundWork() {
-        if (!initialized) return
+        if (!initialized || !readiness().allowsWork) return
         Entry.enableBackground(store, installationGeneration)
         if (readiness().allowsWork) {
             memoryScheduler.schedule()
@@ -171,7 +219,12 @@ class CompanionApp : Application() {
         if (startupReadiness.allowsWork) {
             // Move saved data to the new card shape once, before anything that reads the card is scheduled.
             // A restore restarts the app, so a restored older backup is moved here too.
-            runCatching { engine.migrateData() }.onFailure { android.util.Log.e("CompanionApp", "Data move failed", it) }
+            try {
+                engine.migrateData()
+            } catch (failure: Throwable) {
+                migrationProblem = failure.message ?: "The data conversion failed."
+                android.util.Log.e("CompanionApp", "Data move failed", failure)
+            }
         }
         val restored = recoveryOutcome is RestoreRecovery.Outcome.Committed
         installationGeneration = RestoreRecovery.ensureGeneration(recoveryPaths.generationFile)
@@ -186,7 +239,7 @@ class CompanionApp : Application() {
             com.companionapp.share.LinkProviderStreams.closeAll()
             LinkSender.onRestoredOrReset(store, linkStaging)
             if (engine.unresolvedWork()) Entry.markReviewPending(store)
-        } else {
+        } else if (migrationProblem == null && engine.readiness().allowsWork) {
             val hadExisting = store.get(CompanionEngine.KEY_CHARACTER) != null || store.get(CompanionEngine.KEY_SETTINGS) != null
             val legacyAllowed = settings().outreach || settings().imagesEnabled == true
             Entry.migrateLegacyBackground(store, installationGeneration, hadExisting && legacyAllowed)
@@ -209,23 +262,47 @@ class CompanionApp : Application() {
         nm.createNotificationChannel(
             NotificationChannel(Notifier.CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH)
         )
-        // Old queued provider work is suppressed unless this installation opted in for this generation,
-        // and while readiness is blocked nothing may run: cancel instead of leaving a busy retry loop.
-        if (!Entry.backgroundAllowed(store, installationGeneration) || !readiness().allowsWork) {
+        // Root can now render the recovery destination while all ordinary work remains gated.
+        initialized = true
+        finishStartup()
+    }
+
+    /** Retry only the data conversion and the scheduling boundary; never reopen a quarantined store. */
+    private fun retryMigration() {
+        if (!::engine.isInitialized) return
+        migrationProblem = null
+        if (engine.generationIsCurrent()) {
+            try {
+                engine.migrateData()
+            } catch (failure: Throwable) {
+                migrationProblem = failure.message ?: "The data conversion failed."
+                android.util.Log.e("CompanionApp", "Data move retry failed", failure)
+            }
+        }
+        finishStartup()
+    }
+
+    /** Cancel stale work on every blocked path; resume recovery, scheduling and housekeeping only when allowed. */
+    private fun finishStartup() {
+        if (!initialized) return
+        val current = readiness()
+        if (!Entry.backgroundAllowed(store, installationGeneration) || !current.allowsWork) {
             runCatching { androidx.work.WorkManager.getInstance(this).cancelAllWork() }
             OutreachAlarm.cancelAll(this)
+            Notifier.clear(this)
         }
+        if (!current.allowsWork) return
+        val restored = recoveryOutcome is RestoreRecovery.Outcome.Committed
         if (restored) {
             // Following a restore, unresolved work is offered as Review pending message and never replays.
-            if (!Entry.reviewPending(store)) engine.recoverPendingWork()
+            if (!Entry.reviewPending(store)) engine.recoverPendingWork()?.let { scheduler.schedule(it) }
         } else {
-            // recoverPendingWork resolves a turn cut off by process death without duplicating a persisted
-            // reply; while blocked it returns null and leaves the pending turn, force and evidence intact.
+            // recoverPendingWork resolves a turn cut off by process death without duplicating a persisted reply.
             engine.recoverPendingWork()?.let { scheduler.schedule(it) }
         }
         // A delete held when the app closed still gets its chance to commit (local housekeeping).
         engine.pendingDelete()?.let { scheduler.scheduleDeleteCommit(it.second) }
-        if (Entry.backgroundAllowed(store, installationGeneration) && readiness().allowsWork) {
+        if (Entry.backgroundAllowed(store, installationGeneration)) {
             memoryScheduler.schedule()
             OutreachAlarm.schedule(this)
         }
@@ -233,7 +310,6 @@ class CompanionApp : Application() {
         scope.launch { checkBehaviour() }
         // The private module moved to Companion 2; clear what it left here. A no-op once done.
         scope.launch(Dispatchers.IO) { com.companionapp.share.clearRetiredModuleData(this@CompanionApp, store) }
-        initialized = true
     }
 
     /** Public keys that behaviour releases from the update server must be signed with (the .pem files in assets/update-keys). */
