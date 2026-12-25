@@ -43,6 +43,7 @@ class EditingDraft(
     /** Discard: back to the last persisted version; the monotonic revision is never reset. */
     fun discard(): CharacterCard {
         card = base
+        restoreConflicts = emptySet()
         revision++
         return card
     }
@@ -51,26 +52,31 @@ class EditingDraft(
     fun markPersisted(saved: CharacterCard): Long {
         base = saved
         card = saved
+        restoreConflicts = emptySet()
         revision++
         return revision
     }
 
     fun snapshot(savedAt: Long = 0L): WhoDraft =
-        WhoDraft(personKey, visitId, revision, cardJson(card), cardJson(base), savedAt)
+        WhoDraft(personKey, visitId, revision, cardJson(card), cardJson(base), savedAt,
+            conflicts = restoreConflicts)
 
     /**
      * Restores a private draft for this person. Independent saved changes are carried into the new
      * base; a field changed differently in both places is reported and refused rather than overwritten.
+     * A conflict stays reported on every later restore until [keepSaved] or [keepMine] settles it.
      */
     fun restore(snapshot: WhoDraft): Boolean {
         restoreConflicts = emptySet()
         if (snapshot.personKey != personKey || snapshot.status != "open") return false
+        // Even when nothing is recovered, this visit's next write has to follow the copy on the phone.
+        revision = maxOf(snapshot.revision, revision)
         val oldBase = decode(snapshot.base) ?: return false
         val restored = decode(snapshot.card) ?: return false
         if (oldBase == base) {
             card = restored
-            revision = snapshot.revision
-            return true
+            restoreConflicts = snapshot.conflicts
+            return restoreConflicts.isEmpty()
         }
         if (restored == oldBase) return false
 
@@ -81,7 +87,6 @@ class EditingDraft(
         val draftChanged = fields.filter { beforeJson[it] != draftJson[it] }.toSet()
         val currentChanged = fields.filter { beforeJson[it] != currentJson[it] }.toSet()
         val conflicts = currentChanged.filter { it in draftChanged && currentJson[it] != draftJson[it] }.toSet()
-        restoreConflicts = conflicts
 
         val merged = currentJson.toMutableMap()
         for (field in draftChanged) {
@@ -90,8 +95,17 @@ class EditingDraft(
         }
         val mergedCard = decode(JsonObject(merged).toString()) ?: return false
         card = mergedCard
-        revision = maxOf(snapshot.revision, revision) + 1
-        return conflicts.isEmpty()
+        restoreConflicts = conflicts + snapshot.conflicts.filter { merged[it] != currentJson[it] }
+        revision++
+        return restoreConflicts.isEmpty()
+    }
+
+    /** Settles the named conflict fields in favour of the private draft; Save then replaces the saved value. */
+    fun keepMine(fields: Set<String>): Boolean {
+        if (!restoreConflicts.containsAll(fields)) return false
+        restoreConflicts = restoreConflicts - fields
+        revision++
+        return true
     }
 
     /** Keeps the newer saved value for the named conflict fields while retaining the other private edits. */
@@ -128,6 +142,8 @@ data class WhoDraft(
     val savedAt: Long = 0L,
     /** open or closed; a closed tombstone rejects late writes from this visit. */
     val status: String = "open",
+    /** Fields where a newer saved value differs from this draft and nobody has chosen between them yet. */
+    val conflicts: Set<String> = emptySet(),
 )
 
 object WhoDraftStore {
@@ -209,7 +225,24 @@ object WhoDraftStore {
         true
     }
 
-    fun clear(store: Store, personKey: String) = store.put(key(personKey), null)
+    /** Closes the private copy behind an applied [review]; throws, undoing the Apply, if it has changed since. */
+    fun retireApplied(store: Store, review: ShapingDraft) {
+        if (review.editId.isBlank()) return
+        check(closeByVisit(store, review.editId, review.editRevision)) { "The private draft changed; review it again." }
+    }
+
+    /**
+     * Closes the private copy behind a dropped [review]. Words typed after the review was made aren't part of
+     * it, so a newer copy stays open for the editor and false comes back.
+     */
+    fun retireDropped(store: Store, review: ShapingDraft): Boolean = store.transaction {
+        if (review.editId.isBlank()) return@transaction true
+        val open = store.kvKeys(KEY_PREFIX).mapNotNull { decode(store.get(it)) }
+            .filter { it.visitId == review.editId && it.status == "open" }
+        val newer = open.any { it.revision > review.editRevision }
+        if (!newer) open.forEach { store.put(key(it.personKey), encode(closed(it))) }
+        !newer
+    }
 
     fun clearAll(store: Store) = store.deleteKvPrefix(KEY_PREFIX)
 }

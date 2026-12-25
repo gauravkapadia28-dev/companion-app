@@ -40,6 +40,7 @@ import com.companionapp.core.Effect
 import com.companionapp.core.HistoryText
 import com.companionapp.core.ShapingDraft
 import com.companionapp.core.TextDiff
+import com.companionapp.core.WhoDraftStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -144,12 +145,6 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
     var problem by remember(d.id) { mutableStateOf<String?>(null) }
     // Round 4, A5a: saved paths that changed since the draft was made must be reviewed again, never overwritten.
     val conflicts = remember(d.id, version) { ev.draftConflicts(d.id) }
-    fun retirePrivateCopy() {
-        if (d.editId.isBlank()) return
-        check(com.companionapp.core.WhoDraftStore.closeByVisit(app.store, d.editId, d.editRevision)) {
-            "The private draft changed; review it again."
-        }
-    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Check what this changes", onBack = onBack) {
@@ -235,7 +230,7 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
         Surface(tonalElevation = 3.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(enabled = ready, onClick = {
-                    val attempt = runCatching { ev.applyDraft(d.id, ::retirePrivateCopy) }
+                    val attempt = runCatching { ev.applyDraft(d.id) { WhoDraftStore.retireApplied(app.store, d) } }
                     val cs = attempt.getOrNull()
                     if (attempt.isFailure) {
                         // A persistence failure is distinct from an unavailable preview: the draft stays.
@@ -259,10 +254,14 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             text = { Text("Nothing in it is applied, and what you described is gone. You can always describe it again.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val attempt = runCatching { ev.dropDraft(d.id, ::retirePrivateCopy) }
+                    var newerKept = false
+                    val attempt = runCatching { ev.dropDraft(d.id) { newerKept = !WhoDraftStore.retireDropped(app.store, d) } }
                     dropping = false
                     if (attempt.isFailure) problem = "Couldn't drop that. Your draft is still here; try again."
-                    else onApplied()
+                    else {
+                        if (newerKept) messages.show("Dropped. What you typed since then is still under Who they are.")
+                        onApplied()
+                    }
                 }) { Text("Drop draft") }
             },
             dismissButton = { TextButton(onClick = { dropping = false }) { Text("Keep it") } },

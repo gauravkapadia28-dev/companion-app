@@ -35,14 +35,11 @@ import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
-import com.companionapp.core.DraftWriter
-import com.companionapp.core.EditingDraft
 import com.companionapp.core.FieldValue
 import com.companionapp.core.LinkState
+import com.companionapp.core.ProfileEditSession
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.TagText
-import com.companionapp.core.WhoDraft
-import com.companionapp.core.WhoDraftStore
 import com.companionapp.core.fillRest
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.planTagPick
@@ -81,79 +78,44 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     // Round 4, A-D1 (D8): one draft owner per person and visit; the draft card is persisted privately and
     // restored after rotation or a child editor, while saved-state bundles carry compact navigation only.
     val personKey = remember { runCatching { LinkState.person(app.store) }.getOrNull().orEmpty().ifBlank { "local" } }
-    val initialSnapshot = remember(personKey) { WhoDraftStore.read(app.store, personKey) }
-    val draftOwner = remember(personKey) {
-        EditingDraft(personKey, saved,
-            visitId = initialSnapshot?.visitId ?: java.util.UUID.randomUUID().toString()).also { owner ->
-            initialSnapshot?.let { snapshot ->
-                // Restore independent saved fields into the visible draft even when another field
-                // needs an explicit conflict decision. The saved card remains the base.
-                owner.restore(snapshot)
-            }
-        }
+    val session = remember(personKey) {
+        ProfileEditSession(app.store, personKey, saved, app.clock::now, engine.evolution::dropEditReviews)
     }
-    val editGeneration = remember(personKey) { java.util.concurrent.atomic.AtomicLong(0) }
     val restRequest = remember(personKey) { java.util.concurrent.atomic.AtomicLong(0) }
-    val activateDraft = remember(personKey) { java.util.concurrent.atomic.AtomicBoolean(initialSnapshot == null) }
-    val draftMutated = remember(personKey) { java.util.concurrent.atomic.AtomicBoolean(false) }
-    var restoreConflict by remember(personKey) { mutableStateOf(draftOwner.restoreConflicts) }
-    val writer = remember(personKey) {
-        DraftWriter<WhoDraft>({ snap ->
-            if (activateDraft.get()) {
-                check(WhoDraftStore.start(app.store, snap)) { "The draft visit changed; review it again." }
-                activateDraft.set(false)
-            } else {
-                WhoDraftStore.write(app.store, snap)
-            }
-            Unit
-        }, maxDelayMs = 250)
-    }
     DisposableEffect(personKey) {
         onDispose {
-            editGeneration.incrementAndGet()
             restRequest.incrementAndGet()
-            writer.flush()
+            session.leave()
         }
     }
-    var c by remember(personKey) { mutableStateOf(draftOwner.card) }
+    var c by remember(personKey) { mutableStateOf(session.draft.card) }
     // Round 4, A8: the card as this editor's base. A return accepted elsewhere while this screen is
     // dirty must never be overwritten silently by saving the old base.
-    var openedCard by remember(personKey) { mutableStateOf(draftOwner.base) }
+    var openedCard by remember(personKey) { mutableStateOf(session.draft.base) }
+    var restoreConflict by remember(personKey) { mutableStateOf(session.draft.restoreConflicts) }
+    fun showDraft() {
+        c = session.draft.card
+        openedCard = session.draft.base
+        restoreConflict = session.draft.restoreConflicts
+    }
     LaunchedEffect(saved) {
-        if (!draftOwner.dirty && saved != draftOwner.base) {
-            draftOwner.markPersisted(saved)
-            c = draftOwner.card
-            openedCard = saved
-            WhoDraftStore.clear(app.store, personKey)
-        }
-    }
-    fun persistDraft(typing: Boolean = false) {
-        writer.submit(draftOwner.snapshot(app.clock.now()), typing)
-    }
-    fun closePrivateDraft(): Boolean {
-        // Restore can advance the in-memory revision while merging independent saved fields. If the
-        // user has not mutated since then, close the exact snapshot that is actually on disk.
-        val snapshot = if (!draftMutated.get()) {
-            WhoDraftStore.read(app.store, personKey) ?: draftOwner.snapshot(app.clock.now())
-        } else draftOwner.snapshot(app.clock.now())
-        val closed = app.store.transaction {
-            val closed = WhoDraftStore.close(app.store, snapshot)
-            if (closed) engine.evolution.dropEditReviews(snapshot.visitId)
-            closed
-        }
-        if (closed) {
-            activateDraft.set(false)
-            editGeneration.incrementAndGet()
-            restRequest.incrementAndGet()
-        }
-        return closed
+        if (!session.draft.dirty && saved != session.draft.base && session.retire(saved)) showDraft()
     }
     fun setCard(next: CharacterCard) {
-        draftMutated.set(true)
-        editGeneration.incrementAndGet()
-        draftOwner.set(next)
-        c = draftOwner.card
-        persistDraft()
+        session.edit(next)
+        showDraft()
+    }
+    fun settleConflict(choose: (Set<String>) -> Boolean) {
+        if (!choose(restoreConflict)) return
+        // Nothing private is left once every difference went to the saved values.
+        if (!session.draft.dirty) session.retire(session.draft.base)
+        showDraft()
+    }
+    fun nothingToSave(now: CharacterCard) {
+        if (session.retire(now)) {
+            showDraft()
+            messages.show("Nothing to save.")
+        } else messages.show("Couldn't clear the private draft. It's still here; try again.")
     }
     val currentCard by rememberUpdatedState(c)
     // Tag effect provenance lives beside the card, not inside it (Round 4, A2.2).
@@ -173,7 +135,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         if (restBusy) return
         restBusy = true
         restNote = null
-        val generation = editGeneration.get()
+        val generation = session.generation
         val request = restRequest.incrementAndGet()
         app.scope.launch {
             val got = try {
@@ -181,7 +143,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CapReachedException) {
-                if (editGeneration.get() == generation && restRequest.get() == request) {
+                if (session.generation == generation && restRequest.get() == request) {
                     restNote = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
                 }
                 emptyMap()
@@ -190,7 +152,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             }
             if (restRequest.get() != request) return@launch
             restBusy = false
-            if (editGeneration.get() != generation) return@launch
+            if (session.generation != generation) return@launch
             if (got.isNotEmpty()) {
                 restDrafts = got
                 restNote = null
@@ -203,7 +165,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
 
     fun save() {
         if (restoreConflict.isNotEmpty()) {
-            messages.show("A newer saved edit conflicts with your private draft. Choose the saved values before saving; your words are still here.")
+            messages.show("A newer saved edit conflicts with your private draft. Choose which to keep before saving; your words are still here.")
             return
         }
         if (saving != null || !dirty) return
@@ -231,52 +193,38 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             routineChanged = plan.routine != null, provenanceChanged = plan.ledger != ledgerBefore, tagLines = tagLines,
         )
         if (savePlan.noOp) {
-            writer.flush()
-            draftOwner.markPersisted(before)
-            c = draftOwner.card
-            openedCard = before
-            WhoDraftStore.clear(app.store, personKey)
-            messages.show("Nothing to save.")
+            nothingToSave(before)
             return
         }
-        // Flush any queued private draft writes before the review opens, so a late write can never recreate
-        // the draft after Apply or Drop clears it.
-        writer.flush()
-        if (writer.lastError != null) {
+        // The review is tied to the exact copy on the phone, so that copy has to be up to date before it opens.
+        if (!session.persist()) {
             messages.show("Couldn't save the private draft. Your edits are still here; try again.")
             return
         }
-        val generation = editGeneration.get()
-        val editId = draftOwner.visitId
-        val editRevision = draftOwner.revision
-        saving = "Working out what else this touchesâ€¦"
+        val request = session.beginSave() ?: return
+        saving = "Working out what else this touches…"
         app.scope.launch {
             val result = try {
-                if (savePlan.requiresModel) {
-                    Result.success(ev.draftFromEdits(savePlan.textEdits, "Edited in Who they are", cardAfter = after,
-                        routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger,
-                        editId = editId, editRevision = editRevision,
-                        isCurrent = { editGeneration.get() == generation && draftOwner.visitId == editId &&
-                            draftOwner.revision == editRevision }))
-                } else {
-                    // Mechanical change: no model call, the local review lines carry the whole review.
-                    Result.success(ev.draftFromEdits(emptyMap(), "Edited in Who they are", cardAfter = after,
-                        routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger,
-                        editId = editId, editRevision = editRevision,
-                        isCurrent = { editGeneration.get() == generation && draftOwner.visitId == editId &&
-                            draftOwner.revision == editRevision }))
-                }
+                // Mechanical change: no model call, the local review lines carry the whole review.
+                Result.success(ev.draftFromEdits(if (savePlan.requiresModel) savePlan.textEdits else emptyMap(),
+                    "Edited in Who they are", cardAfter = after,
+                    routineAfter = plan.routine, extraLines = savePlan.lines, tagLedgerAfter = plan.ledger,
+                    editId = request.editId, editRevision = request.editRevision,
+                    whileCurrent = { save -> session.whileCurrent(request, save) }))
             } catch (e: CancellationException) {
+                session.finish(request)
+                saving = null
                 throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }
-            if (editGeneration.get() != generation || draftOwner.visitId != editId || draftOwner.revision != editRevision) {
-                if (editGeneration.get() == generation) saving = null
+            val current = session.finish(request)
+            saving = null
+            if (!current) {
+                if (!session.left) messages.show("You changed something while this was being checked. Press Save again when you're ready.")
                 return@launch
             }
             val draft = result.getOrNull()
-            saving = null
             when {
                 // A failed consequence analysis is never a silent unconditional save and is distinct from a
                 // failed persistence: the draft stays on screen and Retry or the local preview is offered.
@@ -284,14 +232,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     failedPreview = LocalPreview(savePlan.textEdits, savePlan.lines)
                     messages.show("Couldn't check what this changes. Nothing was saved.", "Retry") { save() }
                 }
-                draft == null -> {
-                    writer.flush()
-                    draftOwner.markPersisted(engine.character())
-                    c = draftOwner.card
-                    openedCard = engine.character()
-                    WhoDraftStore.clear(app.store, personKey)
-                    messages.show("Nothing to save.")
-                }
+                draft == null -> nothingToSave(engine.character())
                 // Every real change goes through Check what this changes; Cancel leaves the persisted state
                 // intact and returning to this screen restores the saved editing draft.
                 else -> onCheck()
@@ -304,28 +245,14 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         onBack = onBack,
         dirty = dirty,
         onDiscard = {
-            val now = engine.character()
-            writer.flush()
-            if (writer.lastError != null) {
+            if (session.retire(engine.character())) {
+                restDrafts = emptyMap()
+                failedPreview = null
+                showDraft()
+                true
+            } else {
                 messages.show("Couldn't discard that. Your draft is still here; try again.")
                 false
-            } else {
-                val closeResult = runCatching { closePrivateDraft() }
-                if (closeResult.isFailure) {
-                    messages.show("Couldn't discard that. Your draft is still here; try again.")
-                    false
-                } else if (!closeResult.getOrDefault(false)) {
-                    messages.show("The draft changed while you were closing it. Review it before discarding again.")
-                    false
-                } else {
-                    draftOwner.markPersisted(now)
-                    restoreConflict = emptySet()
-                    restDrafts = emptyMap()
-                    failedPreview = null
-                    c = draftOwner.card
-                    openedCard = now
-                    true
-                }
             }
         },
         onSave = ::save,
@@ -336,7 +263,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 IconButton(onClick = { overflow = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (restBusy) "Filling the restâ€¦" else "Fill the rest") },
+                        text = { Text(if (restBusy) "Filling the rest…" else "Fill the rest") },
                         enabled = !restBusy && SuggestFields.empty(c).isNotEmpty(),
                         onClick = { overflow = false; fillRest() },
                     )
@@ -367,20 +294,11 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Your draft needs a conflict check", style = MaterialTheme.typography.titleSmall)
-                        Note("A newer saved edit changed ${restoreConflict.joinToString(", ")}. Your private words are still here; nothing was overwritten.")
-                        TextButton(onClick = {
-                            if (draftOwner.keepSaved(restoreConflict)) {
-                                draftMutated.set(true)
-                                editGeneration.incrementAndGet()
-                                restoreConflict = draftOwner.restoreConflicts
-                                c = draftOwner.card
-                                persistDraft()
-                                if (!draftOwner.dirty) {
-                                    writer.flush()
-                                    if (writer.lastError == null) WhoDraftStore.clear(app.store, personKey)
-                                }
-                            }
-                        }) { Text("Use saved values") }
+                        Note("A newer saved edit changed ${restoreConflict.joinToString(", ") { whoFieldLabels[it] ?: it }}. Your private words are still here; nothing was overwritten.")
+                        Row {
+                            TextButton(onClick = { settleConflict(session::keepSaved) }) { Text("Use saved values") }
+                            TextButton(onClick = { settleConflict(session::keepMine) }) { Text("Keep mine") }
+                        }
                     }
                 }
             }
@@ -389,7 +307,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     Column(Modifier.padding(12.dp)) {
                         Text("Couldn't check what this changes. Nothing was saved.", style = MaterialTheme.typography.titleSmall)
                         Note("Known direct changes only; knock-on effects weren't checked:")
-                        p.edits.keys.sorted().forEach { key -> Note("â€¢ ${whoFieldLabels[key] ?: key} changes") }
+                        p.edits.keys.sorted().forEach { key -> Note("• ${whoFieldLabels[key] ?: key} changes") }
                         p.lines.forEach { Note(it) }
                         Row {
                             TextButton(onClick = { failedPreview = null; save() }) { Text("Retry") }
@@ -501,7 +419,7 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     picked("personality")
     FieldHistory(history["personality"].orEmpty()) { set(latest.copy(personality = it)) }
     PersonalityTags(app, card) { update -> set(latest.copy(tags = update(latest.tags))) }
-    // Same concrete preview as first run (A2 Â§6): what adding or removing the picked tags will change.
+    // Same concrete preview as first run (A2 §6): what adding or removing the picked tags will change.
     run {
         val beforeTags = engine.tagVocab.parse(saved.tags)
         val afterTags = engine.tagVocab.parse(card.tags)
@@ -565,7 +483,7 @@ internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -
     }
     if (ownWords) {
         Field("In your own words", card.relationship, { onChange(card.copy(relationship = it)) },
-            hint = "best friend from college, flatmate of three yearsâ€¦")
+            hint = "best friend from college, flatmate of three years…")
         Text("Talks like", style = MaterialTheme.typography.labelLarge)
         ChipGroup {
             kinds.forEach { (k, label) ->

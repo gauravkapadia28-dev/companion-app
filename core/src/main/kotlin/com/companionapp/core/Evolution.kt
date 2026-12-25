@@ -839,13 +839,15 @@ class Evolution(private val engine: CompanionEngine) {
     /**
      * The studio form's edits to its bible go through the same path as a shaping request: the records they
      * touch are found and listed as knock-on effects for you to confirm one by one. Returns an open draft
-     * even when there are no effects, or null if no field changed.
+     * even when there are no effects, or null if no field changed. [whileCurrent] runs the save only while the
+     * edit it was made from still stands, holding off newer edits meanwhile, and says whether it ran.
      */
     suspend fun draftFromEdits(edits: Map<String, String>, request: String = "Edited in the studio",
                                cardAfter: CharacterCard? = null, routineAfter: Routine? = null,
                                extraLines: List<String> = emptyList(), tagLedgerAfter: TagLedger? = null,
                                editId: String = "", editRevision: Long = 0L,
-                               isCurrent: () -> Boolean = { true }): ShapingDraft? {
+                               isCurrent: () -> Boolean = { true },
+                               whileCurrent: (() -> Unit) -> Boolean = { save -> isCurrent().also { if (it) save() } }): ShapingDraft? {
         val card = engine.character()
         val editable = cfg().editableFields.toSet()
         val changed = edits.filter { (k, v) -> k in editable && fieldOf(card, k) != v }
@@ -862,9 +864,7 @@ class Evolution(private val engine: CompanionEngine) {
             extraLines = extraLines,
             tagLedgerAfter = tagLedgerAfter?.let { lenientJson.encodeToString(TagLedger.serializer(), it) }.orEmpty(),
             editId = editId, editRevision = editRevision)
-        if (!isCurrent()) return null
-        saveDraft(d)
-        return d
+        return d.takeIf { whileCurrent { saveDraft(d) } }
     }
 
     /**
@@ -1073,6 +1073,7 @@ class Evolution(private val engine: CompanionEngine) {
         val edits = d.keptEdits()
         if (edits.isEmpty() && d.cardAfter.isBlank()) {
             saveDraft(d.copy(status = "dropped"))
+            if (d.editId.isNotBlank()) dropEditReviews(d.editId)
             retire?.invoke()
             return DraftApplication(null, false)
         }
@@ -1142,6 +1143,8 @@ class Evolution(private val engine: CompanionEngine) {
         }
         val cs = tx.commit()
         saveDraft(d.copy(status = "applied", changeId = cs.id))
+        // The edit is settled: its other open reviews hold earlier versions of the same words.
+        if (d.editId.isNotBlank()) dropEditReviews(d.editId)
         retire?.invoke()
         return DraftApplication(cs, true)
     }
