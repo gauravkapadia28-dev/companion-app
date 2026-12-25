@@ -1,6 +1,5 @@
 # Companion app: My intent
 
-<<<<<<< HEAD
 ## Current direction · 21 December 2026
 
 The owner approved four stages for Companion. Map navigation at a high level, plan one screen at a time, design the processes behind the features, then reconcile and validate the build plan. Explain how the app makes decisions and carries changes through to other features. Keep examples where they show what a process must achieve.
@@ -55,9 +54,6 @@ After Behaviour, the user can explore Friends, Family, Interests, Career or Stud
 ## Earlier intent record · 10–19 December 2026
 
 The original record below collects the owner's requests, decisions and corrections in his words where possible. Dates are UTC. Later instructions take precedence. Changes are noted under “Replaced earlier words”.
-=======
-This document records what I had asked for, suggested, decided, corrected or ruled out about his Android companion app, in his own words where possible. Each item gives the date (UTC) and where he said it. Where a later word of his replaced an earlier one, it is marked under “Replaced earlier words”, and only the latest counts as current. Claude’s suggestions appear only where he accepted them, and those are marked as accepted.
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 
 Sources read: his messages in the main channel, research-and-planning-for-companion-app, vibe-code-prevention, v2, adding-a-module, feedback-and-improvements-round-1 and feedback-and-improvements-round-2 (top-level messages and the threads where he replied), the “Decided so far” table in the design doc, and his Claude Code sessions as session search shows them. Built in four passes on 19 Dec 2026; “How this was made” at the end says what could not be read.
 
@@ -133,11 +129,7 @@ Channel short names: Main (main channel), Research (research-and-planning-for-co
 * **Same for other fields, consistent with each other.** “Similar for personality, tags, values, interests, life so far, home, family, friends, (I know the parts should make sense with each other, and match other fields)” (02:33, R2)
 * **Physical description.** “Physical description of the companion during profile generation with a plethora of options.” (02:33, R2)
 
-<<<<<<< HEAD
 ### His feedback on build 192 (18 Dec 19:40, R2)
-=======
-### His feedback on build 192 (18 Dec 19:40, R2), current
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 
 He listed these as problems to fix:
 
@@ -198,11 +190,7 @@ He listed these as problems to fix:
 * **Self-updating model check.** “That small script can run, and take it ahead on its own, I don’t need to recheck.” (18 Dec, R2) He asked whether the nightly check should be weekly; Claude kept it nightly at about a hundredth of a cent, and he said “You can continue”. (18 Dec, R2)
 * **Abliterated models.** He asked whether any cheap, fairly smart, ZDR abliterated models are worth adding (18 Dec, R2). None exist on OpenRouter.
 * **Decision models.** ZDR if possible, “the smarter free one if not.” (18 Dec, R2)
-<<<<<<< HEAD
 * **Web search.** On the DeepSeek Search API: “Deepseek it is I guess. Try to make the searches careful then.” (12 Dec, Research). The earlier direction that the DeepSeek key “is only to be used for searches, nothing else” (14 Dec, v2) was broadened by the provider choices requested on 20 Dec.
-=======
-* **Web search.** On the DeepSeek Search API: “Deepseek it is I guess. Try to make the searches careful then.” (12 Dec, Research). The DeepSeek key “is only to be used for searches, nothing else.” (14 Dec, v2)
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 * **Cost.** He asked about the monthly cost after the first month (12 Dec, Research). Claude Duet credits and his Claude Code limits also matter to him: “I’m trying to save Duet credits too” (18 Dec, R2).
 
 ## 9\. Where it runs, sync and sharing
@@ -225,11 +213,8 @@ He listed these as problems to fix:
 
 ## 11\. Build process and how he works with builders
 
-<<<<<<< HEAD
 The named builder lineups and build sequences below describe earlier rounds. For current planning, follow the 20 and 21 December instructions above, with the later decisions taking precedence.
 
-=======
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 * **Order of work.** “consider what the app is supposed to emulate, then conduct research for the ideal way to implement those. After all the research is done, we’ll analyse how to put it all together, and create the final build plan.” (11 Dec, Research) “You can detail this in multiple passes and chunk, focusing depth to where it’s needed.” (11 Dec, Research)
 * **Decisions mostly delegated.** “‘you, for decisions only.’ This will become complex, and I won’t be able to help much. I’ve described my intent, and unless there’s major conflict, you can handle it.” (13 Dec, VCP)
 * **No vibe-coded slop.** “Let’s try to make sure this isn’t vibe coded slop.” Pyramid drafting, routing and cascading, skill/agent switching. (13 Dec, VCP) “Adversarial review of the current build, and ensuring the simulation is as realistic as it gets, with the freedom over it that we want, with extreme care over security and privacy.” (13 Dec, VCP thread)
@@ -265,12 +250,9 @@ The named builder lineups and build sequences below describe earlier rounds. For
 
 ## Replaced earlier words
 
-<<<<<<< HEAD
 * The 18 Dec request for hundreds of options is qualified by the 20 Dec feedback. Preserve breadth through custom entry and relevant suggestions. Option counts alone do not establish quality.
 * The 14 Dec DeepSeek search-only direction gives way to user-selected provider roles on 20 Dec. The owner has not specified how to migrate previously saved keys.
 * The 20 Dec request for detailed section planning was clarified later that day. Complete the skeletal passes first. Detailed work follows across separate passes.
-=======
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 * A PWA “if that’s easier” (10 Dec) was replaced by a native app if a PWA can’t run background work, with scripts synced from GitHub (11 Dec).
 * No generated photos (11 Dec) was replaced by generated pictures with Muse Image 2 and Flux 3.1 (18 Dec).
 * Models “similar to deepseek v4.1 flash and v4 Pro” (14 Dec) were replaced by a rotating pool: around V4 Flash or better, ZDR, unrestricted, near Flash’s off-peak price (18 Dec).
@@ -285,11 +267,7 @@ The named builder lineups and build sequences below describe earlier rounds. For
 3. **Friction limits.** You quoted the friction caps (hurt lasts longer, slow repair after a brush-off, a hard cap on sulks) with no verdict. Should these stand as defaults the user can edit, like closeness growth? Answer: Yes
 4. **The guilt-trip scan.** You excluded the outbound guards, then said “The user should be able to change this, if we include it.” Is it in as an editable setting, or out? Answer: Editable
 5. **“Two options each time”.** Is that two takes of the same picture, one from each model, as built, or two different pictures to pick from? Answer: two takes of the same picture, one from each model
-<<<<<<< HEAD
 6. **Switching companions.** The earlier answer was “Keep living”. On 21 December the owner set inactive-companion behaviour aside entirely for now.
-=======
-6. **Switching companions.** You asked what could change in a companion that isn’t loaded. Should an unloaded companion pause completely, or keep living its life in the background? Answer: Keep living
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 7. **Decision models.** The free fallback may keep prompts. Should a free, non-ZDR model ever see profile items, or should the app skip the decision step when no ZDR model is free? Answer: Route between different ones on each query and a non-ZDR model seeing profile items should be fine.
 
 ## How this was made
