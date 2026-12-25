@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
  * completion. Start chatting is one atomic save that only needs a name and goes straight to the chat.
  */
 @Composable
-fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
+fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit, onHelp: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val initialDraft = remember { FirstRun.readDraft(app.store) }
     if (remember { app.engine.hasCharacter() }) {
@@ -197,6 +197,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             },
             onImport = { importPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
             onRestore = { restorePicker.launch(arrayOf("application/zip", "application/octet-stream")) },
+            onHelp = onHelp,
         )
     } else {
         val topic = if (Creation.atTopics(state)) null else Creation.topic(Creation.resume(state))
@@ -212,7 +213,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                     if (sideTrip) "Done"
                     else Creation.next(state).let { n -> "Next \u00b7 " + if (Creation.atTopics(n)) "More about them" else Creation.topic(n)?.title.orEmpty() }
                 },
-                onNext = { go(Creation.next(state)) },
+                onNext = { go(Creation.next(state)) }, onHelp = onHelp,
             ) {
                 if (topic == null) {
                     Note("Open any topic in any order, or none. What you write is kept on this phone as you go.")
@@ -315,7 +316,7 @@ private fun UnsavedNote(onRetry: () -> Unit) {
 @Composable
 private fun CreationPage(
     title: String, notice: String?, unsaved: Boolean, finishing: Boolean, onRetrySave: () -> Unit, onStart: () -> Unit,
-    onBack: () -> Unit, skipSpoken: String?, nextLabel: String?, onNext: () -> Unit, content: @Composable ColumnScope.() -> Unit,
+    onBack: () -> Unit, skipSpoken: String?, nextLabel: String?, onNext: () -> Unit, onHelp: () -> Unit, content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -329,6 +330,7 @@ private fun CreationPage(
             if (unsaved) UnsavedNote(onRetrySave)
             notice?.let { Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { Note(it) } }
             content()
+            TextButton(onClick = onHelp) { Text("Help") }
         }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             ChipGroup {
@@ -343,6 +345,7 @@ private fun CreationPage(
 private fun WelcomeStep(
     draft: FirstRun.State?, corruptDraft: Boolean, notice: String?, unsaved: Boolean, onRetrySave: () -> Unit,
     onContinue: () -> Unit, onReadAgain: () -> Unit, onCreate: () -> Unit, onImport: () -> Unit, onRestore: () -> Unit,
+    onHelp: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
         Text("Companion", style = MaterialTheme.typography.headlineMedium)
@@ -373,6 +376,7 @@ private fun WelcomeStep(
         Text("Restore backup (.zip)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         Note("Restore your chats and character together from a backup made on this phone. Review what will be replaced before confirming.")
         OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text("Restore backup (.zip)") }
+        TextButton(onClick = onHelp) { Text("Help") }
     }
 }
 

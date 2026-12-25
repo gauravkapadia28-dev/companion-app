@@ -268,7 +268,7 @@ private fun TestBeforeSwitching(
 
 /** Keys (step 24, flow F26): the OpenRouter key and the DeepSeek key, each Saved with its last four, or Add, Replace and Remove. */
 @Composable
-fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
+fun KeysScreen(app: CompanionApp, onBack: () -> Unit, onHelp: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val messages = LocalBottomMessages.current
     var orKey by remember { mutableStateOf("") }
@@ -310,7 +310,7 @@ fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Keys", onBack = onBack)
+        TopBar("Keys", onBack = onBack) { TextButton(onClick = onHelp) { Text("Help") } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Section("OpenRouter key")
             Note("Used for every call: replies, memory, their life and pictures. It stays on this phone, locked by Android.")

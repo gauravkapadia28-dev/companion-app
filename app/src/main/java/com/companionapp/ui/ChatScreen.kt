@@ -124,7 +124,7 @@ const val KEY_WAY_BACK = "chat.way_back_seen"
 
 @Composable
 fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
-               onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, onConnect: () -> Unit = onSettings,
+               onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, onConnect: () -> Unit = onSettings, onHelp: () -> Unit = {},
                focusMessage: Long? = null) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
@@ -444,6 +444,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                     Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            TextButton(onClick = onHelp) { Text("Help") }
             IconButton(onClick = onSettings) {
                 Icon(Icons.Default.Settings, contentDescription = "Settings")
             }

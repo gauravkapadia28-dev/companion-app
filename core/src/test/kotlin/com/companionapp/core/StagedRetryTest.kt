@@ -44,12 +44,15 @@ class StagedRetryTest {
         return out.messages
     }
 
-    /** Everything a person could notice: messages, feedback on them, memories, loops and what was taught. */
+    /**
+     * Everything a person could notice: messages, feedback on them, memories, loops and what was taught.
+     * Spending is left out on purpose: a call that was paid for stays paid for, whatever became of its answer.
+     */
     private fun everything() = listOf(
         backing.all().filter { it.kind != Message.KIND_NOTICE },
         backing.records(Reactions.K_REACTION), backing.records(Reactions.K_REPLY), backing.records(Loops.KIND),
         backing.memoriesIncludingPending(), backing.summaries(),
-        backing.kvKeys("").filter { it != CompanionEngine.KEY_RETRY_DRAFT && it != CompanionEngine.KEY_CHAT_SERVICE }
+        backing.kvKeys("").filter { it != CompanionEngine.KEY_RETRY_DRAFT && it != CompanionEngine.KEY_CHAT_SERVICE && !it.startsWith("spend.") }
             .associateWith { backing.get(it) },
     )
 
