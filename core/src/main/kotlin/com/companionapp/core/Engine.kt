@@ -76,7 +76,16 @@ sealed class ExchangeOutcome {
     /** [lastDeliverAt] is when its last bubble lands; [nextDueAt] is a follow-up it has planned. */
     data class Replied(val messages: List<Message>, val lastDeliverAt: Long, val nextDueAt: Long?) : ExchangeOutcome()
     /** [byBehaviour] is a failure the prompts or settings could cause (not the network, a key or the cap); repeated ones roll a behaviour release back. */
-    data class Failed(val error: String, val nextDueAt: Long?, val byBehaviour: Boolean = false) : ExchangeOutcome()
+    data class Failed(
+        val error: String, val nextDueAt: Long?, val byBehaviour: Boolean = false,
+        /** Today's spending cap refused the call. */
+        val capped: Boolean = false,
+        /** A retry's new answer is written and only saving it failed: retrying again saves it without another call. */
+        val answerReady: Boolean = false,
+    ) : ExchangeOutcome()
+    /** A retry replaced nothing, because something changed while the new answer was being written. */
+    data class ReviewChanges(val what: Changed) : ExchangeOutcome()
+    enum class Changed { MESSAGES, CHAT_SERVICE }
 }
 
 /**
@@ -139,6 +148,13 @@ class CompanionEngine(
     /** Looks at a link you sent, straight from the phone (no model, no search). Set by the app. */
     var linkPreview: suspend (String) -> LinkPreview? = { null }
     private val mutex = Mutex()
+    /** One answer is written at a time. Taken before [mutex], which a retry lets go of so messages can still change. */
+    private val writing = Mutex()
+    /** True on the engine a retry writes with: its exchange hands back [stagedPublish] instead of saving. */
+    private var staging = false
+    private var stagedPublish: (() -> ExchangeOutcome)? = null
+    /** An answer whose save failed, for a local second try. */
+    private var preparedRetry: PreparedRetry? = null
     private val editFeedback = EditStyleFeedback(store)
 
     init {
@@ -591,7 +607,9 @@ class CompanionEngine(
     }
 
     /** What a retry of [messageId] would discard, oldest first, or null when it can't be retried. */
-    fun retryPlan(messageId: Long): List<Message>? {
+    fun retryPlan(messageId: Long): List<Message>? = retryRange(messageId)?.discard
+
+    private fun retryRange(messageId: Long): RetryRange? {
         val now = clock.now()
         val target = store.message(messageId) ?: return null
         if (target.role != Role.COMPANION || target.deletedAt != null || !target.visibleAt(now)) return null
@@ -602,13 +620,14 @@ class CompanionEngine(
         // Everything from the first bubble on, plus any bubble or opening still waiting to be delivered.
         val discard = all.filter { it.id >= firstId || (it.role == Role.COMPANION && it.deliverAt > now) }
         // The messages it answered get answered again, so none of them may be a crisis either.
-        val answered = all.filter { it.role == Role.USER && it.id < firstId && it.id > rewindPoint(exchangeId, firstId, all) }
+        val rewindTo = rewindPoint(exchangeId, firstId, all)
+        val answered = all.filter { it.role == Role.USER && it.id < firstId && it.id > rewindTo }
         val crisisAt = { m: Message ->
             m.kind == Message.KIND_CRISIS || (m.role == Role.USER && guardrails.crisisByRule(m.text)) ||
                 (m.exchangeId != null && decisionFor(m.exchangeId)?.crisis == true)
         }
         if ((discard + answered).any(crisisAt)) return null
-        return discard
+        return RetryRange(exchangeId, rewindTo, discard, answered)
     }
 
     private fun rewindPoint(exchangeId: Long, firstId: Long, all: List<Message>): Long {
@@ -621,48 +640,150 @@ class CompanionEngine(
     }
 
     /**
-     * Retries one of its replies: discards that whole reply and everything after it, then answers the same
-     * messages again at once. Friction, feelings, loops, capture and memory use already counted for those
-     * messages are not counted again, and discarded bubbles are not learned from as edits. [note], if given,
-     * goes into the new answer and, when [teachVoice], is kept once as voice feedback.
-     * Returns null when the reply can't be retried (a crisis, already gone, or not delivered yet).
+     * Retries one of its replies: writes a new answer to the same messages, then swaps it for that whole reply and
+     * everything after it in one transaction. Until that commits, nothing in the chat changes. Friction, feelings,
+     * loops, capture and memory use already counted for those messages are not counted again, and discarded bubbles
+     * are not learned from as edits. [note], if given, goes into the new answer and, when [teachVoice], is kept once
+     * as voice feedback. [reviewed] is the [retryPlan] the person saw; a different one now replaces nothing.
+     * Returns null when the reply can't be retried (a crisis, already gone, not delivered yet, or nothing to answer).
      */
-    suspend fun retry(messageId: Long, note: String = "", teachVoice: Boolean = true): ExchangeOutcome? = mutex.withLock {
-        val rewound = memory.withMessageRevision {
-            val target = store.message(messageId) ?: return@withMessageRevision null
-            val discard = retryPlan(messageId) ?: return@withMessageRevision null
-            val exchangeId = target.exchangeId!!
-            val all = store.messagesAfter(0)
-            val firstId = discard.filter { it.exchangeId == exchangeId }.minOf { it.id }
-            val rewindTo = rewindPoint(exchangeId, firstId, all)
-            val answered = all.filter { it.role == Role.USER && it.id > rewindTo && it.id < firstId }
-            val now = clock.now()
-            for (m in discard) {
-                val before = store.deleteMessage(m.id, now)
-                    ?: m.takeIf { it.deletedAt == null }?.also { store.updateMessage(it.copy(deletedAt = now)) }
-                    ?: continue
-                if (m.kind == Message.KIND_PICTURE) {
-                    PictureTakes.dropMessage(store, m.id.toString()) { path -> deleteImageFile(path) }
-                }
-                store.put(KEY_LINK_DESC + m.id, null)
-                loops.messageChanged(m.id, true, now)
-                memory.messageChanged(before, true)
+    suspend fun retry(messageId: Long, note: String = "", teachVoice: Boolean = true,
+                      reviewed: List<Message>? = null): ExchangeOutcome? = writing.withLock {
+        val asked = note.trim().take(500)
+        if (!readiness().allowsWork) return@withLock ExchangeOutcome.Nothing
+        val ready = preparedRetry?.takeIf { it.messageId == messageId && it.note == asked }
+        preparedRetry = null
+        inFlight.set(true)
+        try {
+            val prepared = ready ?: when (val written = writeRetry(messageId, asked, teachVoice, reviewed)) {
+                is RetryWrite.Ready -> written.prepared
+                is RetryWrite.Stopped -> return@withLock written.outcome
             }
-            reactions.deleteFor(discard.map { it.id })
-            // Its own tapbacks on the messages it answered belonged to the discarded reply.
-            answered.forEach { reactions.remove(it.id, Role.COMPANION) }
-            clearInferencesFrom(minOf(exchangeId, discard.minOf { it.createdAt }))
-            store.put(KEY_LAST_ANSWERED, rewindTo.toString())
-            store.put(KEY_HELD, null)
-            store.put(KEY_RETRY, (answered.maxOfOrNull { it.id } ?: rewindTo).toString())
-            store.put(KEY_RETRY_NOTE, note.trim().take(500).ifBlank { null })
-            editFeedback.recordRetryNote(note, now, teachVoice && storedSettings().editsTeachStyle != EditStyle.OFF)
-            answered.isNotEmpty()
-        } ?: return@withLock null
-        if (!rewound) return@withLock ExchangeOutcome.Nothing
-        val now = clock.now()
-        store.put(KEY_DUE, now.toString())
-        runExchangeNow(now, now)
+            commitRetry(prepared, teachVoice)
+        } finally {
+            inFlight.set(false)
+        }
+    }
+
+    /** The note and teaching choice of a retry of [messageId] that hasn't succeeded yet. */
+    fun retryDraft(messageId: Long): RetryDraft? = store.get(KEY_RETRY_DRAFT)?.let {
+        runCatching { lenientJson.decodeFromString(RetryDraft.serializer(), it) }.getOrNull()
+    }?.takeIf { it.messageId == messageId }
+
+    /** Moves on every change of the service, model or key Chat uses, and never goes back, so A to B to A still shows. */
+    fun chatServiceVersion(): Long = store.get(KEY_CHAT_SERVICE)?.toLongOrNull() ?: 0L
+
+    /** Call in the same transaction as a change of the service, model or key Chat uses. */
+    fun chatServiceChanged() = store.transaction { store.put(KEY_CHAT_SERVICE, (chatServiceVersion() + 1).toString()) }
+
+    private sealed class RetryWrite {
+        class Ready(val prepared: PreparedRetry) : RetryWrite()
+        class Stopped(val outcome: ExchangeOutcome?) : RetryWrite()
+    }
+
+    private fun waitingWork(): List<String?> = listOf(store.get(KEY_DUE), store.get(KEY_REACTION_CUE))
+
+    private suspend fun writeRetry(messageId: Long, note: String, teachVoice: Boolean, reviewed: List<Message>?): RetryWrite {
+        return try {
+            lateinit var staged: StagedStore
+            lateinit var prepared: (() -> ExchangeOutcome) -> PreparedRetry
+            val range = mutex.withLock {
+                // The person asked for a held delete to happen, and it has to be settled before the range is fixed.
+                val held = pendingDelete()?.first
+                commitDueDeleteLocked(force = true)
+                val range = retryRange(messageId)?.takeIf { it.answered.isNotEmpty() } ?: return RetryWrite.Stopped(null)
+                fun seen(messages: List<Message>) = messages.filter { it.id != held }.map { listOf(it.id, it.text, it.editedAt) }
+                if (reviewed != null && seen(reviewed) != seen(range.discard)) {
+                    return RetryWrite.Stopped(ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.MESSAGES))
+                }
+                store.put(KEY_RETRY_DRAFT, lenientJson.encodeToString(RetryDraft.serializer(), RetryDraft(messageId, note, teachVoice)))
+                val ids = range.discard.map { it.id }.toSet()
+                val service = chatServiceVersion()
+                val waiting = waitingWork()
+                val conversation = conversationRevision(store, ids)
+                staged = StagedStore(store)
+                prepared = { PreparedRetry(messageId, note, service, waiting, ids, conversation, staged, it) }
+                range
+            }
+            val now = clock.now()
+            val writer = CompanionEngine(staged, router, behaviour, settings, clock, rnd)
+            writer.staging = true
+            writer.web = web
+            writer.imageBytes = imageBytes
+            writer.linkPreview = linkPreview
+            writer.rewind(range, note, teachVoice, now)
+            staged.startAnswer()
+            val out = writer.exchange(now)
+            writer.stagedPublish?.let { RetryWrite.Ready(prepared(it)) } ?: RetryWrite.Stopped(out)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: CapReachedException) {
+            RetryWrite.Stopped(ExchangeOutcome.Failed(e.message ?: "cap", dueAt(), capped = true))
+        } catch (e: Exception) {
+            RetryWrite.Stopped(ExchangeOutcome.Failed(e.message ?: e.toString(), dueAt(), byBehaviour = isBehaviourFailure(e)))
+        }
+    }
+
+    /** Swaps the new answer in, if the chat and the service are still the ones it was written for. */
+    private suspend fun commitRetry(p: PreparedRetry, teachVoice: Boolean): ExchangeOutcome? = mutex.withLock {
+        val files = mutableListOf<String>()
+        try {
+            val out = memory.withMessageRevision {
+                synchronized(loops) {
+                    store.transaction {
+                        val range = retryRange(p.messageId)
+                        when {
+                            !readiness().allowsWork -> ExchangeOutcome.Nothing
+                            chatServiceVersion() != p.serviceVersion ->
+                                ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.CHAT_SERVICE)
+                            range == null || pendingDelete() != null || range.discard.map { it.id }.toSet() != p.discardIds ||
+                                conversationRevision(store, p.discardIds) != p.conversation ->
+                                ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.MESSAGES)
+                            else -> {
+                                files += rewind(range, p.note, teachVoice, clock.now())
+                                if (waitingWork() == p.waiting) store.put(KEY_DUE, null)
+                                p.staged.applyAnswer()
+                                store.put(KEY_RETRY_DRAFT, null)
+                                p.staged.live(p.publish)
+                            }
+                        }
+                    }
+                }
+            }
+            if (out is ExchangeOutcome.Replied) files.forEach { runCatching { deleteImageFile(it) } }
+            out
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            preparedRetry = p
+            ExchangeOutcome.Failed(e.message ?: e.toString(), dueAt(), answerReady = true)
+        }
+    }
+
+    /**
+     * Takes [range] out of the chat and sets its messages up to be answered again. Returns the picture files that
+     * went with it, for deleting once that is saved.
+     */
+    private fun rewind(range: RetryRange, note: String, teachVoice: Boolean, now: Long): List<String> {
+        val files = mutableListOf<String>()
+        for (m in range.discard) {
+            val before = store.deleteMessage(m.id, now)
+                ?: m.takeIf { it.deletedAt == null }?.also { store.updateMessage(it.copy(deletedAt = now)) }
+                ?: continue
+            if (m.kind == Message.KIND_PICTURE) PictureTakes.dropMessage(store, m.id.toString()) { files += it }
+            store.put(KEY_LINK_DESC + m.id, null)
+            loops.messageChanged(m.id, true, now)
+            memory.messageChanged(before, true)
+        }
+        reactions.deleteFor(range.discard.map { it.id })
+        // Its own tapbacks on the messages it answered belonged to the discarded reply.
+        range.answered.forEach { reactions.remove(it.id, Role.COMPANION) }
+        clearInferencesFrom(minOf(range.exchangeId, range.discard.minOf { it.createdAt }))
+        store.put(KEY_LAST_ANSWERED, range.rewindTo.toString())
+        store.put(KEY_HELD, null)
+        store.put(KEY_RETRY, (range.answered.maxOfOrNull { it.id } ?: range.rewindTo).toString())
+        store.put(KEY_RETRY_NOTE, note.ifBlank { null })
+        editFeedback.recordRetryNote(note, now, teachVoice && storedSettings().editsTeachStyle != EditStyle.OFF)
+        return files
     }
 
     /**
@@ -785,14 +906,16 @@ class CompanionEngine(
 
     // ---- the exchange ----
 
-    suspend fun runDueExchange(): ExchangeOutcome = mutex.withLock {
+    suspend fun runDueExchange(): ExchangeOutcome = writing.withLock { mutex.withLock { runDueLocked() } }
+
+    private suspend fun runDueLocked(): ExchangeOutcome {
         // A1: blocked readiness (corrupt card, quarantined store, pending review, stale generation) runs
         // nothing and marks nothing done: the due time, force state and pending evidence are preserved.
-        if (!readiness().allowsWork) return@withLock ExchangeOutcome.Nothing
-        val due = dueAt() ?: return@withLock ExchangeOutcome.Nothing
+        if (!readiness().allowsWork) return ExchangeOutcome.Nothing
+        val due = dueAt() ?: return ExchangeOutcome.Nothing
         val now = clock.now()
-        if (now < due) return@withLock ExchangeOutcome.NotYet(due)
-        runExchangeNow(now, due)
+        if (now < due) return ExchangeOutcome.NotYet(due)
+        return runExchangeNow(now, due)
     }
 
     private suspend fun runExchangeNow(now: Long, due: Long): ExchangeOutcome {
@@ -1127,10 +1250,14 @@ class CompanionEngine(
         // A forced turn must never end in silence: a model move of "none", a reaction-only answer, or
         // post-processing that left no words gets one bounded re-compose asking for a written reply. The
         // resulting candidate then goes through the same final checks as every other reply (repair F-01).
-        if (decision.forced && !decision.crisis && (composed.move == "none" || bubbles.isEmpty())) {
+        // Neither may a retry, which would take the old answer away for nothing; a tapback is enough of an answer there.
+        fun silent() = composed.move == "none" || bubbles.isEmpty()
+        fun leavesNothing() = silent() && tapback(composed, exchangeMap, decision.canReact, decision.crisis) == null &&
+            !(composed.move == "reaction" && decision.canReact && !composed.reaction.isNullOrBlank())
+        if (!decision.crisis && (decision.forced && silent() || staging && leavesNothing())) {
             val asked = recompose("\n${userName(card)} asked for a reply now. Answer in words this time: no silence, no reaction alone.")
             if (asked) shapeCandidate()
-            if (composed.move == "none" || bubbles.isEmpty()) {
+            if (if (decision.forced) silent() else leavesNothing()) {
                 notice("Couldn't get a reply: the reply came back empty.")
                 return ExchangeOutcome.Failed("empty reply", dueAt(), byBehaviour = true)
             }
@@ -1159,7 +1286,7 @@ class CompanionEngine(
             bubbles = listOf(behaviour().guardrails.honestFallback)
         }
         // Filtering (e.g. stripping a link-only reply) must never turn a forced turn back into silence.
-        if (decision.forced && !decision.crisis && bubbles.isEmpty()) {
+        if (!decision.crisis && (decision.forced && bubbles.isEmpty() || staging && leavesNothing())) {
             notice("Couldn't get a reply: the reply came back empty.")
             return ExchangeOutcome.Failed("empty reply", dueAt(), byBehaviour = true)
         }
@@ -1176,7 +1303,7 @@ class CompanionEngine(
 
         // Commit the whole set of bubbles, delivery bookkeeping and completion together.
         // No provider calls or suspension inside this transaction.
-        return store.transaction {
+        val publish: () -> ExchangeOutcome = {
             if (!replay) memory.markUsed(recalled, bubbles)
             life.noteMentions(bubbles, noticeAt)
             if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
@@ -1223,11 +1350,24 @@ class CompanionEngine(
             store.put(KEY_PENDING_TURN, null)
             ExchangeOutcome.Replied(out, out.lastOrNull()?.deliverAt ?: noticeAt, dueAt())
         }
+        if (staging) {
+            stagedPublish = publish
+            return ExchangeOutcome.Nothing
+        }
+        return store.transaction(publish)
     }
 
     private fun crisisNumbers() = Regex("""\d[\d\- ]{3,}\d""").findAll(behaviour().guardrails.crisisResources).map { it.value }.toList()
 
     private data class ScheduledReply(val messages: List<Message>, val replyTo: Int?, val reacted: Boolean)
+
+    /** The reaction to one message, when code allowed it and the #n points at a message in this exchange. */
+    private fun tapback(composed: ComposeResult, exchangeMap: Map<Int, Long>, canReact: Boolean, crisis: Boolean): Pair<Long, String>? {
+        val (n, emoji) = composed.react?.takeIf { canReact && !crisis } ?: return null
+        val id = exchangeMap[n] ?: return null
+        val coldEmoji = setOf("🙄", "😒", "👎", "😑", "🙃", "😤")
+        return (id to emoji).takeIf { !(life.frictionNow(clock.now()) != null && emoji in coldEmoji) }
+    }
 
     private fun schedule(
         noticeAt: Long, incoming: List<Message>, bubbles: List<String>, correction: String?,
@@ -1260,14 +1400,7 @@ class CompanionEngine(
             out += m.copy(id = store.addMessage(m))
             t = deliver + if (paced) timing.betweenBubblesMs() else if (immediateDelivery) 0L else 200L
         }
-        // A reaction to one message, when code allowed it and the #n points at a message in this exchange.
-        val reactTarget = composed.react?.takeIf { canReact && !crisis }?.let { (n, emoji) ->
-            exchangeMap[n]?.let { id -> id to emoji }
-        }
-        val coldEmoji = setOf("🙄", "😒", "👎", "😑", "🙃", "😤")
-        val storedReact = reactTarget?.takeIf { (_, emoji) ->
-            !(life.frictionNow(now) != null && emoji in coldEmoji)
-        }
+        val storedReact = tapback(composed, exchangeMap, canReact, crisis)
         when {
             canReact && !crisis && composed.move == "reaction" &&
                 !composed.reaction.isNullOrBlank() && bubbles.isEmpty() && storedReact == null ->
@@ -1878,6 +2011,10 @@ class CompanionEngine(
         const val KEY_HELD = "exchange.held"
         const val KEY_RETRY = "exchange.retry_up_to"
         const val KEY_RETRY_NOTE = "exchange.retry_note"
+        /** The [RetryDraft] of a retry that hasn't succeeded yet. */
+        const val KEY_RETRY_DRAFT = "exchange.retry_draft"
+        /** See [chatServiceVersion]. */
+        const val KEY_CHAT_SERVICE = "chat.service_version"
         const val KEY_FORCE = "exchange.force"
         /** The pending input a force was asked for: "m:<messageId>", "c:<cueMessageId>" or "any". */
         const val KEY_FORCE_TURN = "exchange.force_turn"
