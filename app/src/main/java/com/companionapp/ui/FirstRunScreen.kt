@@ -20,6 +20,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,7 +66,7 @@ import kotlinx.coroutines.launch
  * one atomic save, never launches life drafting on its own, and returns straight to the chat.
  */
 @Composable
-fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
+fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit, onHelp: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val initialDraft = remember { FirstRun.readDraft(app.store) }
     if (remember { app.engine.hasCharacter() }) {
@@ -160,7 +162,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
         }
     }
 
-    when (mode) {
+    CompositionLocalProvider(LocalHelp provides onHelp) { when (mode) {
         WelcomeMode -> WelcomeStep(
             draft = draftReading.state.takeIf { draftReading.real && !draftReading.corrupt },
             corruptDraft = draftReading.corrupt, notice = notice,
@@ -207,7 +209,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                 tagPreview = lines
             },
         )
-    }
+    } }
 
     confirmCreate.takeIf { it }?.let {
         NewCompanionConfirmDialog(draftName = draftReading.state.card.name.trim(),
@@ -270,6 +272,14 @@ private fun textOnlyChange(a: CharacterCard, b: CharacterCard): Boolean {
     return merged == b
 }
 
+private val LocalHelp = compositionLocalOf<() -> Unit> { {} }
+
+@Composable
+private fun HelpLink() {
+    val onHelp = LocalHelp.current
+    TextButton(onClick = onHelp) { Text("Help") }
+}
+
 /** One screen of first run: Back, the title and an optional action on the right. */
 @Composable
 private fun StepScaffold(
@@ -287,8 +297,10 @@ private fun StepScaffold(
             if (nextLabel != null && onNext != null) OutlinedButton(enabled = nextEnabled, onClick = onNext) { Text(nextLabel) }
             if (startLabel != null && onStart != null) Button(enabled = startEnabled, onClick = onStart) { Text(startLabel) }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp),
-            content = content)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            content()
+            HelpLink()
+        }
     }
 }
 
@@ -317,6 +329,7 @@ private fun WelcomeStep(
         Text("Restore backup (.zip)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         Note("Restore your chats and character together from a backup made on this phone. Review what will be replaced before confirming.")
         OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text("Restore backup (.zip)") }
+        HelpLink()
     }
 }
 

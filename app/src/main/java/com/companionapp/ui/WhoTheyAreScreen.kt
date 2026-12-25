@@ -68,7 +68,8 @@ internal val whoFieldLabels = mapOf(
  */
 @Composable
 fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit, onHistory: () -> Unit,
-                     onShaping: (() -> Unit)? = null, initialScroll: Int = 0, onScroll: (Int) -> Unit = {}) {
+                     onShaping: (() -> Unit)? = null, initialScroll: Int = 0, onScroll: (Int) -> Unit = {},
+                     onHelp: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val engine = app.engine
     val saved = remember(version) { engine.character() }
@@ -259,6 +260,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         saveEnabled = c.name.isNotBlank() && saving == null,
         saving = saving != null,
         actions = {
+            TextButton(onClick = onHelp) { Text("Help") }
             Box {
                 IconButton(onClick = { overflow = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
