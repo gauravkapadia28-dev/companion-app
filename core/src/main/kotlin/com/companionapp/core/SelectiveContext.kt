@@ -45,6 +45,8 @@ data class ContextSelection(
     internal val offered: List<String> = emptyList(),
     /** Names/city/companion-user tokens that must never leave the phone in a decision payload or reason. */
     internal val blocked: Set<String> = emptySet(),
+    /** Labelled lines about the two of them, kept when a decision model narrows the facts. */
+    internal val relationshipLines: List<String> = emptyList(),
 ) {
     val selectedFacts: List<ContextFact> get() = candidates.filter { it.id in included }
 }
@@ -69,6 +71,9 @@ object SelectiveContext {
         "good", "how", "whats", "lol", "haha", "ok", "okay", "fine", "cool", "nice", "great", "thanks", "thank",
         "bye", "see", "later", "what", "s", "doing", "everything", "much", "nothin", "nothing",
     )
+
+    /** Words that ask about how the two of them met, whatever the answer says. */
+    private val MEETING_WORDS = setOf("meet", "met", "together", "anniversary")
 
     private val CLUSTERS = listOf(
         setOf("exam", "test", "paper", "course", "college", "student", "university",
@@ -140,7 +145,7 @@ object SelectiveContext {
         facts: List<ContextFact>, castLine: String, correctionLines: List<String>, shapingLines: List<String>,
         reasons: List<String>, candidates: List<ContextFact>, included: List<String>, excluded: List<String>,
         ambiguous: Boolean, topicHints: String, offered: List<String> = emptyList(), blocked: Set<String> = emptySet(),
-        categories: List<String> = emptyList(), relationshipNotes: List<String> = emptyList(),
+        categories: List<String> = emptyList(), relationshipLines: List<String> = emptyList(),
     ): ContextSelection {
         val text = buildString {
             fun line(l: String, v: String) { if (v.isNotBlank()) appendLine("$l: ${v.trim()}") }
@@ -161,12 +166,12 @@ object SelectiveContext {
             fieldLine("biography", "Life so far")
             fieldLine("appearance", "How you look")
             for (c in correctionLines) appendLine("Correction: $c")
-            for (n in relationshipNotes) appendLine("About us: $n")
+            for (n in relationshipLines) appendLine(n)
             if (shapingLines.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + shapingLines.joinToString("\n"))
         }.trim()
         return ContextSelection(mode, text, reasons, candidates, included, excluded, ambiguous, name, age, pronouns, city,
             personality, tagLine, castLine, correctionLines, shapingLines, topicHints,
-            topicCategories = categories, offered = offered, blocked = blocked)
+            topicCategories = categories, offered = offered, blocked = blocked, relationshipLines = relationshipLines)
     }
 
     /**
@@ -259,7 +264,11 @@ object SelectiveContext {
         val relevantNotes = relationshipNotes.map { it.trim() }.filter { it.isNotEmpty() }.filter { n ->
             val nt = Words.tokens(n).toSet()
             nt.any { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }
-        }.take(2).map { it.replace(Regex("\\s+"), " ").take(240) }
+        }.take(2).map { "About us: " + it.replace(Regex("\\s+"), " ").take(240) }
+        val meeting = card.meeting.trim().replace(Regex("\\s+"), " ")
+        val meetingTokens = Words.tokens(meeting).toSet() + MEETING_WORDS
+        val meetingLines = if (meeting.isNotEmpty() && meetingTokens.any { it in allQuery || it in expanded })
+            listOf("How you met them: $meeting") else emptyList()
 
         val blockedNames = (listOf(card.name, card.userName, card.city) + cast.map { it.name })
             .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -342,7 +351,7 @@ object SelectiveContext {
         return render("topics", name, age, pronouns, city, personality, tagLine, selected, castLine, correctionLines,
             shapingLines, reasons.distinct(), selected, selected.map { it.id }, excluded, ambiguous, topicWords,
             blocked = (blockedNames + Privacy.detectProperNames(selected.joinToString(" ") { it.sentence })).toSet(),
-            categories = topicCategories(read.topics + listOf(read.query), hide), relationshipNotes = relevantNotes)
+            categories = topicCategories(read.topics + listOf(read.query), hide), relationshipLines = meetingLines + relevantNotes)
     }
 
     /** Short, locally derived topic words for the Why view: no contact data, user name, city or names. */
@@ -395,7 +404,8 @@ object SelectiveContext {
         return render(sel.mode, sel.name, sel.age, sel.pronouns, sel.city, sel.personality, sel.tagLine, chosen, sel.castLine,
             sel.correctionLines, sel.shapingLines, reasons.distinct(), sel.candidates,
             chosen.map { it.id }, (sel.excluded + sel.candidates.filter { it.id !in chosenSet }.map { it.id }).distinct(), false, sel.topicHints,
-            offered = sel.offered, blocked = sel.blocked, categories = sel.topicCategories)
+            offered = sel.offered, blocked = sel.blocked, categories = sel.topicCategories,
+            relationshipLines = sel.relationshipLines)
     }
 
     /**

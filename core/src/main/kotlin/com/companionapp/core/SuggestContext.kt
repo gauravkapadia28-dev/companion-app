@@ -97,7 +97,8 @@ fun suggestContext(
     // Only when set, so the context (and the profile hash built from it) is unchanged for cards without it.
     fieldLine("How they look", "appearance", c.appearance)
     line("What they are to you", c.relationship)
-    val kind = c.relationshipKind.trim().lowercase(Locale.ROOT).ifBlank { "close friend" }
+    line("How the two of you met", c.meeting)
+    val kind = BondWords.kind(c).lowercase(Locale.ROOT).ifBlank { "warm, no particular bond given" }
     val stage = c.stage.trim().lowercase(Locale.ROOT).ifBlank { "middle" }
     lines += "Talks like: $kind, $stage stage"
     lines += "How they text: " + voiceSummary(c)

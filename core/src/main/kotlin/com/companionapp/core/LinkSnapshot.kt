@@ -191,7 +191,11 @@ object LinkSnapshot {
     ): String {
         val d = Digest()
         // The card and every capability dependency (eligibility, content signatures and versions).
-        d.str("card", runCatching { lenientJson.encodeToString(CharacterCard.serializer(), card) }.getOrDefault(""))
+        // A blank meeting is left out, so cards from before it existed keep their digest.
+        d.str("card", runCatching {
+            val json = lenientJson.encodeToString(CharacterCard.serializer(), card)
+            if (card.meeting.isEmpty()) json.replaceFirst(",\"meeting\":\"\"", "") else json
+        }.getOrDefault(""))
         val caps = LinkCapabilities.current(card, options, weekContent, tags)
         for (field in LinkCapabilities.TOKEN_FIELDS) {
             val (eligible, fingerprint) = caps.getValue(field)

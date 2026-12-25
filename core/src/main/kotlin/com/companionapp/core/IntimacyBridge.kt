@@ -79,7 +79,7 @@ class IntimacyBridge(
         val kept = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet())
         fun resolved(field: String, raw: String): String = Facts.publicText(card, field, opts, content, kept)
         val relationshipLabel = card.relationship.trim().ifBlank {
-            card.relationshipKind.trim().ifBlank { "close friend" }
+            BondWords.kind(card)
         }
         val persona = Persona(
             name = card.name, userName = card.userName, relationship = relationshipLabel, stage = card.stage,

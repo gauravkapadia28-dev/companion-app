@@ -1575,6 +1575,7 @@ class Evolution(private val engine: CompanionEngine) {
         if (before.fieldDrafts != after.fieldDrafts) add("draft sources changed")
         if (before.schedule != after.schedule) add("usual hours changed")
         if (before.appearance != after.appearance) add("appearance changed")
+        if (before.meeting != after.meeting) add("meeting changed")
         if (before.profileText != after.profileText || before.profileSource != after.profileSource) add("profile changed")
     }
 

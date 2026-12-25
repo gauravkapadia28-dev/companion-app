@@ -1495,9 +1495,9 @@ class CompanionEngine(
         val never = neverLists(card)
         val ctx = selection ?: if (settings().selectiveContext) selectiveContextLocal(card, read, incoming, history) else null
         val system = fill(b.prompt("compose_system"), mapOf(
-            "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
+            "name" to name(card), "user" to userName(card), "relationship" to BondWords.phrase(card),
             "card" to (ctx?.card ?: cardText(card)), "voice" to voiceText(card),
-            "register" to register(card.relationshipKind, currentStage(card)),
+            "register" to (BondWords.openRegister(card) ?: register(BondWords.kind(card), currentStage(card))),
             "never_words" to never.first, "never_do" to never.second,
         ))
         val avoid = variety.avoidList(
@@ -1583,9 +1583,9 @@ class CompanionEngine(
     /** Its voice and rules, without the reply format, for writing messages it sends first. */
     fun voiceSystem(card: CharacterCard): String = neverLists(card).let { never ->
         fill(behaviour().prompt("compose_system"), mapOf(
-            "name" to name(card), "user" to userName(card), "relationship" to card.relationship.ifBlank { "close friend" },
+            "name" to name(card), "user" to userName(card), "relationship" to BondWords.phrase(card),
             "card" to cardText(card), "voice" to voiceText(card),
-            "register" to register(card.relationshipKind, currentStage(card)),
+            "register" to (BondWords.openRegister(card) ?: register(BondWords.kind(card), currentStage(card))),
             "never_words" to never.first, "never_do" to never.second,
         ))
     }.substringBefore("\nOUTPUT").trim() +
@@ -1665,6 +1665,7 @@ class CompanionEngine(
             if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
             line("Values", shown("values", c.values))
             line("Interests", shown("interests", c.interests)); line("Life so far", shown("biography", c.biography))
+            line("How you met them", c.meeting)
             line("How you look", shown("appearance", c.appearance))
             // Round 4, A8: approved "About us" notes are relationship context, never a numerical vote.
             runCatching { UsNotes.all(store) }.getOrDefault(emptyList()).forEach { n ->

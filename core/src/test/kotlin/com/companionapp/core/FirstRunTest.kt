@@ -40,7 +40,7 @@ class FirstRunTest {
         assertEquals("Asha", back.card.name)
         assertEquals("Pune", back.card.city)
         assertEquals("", back.card.relationship, "a fresh card keeps its own words empty")
-        assertEquals("close friend", back.card.relationshipKind)
+        assertEquals("", back.card.relationshipKind, "no relationship starts selected")
     }
 
     @Test fun aNewCardCarriesTheCurrentDataVersionFromTheStartAndLifeSetupIsNotNeeded() {
@@ -52,7 +52,7 @@ class FirstRunTest {
         assertEquals("Asha", e.character().name)
         assertEquals("partner", e.character().relationshipKind)
         assertFalse(e.migrateData(), "the one-time data move never runs on a card made from scratch")
-        assertEquals(CharacterCard(relationship = "", relationshipKind = "close friend"), FirstRun.read(store).card)
+        assertEquals(CharacterCard(relationship = ""), FirstRun.read(store).card)
     }
 
     @Test fun aNightOwlTagShiftsTheSeedHoursInFirstRun() {
@@ -84,7 +84,7 @@ class FirstRunTest {
 
     @Test fun anExistingCompanionIsNeverBuiltAgainInFirstRun() {
         val fresh = FirstRun.State()
-        val atBasics = FirstRun.State(step = FirstRun.STEP_BASICS)
+        val atBasics = FirstRun.State(step = FirstRun.STEP_BASICS, card = CharacterCard(name = "Asha", relationship = ""))
         val atPhone = FirstRun.State(step = FirstRun.STEP_PHONE)
         // A new install opens Welcome with or without a key: a saved key never skips Welcome (A1.1).
         assertEquals(FirstRun.STEP_WELCOME, FirstRun.resumeStep(fresh, hasKey = false, hasCharacter = false))
@@ -115,12 +115,13 @@ class FirstRunTest {
         val corrupt = FirstRun.readDraft(store)
         assertTrue(corrupt.present && corrupt.corrupt && !corrupt.real)
         assertEquals("{not json", store.get(FirstRun.KEY), "the corrupt draft is preserved until explicit replacement")
+        val typed = FirstRun.State().card.copy(city = "Pune")
         // Old saved steps map to their topics so drafts keep resuming in place (A1.1).
         assertEquals(FirstRun.STEP_WELCOME, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_KEY), hasKey = false, hasCharacter = false))
         assertEquals(FirstRun.STEP_BASICS, FirstRun.resumeStep(
             FirstRun.State(FirstRun.STEP_KEY, FirstRun.State().card.copy(name = "Asha")), hasKey = false, hasCharacter = false))
-        assertEquals(FirstRun.STEP_STORY, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_STORY), hasKey = true, hasCharacter = false))
-        assertEquals(FirstRun.STEP_HOW_TEXT, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_HOW_TEXT), hasKey = false, hasCharacter = false))
+        assertEquals(FirstRun.STEP_STORY, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_STORY, typed), hasKey = true, hasCharacter = false))
+        assertEquals(FirstRun.STEP_HOW_TEXT, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_HOW_TEXT, typed), hasKey = false, hasCharacter = false))
     }
 
     @Test fun aRefusedSaveRollsBackTheCardTheVersionAndTheDraftTogether() {

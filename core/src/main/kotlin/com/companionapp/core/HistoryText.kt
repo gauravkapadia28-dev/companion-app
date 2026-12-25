@@ -10,7 +10,7 @@ object HistoryText {
         "name" to "Name", "age" to "Age", "pronouns" to "Pronouns", "relationship" to "In your own words",
         "relationshipKind" to "Talks like", "userName" to "What they call you", "city" to "City", "work" to "Work",
         "home" to "Home", "family" to "Family", "friends" to "Friends", "personality" to "Personality",
-        "values" to "Values", "interests" to "Interests", "biography" to "Life so far", "samples" to "Sample messages",
+        "values" to "Values", "interests" to "Interests", "biography" to "Life so far", "meeting" to "How you met", "samples" to "Sample messages",
         "neverWords" to "Words they never use", "neverDo" to "Things they don't do", "neverList" to "Things they don't do",
         "profileInReplies" to "Use in replies", "profileText" to "Profile", "profileSource" to "Profile",
         "tags" to "Personality tags", "stage" to "Stage", "schedule" to "Usual hours",

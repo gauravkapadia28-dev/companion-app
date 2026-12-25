@@ -341,7 +341,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
 }
 
 @Composable
-private fun RestDrafts(drafts: Map<String, String>, current: (String) -> String,
+internal fun RestDrafts(drafts: Map<String, String>, current: (String) -> String,
                        onAccept: (String, String) -> Unit, onSkip: (String) -> Unit, onClose: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp)) {
         Section("Fill the rest")
@@ -463,33 +463,4 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     picked("friends")
     FieldHistory(history["friends"].orEmpty()) { set(latest.copy(friends = it)) }
     Note("Their usual hours live on Routine and hours.")
-}
-
-/** Friend, Close friend, Partner, or In your own words: text kept in relationship, what they talk like in relationshipKind. */
-@Composable
-internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
-    val kinds = listOf("friend" to "Friend", "close friend" to "Close friend", "partner" to "Partner")
-    var ownWords by remember { mutableStateOf(card.relationship.isNotBlank()) }
-    val kind = card.relationshipKind.trim().lowercase().takeIf { k -> kinds.any { it.first == k } } ?: "close friend"
-    Text("What they are to you", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-    ChipGroup {
-        kinds.forEach { (k, label) ->
-            FilterChip(selected = !ownWords && kind == k, onClick = {
-                onChange(card.copy(relationshipKind = k))
-                if (card.relationship.isBlank()) ownWords = false
-            }, label = { Text(label) })
-        }
-        FilterChip(selected = ownWords, onClick = { ownWords = true }, label = { Text("In your own words") })
-    }
-    if (ownWords) {
-        Field("In your own words", card.relationship, { onChange(card.copy(relationship = it)) },
-            hint = "best friend from college, flatmate of three years…")
-        Text("Talks like", style = MaterialTheme.typography.labelLarge)
-        ChipGroup {
-            kinds.forEach { (k, label) ->
-                FilterChip(selected = kind == k, onClick = { onChange(card.copy(relationshipKind = k)) }, label = { Text(label) })
-            }
-        }
-        Note("Your words show on their page. Talks like picks how they talk to you. Clearing the words and picking one of the three drops them.")
-    }
 }

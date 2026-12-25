@@ -87,6 +87,8 @@ data class CharacterCard(
     val values: String = "",
     val interests: String = "",
     val biography: String = "",
+    /** How the two of them met, in the user's words. */
+    val meeting: String = "",
     /**
      * How they look (round 2, item 7): a short physical description, built from picks or typed. Pictures are grounded
      * on it. Not in SuggestFields.NAMES, so cards saved before it existed keep their profile hash and empty-field list.
