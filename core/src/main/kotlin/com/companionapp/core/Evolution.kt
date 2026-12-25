@@ -110,6 +110,13 @@ data class CardPatch(
         val restored = current.toMutableMap()
         val skipped = mutableSetOf<String>()
         for (field in fields) {
+            // Saved details undo one at a time, so undoing one leaves newer changes to the others.
+            if (field in ProfileDetails.ITEM_FIELDS) {
+                val (items, kept) = ProfileDetails.undoItems(before[field], after[field], current[field])
+                restored[field] = items
+                if (kept) skipped += field
+                continue
+            }
             val versionChanged = afterVersions[field]?.let { it != currentVersion(field) } == true && field !in allowVersionDrift
             if (versionChanged || current[field] != after[field]) {
                 skipped += field
@@ -1449,6 +1456,7 @@ class Evolution(private val engine: CompanionEngine) {
             skipped = conflicts
             if (restored != current) {
                 WeekEdit.reserveIds(store, currentCard)
+                ProfileDetails.reserveIds(store, currentCard)
                 store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
                 val restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
                 LinkState.onCardSaved(store, currentCard, restoredCard, engine.behaviour().tags.tags)

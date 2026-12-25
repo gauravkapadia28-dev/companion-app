@@ -191,7 +191,9 @@ object LinkSnapshot {
     ): String {
         val d = Digest()
         // The card and every capability dependency (eligibility, content signatures and versions).
-        d.str("card", runCatching { lenientJson.encodeToString(CharacterCard.serializer(), card) }.getOrDefault(""))
+        // Saved details are never shared, so editing them doesn't call for a new snapshot.
+        val shared = card.copy(profileFields = emptyList(), profileEntries = emptyList())
+        d.str("card", runCatching { lenientJson.encodeToString(CharacterCard.serializer(), shared) }.getOrDefault(""))
         val caps = LinkCapabilities.current(card, options, weekContent, tags)
         for (field in LinkCapabilities.TOKEN_FIELDS) {
             val (eligible, fingerprint) = caps.getValue(field)

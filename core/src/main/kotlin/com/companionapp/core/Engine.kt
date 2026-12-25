@@ -195,6 +195,7 @@ class CompanionEngine(
             store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
             SupplementalDetails.reserveIds(store, c)
             WeekEdit.reserveIds(store, c)
+            ProfileDetails.reserveIds(store, c)
         }
         // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
         runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }
@@ -1645,14 +1646,18 @@ class CompanionEngine(
         // or a fact a known correction superseded. Every other field is returned word for word, so the
         // historical full-card prompt stays byte-identical.
         val kept = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet())
-        fun shown(field: String, prose: String): String {
+        val outdated = ProfileReplies.outdatedWording(c)
+        fun shown(field: String, stored: String): String {
+            val prose = ProfileReplies.withoutOutdated(stored, outdated)
             val draft = c.fieldDrafts.containsKey(field)
             val stale = draft && Facts.draftState(c, field, b.options, b.weekContent) == DraftState.STALE
             val facts = Facts.fieldFacts(c, field, b.options, b.weekContent, corrections, nameTokens, kept)
             val disputed = facts.any { it.conflicted }
             if (!stale && !disputed && corrections.isEmpty()) return prose
             if (!stale && facts.none { it.superseded || it.conflicted }) return prose
-            return facts.filter { it.active }.joinToString(" ") { it.text }.trim()
+            return ProfileReplies.withoutOutdated(
+                facts.filter { it.active && Facts.normalize(it.text) !in outdated }.joinToString(" ") { it.text }, outdated,
+            ).trim()
         }
         return buildString {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
@@ -1666,6 +1671,8 @@ class CompanionEngine(
             line("Values", shown("values", c.values))
             line("Interests", shown("interests", c.interests)); line("Life so far", shown("biography", c.biography))
             line("How you look", shown("appearance", c.appearance))
+            line("Details", ProfileReplies.facts(c)
+                .filterNot { Facts.isSuperseded(it.text, corrections, nameTokens) }.joinToString(" ") { it.text })
             // Round 4, A8: approved "About us" notes are relationship context, never a numerical vote.
             runCatching { UsNotes.all(store) }.getOrDefault(emptyList()).forEach { n ->
                 if (n.text.isNotBlank()) appendLine("About us: ${n.text.replace(Regex("\\s+"), " ").take(240)}")
