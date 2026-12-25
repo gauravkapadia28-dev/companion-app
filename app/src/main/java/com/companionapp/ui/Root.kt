@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -163,12 +164,9 @@ fun Root(app: CompanionApp) {
     val personExists = app.engine.hasCharacter() && (readiness.allowsWork || readiness is Readiness.PendingReview)
     val personKey = remember(destTick) { runCatching { if (personExists) app.engine.character().name else "" }.getOrDefault("") }
     val meta = "meta:${app.installationGeneration}:${personKey}"
-    // Keep only the ID across child routes. Never carry a reply into another installation or person.
-    val replyOwner = remember(destTick, personExists) {
+    // An unsent message is read again from storage for another installation or person, never carried over on screen.
+    val draftOwner = remember(destTick, personExists) {
         if (personExists) com.companionapp.core.LinkState.person(app.store) else null
-    }
-    var replyTarget by remember(app.installationGeneration, personExists, replyOwner) {
-        mutableStateOf<Long?>(null)
     }
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Route>, String>(
         save = { list -> listOf(meta) + list.map { it.encode() } },
@@ -314,12 +312,14 @@ fun Root(app: CompanionApp) {
                         WhyScreen(app, messageId = id, onBack = { pop() },
                             onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })
                     }
-                    else -> ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
-                        onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
-                        onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
-                        onCap = { push(Route(Screens.MODELS, text = "cap")) },
-                        onConnect = { push(Route(Screens.KEYS)) },
-                        focusMessage = current.arg, replyTarget = replyTarget, onReplyTarget = { replyTarget = it })
+                    else -> key(app.installationGeneration, personExists, draftOwner) {
+                        ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
+                            onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
+                            onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
+                            onCap = { push(Route(Screens.MODELS, text = "cap")) },
+                            onConnect = { push(Route(Screens.KEYS)) },
+                            focusMessage = current.arg)
+                    }
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }

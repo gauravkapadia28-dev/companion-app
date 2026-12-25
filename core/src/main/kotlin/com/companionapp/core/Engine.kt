@@ -860,10 +860,13 @@ class CompanionEngine(
     }
 
     /** Stores a photo you sent (already saved on the phone at [path]) with an optional caption. */
-    fun receiveUserImage(path: String, caption: String = ""): Long {
+    fun receiveUserImage(path: String, caption: String = "", replyTo: Long? = null): Long {
         if (path.isBlank()) return 0L
         val m = Message(role = Role.USER, text = caption.trim(), createdAt = clock.now(), kind = Message.KIND_IMAGE)
-        return receive(m) { id -> store.put(KEY_IMAGE_PATH + id, path) }
+        return receive(m) { id ->
+            store.put(KEY_IMAGE_PATH + id, path)
+            if (replyTo != null) reactions.setReplyTo(id, replyTo)
+        }
     }
 
     fun imagePath(messageId: Long): String? = store.get(KEY_IMAGE_PATH + messageId)
