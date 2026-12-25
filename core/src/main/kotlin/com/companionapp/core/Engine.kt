@@ -194,6 +194,7 @@ class CompanionEngine(
         store.transaction {
             store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
             SupplementalDetails.reserveIds(store, c)
+            WeekEdit.reserveIds(store, c)
         }
         // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
         runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }

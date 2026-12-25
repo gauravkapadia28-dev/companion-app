@@ -17,6 +17,8 @@ data class WeekLinks(
     val modes: Map<String, String> = emptyMap(),
 ) {
     fun keysFor(activityId: String): List<String> = links.filter { it.activityId == activityId }.map { it.blockKey }
+    /** Every activity with a link or an hours choice. */
+    fun owners(): Set<String> = links.map { it.activityId }.toSet() + modes.keys
     fun ownerOf(blockKey: String): String? = links.firstOrNull { it.blockKey == blockKey }?.activityId
     fun withoutActivity(activityId: String): WeekLinks = WeekLinks(
         links.filterNot { it.activityId == activityId }, modes - activityId,
@@ -110,6 +112,34 @@ object WeekEdit {
         }
         return duplicates.toList()
     }
+
+    private const val KEY_LAST_ACTIVITY = "week.last_activity_number"
+    private const val KEY_LAST_SIDE = "week.last_side_number"
+
+    private fun highest(ids: Iterable<String>, prefix: String): Int =
+        ids.mapNotNull { it.removePrefix(prefix).toIntOrNull() }.filter { it >= 0 }.maxOrNull() ?: 0
+
+    /**
+     * Notes the highest activity and side numbers [card] has used outside the week, because Undo puts an older
+     * week back whole. The counters only move forward.
+     */
+    fun reserveIds(store: Store, card: CharacterCard) {
+        val week = card.week ?: return
+        fun raise(key: String, to: Int) {
+            if (to > (store.get(key)?.toIntOrNull() ?: 0)) store.put(key, to.toString())
+        }
+        store.transaction {
+            raise(KEY_LAST_ACTIVITY, maxOf(week.retiredActivityNumber, highest(week.activities.map { it.id }, "act_")))
+            raise(KEY_LAST_SIDE, maxOf(week.retiredSideNumber, highest(week.also.map { it.instanceId }, "side_")))
+        }
+    }
+
+    /** [plan] ready for new activities and sides: their IDs won't repeat one an undone week used or a link still names. */
+    fun withReservedIds(store: Store, plan: WeekPlan): WeekPlan = plan.copy(
+        retiredActivityNumber = maxOf(plan.retiredActivityNumber, store.get(KEY_LAST_ACTIVITY)?.toIntOrNull() ?: 0,
+            highest(WeekLinks.read(store).owners(), "act_")),
+        retiredSideNumber = maxOf(plan.retiredSideNumber, store.get(KEY_LAST_SIDE)?.toIntOrNull() ?: 0),
+    )
 
     /** A new persistent activity id, never reusing an existing one. */
     fun nextActivityId(plan: WeekPlan): String {

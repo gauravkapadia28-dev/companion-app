@@ -339,40 +339,18 @@ object Backup {
         require(activityDuplicates.isEmpty()) {
             "That card has more than one activity with the same ID (" + activityDuplicates.joinToString(", ") + "), so it wasn't loaded."
         }
-        val before = runCatching { app.engine.character() }.getOrNull()
-        // A different card is a new person (A7 ownership): retire the old link identity and grant.
-        // A rename of the same card keeps its id. Round 4, A-D1 (D10): the replacement, the new link
-        // identity and the clear of the old person's tag ledger, kept conflicts, editing draft and pending
-        // composer text commit in one transaction, so a refused save leaves the old person fully intact.
-        if (before != null && before.name.trim() != card.name.trim()) {
-            val replaced = try {
-                app.store.transaction {
-                    check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
-                    com.companionapp.core.WeekLinks.write(app.store, com.companionapp.core.WeekLinks())
-                    com.companionapp.core.LinkState.replaceForNewPerson(app.store)
-                }
-                true
-            } catch (_: Exception) {
-                false
-            }
-            check(replaced) { "The saved companion couldn't be read, so it wasn't replaced." }
+        val imported = try {
+            app.engine.evolution.importCard(card)
+        } catch (failure: IllegalStateException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw IllegalStateException("The card couldn't be saved, so nothing was changed.", failure)
+        }
+        if (imported.newPerson) {
             // External resources are retired only after the successful replacement.
             com.companionapp.share.LinkProviderStreams.closeAll()
             app.linkStaging.clear()
-        } else {
-            // Round 4, A-D3 (D12): the card and its reserved detail-ID counter commit together.
-            val saved = try {
-                app.store.transaction {
-                    check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
-                    com.companionapp.core.WeekLinks.write(app.store, com.companionapp.core.WeekLinks())
-                }
-                true
-            } catch (_: Exception) {
-                false
-            }
-            check(saved) { "The saved companion couldn't be read, so it wasn't replaced." }
         }
-        if (before != null) app.engine.evolution.recordStudioEdit(before, card)
         "Loaded ${card.name}. The old card can be put back from History."
     }
 
