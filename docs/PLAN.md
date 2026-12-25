@@ -50,14 +50,14 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 | Card | Status |
 | --- | --- |
 | B01–B03 · Safe start, save and resume | done, with later repairs to drafts, Undo, IDs, import and start-up |
-| 1.1 Creation flow | todo |
-| 1.2 Shared editor | todo |
-| 1.3 Profile details and search | todo |
+| 1.1 Creation flow | done in code, not checked on a phone |
+| 1.2 Shared editor | done in code, not checked on a phone |
+| 1.3 Profile details and search | done in code, not checked on a phone |
 | 1.4 Details and search screens | todo |
-| 1.5 Chat draft survives | todo |
-| 1.6 Guide | todo |
-| 2.1 Provider roles | todo |
-| 2.2 Spending ledger | todo |
+| 1.5 Chat draft survives | done in code, not checked on a phone |
+| 1.6 Guide | done in code, not checked on a phone |
+| 2.1 Provider roles | done in code, not checked on a phone |
+| 2.2 Spending ledger | done in code, not checked on a phone |
 | 2.3 Role and spending screens | todo |
 | 3.1 People: same name, join, separate | todo |
 | 3.2 Homes, stays and moves | todo |
@@ -65,7 +65,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 | 3.4 Jobs that end, open hours, one-off changes | todo |
 | 3.5 Interests | todo |
 | 3.6 Screens for 3.1–3.5 | todo |
-| 4.1 Staged Retry | todo |
+| 4.1 Staged Retry | done in code, not checked on a phone |
 | 4.2 Scoped feedback and word limits | todo |
 | 4.3 Hurt, apology and tag settings | todo |
 | 4.4 Forget one detail | todo |
@@ -106,6 +106,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 
 ### 1.4 Details and search screens
 - **Needs** 1.2, 1.3. **Do** Search profile and Add a detail in Edit details and in each topic, Unfiled when it has something, entry page with move, tags, links, note, delete preview. Back restores the query, filters and position.
+- **Also** Welcome gets a Connect API keys row and Skip. Bond and meeting offer Suggest. The word limits also hold in Describe a change and the weekly review. Search matches a person's former names and related tags. If a card changed elsewhere, Who they are offers to leave and keep the draft.
 
 ### 1.5 Chat draft survives
 - **Read** PRD “Finding the original and coming back”, technical plan “Returning to Chat”.
@@ -135,6 +136,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 
 ### 2.3 Role and spending screens
 - **Needs** 2.1, 2.2. **Do** Role rows with service and last four characters, what each service receives and may keep, checks with Cancel, spend today with charges still being checked, calls by purpose. No key text after leaving.
+- **Also** Screens that call a service say which role is missing instead of a general error. `ledger.beingChecked()` and `router.checkHeldCharges()` supply the pending charges.
 
 ## 3 · People, places and time
 
@@ -143,6 +145,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 - **Files** `core/Life.kt` (`CastMember`), new `core/People.kt`, `core/LifeEngine.kt` (drops a new person whose name exists), `core/Shaping.kt`.
 - **Do** Roles with optional dates, former names, what they call each other, and links by person ID from events, homes, commitments and details. Two people can share a name. Keep separate is remembered for the pair and survives a rename or a join through a third person. Join keeps each fact's origin. Separate returns each fact to its origin, sends unassigned ones to Unfiled once and previews this first.
 - **Test** Both join orders, rename between, an interrupted split, a new person with an old name inherits nothing.
+- **Also** Removing a person detaches their links from profile details.
 
 ### 3.2 Homes, stays and moves
 - **Read** PRD “S05 · Residence”, technical plan “From the meeting to the tickets”.
@@ -160,6 +163,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 - **Files** `core/Week.kt`, `core/WeekEdit.kt`, `core/Life.kt` (`RoutineBlock`), `core/LifeEngine.kt`, new `core/Occurrences.kt`.
 - **Do** An activity can have a last day and *hours to check*. Blocks can have an unknown start. One occurrence can be moved, skipped or changed without touching the pattern, and overnight blocks stay one occurrence. Overlaps can be left Undecided. Ended keeps the past; a mistake removes it everywhere.
 - **Test** The S10 walkthrough, last shift past midnight, end-only Thursday, dinner moved to Saturday and back to Friday next week, a later unrelated edit keeps the one-off.
+- **Also** “Add separate activity” in `WeekEditor.kt` for a searched option finds the same match and adds nothing; it must add a second one.
 
 ### 3.5 Interests
 - **Read** PRD “S09 · Interests”.
@@ -192,6 +196,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 - **Files** new `core/Exclusions.kt`, `core/MemoryKeeper.kt`, `core/Recall.kt`, `core/HistoryText.kt`, `core/Engine.kt`.
 - **Do** An exclusion names a subject and a detail (a time, a place, a name or the whole memory). It is decided on the phone. Every outgoing request drops or shortens passages that state it, including history, quotes, summaries, plans and late results. If a sentence can't be split safely, leave it out. Originals stay readable in Chat. Undo checks the sources again; learning again needs a new message.
 - **Test** Capture every request body at a fake server and assert the time is absent while the piano lesson at the same time remains. A late embedding or summary can't bring it back.
+- **Also** A staged Retry checks again for anything forgotten while it was being written.
 
 ### 4.5 Memory corrections and guesses
 - **Read** PRD “Where did that come from?”, “What changed?”.
@@ -207,6 +212,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 - **Files** `core/SuggestContext.kt`, new `core/Helper.kt`, `core/HelperReview.kt`.
 - **Do** Build the outgoing request as data first, so the preview and the request are the same object. No chat, memories or summaries in it. Actions: ideas, fill this screen, organise, fix. Results are rows with a target ID, old value, new value, source passage or *Idea*, and what they depend on. Rows are saved, accepted once, held when a dependency is missing and dropped when their target or source changed, even if it changed back. Dismissed rows don't return unless asked for.
 - **Test** The table in “A review that survives a change”.
+- **Also** Deleted details leave a marker so organising the Bio never recreates them.
 
 ### 5.2 Helper screens
 - **Needs** 1.2, 5.1. **Do** Ready-made ideas offline first, Ask AI as its own action, What will be shared, review sheet, Close and Cancel request, one floating helper.
@@ -239,6 +245,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 
 ### 7.1 Data round trips
 - **Do** List every stored record and whether backup, card export, chat export, deletion and Companion 2 sharing include it, then test each. Damaged and interrupted restores keep one complete version.
+- **Also** Test opening a schema 4 database after the upgrade to 5.
 
 ### 7.2 Android checks
 - **Do** GitHub builds the app and runs it on an emulator: clean install, name to Chat offline, restart in the middle of an edit, large text, spoken labels, timings with 0 and 150 picks. Pictures of each main screen are kept with the run.
@@ -246,3 +253,5 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 
 ### 7.3 Final audit
 - **Do** Fresh reviewers try to break data safety, privacy, spending and unwanted sends. Every S00–S17 row of the technical plan gets a test name, a picture or *unverified*.
+- **Also** Pictures, the scout and shared text still read the unchanged Bio, so a sentence marked *corrected* must not reach them. Check retention wording against each service's current policy.
+
