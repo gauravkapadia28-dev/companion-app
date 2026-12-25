@@ -52,6 +52,7 @@ import com.companionapp.core.DraftWriter
 import com.companionapp.core.Entry
 import com.companionapp.core.Facts
 import com.companionapp.core.FirstRun
+import com.companionapp.core.ProfileLimits
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.fillRest
 import kotlinx.coroutines.CancellationException
@@ -128,6 +129,11 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             go(Creation.askForName(state))
             notice = "Add a name to start chatting."
             askName = asked + 1
+            return
+        }
+        ProfileLimits.over(card)?.let { over ->
+            if (Creation.atTopics(state) || Creation.topic(state) !in over.topics) go(Creation.openTopic(state, over.topics.first()))
+            notice = over.message
             return
         }
         if (!flushDraft()) return

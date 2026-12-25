@@ -16,7 +16,7 @@ object SuggestFields {
         "work" -> card.work; "personality" -> card.personality; "values" -> card.values
         "interests" -> card.interests; "biography" -> card.biography
         "home" -> card.home; "family" -> card.family; "friends" -> card.friends
-        "appearance" -> card.appearance
+        "appearance" -> card.appearance; "meeting" -> card.meeting
         else -> ""
     }
 
@@ -43,7 +43,7 @@ object SuggestFields {
         "personality" -> card.copy(personality = value); "values" -> card.copy(values = value)
         "interests" -> card.copy(interests = value); "biography" -> card.copy(biography = value)
         "home" -> card.copy(home = value); "family" -> card.copy(family = value); "friends" -> card.copy(friends = value)
-        "appearance" -> card.copy(appearance = value)
+        "appearance" -> card.copy(appearance = value); "meeting" -> card.copy(meeting = value)
         else -> card
     }
 }

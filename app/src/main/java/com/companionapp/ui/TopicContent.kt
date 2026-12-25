@@ -19,7 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
@@ -29,6 +31,7 @@ import com.companionapp.core.Entry
 import com.companionapp.core.Facts
 import com.companionapp.core.FieldValue
 import com.companionapp.core.PictureSettings
+import com.companionapp.core.ProfileLimits
 import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.TagText
@@ -37,6 +40,8 @@ import com.companionapp.core.WorkHoursCopy
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
 import com.companionapp.core.writeFromPicks
+
+private const val BIO_LABEL = "Bio (their life so far)"
 
 /** Topics as rows that open one at a time, in the groups given. */
 @Composable
@@ -70,6 +75,7 @@ internal fun TopicContent(
     fun text(field: String, label: String, minLines: Int = 1, hint: String? = null, showEarlier: Boolean = true) {
         SuggestField(label, SuggestFields.value(card, field), { save(SuggestFields.apply(latest, field, it)) }, minLines, hint,
             scope = scope, suggest = { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) })
+        WordCount(field, SuggestFields.value(card, field))
         if (showEarlier) earlier(field)
     }
 
@@ -84,7 +90,7 @@ internal fun TopicContent(
     when (topic) {
         Entry.Topic.BASICS -> {
             Box(if (nameFocus == null) Modifier else Modifier.focusRequester(nameFocus)) { Column { text("name", "Name") } }
-            text("biography", "Bio", minLines = 4, hint = "Write or paste their story…")
+            text("biography", BIO_LABEL, minLines = 4, hint = "Write or paste their story…")
             text("age", "Age")
             text("pronouns", "Pronouns")
         }
@@ -94,6 +100,7 @@ internal fun TopicContent(
             text("userName", "What they call you")
             Field("How you met", card.meeting, { save(latest.copy(meeting = it)) }, minLines = 2,
                 hint = "At a college film club six years ago…")
+            WordCount("meeting", card.meeting)
         }
         Entry.Topic.LOOKS -> {
             Note("A line or two on how they look. It grounds their pictures later. Leaving it empty is fine.")
@@ -101,7 +108,7 @@ internal fun TopicContent(
         }
         Entry.Topic.LIFE_SO_FAR -> {
             Note("A few lines of their story. This is the same Bio as on ${Entry.Topic.BASICS.title}.")
-            textWithChoices("biography", "Bio", minLines = 4)
+            textWithChoices("biography", BIO_LABEL, minLines = 4)
             if (onShaping != null && card.picks["biography"].orEmpty().isNotEmpty()) {
                 Note("A chosen life event can shape how they are now: who was involved, how it was processed, and how often it still shows.")
                 TextButton(onClick = onShaping) { Text("Open the shaping editor") }
@@ -138,12 +145,22 @@ internal fun TopicContent(
     }
 }
 
+/** The words used and the limit beside a limited field, saying how many to cut once it is over. */
+@Composable
+private fun WordCount(field: String, text: String) {
+    val line = remember(field, text) { ProfileLimits.line(field, text) } ?: return
+    if (ProfileLimits.excess(field, text) == 0) Note(line)
+    else Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+}
+
 /** What they are to the user in the user's words, and how that makes them talk. Nothing starts picked. */
 @Composable
 internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
     val labels = mapOf("friend" to "Friend", "close friend" to "Close friend", "partner" to "Partner")
     Field("Who are they to you now?", card.relationship, { onChange(card.copy(relationship = it)) }, minLines = 2,
         hint = "Best friend from college, flatmate of three years…")
+    WordCount("relationship", card.relationship)
     Text("Talks to you like", style = MaterialTheme.typography.labelLarge)
     ChipGroup {
         BondWords.KINDS.forEach { kind ->

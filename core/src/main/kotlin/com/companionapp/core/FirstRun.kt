@@ -108,12 +108,12 @@ object FirstRun {
     /**
      * Creates the companion in one store transaction: the card, the current data version (so the one-time
      * data move never runs on a new card made from scratch) and retiring the draft all commit together.
-     * A blank name or a refused save ([save] returning false) rolls everything back and leaves the draft
+     * A blank name, an answer over its word limit or a refused save ([save] returning false) rolls everything back and leaves the draft
      * byte-for-byte intact. A second call after a commit finds the companion there and saves nothing.
      * Returns true when the companion exists afterwards.
      */
     fun finish(store: Store, save: (CharacterCard) -> Boolean, card: CharacterCard): Boolean {
-        if (card.name.trim().isEmpty()) return false
+        if (card.name.trim().isEmpty() || ProfileLimits.over(card) != null) return false
         return try {
             store.transaction {
                 if (store.get(CompanionEngine.KEY_CHARACTER) != null) return@transaction
