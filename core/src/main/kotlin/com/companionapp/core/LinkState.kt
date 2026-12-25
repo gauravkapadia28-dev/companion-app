@@ -262,7 +262,7 @@ object LinkState {
         ConflictLedger.clear(store)
         WhoDraftStore.clearAll(store)
         PickerNavigation.clearAll(store)
-        store.put(ComposerState.KEY_DRAFT, null)
+        ChatDraft.clear(store)
         UUID.randomUUID().toString().also { store.put(KEY_PERSON, it) }
     }
 

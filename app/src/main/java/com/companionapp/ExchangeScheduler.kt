@@ -89,7 +89,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     if (out.byBehaviour) app.noteReply(false)
                     out.nextDueAt?.let { app.scheduler.schedule(it) }
                 }
-                ExchangeOutcome.Nothing -> Unit
+                is ExchangeOutcome.ReviewChanges, ExchangeOutcome.Nothing -> Unit
             }
             return out
         }
@@ -174,8 +174,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
             app.engine.pictureMoments.sceneFor(now, runCatching { app.engine.life.liveState(now) }.getOrNull()?.activity)
 
         /**
-         * Tries the waiting exchange again: a failed retry keeps the engine's retry marker and note, so running
-         * the same exchange again answers once and counts nothing twice.
+         * Tries the waiting exchange again, after a failed reply.
          */
         suspend fun runAgain(app: CompanionApp): ExchangeOutcome {
             app.engine.store.put(CompanionEngine.KEY_DUE, app.clock.now().toString())
@@ -189,9 +188,9 @@ class ExchangeScheduler(private val app: CompanionApp) {
          * to answer again.
          */
         suspend fun runRetryAndDeliver(app: CompanionApp, messageId: Long, note: String = "",
-                                       teachVoice: Boolean = true): ExchangeOutcome? {
+                                       teachVoice: Boolean = true, reviewed: List<Message>? = null): ExchangeOutcome? {
             if (!app.readiness().allowsWork) return ExchangeOutcome.Nothing
-            val out = app.engine.retry(messageId, note, teachVoice) ?: return null
+            val out = app.engine.retry(messageId, note, teachVoice, reviewed) ?: return null
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
             when (out) {
                 is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)
@@ -205,7 +204,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     if (out.byBehaviour) app.noteReply(false)
                     out.nextDueAt?.let { app.scheduler.schedule(it) }
                 }
-                ExchangeOutcome.Nothing -> Unit
+                is ExchangeOutcome.ReviewChanges, ExchangeOutcome.Nothing -> Unit
             }
             return out
         }

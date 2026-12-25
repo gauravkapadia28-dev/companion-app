@@ -1,5 +1,6 @@
 package com.companionapp.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
@@ -81,8 +83,12 @@ import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
 import com.companionapp.ExchangeScheduler
 import com.companionapp.core.Availability
+import com.companionapp.core.ChatDraft
+import com.companionapp.core.ChatHistory
 import com.companionapp.core.ChatText
 import com.companionapp.core.ComposerState
+import com.companionapp.core.DraftQuote
+import com.companionapp.core.DraftSend
 import com.companionapp.core.Message
 import com.companionapp.core.NoticeKind
 import com.companionapp.core.Notices
@@ -91,8 +97,11 @@ import com.companionapp.core.PictureTakes
 import com.companionapp.core.Role
 import com.companionapp.core.TheirPage
 import com.companionapp.core.canTryAgain
+import com.companionapp.core.draftQuote
+import com.companionapp.core.sendDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -107,15 +116,16 @@ private sealed interface ChatRow {
 
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
 
-/** The outgoing text kept as a local unsent draft until a usable key exists (Round 4, A1.2). */
-const val KEY_COMPOSER_DRAFT = "chat.unsent_draft"
+/** Where the list stands: the lowest message showing and how far it is scrolled, or no message at the very bottom. */
+private data class ReadingPlace(val messageId: Long?, val offset: Int)
+
 /** Set once the one-time "Tap their name" hint under the header has been dismissed (A1). */
 const val KEY_WAY_BACK = "chat.way_back_seen"
 
 @Composable
 fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
                onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, onConnect: () -> Unit = onSettings,
-               focusMessage: Long? = null, replyTarget: Long?, onReplyTarget: (Long?) -> Unit) {
+               focusMessage: Long? = null) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -124,7 +134,21 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             now = app.clock.now()
         }
     }
-    val all = remember(version) { app.store.recentMessages(400) }
+    // Round 4, A-D1 (D9): one composer owner; a Send consumes its revision once, blank text never submits,
+    // and text typed while a send completes is kept as the next revision.
+    val composer = remember { ComposerState(ChatDraft.read(app.store)) }
+    var draft by remember { mutableStateOf(composer.draft()) }
+    /** Shows and keeps what the composer holds, through navigation and process death. */
+    fun keepDraft() {
+        draft = composer.draft()
+        ChatDraft.write(app.store, draft)
+    }
+    val openUnreadId = remember { app.engine.firstUnreadFromThem(now) }
+    val openAt = remember { if (focusMessage == null) draft.openAt(openUnreadId) else null }
+    var loaded by remember {
+        mutableIntStateOf(openAt?.let { ChatHistory.loadedToShow(app.store, it, ChatHistory.PAGE) } ?: ChatHistory.PAGE)
+    }
+    val all = remember(version, loaded) { app.store.recentMessages(loaded) }
     val settings = remember(version) { app.settings() }
     val card = remember(version) { app.engine.character() }
     val hasKey = remember(now / 1_000) { app.roles.ready(com.companionapp.core.ProviderRole.CHAT) }
@@ -141,13 +165,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val state = remember(stateBucket, version) { app.engine.liveState(now) }
     val lifeStatus = remember(stateBucket, version) { runCatching { app.engine.life.statusLine(now) }.getOrDefault(state.activity) }
     val lastUserId = visible.lastOrNull { it.role == Role.USER }?.id
-    // Round 4, A-D1 (D9): one composer owner; a Send consumes its revision once, blank text never submits,
-    // and text typed while a send completes is kept as the next revision.
-    val composer = remember { ComposerState().also { it.restoreDraft(app.store.get(KEY_COMPOSER_DRAFT).orEmpty()) } }
-    var draft by remember { mutableStateOf(composer.text) }
     val scope = rememberCoroutineScope()
     var photoError by remember { mutableStateOf<String?>(null) }
-    var pendingPhoto by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     // "More than a screen from the bottom" with the list laid out newest-first (reverseLayout).
     val far by remember { derivedStateOf { listState.firstVisibleItemIndex > listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1) } }
@@ -184,8 +203,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     }
     // Date dividers (Today, Yesterday, then the date) and, opening with unread messages, the Unread divider above the first one.
     val today = remember(now / 60_000) { app.engine.life.dateOf(now) }
-    val openUnreadId = remember { app.engine.firstUnreadFromThem(now) }
-    val rows = remember(version, pendingDeleteId, openUnreadId, today, visible.size) {
+    val rows = remember(version, loaded, pendingDeleteId, openUnreadId, today, visible.size) {
         buildList {
             var day: LocalDate? = null
             var unreadPlaced = false
@@ -221,14 +239,38 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
         }
         if (firstRun) {
             firstRun = false
-            // Opening with unread messages starts at the first unread, not at the bottom.
-            if (unreadIndex > 0) return@LaunchedEffect
+            // Opening with unread messages or a kept place starts there, not at the bottom.
+            if (unreadIndex > 0 || openAt != null || focusMessage != null) return@LaunchedEffect
         }
         if (!far) listState.animateScrollToItem(0)
     }
     // Once the person is back within a screen of the bottom, there is nothing new to announce.
     LaunchedEffect(far) { if (!far) { unseen = 0; firstUnseenId = null } }
-    LaunchedEffect(Unit) { if (unreadIndex > 0) listState.scrollToItem(unreadIndex) }
+    fun rowIndex(id: Long): Int {
+        val index = rows.asReversed().indexOfFirst { it is ChatRow.Msg && it.m.id == id }
+        return if (index >= 0 && typing) index + 1 else index
+    }
+    fun place(): ReadingPlace {
+        val first = listState.layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? String)?.startsWith("m-") == true }
+        val atBottom = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (first == null || atBottom) return ReadingPlace(null, 0)
+        return ReadingPlace((first.key as String).removePrefix("m-").toLong(),
+            if (first.index == listState.firstVisibleItemIndex) listState.firstVisibleItemScrollOffset else 0)
+    }
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val kept = openAt?.takeIf { it != openUnreadId }?.let(::rowIndex) ?: -1
+        if (kept >= 0) listState.scrollToItem(kept, draft.anchorOffset)
+        else if (unreadIndex > 0 && focusMessage == null) listState.scrollToItem(unreadIndex)
+        placed = true
+    }
+    // The reading position is kept each time the list comes to rest, once it has opened where it should.
+    LaunchedEffect(placed, listState.isScrollInProgress) {
+        if (!placed || listState.isScrollInProgress) return@LaunchedEffect
+        val at = place()
+        composer.readingAt(at.messageId, at.offset)
+        keepDraft()
+    }
     // With the chat in front of them and near the bottom, their messages count as read.
     LaunchedEffect(version, far, visible.size) {
         if (far) return@LaunchedEffect
@@ -240,18 +282,21 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             runCatching { Images.save(app, uri) }
-                .onSuccess { path -> pendingPhoto = path; composer.attachPhoto(path); photoError = null }
+                .onSuccess { path -> composer.attachPhoto(path); keepDraft(); photoError = null }
                 .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
         }
     }
-    val replyingTo = remember(replyTarget, version, pendingDeleteId) {
-        replyTarget?.let { app.store.message(it) }?.takeIf {
-            it.visibleAt(now) && it.id != pendingDeleteId && it.kind != Message.KIND_REACTION
-        }
+    val quote = remember(draft.quotedId, draft.quotedRevision, version, pendingDeleteId) {
+        app.engine.draftQuote(draft.quotedId, draft.quotedRevision)
     }
-    LaunchedEffect(replyTarget, replyingTo) {
-        if (replyTarget != null && replyingTo == null) onReplyTarget(null)
+    // After Choose another message, the next bubble tapped becomes the one being replied to.
+    var choosingQuote by remember { mutableStateOf(false) }
+    fun replyTo(m: Message?) {
+        composer.quote(m)
+        choosingQuote = false
+        keepDraft()
     }
+    val photoMissing = remember(draft.photoPath) { draft.photoPath?.let { Images.fileInDir(app, it) == null } ?: false }
     var acting by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
     var retrying by remember { mutableStateOf<Message?>(null) }
@@ -285,24 +330,77 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     }
     val messages = LocalBottomMessages.current
     val clipboard = LocalClipboardManager.current
-    val quoteOf: (Long) -> String? = { id -> visible.firstOrNull { it.id == id }?.text }
     LaunchedEffect(flashId) {
         if (flashId != null) {
             delay(1_200)
             flashId = null
         }
     }
+    // Where they were reading before a quote took them to its original; Back returns there.
+    var returnTo by remember { mutableStateOf<ReadingPlace?>(null) }
+    var jumpTo by remember { mutableStateOf<Long?>(null) }
     fun jumpToMessage(id: Long) {
-        val idx = rows.reversed().indexOfFirst { it is ChatRow.Msg && it.m.id == id }
-        if (idx >= 0) {
-            scope.launch { listState.animateScrollToItem(idx) }
-            flashId = id
+        val need = ChatHistory.loadedToShow(app.store, id, loaded).takeIf { id != pendingDeleteId }
+        if (need != null) {
+            loaded = need
+            jumpTo = id
         } else {
-            messages.show(if (app.store.message(id)?.deletedAt != null) "That message was deleted." else "That message isn't here anymore.")
+            messages.show(if (app.store.message(id) != null) "That message was deleted." else "That message isn't here anymore.")
+        }
+    }
+    LaunchedEffect(jumpTo) {
+        val id = jumpTo ?: return@LaunchedEffect
+        val from = place()
+        val index = rowIndex(id)
+        try {
+            if (index >= 0) {
+                listState.animateScrollToItem(index)
+                flashId = id
+                if (id != focusMessage) returnTo = from
+            }
+        } finally {
+            // A touch can stop the scroll; the next tap on the same quote still has to work.
+            jumpTo = null
+        }
+    }
+    LaunchedEffect(returnTo) {
+        val from = returnTo ?: return@LaunchedEffect
+        // Once they have scrolled back by themselves, Back means leaving again.
+        snapshotFlow {
+            if (from.messageId == null) listState.firstVisibleItemIndex == 0
+            else listState.layoutInfo.visibleItemsInfo.any { it.key == "m-${from.messageId}" }
+        }.first { it }
+        returnTo = null
+    }
+    BackHandler(enabled = returnTo != null) {
+        val from = returnTo
+        returnTo = null
+        if (from != null) scope.launch {
+            listState.scrollToItem((from.messageId?.let(::rowIndex) ?: 0).coerceAtLeast(0), from.offset)
         }
     }
     // A message opened from elsewhere (a memory's Where it came from): straight to it, flashed like a quote tap.
     LaunchedEffect(focusMessage) { if (focusMessage != null) jumpToMessage(focusMessage) }
+
+    fun choosePhoto() = pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    fun send() {
+        if (!hasKey) {
+            // No usable key: the message stays an unsent local draft, never sent or charged.
+            messages.show("Connect a key to send. Your message stays here.")
+            return
+        }
+        when (val sent = app.engine.sendDraft(composer) { Images.fileInDir(app, it) != null }) {
+            is DraftSend.Sent -> {
+                returnTo = null
+                app.scheduler.schedule(sent.dueAt)
+            }
+            DraftSend.QuoteGone -> messages.show("Choose another message to reply to, or send without the quote.")
+            DraftSend.PhotoMissing -> messages.show("That photo isn't on the phone any more. Choose it again, or remove it.")
+            is DraftSend.NotSaved -> messages.show("Your message couldn't be saved, so it hasn't gone out. It's still here to send.")
+            DraftSend.Nothing -> Unit
+        }
+        draft = composer.draft()
+    }
 
     val needsSetup = remember(version, stateBucket) {
         settings.outreach && app.store.get(KEY_PHONE_SETUP_DONE) == null &&
@@ -446,11 +544,12 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                         is ChatRow.Msg -> {
                             val m = row.m
                             Column {
-                                Bubble(app, m, now = now, version = version, quoteOf = quoteOf, flashed = flashId == m.id,
+                                Bubble(app, m, now = now, version = version, flashed = flashId == m.id,
                                     outlined = m.id in retryOutline,
+                                    onTap = { if (choosingQuote && quote == DraftQuote.Gone && m.kind != Message.KIND_REACTION) replyTo(m) },
                                     onLongPress = { if (m.kind != Message.KIND_PICTURE) acting = m },
                                     onShowOriginal = { showingOriginal = m },
-                                    onQuoteTap = ::jumpToMessage, onReply = { onReplyTarget(m.id) }, onDoubleTap = { heart(m) },
+                                    onQuoteTap = ::jumpToMessage, onReply = { replyTo(m) }, onDoubleTap = { heart(m) },
                                     tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
                                 if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                                     Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
@@ -507,64 +606,66 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             }
         }
         photoError?.let { Note(it) }
-        pendingPhoto?.let { path ->
+        draft.photoPath?.let { path ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = Images.local(path, 240, app) }
-                bmp?.let {
-                    Image(it.asImageBitmap(), contentDescription = "Photo to send", contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)))
+                if (photoMissing) {
+                    Text("This photo isn't on the phone any more. Choose it again, or remove it.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { choosePhoto() }) { Text("Choose photo") }
+                    TextButton(onClick = { composer.attachPhoto(null); keepDraft() }) { Text("Remove") }
+                } else {
+                    val bmp by produceState<android.graphics.Bitmap?>(null, path) { value = Images.local(path, 240, app) }
+                    bmp?.let {
+                        Image(it.asImageBitmap(), contentDescription = "Photo to send", contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)))
+                    }
+                    Text("Photo ready to send", style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    TextButton(onClick = { composer.attachPhoto(null); keepDraft(); Images.delete(app, path) }) { Text("✕") }
                 }
-                Text("Photo ready to send", style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f).padding(start = 8.dp))
-                TextButton(onClick = { pendingPhoto = null; composer.attachPhoto(null); Images.delete(app, path) }) { Text("✕") }
             }
         }
-        replyingTo?.let { r ->
-            val who = if (r.role == Role.USER) app.engine.userName(card) else app.engine.name(card)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Replying to $who: " + r.text.take(60), style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onReplyTarget(null) }) { Text("✕") }
+        when (val q = quote) {
+            null -> Unit
+            is DraftQuote.Here -> {
+                val who = if (q.message.role == Role.USER) app.engine.userName(card) else app.engine.name(card)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Replying to $who" + (if (q.edited) " · Edited: " else ": ") +
+                        ChatHistory.quoteText(app.store, q.message.id).take(60),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                        modifier = Modifier.weight(1f).clickable { jumpToMessage(q.message.id) })
+                    TextButton(onClick = { replyTo(null) }) { Text("✕") }
+                }
+            }
+            DraftQuote.Gone -> Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+                Text(if (choosingQuote) "Tap the message you want to reply to."
+                    else "The message you were replying to is gone. What you wrote is still here.",
+                    style = MaterialTheme.typography.bodySmall)
+                Row {
+                    if (choosingQuote) TextButton(onClick = { choosingQuote = false }) { Text("Cancel") }
+                    else {
+                        TextButton(onClick = { choosingQuote = true }) { Text("Choose another message") }
+                        TextButton(enabled = draft.text.isNotBlank() || draft.photoPath != null,
+                            onClick = { replyTo(null); send() }) { Text("Send without quote") }
+                    }
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+            TextButton(onClick = { choosePhoto() }) {
                 Text("Photo")
             }
             OutlinedTextField(
-                value = draft, onValueChange = {
+                value = draft.text, onValueChange = {
                     composer.type(it)
-                    draft = composer.text
-                    // Keep the user's own words locally through navigation and process death.
-                    app.store.put(KEY_COMPOSER_DRAFT, composer.text.ifBlank { null })
+                    keepDraft()
                 },
                 placeholder = { Text("Message") },
                 modifier = Modifier.weight(1f), maxLines = 5,
             )
             Button(
-                enabled = draft.isNotBlank() || pendingPhoto != null,
-                onClick = {
-                    if (!hasKey) {
-                        // No usable key: keep the message as an unsent local draft, never send or charge.
-                        app.store.put(KEY_COMPOSER_DRAFT, composer.text.ifBlank { null })
-                        messages.show("Connect a key to send. Your message stays here.")
-                    } else {
-                        // Atomically claim this composer revision once: a rapid second tap gets null.
-                        val ticket = composer.consume() ?: return@Button
-                        val replyId = replyingTo?.id
-                        draft = composer.text
-                        app.store.put(KEY_COMPOSER_DRAFT, composer.text.ifBlank { null })
-                        pendingPhoto = null
-                        onReplyTarget(null)
-                        val photo = ticket.photoPath
-                        val due = if (photo != null) {
-                            app.engine.receiveUserImage(photo, ticket.text)
-                        } else {
-                            app.engine.receiveUserMessage(ticket.text, replyId)
-                        }
-                        if (due > 0L) app.scheduler.schedule(due)
-                    }
-                },
+                enabled = draft.text.isNotBlank() || draft.photoPath != null,
+                onClick = { send() },
                 modifier = Modifier.padding(start = 6.dp),
             ) { Text("Send") }
         }
@@ -577,7 +678,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             m = m,
             now = now,
             onDismiss = { acting = null },
-            onReply = if (m.kind == Message.KIND_REACTION) null else ({ onReplyTarget(m.id); acting = null }),
+            onReply = if (m.kind == Message.KIND_REACTION) null else ({ replyTo(m); acting = null }),
             onCopy = if (m.kind != Message.KIND_IMAGE && m.text.isNotBlank()) ({
                 clipboard.setText(AnnotatedString(m.text))
                 messages.show("Copied")
@@ -643,8 +744,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quoteOf: (Long) -> String?, flashed: Boolean,
-                   outlined: Boolean, onLongPress: () -> Unit, onShowOriginal: () -> Unit, onQuoteTap: (Long) -> Unit,
+private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, flashed: Boolean,
+                   outlined: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onShowOriginal: () -> Unit, onQuoteTap: (Long) -> Unit,
                    onReply: () -> Unit, onDoubleTap: () -> Unit, tryingNotice: Boolean = false,
                    onTryAgain: () -> Unit = {}, onChangeCap: () -> Unit = {}) {
     if (m.role == Role.SYSTEM) {
@@ -659,9 +760,7 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quot
     val colors = MaterialTheme.colorScheme
     val quoteTarget = remember(m.id, now / 1000, version) { app.engine.reactions.replyTo(m.id) }
     val quote = remember(quoteTarget, now / 1000, version) {
-        quoteTarget?.let { id ->
-            quoteOf(id) ?: app.store.message(id)?.let { if (it.deletedAt != null) "(message deleted)" else it.text }
-        }
+        quoteTarget?.let { id -> ChatHistory.quoteText(app.store, id) }
     }
     val reactions = remember(m.id, now / 1000, version) { app.engine.reactions.on(m.id, now) }
     // Swipe right to reply: a short slide with a reply arrow behind it, a haptic tick at the threshold, then it springs back.
@@ -712,7 +811,7 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, quot
                 Box(
                     Modifier
                         .widthIn(max = 300.dp)
-                        .combinedClickable(onClick = {}, onLongClick = onLongPress, onDoubleClick = onDoubleTap)
+                        .combinedClickable(onClick = onTap, onLongClick = onLongPress, onDoubleClick = onDoubleTap)
                         .then(if (outlined) Modifier.border(1.dp, colors.primary, bubbleShape) else Modifier)
                         .then(if (background != null) Modifier.background(background, bubbleShape) else Modifier)
                         .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)

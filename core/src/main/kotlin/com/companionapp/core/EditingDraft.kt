@@ -343,6 +343,8 @@ data class ComposerTicket(
     val text: String,
     val photoPath: String? = null,
     val revisionAfterConsume: Long = revision + 1,
+    val quotedId: Long? = null,
+    val quotedRevision: Long? = null,
 )
 
 /**
@@ -359,6 +361,32 @@ class ComposerState(initialText: String = "", initialPhoto: String? = null) {
     var revision: Long = if (initialText.isBlank() && initialPhoto == null) 0L else 1L
         private set
     private var consumedRevision: Long = -1L
+    var quotedId: Long? = null
+        private set
+    var quotedRevision: Long? = null
+        private set
+    private var anchorId: Long? = null
+    private var anchorOffset = 0
+
+    constructor(saved: ChatDraft) : this(saved.text, saved.photoPath) {
+        quotedId = saved.quotedId
+        quotedRevision = saved.quotedRevision
+        readingAt(saved.anchorId, saved.anchorOffset)
+    }
+
+    fun draft() = ChatDraft(text, pendingPhoto, quotedId, quotedRevision, anchorId, anchorOffset)
+
+    /** Sets or clears the message this one replies to. */
+    fun quote(m: Message?) {
+        quotedId = m?.id
+        quotedRevision = m?.editedAt
+    }
+
+    /** Remembers the reading position; it stays when a message is sent. */
+    fun readingAt(messageId: Long?, offset: Int) {
+        anchorId = messageId
+        anchorOffset = if (messageId == null) 0 else offset
+    }
 
     fun type(next: String): Long {
         if (next != text) {
@@ -382,12 +410,24 @@ class ComposerState(initialText: String = "", initialPhoto: String? = null) {
         val body = text.trim()
         val photo = pendingPhoto
         if (body.isEmpty() && photo == null) return null
-        val ticket = ComposerTicket(revision, body, photo, revision + 1)
+        val ticket = ComposerTicket(revision, body, photo, revision + 1, quotedId, quotedRevision)
         consumedRevision = revision
         text = ""
         pendingPhoto = null
+        quote(null)
         revision++
         return ticket
+    }
+
+    /** Puts back a message that couldn't be sent, ahead of anything written since. */
+    fun putBack(ticket: ComposerTicket) {
+        text = listOf(ticket.text, text).filter { it.isNotBlank() }.joinToString("\n")
+        pendingPhoto = pendingPhoto ?: ticket.photoPath
+        if (quotedId == null) {
+            quotedId = ticket.quotedId
+            quotedRevision = ticket.quotedRevision
+        }
+        revision++
     }
 
     /** A late completion may clear the persisted unsent draft only if nothing newer was typed meanwhile. */

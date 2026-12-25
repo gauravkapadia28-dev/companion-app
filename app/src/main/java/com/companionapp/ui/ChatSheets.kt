@@ -213,9 +213,9 @@ private val sheetTime = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 /**
  * Retry one of their replies, from flow F6: the sheet names exactly what goes (the whole reply and anything
- * after it), takes an optional note and "Also teach their voice", and answers again straight away. Retry stays
- * disabled until the attempt finishes so a double tap never rewinds twice. If it fails, the discarded messages
- * stay gone and Try again reruns the same exchange.
+ * after it), takes an optional note and "Also teach their voice", and answers again straight away. The old
+ * messages stay until the new answer is saved, so if it fails, or the chat changes meanwhile, nothing is lost
+ * and the note is still here for another try.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -223,17 +223,30 @@ internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss:
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val plan = remember(m.id, version) { app.engine.retryPlan(m.id) }
-    var note by remember(m.id) { mutableStateOf("") }
-    var teach by remember(m.id) { mutableStateOf(true) }
+    val kept = remember(m.id) { app.engine.retryDraft(m.id) }
+    var note by remember(m.id) { mutableStateOf(kept?.note.orEmpty()) }
+    var teach by remember(m.id) { mutableStateOf(kept?.teachVoice ?: true) }
     var running by remember(m.id) { mutableStateOf(false) }
     var failure by remember(m.id) { mutableStateOf<String?>(null) }
+    var tryAgain by remember(m.id) { mutableStateOf(false) }
     val own = plan?.filter { it.role == Role.COMPANION && it.exchangeId == m.exchangeId }.orEmpty()
     val after = (plan?.size ?: 0) - own.size
     fun finish(out: ExchangeOutcome?) {
         running = false
+        tryAgain = out is ExchangeOutcome.Failed
         when (out) {
             null -> failure = "This reply can't be retried any more."
-            is ExchangeOutcome.Failed -> failure = "Couldn't get a reply."
+            is ExchangeOutcome.Failed -> failure = when {
+                out.answerReady -> "The new reply is ready but couldn't be saved. Try again to save it. That won't cost anything more."
+                out.capped -> "Today's spending cap is reached, so nothing was replaced. Your note is kept."
+                else -> "Couldn't get a new reply, so nothing was replaced. Your note is kept."
+            }
+            is ExchangeOutcome.ReviewChanges -> failure = when (out.what) {
+                ExchangeOutcome.Changed.MESSAGES ->
+                    "The chat changed before the new reply was in, so nothing was replaced. Check what this would remove, then retry."
+                ExchangeOutcome.Changed.CHAT_SERVICE ->
+                    "Your Chat provider changed while the new reply was being written, so nothing was replaced. Retry to ask the new one."
+            }
             else -> onDismiss()
         }
     }
@@ -251,6 +264,7 @@ internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss:
             if (after > 0) {
                 Text("This also removes the $after messages after it, yours included, and anything they learned from them.")
             }
+            Note("The old messages stay until the new reply is ready.")
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
@@ -267,28 +281,19 @@ internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss:
             failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(enabled = !running, onClick = onDismiss) { Text("Cancel") }
-                if (failure != null) {
-                    Button(enabled = !running, onClick = {
-                        running = true
-                        failure = null
-                        scope.launch {
-                            val out = app.scope.async(Dispatchers.Default) { ExchangeScheduler.runAgain(app) }.await()
-                            finish(out)
-                        }
-                    }, modifier = Modifier.padding(start = 8.dp)) { Text("Try again") }
-                } else {
-                    Button(enabled = !running, onClick = {
-                        running = true
-                        failure = null
-                        val n = note.trim()
-                        scope.launch {
-                            val out = // On the app's scope, so leaving the chat mid-retry can't cut the exchange off halfway.
-                            app.scope.async(Dispatchers.Default) {
-                                ExchangeScheduler.runRetryAndDeliver(app, m.id, n, teach)
-                            }.await()
-                            finish(out)
-                        }
-                    }, modifier = Modifier.padding(start = 8.dp)) { Text(if (running) "Retrying…" else "Retry") }
+                Button(enabled = !running, onClick = {
+                    running = true
+                    failure = null
+                    val n = note.trim()
+                    scope.launch {
+                        // On the app's scope, so leaving the chat mid-retry can't cut the exchange off halfway.
+                        val out = app.scope.async(Dispatchers.Default) {
+                            ExchangeScheduler.runRetryAndDeliver(app, m.id, n, teach, plan)
+                        }.await()
+                        finish(out)
+                    }
+                }, modifier = Modifier.padding(start = 8.dp)) {
+                    Text(if (running) "Retrying…" else if (tryAgain) "Try again" else "Retry")
                 }
             }
         }
