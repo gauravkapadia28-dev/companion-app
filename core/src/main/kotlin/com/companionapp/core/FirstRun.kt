@@ -112,6 +112,8 @@ object FirstRun {
             store.transaction {
                 if (!save(card)) throw SaveRefused()
                 store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
+                // Nothing made here uses the old sleep convention, so a later start must not translate it.
+                store.put(LifeEngine.KEY_SLEEP_TRANSLATED, "1")
                 clear(store)
             }
             true

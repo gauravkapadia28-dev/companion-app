@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -183,7 +184,7 @@ private fun Row2(content: @Composable () -> Unit) {
  */
 @Composable
 fun InterruptedRestoreScreen(app: CompanionApp, onRetry: () -> Unit, onRestore: () -> Unit) {
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf(app.startupProblem) }
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -194,11 +195,26 @@ fun InterruptedRestoreScreen(app: CompanionApp, onRetry: () -> Unit, onRestore: 
         problem?.let { Note(it) }
         Row2 {
             Button(onClick = {
+                // When the store has to close, RestoreBusyScreen takes over until the app restarts.
                 val retried = app.retryInterruptedRestore()
                 problem = app.startupProblem
                 if (retried) onRetry()
             }) { Text("Retry") }
             OutlinedButton(onClick = onRestore) { Text("Restore") }
         }
+    }
+}
+
+/** Shown while background work stops and the restore is finished; nothing here reads the store. */
+@Composable
+fun RestoreBusyScreen() {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Finishing a restore", style = MaterialTheme.typography.headlineSmall)
+        CircularProgressIndicator(Modifier.padding(top = 16.dp))
+        Note("This can take up to half a minute. The app restarts when it's done.")
     }
 }

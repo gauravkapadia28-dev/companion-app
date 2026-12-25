@@ -144,7 +144,7 @@ fun Root(app: CompanionApp) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val readiness = remember(destTick) { app.readiness() }
+    val readiness = remember(destTick) { app.openingReadiness() }
     val destination = remember(destTick) {
         Entry.decideFor(
             app.store,

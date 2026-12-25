@@ -97,7 +97,8 @@ class LifeEngine(
             val st = minutesOf(b.start)
             val spec = b.days.trim()
             val ds = days(spec)
-            if (isSleepBlock(b) && st != null && st < 12 * 60 && spec.lowercase(Locale.ROOT) !in setOf("", "all") && ds.size < 7) {
+            // Only blocks from before persistent IDs used the old convention.
+            if (b.id.isBlank() && isSleepBlock(b) && st != null && st < 12 * 60 && spec.lowercase(Locale.ROOT) !in setOf("", "all") && ds.size < 7) {
                 changed = true
                 b.copy(days = dayLabel(ds.map { it.plus(1) }.toSet()))
             } else b

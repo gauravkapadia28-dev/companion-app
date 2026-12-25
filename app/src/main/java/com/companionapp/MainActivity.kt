@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.companionapp.ui.RestoreBusyScreen
 import com.companionapp.ui.Root
 import com.companionapp.ui.StartupRecoveryScreen
 
@@ -29,7 +30,8 @@ class MainActivity : ComponentActivity() {
                 val app = CompanionApp.instance
                 // A restore that can't be verified stops before the store opens: only recovery and Retry show.
                 var ready by remember { mutableStateOf(app.initialized) }
-                if (ready) Root(app) else StartupRecoveryScreen(app) { ready = true }
+                if (app.restoreBusy) RestoreBusyScreen()
+                else if (ready) Root(app) else StartupRecoveryScreen(app) { ready = true }
             }
         }
     }

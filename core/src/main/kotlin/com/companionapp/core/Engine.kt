@@ -231,6 +231,19 @@ class CompanionEngine(
         }
     }
 
+    /**
+     * Data already at the current version can still hold a routine saved under the old sleep convention.
+     * Writes nothing unless such a routine is there and was never translated.
+     */
+    fun translateOldRoutine(): Boolean = store.transaction {
+        profileDecision() is CardMigration.ProfileDecision.Current &&
+            life.records.routine()?.blocks?.any { it.id.isBlank() } == true &&
+            life.translateLegacySleepOnce()
+    }
+
+    /** The stored data's version state, read without writing. */
+    fun storedProfile(): CardMigration.ProfileDecision = profileDecision()
+
     fun hasCharacter() = store.get(KEY_CHARACTER) != null
 
     /** True when a card is stored but can't be read: [character] hands out a blank, so nothing may write over it. */
