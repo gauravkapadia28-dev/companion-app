@@ -59,6 +59,7 @@ object SelectiveContext {
     val FIELDS = listOf(
         "work" to "Work", "home" to "Home", "family" to "Family", "friends" to "Friends",
         "values" to "Values", "interests" to "Interests", "biography" to "Life so far", "appearance" to "How you look",
+        ProfileReplies.OTHER to "Details",
     )
 
     /** Most shortlisted facts kept for one reply; ranking stays bounded (repair F-03). */
@@ -165,6 +166,7 @@ object SelectiveContext {
             fieldLine("interests", "Interests")
             fieldLine("biography", "Life so far")
             fieldLine("appearance", "How you look")
+            fieldLine(ProfileReplies.OTHER, "Details")
             for (c in correctionLines) appendLine("Correction: $c")
             for (n in relationshipLines) appendLine(n)
             if (shapingLines.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + shapingLines.joinToString("\n"))
@@ -206,13 +208,15 @@ object SelectiveContext {
         if (read.picture) {
             // Round 4, A5a: the one resolver read gives appearance picks (and their custom answers) as well
             // as authored notes; every other field stays out of a photo request.
+            val outdated = ProfileReplies.outdatedWording(card)
             val appearance = Facts.fieldFacts(card, "appearance", options, weekContent,
-                keptConflicts = keptConflicts).filter { it.active }
+                keptConflicts = keptConflicts).filter { it.active && Facts.normalize(it.text) !in outdated }
                 .mapIndexed { i, f ->
                     val id = if (f.origin == FactOrigin.NOTE) "appearance:$i" else f.sourceId
                     ContextFact(id, "appearance", "How you look", f.text, Words.tokens(f.text).toSet(), 1,
                         fromPick = f.origin != FactOrigin.NOTE)
-                }
+                } + ProfileReplies.facts(card).filter { it.field == "appearance" }
+                .map { ContextFact(it.id, it.field, "How you look", it.text, Words.tokens(it.text).toSet(), 1) }
             return render("photo", name, age, pronouns, city, personality, tagLine, appearance, "", emptyList(),
                 emptyList(), listOf("Photo request: kept appearance only."), appearance, appearance.map { it.id }, emptyList(), false,
                 displayHint(read.topics + read.query, Words.tokens(card.userName).toSet()))
@@ -278,6 +282,8 @@ object SelectiveContext {
 
         val allFacts = mutableListOf<ContextFact>()
         val supersededIds = mutableListOf<String>()
+        val details = ProfileReplies.facts(card, cast.associate { it.id to it.name })
+        val outdated = ProfileReplies.outdatedWording(card)
         for ((field, label) in FIELDS) {
             // Round 4, A5a: the one resolver read gives authored notes and picks (F-03), grouped week facts
             // for work, excludes a stale generated draft, and flags superseded facts for correction supersession.
@@ -290,9 +296,13 @@ object SelectiveContext {
                 if (f.superseded) { supersededIds += id; continue }
                 // Round 4, A-D1 (D4): a disputed fact (either side of an unresolved contradiction) is not
                 // active and never reaches the prompt context.
-                if (!f.active) continue
+                if (!f.active || Facts.normalize(f.text) in outdated) continue
                 allFacts += ContextFact(id, field, label, f.text, Words.tokens(f.text).toSet(),
                     fromPick = f.origin != FactOrigin.NOTE)
+            }
+            for (d in details.filter { it.field == field }) {
+                if (Facts.isSuperseded(d.text, relevantCorrections, nameTokens)) supersededIds += d.id
+                else allFacts += ContextFact(d.id, field, label, d.text, Words.tokens(d.matchText).toSet())
             }
         }
         val shapingAll = events.mapNotNull { e -> e.effectNow.trim().takeIf { it.isNotBlank() }?.let { "- $it" } }
@@ -315,7 +325,7 @@ object SelectiveContext {
 
         val fieldsIncluded = selected.map { it.field }.distinct()
         val fieldsExcluded = FIELDS.map { it.first }.filter { it !in fieldsIncluded &&
-            (fieldValue(card, it).isNotBlank() || card.picks[it].orEmpty().isNotEmpty()) }
+            (fieldValue(card, it).isNotBlank() || card.picks[it].orEmpty().isNotEmpty() || details.any { d -> d.field == it }) }
         val people = cast.mapNotNull { m ->
             val n = m.name.trim()
             when { n.isEmpty() -> null; m.relation.isBlank() -> n; else -> "$n, ${m.relation.trim()}" }

@@ -1,6 +1,8 @@
 package com.companionapp.core
 
 import java.security.MessageDigest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Round 4, A7.1/A2: builds one coherent forward snapshot. Everything is captured at one visibility cutoff
@@ -17,6 +19,9 @@ import java.security.MessageDigest
  * acknowledged record only when a matching accepted result arrives. Bounded source churn yields [BuildResult.Busy].
  */
 object LinkSnapshot {
+    /** Card fields that never go to Companion 2. */
+    private val UNSHARED_CARD_FIELDS = setOf("profileFields", "profileEntries")
+
     data class Built(
         val bytes: ByteArray,
         val fingerprint: String,
@@ -191,10 +196,11 @@ object LinkSnapshot {
     ): String {
         val d = Digest()
         // The card and every capability dependency (eligibility, content signatures and versions).
-        // A blank meeting is left out, so cards from before it existed keep their digest.
+        // Details added after the first link format are never shared, or are left out while blank, so older cards
+        // keep their digest and editing them doesn't call for a new snapshot.
         d.str("card", runCatching {
-            val json = lenientJson.encodeToString(CharacterCard.serializer(), card)
-            if (card.meeting.isEmpty()) json.replaceFirst(",\"meeting\":\"\"", "") else json
+            val json = lenientJson.parseToJsonElement(lenientJson.encodeToString(CharacterCard.serializer(), card)).jsonObject
+            JsonObject(json.filterKeys { it !in UNSHARED_CARD_FIELDS && (it != "meeting" || card.meeting.isNotEmpty()) }).toString()
         }.getOrDefault(""))
         val caps = LinkCapabilities.current(card, options, weekContent, tags)
         for (field in LinkCapabilities.TOKEN_FIELDS) {

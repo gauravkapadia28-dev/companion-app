@@ -211,6 +211,7 @@ class CompanionEngine(
             store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
             SupplementalDetails.reserveIds(store, c)
             WeekEdit.reserveIds(store, c)
+            ProfileDetails.reserveIds(store, c)
         }
         // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
         runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }
@@ -670,10 +671,10 @@ class CompanionEngine(
         runCatching { lenientJson.decodeFromString(RetryDraft.serializer(), it) }.getOrNull()
     }?.takeIf { it.messageId == messageId }
 
-    /** Moves on every change of the service, model or key Chat uses, and never goes back, so A to B to A still shows. */
+    /** Moves on every change of the service or key Chat uses, and never goes back, so A to B to A still shows. */
     fun chatServiceVersion(): Long = store.get(KEY_CHAT_SERVICE)?.toLongOrNull() ?: 0L
 
-    /** Call in the same transaction as a change of the service, model or key Chat uses. */
+    /** Call in the same transaction as a change of the service or key Chat uses. */
     fun chatServiceChanged() = store.transaction { store.put(KEY_CHAT_SERVICE, (chatServiceVersion() + 1).toString()) }
 
     private sealed class RetryWrite {
@@ -1781,14 +1782,18 @@ class CompanionEngine(
         // or a fact a known correction superseded. Every other field is returned word for word, so the
         // historical full-card prompt stays byte-identical.
         val kept = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet())
-        fun shown(field: String, prose: String): String {
+        val outdated = ProfileReplies.outdatedWording(c)
+        fun shown(field: String, stored: String): String {
+            val prose = ProfileReplies.withoutOutdated(stored, outdated)
             val draft = c.fieldDrafts.containsKey(field)
             val stale = draft && Facts.draftState(c, field, b.options, b.weekContent) == DraftState.STALE
             val facts = Facts.fieldFacts(c, field, b.options, b.weekContent, corrections, nameTokens, kept)
             val disputed = facts.any { it.conflicted }
             if (!stale && !disputed && corrections.isEmpty()) return prose
             if (!stale && facts.none { it.superseded || it.conflicted }) return prose
-            return facts.filter { it.active }.joinToString(" ") { it.text }.trim()
+            return ProfileReplies.withoutOutdated(
+                facts.filter { it.active && Facts.normalize(it.text) !in outdated }.joinToString(" ") { it.text }, outdated,
+            ).trim()
         }
         return buildString {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
@@ -1803,6 +1808,8 @@ class CompanionEngine(
             line("Interests", shown("interests", c.interests)); line("Life so far", shown("biography", c.biography))
             line("How you met them", c.meeting)
             line("How you look", shown("appearance", c.appearance))
+            line("Details", ProfileReplies.facts(c)
+                .filterNot { Facts.isSuperseded(it.text, corrections, nameTokens) }.joinToString(" ") { it.text })
             // Round 4, A8: approved "About us" notes are relationship context, never a numerical vote.
             runCatching { UsNotes.all(store) }.getOrDefault(emptyList()).forEach { n ->
                 if (n.text.isNotBlank()) appendLine("About us: ${n.text.replace(Regex("\\s+"), " ").take(240)}")
@@ -2018,7 +2025,7 @@ class CompanionEngine(
         /** The [RetryDraft] of a retry that hasn't succeeded yet. */
         const val KEY_RETRY_DRAFT = "exchange.retry_draft"
         /** See [chatServiceVersion]. */
-        const val KEY_CHAT_SERVICE = "chat.service_version"
+        const val KEY_CHAT_SERVICE = ProviderRoles.KEY_CHAT_VERSION
         const val KEY_FORCE = "exchange.force"
         /** The pending input a force was asked for: "m:<messageId>", "c:<cueMessageId>" or "any". */
         const val KEY_FORCE_TURN = "exchange.force_turn"

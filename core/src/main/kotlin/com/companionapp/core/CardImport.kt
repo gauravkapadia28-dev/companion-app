@@ -82,6 +82,12 @@ object CardImport {
                 error = "This Companion card has more than one activity with the same ID (" +
                     activityDuplicates.joinToString(", ") + "), so it couldn't be read.")
         }
+        val detailDuplicates = ProfileDetails.duplicateIds(card)
+        if (detailDuplicates.isNotEmpty()) {
+            return Preview(true, null, emptyList(), emptyList(), emptyList(),
+                error = "This Companion card has more than one saved detail with the same ID (" +
+                    detailDuplicates.joinToString(", ") + "), so it couldn't be read.")
+        }
         val sections = buildList {
             if (card.name.isNotBlank()) add("Name")
             if (card.age.isNotBlank() || card.pronouns.isNotBlank()) add("About them")
@@ -100,6 +106,7 @@ object CardImport {
             if (card.voice != VoiceProfile()) add("How they text")
             if (card.schedule != SimpleSchedule()) add("Routine and hours")
             if (card.picks.isNotEmpty()) add("Option picks")
+            if (card.profileEntries.isNotEmpty() || card.profileFields.isNotEmpty()) add("Saved details")
         }
         val unsupported = unsupportedFields(data, root, native = true)
         val notes = buildList {
