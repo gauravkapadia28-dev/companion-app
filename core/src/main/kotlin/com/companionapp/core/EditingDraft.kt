@@ -26,6 +26,8 @@ class EditingDraft(
     /** Top-level fields where the saved card and this draft made different changes since the draft base. */
     var restoreConflicts: Set<String> = emptySet()
         private set
+    /** The topic open in the editor, by name; blank on the list. Moving around is not an edit. */
+    var topicId: String = ""
     val dirty: Boolean get() = card != base
 
     /** Applies one synchronous mutation to the latest card and returns the new revision. */
@@ -59,7 +61,7 @@ class EditingDraft(
 
     fun snapshot(savedAt: Long = 0L): WhoDraft =
         WhoDraft(personKey, visitId, revision, cardJson(card), cardJson(base), savedAt,
-            conflicts = restoreConflicts)
+            conflicts = restoreConflicts, topicId = topicId)
 
     /**
      * Restores a private draft for this person. Independent saved changes are carried into the new
@@ -71,6 +73,7 @@ class EditingDraft(
         if (snapshot.personKey != personKey || snapshot.status != "open") return false
         // Even when nothing is recovered, this visit's next write has to follow the copy on the phone.
         revision = maxOf(snapshot.revision, revision)
+        topicId = snapshot.topicId
         val oldBase = decode(snapshot.base) ?: return false
         val restored = decode(snapshot.card) ?: return false
         if (oldBase == base) {
@@ -144,6 +147,8 @@ data class WhoDraft(
     val status: String = "open",
     /** Fields where a newer saved value differs from this draft and nobody has chosen between them yet. */
     val conflicts: Set<String> = emptySet(),
+    /** The topic to reopen, by name; blank for the list. */
+    val topicId: String = "",
 )
 
 object WhoDraftStore {

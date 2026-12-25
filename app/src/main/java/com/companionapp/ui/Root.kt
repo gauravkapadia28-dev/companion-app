@@ -195,6 +195,8 @@ fun Root(app: CompanionApp) {
             }
         },
     )) { PageScrollMemory() }
+    // The topic open in Who they are, so a visit to another screen comes back to it.
+    var whoTopic by rememberSaveable { mutableStateOf("") }
     val messages = remember { BottomMessages() }
     fun push(route: Route) { stack.add(route) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
@@ -213,6 +215,7 @@ fun Root(app: CompanionApp) {
     }
     // After a draft is applied or dropped: back to their page, wherever Check was opened from.
     fun popToPage() {
+        whoTopic = ""
         val idx = stack.indexOfLast { it.screen == Screens.THEIR_PAGE }
         if (idx >= 0) while (stack.size > idx + 1) stack.removeAt(stack.lastIndex) else pop()
     }
@@ -240,8 +243,10 @@ fun Root(app: CompanionApp) {
                     Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) },
                         onShaping = { push(Route(Screens.THEIR_PAST)) },
-                        initialScroll = scrollMemory.offsets[Screens.WHO_ARE] ?: 0,
-                        onScroll = { scrollMemory.offsets[Screens.WHO_ARE] = it })
+                        onHowTheyText = { push(Route(Screens.HOW_THEY_TEXT)) }, onRoutine = { push(Route(Screens.ROUTINE_HOURS)) },
+                        initialTopic = whoTopic, onTopic = { whoTopic = it },
+                        scrollOf = { scrollMemory.offsets["${Screens.WHO_ARE}:$it"] ?: 0 },
+                        onScroll = { topic, offset -> scrollMemory.offsets["${Screens.WHO_ARE}:$topic"] = offset })
                     Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.CHECK)) })
                     Screens.HOW_THEY_TEXT -> HowTheyTextScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })

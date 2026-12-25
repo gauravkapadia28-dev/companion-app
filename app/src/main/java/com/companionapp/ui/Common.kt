@@ -344,13 +344,14 @@ fun FormScreen(
     saveEnabled: Boolean = true,
     saving: Boolean = false,
     onDiscard: (() -> Boolean)? = null,
+    askBeforeLeaving: Boolean = dirty,
     actions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var asking by remember { mutableStateOf(false) }
-    BackHandler(enabled = dirty && onBack != null) { asking = true }
+    BackHandler(enabled = askBeforeLeaving && onBack != null) { asking = true }
     Column(Modifier.fillMaxSize()) {
-        TopBar(title, onBack = onBack?.let { back -> { if (dirty) asking = true else back() } }) {
+        TopBar(title, onBack = onBack?.let { back -> { if (askBeforeLeaving) asking = true else back() } }) {
             actions()
             if (onSave != null) Button(enabled = dirty && saveEnabled && !saving, onClick = onSave) { Text("Save") }
         }

@@ -23,9 +23,13 @@ object FirstRun {
     @Serializable
     data class State(
         val step: Int = STEP_WELCOME,
-        val card: CharacterCard = CharacterCard(relationship = "", relationshipKind = "close friend"),
+        val card: CharacterCard = CharacterCard(relationship = ""),
         /** Tag effect provenance for this draft, kept beside the card (Round 4, A2.2). */
         val tagLedger: TagLedger = TagLedger(),
+        /** The open topic by name, or [Creation.TOPICS]. Blank in drafts saved when only [step] existed. */
+        val topicId: String = "",
+        /** Places to return to from a side trip, the nearest last. */
+        val trail: List<String> = emptyList(),
     )
 
     fun read(store: Store): State = store.get(KEY)
@@ -47,12 +51,13 @@ object FirstRun {
     }
 
     /**
-     * A draft is real when it has a character step or typed text. An old blank key step (step 0 or 1 with
-     * nothing typed) is recognized separately so Welcome does not offer Continue for it.
+     * A draft is real once something in it was filled in or picked; opening topics alone leaves nothing to
+     * resume. Older drafts started with close friend already picked, so that alone doesn't count in them.
      */
     fun isRealDraft(state: State): Boolean {
-        if (state.step in STEP_BASICS..STEP_PHONE) return true
-        return state.card != State().card
+        val blank = State().card
+        if (state.card == blank) return false
+        return state.topicId.isNotBlank() || state.card != blank.copy(relationshipKind = "close friend")
     }
 
     fun write(store: Store, state: State) =
@@ -103,13 +108,15 @@ object FirstRun {
     /**
      * Creates the companion in one store transaction: the card, the current data version (so the one-time
      * data move never runs on a new card made from scratch) and retiring the draft all commit together.
-     * A blank name or a refused save ([save] returning false) rolls everything back and leaves the draft
-     * byte-for-byte intact. Returns true only when the commit succeeded.
+     * A blank name, an answer over its word limit or a refused save ([save] returning false) rolls everything back and leaves the draft
+     * byte-for-byte intact. A second call after a commit finds the companion there and saves nothing.
+     * Returns true when the companion exists afterwards.
      */
     fun finish(store: Store, save: (CharacterCard) -> Boolean, card: CharacterCard): Boolean {
-        if (card.name.trim().isEmpty()) return false
+        if (card.name.trim().isEmpty() || ProfileLimits.over(card) != null) return false
         return try {
             store.transaction {
+                if (store.get(CompanionEngine.KEY_CHARACTER) != null) return@transaction
                 if (!save(card)) throw SaveRefused()
                 store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
                 // Nothing made here uses the old sleep convention, so a later start must not translate it.

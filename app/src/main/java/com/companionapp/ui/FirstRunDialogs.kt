@@ -24,7 +24,7 @@ fun ImportPreviewDialog(
                 else {
                     Note((if (preview.native) "Companion card" else "Another app's card") +
                         " \u00b7 " + (preview.sections.joinToString(", ").ifBlank { "no sections found" }))
-                    if (preview.missingName) Note("This card has no name. Add one in Basics before Start chatting.")
+                    if (preview.missingName) Note("This card has no name. Add one before you start chatting.")
                     preview.notes.forEach { Note(it) }
                     if (hasDraft) Note("Opening this draft replaces the unfinished draft" +
                         (if (draftName.isBlank()) "" else " for $draftName") + " you already have.")
@@ -58,17 +58,17 @@ fun RestoreConfirmDialog(staged: Backup.StagedRestore, onCancel: () -> Unit, onC
     )
 }
 
-/** Confirm starting a new companion while an unfinished draft exists; nothing is discarded yet. */
+/** Confirm starting a new companion while an unfinished draft exists; confirming replaces it. */
 @Composable
 fun NewCompanionConfirmDialog(draftName: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Start someone new?") },
+        title = { Text("Start over?") },
         text = {
-            Text("Your unfinished draft" + (if (draftName.isBlank()) "" else " for $draftName") +
-                " stays until you add a name and press Start chatting. Nothing is discarded yet.")
+            Text("This replaces your unfinished draft" + (if (draftName.isBlank()) "" else " for $draftName") +
+                " with an empty one. It can't be brought back.")
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Start someone new") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Start over") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
     )
 }

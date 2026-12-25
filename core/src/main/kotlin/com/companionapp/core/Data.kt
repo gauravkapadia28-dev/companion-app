@@ -25,7 +25,7 @@ object CardExport {
     ): String {
         val safe = WeekLegacy.portable(c)
         fun text(field: String): String = Facts.publicText(safe, field, options, weekContent, keptConflicts)
-        val relationship = c.relationship.trim().ifBlank { c.relationshipKind.trim().ifBlank { "close friend" } }
+        val relationship = c.relationship.trim().ifBlank { BondWords.kind(c) }
         val description = buildString {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
             line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", text("work"))
@@ -43,7 +43,9 @@ object CardExport {
                 put("name", c.name)
                 put("description", description)
                 put("personality", c.personality)
-                put("scenario", "{{char}} is {{user}}'s $relationship, and the two of them text each other.")
+                put("scenario", (if (relationship.isBlank()) "{{char}} and {{user}} text each other."
+                    else "{{char}} is {{user}}'s $relationship, and the two of them text each other.") +
+                    (if (c.meeting.isBlank()) "" else " How they met: ${c.meeting.trim()}"))
                 put("first_mes", "")
                 put("mes_example", examples)
                 put("creator_notes", "Exported from the companion app. The extension holds the full card, including its voice and hours.")
@@ -76,6 +78,7 @@ object CardExport {
             .joinToString("\n")
         return CharacterCard(
             name = data["name"].asText(),
+            relationship = "",
             personality = data["personality"].asText(),
             biography = data["description"].asText(),
             samples = samples,

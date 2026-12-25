@@ -48,6 +48,12 @@ class ProfileEditSession(
         mutate { it.set(next); true }
     }
 
+    /** Remembers the open topic, on the phone only once there is an edit to come back to. */
+    fun openTopic(topicId: String) = synchronized(lock) {
+        draft.topicId = topicId
+        if (draft.dirty) writer.submit(draft.snapshot(now()), typing = false)
+    }
+
     fun keepSaved(fields: Set<String>): Boolean = mutate { it.keepSaved(fields) }
 
     fun keepMine(fields: Set<String>): Boolean = mutate { it.keepMine(fields) }
@@ -105,7 +111,7 @@ class ProfileEditSession(
             if (!closed) return false
         }
         synchronized(lock) {
-            draft = EditingDraft(personKey, saved)
+            draft = EditingDraft(personKey, saved).also { it.topicId = draft.topicId }
             stored = false
             generation++
         }

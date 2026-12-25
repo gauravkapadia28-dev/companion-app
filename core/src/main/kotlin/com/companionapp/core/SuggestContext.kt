@@ -16,7 +16,7 @@ object SuggestFields {
         "work" -> card.work; "personality" -> card.personality; "values" -> card.values
         "interests" -> card.interests; "biography" -> card.biography
         "home" -> card.home; "family" -> card.family; "friends" -> card.friends
-        "appearance" -> card.appearance
+        "appearance" -> card.appearance; "meeting" -> card.meeting
         else -> ""
     }
 
@@ -43,7 +43,7 @@ object SuggestFields {
         "personality" -> card.copy(personality = value); "values" -> card.copy(values = value)
         "interests" -> card.copy(interests = value); "biography" -> card.copy(biography = value)
         "home" -> card.copy(home = value); "family" -> card.copy(family = value); "friends" -> card.copy(friends = value)
-        "appearance" -> card.copy(appearance = value)
+        "appearance" -> card.copy(appearance = value); "meeting" -> card.copy(meeting = value)
         else -> card
     }
 }
@@ -97,7 +97,8 @@ fun suggestContext(
     // Only when set, so the context (and the profile hash built from it) is unchanged for cards without it.
     fieldLine("How they look", "appearance", c.appearance)
     line("What they are to you", c.relationship)
-    val kind = c.relationshipKind.trim().lowercase(Locale.ROOT).ifBlank { "close friend" }
+    line("How the two of you met", c.meeting)
+    val kind = BondWords.kind(c).lowercase(Locale.ROOT).ifBlank { "warm, no particular bond given" }
     val stage = c.stage.trim().lowercase(Locale.ROOT).ifBlank { "middle" }
     lines += "Talks like: $kind, $stage stage"
     lines += "How they text: " + voiceSummary(c)
