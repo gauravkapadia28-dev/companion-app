@@ -3,6 +3,8 @@
 A private Android companion that texts like a close friend or partner, built to the design doc
 "An AI companion: what exists, and a combined design".
 
+Development follows [docs/PLAN.md](docs/PLAN.md).
+
 ## Layout
 
 - `app/` is the Android shell in Kotlin and Jetpack Compose: the screens, the SQLite store,
@@ -15,15 +17,15 @@ A private Android companion that texts like a close friend or partner, built to 
 
 ## Building
 
-Pushes build on GitHub Actions. Each successful build is published under Releases as
-`companion-<n>.apk`; open it on the phone to install or update. The release APK is signed on CI by
+Pushes to `main` and `claude/**` are tested and built on GitHub Actions. To publish an app, run **Build app** by hand on
+`main` with **publish** ticked. The build appears under Releases as `companion-<n>.apk`; open it on the phone to install or update. The release APK is signed on CI by
 `.github/scripts/sign.sh`. Builds up to 9 were signed with `app/sideload.keystore`, whose password
 was in this repository. Once the `SIGNING_PASSWORD` repository secret exists, CI makes a new key
 locked with that password, commits it to `app/signing/` with a key-rotation lineage, and removes
 the old key. Android (9 and later) then accepts builds signed with the new key as updates over the
 old ones, so your data stays, and the old key can no longer sign updates.
 
-Locally, `./gradlew :core:test` runs without an Android SDK. The app module is included on CI or
+Locally, `./gradlew :core:test` runs without an Android SDK, and `tools/check-app.sh` compiles the screens without one. The app module is included on CI or
 with `-PwithApp=true` when an Android SDK and Google's Maven repository are available.
 
 ## Behaviour updates from your own server (built, off by default)

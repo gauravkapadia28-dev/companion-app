@@ -1,5 +1,7 @@
 # Build Companion with one final ChatGPT review
 
+> **Superseded.** Work from [the build plan](../PLAN.md). This page is kept as history.
+
 [Queue](build-queue.md) · [Evidence](build-log.md) · [Task boundaries](implementation-briefs.md) · [PRD](prd.md) · [Technical checks](technical-planning.md#section-by-section-checks)
 
 ## Start here

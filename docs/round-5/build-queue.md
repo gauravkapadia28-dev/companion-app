@@ -1,5 +1,7 @@
 # Companion Android · Build queue
 
+> **Superseded.** Work from [the build plan](../PLAN.md). This page is kept as history.
+
 [Start or resume](build-process.md) · [Full acceptance criteria](implementation-briefs.md) · [Section checks](technical-planning.md#section-by-section-checks)
 
 Use one unchecked line as the next assignment. Follow the full brief and PRD for that task. These lines suggest an order, never a scope limit. Split a large line further if needed. Record evidence in [build log](build-log.md) before ticking it. A blocked check stays open. Close each B number only after its combined checks pass.

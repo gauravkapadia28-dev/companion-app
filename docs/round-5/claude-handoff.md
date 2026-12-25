@@ -1,5 +1,7 @@
 # Claude Code Web Handoff — Companion Round 5, B04.1
 
+> **Superseded.** Work from [the build plan](../PLAN.md). This page is kept as history.
+
 ## Project Objective
 Build Companion Android app following docs/round-5/ PRD and technical planning. Current milestone: B04.1 (compare two editor approaches on device).
 

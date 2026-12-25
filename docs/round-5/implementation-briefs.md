@@ -1,5 +1,7 @@
 # Companion Android · Implementation briefs for Mistral 5 Nano
 
+> **Superseded.** Work from [the build plan](../PLAN.md). This page is kept as history.
+
 [Product decisions](prd.md) · [Technical rules](technical-planning.md#stage-4--across-the-app) · [Evidence from the current build](tracker.md#stage-4--across-the-app)
 
 **Start with B01.** All items below are planned. The baseline is Companion Android at `b4fc9b8`. Check the current tree first. Keep unrelated edits. The numbered tasks are a dependency order for building the complete app. The PRD remains the source for visible behaviour.
