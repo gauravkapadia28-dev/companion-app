@@ -128,43 +128,42 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
     private fun dayKey() = "$KEY_COUNT${engine.life.dateOf(clock.now())}"
     fun usedToday() = store.get(dayKey())?.toIntOrNull() ?: 0
     fun budget() = engine.settings().webRequestsPerDay ?: cfg().requestsPerDay
-    private fun spend() = store.put(dayKey(), (usedToday() + 1).toString())
 
-    private fun canSpend(): Boolean {
-        if (usedToday() >= budget()) return false
-        val cap = engine.router.dailyCap()
-        return cap <= 0 || engine.router.spentToday() < cap
+    /** Takes one of today's lookups, or false when none is left. */
+    private fun takeLookup(): Boolean = store.transaction {
+        (usedToday() < budget()).also { if (it) store.put(dayKey(), (usedToday() + 1).toString()) }
     }
 
-    private fun log(job: String, w: WebSearch, billed: Boolean, started: Long, error: String? = null) {
-        store.addCost(CostEntry(at = started, job = job, model = w.name, provider = null, promptTokens = 0, completionTokens = 0,
-            cachedTokens = 0, costUsd = if (billed) w.pricePerRequest else 0.0, latencyMs = clock.now() - started,
-            ok = error == null, error = error))
+    /** One paid lookup, inside both the day's count and the spending cap; null when either is used up. */
+    private suspend fun <T : Any> lookup(job: String, w: WebSearch, billed: (T) -> Boolean, note: (T) -> String?, request: suspend () -> T): T? {
+        if (!takeLookup()) return null
+        val quote = CostEntry(at = clock.now(), job = job, model = w.name, provider = null, promptTokens = 0, completionTokens = 0,
+            cachedTokens = 0, costUsd = w.pricePerRequest, latencyMs = 0, ok = false)
+        return try {
+            engine.router.ledger.charge(quote, { r ->
+                Charge(quote.copy(costUsd = if (billed(r)) w.pricePerRequest else 0.0, latencyMs = clock.now() - quote.at,
+                    ok = note(r) == null, error = note(r)))
+            }, request)
+        } catch (e: CapReachedException) {
+            store.transaction { store.put(dayKey(), (usedToday() - 1).coerceAtLeast(0).toString()) }
+            null
+        } catch (e: WebException) {
+            if (e.status == 401 || e.status == 402) throw e
+            null
+        }
     }
 
     suspend fun search(query: String, count: Int): List<WebResult>? {
         val w = web() ?: return null
-        if (!canSpend()) return null
-        spend()
-        val started = clock.now()
-        return try {
-            w.search(query, count).also { log("search", w, it.isNotEmpty(), started) }
-        } catch (e: WebException) {
-            log("search", w, false, started, e.message); if (e.status == 401 || e.status == 402) throw e; null
-        }
+        return lookup("search", w, { it.isNotEmpty() }, { null }) { w.search(query, count) }
     }
 
     suspend fun fetch(url: String): WebPage? {
         val w = web() ?: return null
-        if (!canSpend()) return null
-        spend()
-        val started = clock.now()
-        return try {
-            w.fetch(url).also { log("fetch", w, it != null, started, if (it == null) "no readable content" else null) }
-        } catch (e: WebException) {
-            log("fetch", w, false, started, e.message); if (e.status == 401 || e.status == 402) throw e; null
-        }
+        return lookup("fetch", w, { it.page != null }, { if (it.page == null) "no readable content" else null }) { Fetched(w.fetch(url)) }?.page
     }
+
+    private class Fetched(val page: WebPage?)
 
     // ---- the scout run ----
 

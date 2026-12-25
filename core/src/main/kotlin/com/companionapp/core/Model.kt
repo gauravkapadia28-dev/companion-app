@@ -48,6 +48,7 @@ data class Message(
     }
 }
 
+@Serializable
 data class CostEntry(
     val id: Long = 0,
     val at: Long,

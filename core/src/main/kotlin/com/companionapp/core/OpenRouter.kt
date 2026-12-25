@@ -57,6 +57,8 @@ data class LlmResult(
     val cachedTokens: Int,
     val costUsd: Double,
     val latencyMs: Long,
+    /** False when the reply didn't say what it cost; [costUsd] is then only a placeholder. */
+    val costKnown: Boolean = true,
 )
 
 data class EmbedResult(
@@ -66,6 +68,7 @@ data class EmbedResult(
     val promptTokens: Int,
     val costUsd: Double,
     val latencyMs: Long,
+    val costKnown: Boolean = true,
 )
 
 class LlmException(message: String, val status: Int = 0, val body: String? = null) : IOException(message)
@@ -168,7 +171,7 @@ open class OpenRouterClient(
             .url("$baseUrl/chat/completions")
             .header("Authorization", "Bearer $key")
             .header("X-Title", "Companion")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .post(body.toString().toRequestBody("application/json".toMediaType()).trackedBy(coroutineContext[CallAttempt]))
             .build()
         val started = System.currentTimeMillis()
         // Repair (F-16 / Codex real-timeout check): the request is awaited cancellably, so a timeout or a
@@ -193,6 +196,7 @@ open class OpenRouterClient(
             if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, model), resp.code, text)
             val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
                 .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
+            coroutineContext[CallAttempt]?.answered(json)
             json["error"]?.let { if (it !is JsonNull) throw LlmException(errorMessage(resp.code, text, model), resp.code, text) }
             val choices = json["choices"] as? JsonArray
                 ?: throw LlmException("OpenRouter returned invalid choices", resp.code, text)
@@ -224,6 +228,7 @@ open class OpenRouterClient(
                 cachedTokens = (usage?.get("prompt_tokens_details") as? JsonObject)?.get("cached_tokens").asInt(),
                 costUsd = (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull ?: 0.0,
                 latencyMs = latency,
+                costKnown = (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull != null,
             )
         }
         } catch (e: IOException) {
@@ -267,7 +272,7 @@ open class OpenRouterClient(
             .url("$baseUrl/embeddings")
             .header("Authorization", "Bearer $key")
             .header("X-Title", "Companion")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .post(body.toString().toRequestBody("application/json".toMediaType()).trackedBy(coroutineContext[CallAttempt]))
             .build()
         val started = System.currentTimeMillis()
         http.newCall(req).execute().use { resp ->
@@ -276,6 +281,7 @@ open class OpenRouterClient(
             if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, model), resp.code, text)
             val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
                 .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
+            coroutineContext[CallAttempt]?.answered(json)
             json["error"]?.let { if (it !is JsonNull) throw LlmException(errorMessage(resp.code, text, model), resp.code, text) }
             val data = json["data"] as? JsonArray ?: throw LlmException("OpenRouter returned no embeddings", resp.code, text)
             val byIndex = data.mapIndexed { i, el ->
@@ -291,7 +297,8 @@ open class OpenRouterClient(
             if (byIndex.size != inputs.size) throw LlmException("Got ${byIndex.size} embeddings for ${inputs.size} inputs")
             val usage = json["usage"] as? JsonObject
             EmbedResult(byIndex, model, json["provider"].asText().ifEmpty { null },
-                usage?.get("prompt_tokens").asInt(), (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull ?: 0.0, latency)
+                usage?.get("prompt_tokens").asInt(), (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull ?: 0.0, latency,
+                costKnown = (usage?.get("cost") as? JsonPrimitive)?.doubleOrNull != null)
         }
     }
 
@@ -401,7 +408,7 @@ open class OpenRouterClient(
             .url("$baseUrl/images")
             .header("Authorization", "Bearer $key")
             .header("X-Title", "Companion")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .post(body.toString().toRequestBody("application/json".toMediaType()).trackedBy(coroutineContext[CallAttempt]))
             .build()
         val started = System.currentTimeMillis()
         http.newCall(req).execute().use { resp ->
@@ -409,6 +416,7 @@ open class OpenRouterClient(
             if (!resp.isSuccessful) throw LlmException(errorMessage(resp.code, text, model), resp.code, text)
             val json = runCatching { lenientJson.parseToJsonElement(text).jsonObject }
                 .getOrElse { throw LlmException("Unreadable reply from OpenRouter", resp.code, text) }
+            coroutineContext[CallAttempt]?.answered(json)
             json["error"]?.let { if (it !is JsonNull) throw LlmException(errorMessage(resp.code, text, model), resp.code, text) }
             val first = (json["data"] as? JsonArray)?.firstOrNull() as? JsonObject
                 ?: throw LlmException("$model returned no picture", resp.code, text)
@@ -482,63 +490,28 @@ internal fun JsonElement?.asText(): String = when (this) {
 
 internal fun JsonElement?.asInt(): Int = (this as? JsonPrimitive)?.intOrNull ?: 0
 
-/** In-flight estimates and actual charges share one admission lock. */
-internal class CallBudget(
-    private val spent: (Long) -> Double,
-    private val cap: () -> Double,
-    private val startOfToday: () -> Long,
-    private val record: (CostEntry) -> Unit,
-) {
-    private val inFlight = mutableMapOf<Any, Double>()
-    private val unrecorded = mutableListOf<CostEntry>()
-
-    suspend fun <T> charge(estimate: Double, entry: (T) -> CostEntry, request: suspend () -> T): T {
-        val reservation = Any()
-        synchronized(inFlight) {
-            val today = startOfToday()
-            unrecorded.removeAll { it.at < today }
-            val limit = cap()
-            if (limit > 0) {
-                val committed = spent(today) + unrecorded.sumOf { it.costUsd }
-                val admitted = committed + inFlight.values.sum()
-                if (admitted >= limit || admitted + estimate > limit) throw CapReachedException(committed, limit)
-            }
-            inFlight[reservation] = estimate
-        }
-        try {
-            val result = request()
-            val cost = entry(result)
-            synchronized(inFlight) {
-                try {
-                    record(cost)
-                } catch (e: Exception) {
-                    // The provider already billed this request. Count it even if the log write fails.
-                    unrecorded += cost
-                    throw e
-                } finally {
-                    inFlight.remove(reservation)
-                }
-            }
-            return result
-        } finally {
-            synchronized(inFlight) { inFlight.remove(reservation) }
-        }
-    }
-}
-
 /**
  * The shell's router: picks each job's model from the behaviour layer and the phone's settings,
  * refuses calls past the day's cap, falls back once, and logs cost and speed for every call.
  */
-class Router(
+class Router private constructor(
     private val client: OpenRouterClient,
     private val store: Store,
     private val behaviour: () -> Behaviour,
     private val settings: () -> UserSettings,
     private val clock: Clock,
     /** Eligibility check for a configured non-ZDR decision fallback; null uses the compiled allowlist and zero price. */
-    private val nonZdrEligible: (suspend (String) -> Boolean)? = null,
+    private val nonZdrEligible: (suspend (String) -> Boolean)?,
+    allowanceSince: () -> Long,
 ) {
+    constructor(client: OpenRouterClient, store: Store, behaviour: () -> Behaviour, settings: () -> UserSettings, clock: Clock,
+                nonZdrEligible: (suspend (String) -> Boolean)? = null) :
+        this(client, store, behaviour, settings, clock, nonZdrEligible, clock::startOfToday)
+
+    /** A router for a simulated copy: its own store, settings and clock, and one allowance for the whole run. */
+    internal fun simulated(client: OpenRouterClient, store: Store, behaviour: () -> Behaviour, settings: () -> UserSettings, clock: Clock) =
+        Router(client, store, behaviour, settings, clock, null) { 0L }
+
     /** Total time allowed for the optional decision step, including retries and any fallback (repair F-16). */
     @Volatile var decisionBudgetMs: Long = 8_000L
     /** At most this many decision models tried in one step. */
@@ -655,15 +628,31 @@ class Router(
     }
 
     fun dailyCap(): Double = settings().dailyCapUsd ?: behaviour().models.dailyCapUsd
-    fun spentToday(): Double = store.costSince(clock.startOfToday())
+    /** Every paid request, web lookups included, is reserved and settled here. */
+    val ledger = SpendLedger(store, ::dailyCap, clock, allowanceSince)
 
-    private val budget = CallBudget(store::costSince, ::dailyCap, { clock.startOfToday() }, store::addCost)
+    /** Today's spending, counting charges still being checked. */
+    fun spentToday(): Double = ledger.spentToday()
 
-    // Admission estimates only; providers report the actual charge after the request.
-    private fun chatEstimate(messages: List<ChatMessage>, maxTokens: Int): Double {
-        val input = messages.sumOf { 4.0 + it.content.length / 4.0 + if (it.imageDataUrl != null) 2_000.0 else 0.0 }
-        return (input * 10.0 + maxTokens.coerceAtLeast(0) * 30.0) / 1_000_000.0
+    /** Asks the provider about held charges it can still look up. Returns how many were settled. */
+    suspend fun checkHeldCharges(): Int = ledger.beingChecked().count { held ->
+        held.generationId?.let { id -> client.generationCost(id)?.let { ledger.settle(held.id, it) } } ?: false
     }
+
+    // Admission estimates only; providers report the actual charge after the request. A call sent with a price
+    // ceiling can't cost more than the ceiling, so an unconfirmed one doesn't use up the day.
+    private fun chatEstimate(messages: List<ChatMessage>, maxTokens: Int, maxPrice: MaxPrice? = null): Double {
+        val input = messages.sumOf { 4.0 + it.content.length / 4.0 + if (it.imageDataUrl != null) 2_000.0 else 0.0 }
+        return (input * (maxPrice?.prompt ?: 10.0) + maxTokens.coerceAtLeast(0) * (maxPrice?.completion ?: 30.0)) / 1_000_000.0
+    }
+
+    /** What an attempt is reserved as; the ledger fills in how it ended. */
+    private fun quote(job: String, model: String, estimate: Double) = CostEntry(at = clock.now(), job = job, model = model,
+        provider = null, promptTokens = 0, completionTokens = 0, cachedTokens = 0, costUsd = estimate, latencyMs = 0, ok = false)
+
+    private fun LlmResult.chargedTo(quote: CostEntry) = Charge(quote.copy(model = model.ifBlank { quote.model }, provider = provider,
+        promptTokens = promptTokens, completionTokens = completionTokens, cachedTokens = cachedTokens,
+        costUsd = if (costKnown) costUsd else quote.costUsd, latencyMs = latencyMs, ok = true), costKnown)
 
     suspend fun call(
         job: String,
@@ -713,28 +702,13 @@ class Router(
         if (!eligible) throw blockedByPolicy
         val remaining = budgetMs - (System.nanoTime() - startedAt) / 1_000_000L
         if (remaining <= 0) throw LlmException("The decision model timed out")
-        val started = clock.now()
-        try {
-            return withTimeoutOrNull(remaining) {
-                budget.charge<LlmResult>(chatEstimate(messages, cfg.maxTokens), entry = { r ->
-                    CostEntry(at = started, job = "decide_non_zdr", model = r.model.ifBlank { fallback }, provider = r.provider,
-                        promptTokens = r.promptTokens, completionTokens = r.completionTokens, cachedTokens = r.cachedTokens,
-                        costUsd = r.costUsd, latencyMs = r.latencyMs, ok = true)
-                }) {
-                    client.chatNonZdr(fallback, messages, cfg.maxTokens, cfg.temperature)
-                }
-            } ?: throw LlmException("The decision fallback timed out")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: CapReachedException) {
-            throw e
-        } catch (e: Exception) {
-            // A failed fallback attempt is cost-logged like any other attempt, with no payload stored.
-            store.addCost(CostEntry(at = started, job = "decide_non_zdr", model = fallback, provider = null,
-                promptTokens = 0, completionTokens = 0, cachedTokens = 0, costUsd = 0.0,
-                latencyMs = clock.now() - started, ok = false, error = e.message))
-            throw e
-        }
+        val quote = quote("decide_non_zdr", fallback, chatEstimate(messages, cfg.maxTokens))
+        // A failed fallback attempt is logged like any other attempt, with no payload stored.
+        return withTimeoutOrNull(remaining) {
+            ledger.charge<LlmResult>(quote, { it.chargedTo(quote) }) {
+                client.chatNonZdr(fallback, messages, cfg.maxTokens, cfg.temperature)
+            }
+        } ?: throw LlmException("The decision fallback timed out")
     }
 
     /** Tries each of [tries] in turn with [cfg], logging every attempt under [logJob]. */
@@ -762,33 +736,21 @@ class Router(
                                 underCeiling: Boolean = false, via: OpenRouterClient = client): LlmResult {
         val base = behaviour().models.provider
         val policy = if (underCeiling) base.copy(maxPrice = behaviour().models.pool.maxPrice()) else base
-        val started = clock.now()
-        val mandatory = store.get(KEY_REASONING_MANDATORY + model) != null
-        val estimatedTokens = if (mandatory || cfg.reasoning != null) maxTokens + REASONING_ALLOWANCE else maxTokens
-        return try {
-            budget.charge<LlmResult>(chatEstimate(messages, estimatedTokens), entry = { r ->
-                CostEntry(at = started, job = job, model = r.model, provider = r.provider, promptTokens = r.promptTokens,
-                    completionTokens = r.completionTokens, cachedTokens = r.cachedTokens, costUsd = r.costUsd,
-                    latencyMs = r.latencyMs, ok = true)
-            }) {
-                try {
-                    if (mandatory) via.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
-                    else via.chat(model, messages, maxTokens, cfg.temperature, policy, cfg.reasoning)
-                } catch (e: LlmException) {
-                    // Some endpoints refuse to switch reasoning off. Leaving the switch out turns it fully on, which
-                    // can use the whole token budget and leave an empty reply, so ask for low effort with room for it.
-                    if (!mandatory && cfg.reasoning != null && e.status == 400 && (e.body ?: "").contains("reasoning", ignoreCase = true)) {
-                        store.put(KEY_REASONING_MANDATORY + model, clock.now().toString())
-                        via.chat(model, messages, maxTokens + REASONING_ALLOWANCE, cfg.temperature, policy, LOW_REASONING)
-                    } else throw e
-                }
+        suspend fun send(allowance: Int, reasoning: JsonObject?): LlmResult {
+            val quote = quote(job, model, chatEstimate(messages, maxTokens + allowance, policy.maxPrice))
+            return ledger.charge<LlmResult>(quote, { it.chargedTo(quote) }) {
+                via.chat(model, messages, maxTokens + allowance, cfg.temperature, policy, reasoning)
             }
+        }
+        if (store.get(KEY_REASONING_MANDATORY + model) != null) return send(REASONING_ALLOWANCE, LOW_REASONING)
+        return try {
+            send(0, cfg.reasoning)
         } catch (e: LlmException) {
-            store.addCost(
-                CostEntry(at = started, job = job, model = model, provider = null, promptTokens = 0, completionTokens = 0,
-                    cachedTokens = 0, costUsd = 0.0, latencyMs = clock.now() - started, ok = false, error = e.message)
-            )
-            throw e
+            // Some endpoints refuse to switch reasoning off. Leaving the switch out turns it fully on, which
+            // can use the whole token budget and leave an empty reply, so ask for low effort with room for it.
+            if (cfg.reasoning == null || e.status != 400 || !(e.body ?: "").contains("reasoning", ignoreCase = true)) throw e
+            store.put(KEY_REASONING_MANDATORY + model, clock.now().toString())
+            send(REASONING_ALLOWANCE, LOW_REASONING)
         }
     }
 
@@ -801,19 +763,15 @@ class Router(
         val estimate = texts.sumOf { 1.0 + it.length / 4.0 } / 1_000_000.0
         var last: Exception? = null
         for (model in listOfNotNull(cfg.model, cfg.fallback).distinct()) {
-            val started = clock.now()
+            val quote = quote("embed", model, estimate)
             try {
-                return budget.charge<EmbedResult>(estimate, entry = { r ->
-                    CostEntry(at = started, job = "embed", model = model, provider = r.provider,
-                        promptTokens = r.promptTokens, completionTokens = 0, cachedTokens = 0, costUsd = r.costUsd,
-                        latencyMs = r.latencyMs, ok = true)
+                return ledger.charge<EmbedResult>(quote, { r ->
+                    Charge(quote.copy(provider = r.provider, promptTokens = r.promptTokens,
+                        costUsd = if (r.costKnown) r.costUsd else quote.costUsd, latencyMs = r.latencyMs, ok = true), r.costKnown)
                 }) {
                     client.embed(model, texts, behaviour().models.provider)
                 }
             } catch (e: LlmException) {
-                store.addCost(CostEntry(at = started, job = "embed", model = model, provider = null, promptTokens = 0,
-                    completionTokens = 0, cachedTokens = 0, costUsd = 0.0, latencyMs = clock.now() - started, ok = false,
-                    error = e.message))
                 last = e
                 if (e.status == 401 || e.status == 402) throw e
             }
@@ -823,29 +781,21 @@ class Router(
 
     /**
      * One picture through [model], counted against the day's cap like any call and logged as "image_gen" with its
-     * cost (or, when OpenRouter didn't say, the per-image limit, so the cap never undercounts). The hard stop on price
+     * cost. When OpenRouter didn't say, the per-image limit stays held until the cost is known. The hard stop on price
      * is ImageMaker's job; this only makes and logs the call.
      */
     suspend fun generateImage(model: String, prompt: String, references: List<String>, cfg: ImageGenConfig): ImageResult {
-        val started = clock.now()
-        return try {
-            budget.charge<ImageResult>(cfg.maxUsdPerImage, entry = { r ->
-                CostEntry(at = started, job = "image_gen", model = r.model, provider = r.provider, promptTokens = 0,
-                    completionTokens = 0, cachedTokens = 0, costUsd = r.costUsd ?: cfg.maxUsdPerImage, latencyMs = r.latencyMs,
-                    ok = true)
-            }) {
-                client.generateImage(model, prompt, references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
-            }
-        } catch (e: LlmException) {
-            store.addCost(CostEntry(at = started, job = "image_gen", model = model, provider = null, promptTokens = 0,
-                completionTokens = 0, cachedTokens = 0, costUsd = 0.0, latencyMs = clock.now() - started, ok = false,
-                error = e.message))
-            throw e
+        val quote = quote("image_gen", model, cfg.maxUsdPerImage)
+        return ledger.charge<ImageResult>(quote, { r ->
+            Charge(quote.copy(model = r.model, provider = r.provider, costUsd = r.costUsd ?: quote.costUsd,
+                latencyMs = r.latencyMs, ok = true), r.costUsd != null, r.generationId)
+        }) {
+            client.generateImage(model, prompt, references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
         }
     }
 
     /** What OpenRouter charged for a generation, when the picture's own reply didn't say. */
-    suspend fun generationCost(id: String): Double? = client.generationCost(id)
+    suspend fun generationCost(id: String): Double? = client.generationCost(id)?.also { ledger.settle(id, it) }
 
     /** A model's listed endpoints (prices included), for the picture price check. */
     suspend fun endpointsOf(model: String): List<EndpointInfo> = client.endpoints(model)

@@ -46,6 +46,20 @@ class OpenRouterAuditTest {
         assertEquals(200, error.status)
     }
 
+    /** Runs these admission tests through the ledger, with the log and the day supplied by each test. */
+    private class CallBudget(spent: (Long) -> Double, cap: () -> Double, today: () -> Long, record: (CostEntry) -> Unit) {
+        private val store = object : Store by InMemoryStore() {
+            override fun costSince(at: Long) = spent(at)
+            override fun addCost(c: CostEntry) = record(c)
+        }
+        private val at = today
+        private val ledger = SpendLedger(store, cap, Clock(), today)
+        suspend fun <T : Any> charge(estimate: Double, entry: (T) -> CostEntry, request: suspend () -> T): T = ledger.charge(
+            CostEntry(at = at(), job = "test", model = "test", provider = null, promptTokens = 0, completionTokens = 0,
+                cachedTokens = 0, costUsd = estimate, latencyMs = 0, ok = false),
+            { Charge(entry(it)) }, request)
+    }
+
     private fun cost(usd: Double) = CostEntry(at = 0L, job = "test", model = "test", provider = null,
         promptTokens = 0, completionTokens = 0, cachedTokens = 0, costUsd = usd, latencyMs = 0L, ok = true)
 

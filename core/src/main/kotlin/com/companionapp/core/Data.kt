@@ -178,7 +178,7 @@ object DataWiper {
                 // Its life's records only; behaviour releases, test runs and link previews stay.
                 LIFE_KINDS.forEach { k -> store.records(k).forEach { (key, _) -> store.putRecord(k, key, null) } }
             }
-            COSTS -> store.wipe("costs")
+            COSTS -> { store.wipe("costs"); store.deleteKvPrefix(SpendLedger.KEY_HELD) }
         }
     }
 }

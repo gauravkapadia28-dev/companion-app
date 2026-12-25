@@ -193,13 +193,18 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
             // The Router checks a daily cap. For a simulation, charge every simulated day
             // against the same allowance rather than stopping at a fraction of the week's budget.
             override fun costSince(at: Long): Double = ledger.costSince(0L)
+            // The week's cost counts against your real daily cap, as it is spent.
+            override fun addCost(c: CostEntry) {
+                ledger.addCost(c)
+                real.store.addCost(c.simulated())
+            }
         }
         val clock = FixedClock(real.clock.at(real.clock.zoned(start).toLocalDate().plusDays(1), LocalTime.of(6, 0)), real.clock.zone())
         // Every text job on the cheap model; images and embeddings as configured.
         val jobs = b.models.jobs.keys.filter { it != "embed" && it != "vision" }.associateWith { model }
         val settings = real.settings().copy(replyModel = model, readModel = model, jobModels = jobs, cycleModels = emptyMap(),
             web = false, pacing = true, dailyCapUsd = cfg.simBudgetUsd)
-        val router = Router(client, store, { b }, { settings }, clock)
+        val router = real.router.simulated(client, store, { b }, { settings }, clock)
         val e = CompanionEngine(store, router, { b }, { settings }, clock, rnd)
         copyInto(store)
         e.saveCharacter(real.character())
@@ -238,6 +243,8 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
             }
         } catch (x: CapReachedException) {
             stopped = "stopped at the simulated budget"
+        } finally {
+            router.ledger.beingChecked().forEach { real.router.ledger.adopt(it.entry.simulated(), it.generationId, it.answered) }
         }
         val endAt = clock.now() + 1
         val transcript = store.recentMessages(Int.MAX_VALUE).filter { it.visibleAt(endAt) && it.kind != Message.KIND_NOTICE }
@@ -246,17 +253,17 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
                 "${z.dayOfWeek.toString().take(3)} ${"%02d:%02d".format(z.hour, z.minute)} ${if (m.role == Role.USER) e.userName(card) else e.name(card)}: ${m.text}"
             }
         val diary = e.life.records.diaryAll().sortedBy { it.date }.joinToString("\n") { "${it.date}: ${it.text}" }
-        val cost = store.costSince(0)
+        val cost = router.ledger.spentToday()
         var report = SimReport(real.life.records.newId("sim"), real.clock.now(), days, model,
             store.recentMessages(Int.MAX_VALUE).count { it.kind != Message.KIND_NOTICE }, cost, transcript = transcript.takeLast(60_000),
             diary = diary.takeLast(8_000), stopped = stopped)
         report = review(report, card)
-        // The week's cost counts against your real daily cap.
-        store.recentCosts(Int.MAX_VALUE).forEach { real.store.addCost(it.copy(id = 0, at = real.clock.now(), job = "sim:" + it.job)) }
         real.store.putRecord(K_SIM, report.id, lenientJson.encodeToString(SimReport.serializer(), report))
         reports().drop(5).forEach { real.store.putRecord(K_SIM, it.id, null) }
         return report
     }
+
+    private fun CostEntry.simulated() = copy(id = 0, at = real.clock.now(), job = "sim:$job")
 
     /** Copies its life and memories, never your chat, into the simulated copy. */
     private fun copyInto(to: Store) {

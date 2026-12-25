@@ -17,6 +17,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 
 data class WebResult(
     val title: String,
@@ -58,11 +59,11 @@ class DeepSeekWeb(
     override val name = "deepseek-search"
     override val pricePerRequest = 0.00075
 
-    private fun post(path: String, body: JsonObject): Pair<Int, String> {
+    private suspend fun post(path: String, body: JsonObject): Pair<Int, String> {
         val key = apiKey() ?: throw WebException("No DeepSeek key is set")
         val req = Request.Builder().url("$baseUrl/$path")
             .header("Authorization", "Bearer $key")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .post(body.toString().toRequestBody("application/json".toMediaType()).trackedBy(coroutineContext[CallAttempt]))
             .build()
         http.newCall(req).execute().use { return it.code to it.body?.string().orEmpty() }
     }
