@@ -19,8 +19,20 @@ object HistoryText {
         "usualMood" to "Usual mood", "fixTypos" to "Fix typos",
     )
 
-    /** The screen name of a card field; an unknown key comes back as it is. */
-    fun fieldLabel(key: String): String = labels[key] ?: key
+    const val TAG_LEDGER = "tagLedger"
+    const val WEEK_LINKS = "weekLinks"
+    const val MEMORY = "memory"
+
+    /** What Undo can leave alone besides card fields, by record kind. */
+    private val keptLabels = mapOf(
+        LifeRecords.K_ROUTINE to "Routine and hours", LifeRecords.K_CAST to "People in their life",
+        LifeRecords.K_STORY to "Storylines", LifeRecords.K_PLACE to "Trips and stays", LifeRecords.K_DIARY to "Their diary",
+        Loops.KIND to "Things to follow up", ShapingEvents.KIND to "What shaped them",
+        MEMORY to "Memories", TAG_LEDGER to "What their tags set", WEEK_LINKS to "Activity hours links", "week" to "Their week",
+    )
+
+    /** The screen name of a card field or of something else Undo kept; an unknown key comes back as it is. */
+    fun fieldLabel(key: String): String = labels[key] ?: keptLabels[key] ?: key
 
     /** A History line with its field name in plain words and any line breaks flattened. */
     fun line(text: String): String {

@@ -82,6 +82,10 @@ data class RecordSnap(val kind: String, val key: String, val json: String?)
 data class MemorySnap(
     val id: Long, val kind: String, val about: String, val text: String, val importance: Int, val strength: Double,
     val createdAt: Long, val source: String, val pinned: Boolean = false,
+    val neverForget: Boolean = false, val protected: Boolean = false, val eventAt: Long? = null, val mentions: Int = 1,
+    /** Null on older snapshots. */
+    val updatedAt: Long? = null,
+    val sourceIds: List<Long> = emptyList(), val derivedFrom: List<Long> = emptyList(),
 )
 
 /** Only the changed properties, with their exact serialized values and After versions on either side of the edit. */
@@ -228,6 +232,11 @@ data class ChangeSet(
     val tagLedgerChanged: Boolean = false,
     val linksBefore: WeekLinks? = null,
     val linksAfter: WeekLinks? = null,
+    /** What this change left behind, so Undo keeps anything newer. Missing on older changes, which Undo restores as before. */
+    val recordsAfter: List<RecordSnap> = emptyList(),
+    /** Changed, deleted (blank signature) and added memories. */
+    val memoriesAfter: List<LinkUndoMemory> = emptyList(),
+    val tagLedgerAfter: String? = null,
 )
 
 data class FieldValue(val value: String, val at: Long, val source: String)
@@ -1320,7 +1329,7 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
-    /** Reports card fields left alone because their values changed after this edit. */
+    /** Reports the card fields, records and memories left alone because they changed after this edit. */
     fun undoWithResult(changeId: String): UndoResult {
         val result = store.transaction { undoInTransaction(changeId) }
         if (result.undone) life.replanFrom(today())
@@ -1329,13 +1338,14 @@ class Evolution(private val engine: CompanionEngine) {
 
     /**
      * Later changes that undoing [changeId] would roll back too, because they wrote the same record or
-     * memory. Card fields changed again since are left alone by Undo (reported in [UndoResult.skippedFields]).
+     * memory and it still holds what [changeId] left. Anything changed again since is left alone by Undo
+     * (reported in [UndoResult.skippedFields]).
      */
     fun undoAlsoUndoes(changeId: String): List<ChangeSet> {
         val all = history()
         val cs = all.firstOrNull { it.id == changeId && !it.undone } ?: return emptyList()
-        val records = cs.records.map { it.kind to it.key }.toSet()
-        val memories = (cs.memoriesBefore.map { it.id } + cs.memoriesAdded).toSet()
+        val records = cs.records.filter { stillAsLeft(cs, it) }.map { it.kind to it.key }.toSet()
+        val memories = (cs.memoriesBefore.map { it.id } + cs.memoriesAdded).filter { memoryStillAsLeft(cs, it) }.toSet()
         if (records.isEmpty() && memories.isEmpty()) return emptyList()
         return all.filter { it.id != cs.id && !it.undone && it.at >= cs.at }
             .filter { later ->
@@ -1367,6 +1377,51 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
+    private fun recordContent(kind: String, json: String?): JsonObject? = json
+        ?.let { runCatching { lenientJson.parseToJsonElement(it).jsonObject }.getOrNull() }
+        ?.let { o -> JsonObject(o.filterKeys { it !in RECORD_BOOKKEEPING.getValue(kind) }) }
+
+    private fun sameRecord(kind: String, a: String?, b: String?): Boolean =
+        a == b || (kind in RECORD_BOOKKEEPING && recordContent(kind, a).let { it != null && it == recordContent(kind, b) })
+
+    /** True while the record still holds what [cs] wrote, or when an older change didn't keep that. */
+    private fun stillAsLeft(cs: ChangeSet, snap: RecordSnap): Boolean {
+        val after = cs.recordsAfter.firstOrNull { it.kind == snap.kind && it.key == snap.key } ?: return true
+        return sameRecord(snap.kind, store.record(snap.kind, snap.key), after.json)
+    }
+
+    /** Puts a record back, keeping what the app itself noted on it since. */
+    private fun restoreRecord(snap: RecordSnap) {
+        val noted = RECORD_BOOKKEEPING[snap.kind]
+        val current = store.record(snap.kind, snap.key)
+        val kept = if (noted == null || current == null || snap.json == null) emptyMap() else runCatching {
+            lenientJson.parseToJsonElement(current).jsonObject.filterKeys { it in noted }
+        }.getOrDefault(emptyMap())
+        val json = if (kept.isEmpty()) snap.json else runCatching {
+            JsonObject(lenientJson.parseToJsonElement(checkNotNull(snap.json)).jsonObject + kept).toString()
+        }.getOrDefault(snap.json)
+        store.putRecord(snap.kind, snap.key, json)
+    }
+
+    /** The user's own edits plus being confirmed again; being recalled or fading doesn't count as a change. */
+    private fun memoryState(id: Long): LinkUndoMemory = LinkUndoMemory(id,
+        store.memory(id)?.let { LinkReturn.memorySignature(it) + "\u001f${it.mentions}\u001f${it.updatedAt}" }.orEmpty(),
+        LinkReturn.memoryVersion(store, id))
+
+    private fun memoryStillAsLeft(cs: ChangeSet, id: Long): Boolean =
+        cs.memoriesAfter.firstOrNull { it.id == id }?.let { it == memoryState(id) } ?: true
+
+    private fun restoreMemory(m: MemorySnap) {
+        val existing = store.memory(m.id)
+        if (existing != null) store.updateMemory(existing.copy(text = m.text, about = m.about, kind = m.kind, importance = m.importance,
+            updatedAt = m.updatedAt ?: existing.updatedAt, embedding = null, embedModel = null))
+        // The same id, so undoing an earlier change can still find it.
+        else store.restoreMemory(Memory(id = m.id, kind = m.kind, about = m.about, text = m.text, importance = m.importance,
+            strength = m.strength, mentions = m.mentions, createdAt = m.createdAt, updatedAt = m.updatedAt ?: m.createdAt,
+            eventAt = m.eventAt, sourceIds = m.sourceIds, source = m.source, pinned = m.pinned, neverForget = m.neverForget,
+            protected = m.protected, derivedFrom = m.derivedFrom))
+    }
+
     private fun undoInTransaction(changeId: String): UndoResult {
         val cs = get(K_CHANGE, changeId, ChangeSet.serializer())?.takeUnless { it.undone } ?: return UndoResult(false)
         if (cs.linkUndo != null) return undoLinkInTransaction(cs)
@@ -1393,26 +1448,34 @@ class Evolution(private val engine: CompanionEngine) {
             val (restored, conflicts) = patch.restore(current, { LinkState.fieldVersion(store, it) }, allowVersionDrift)
             skipped = conflicts
             if (restored != current) {
+                WeekEdit.reserveIds(store, currentCard)
                 store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
                 val restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
                 LinkState.onCardSaved(store, currentCard, restoredCard, engine.behaviour().tags.tags)
             }
         }
-        cs.records.reversed().forEach { store.putRecord(it.kind, it.key, it.json) }
-        if (cs.tagLedgerChanged) store.put(TagEffects.KEY_LEDGER, cs.tagLedgerBefore)
-        if (cs.linksBefore != null && "week" !in skipped && WeekLinks.read(store) == cs.linksAfter) {
-            WeekLinks.write(store, cs.linksBefore)
+        val kept = mutableSetOf<String>()
+        cs.records.reversed().forEach {
+            if (stillAsLeft(cs, it)) restoreRecord(it)
+            else if (!sameRecord(it.kind, store.record(it.kind, it.key), it.json)) kept += it.kind
         }
-        store.deleteMemories(cs.memoriesAdded)
-        cs.memoriesBefore.forEach { m ->
-            val existing = store.memory(m.id)
-            if (existing != null) store.updateMemory(existing.copy(text = m.text, about = m.about, kind = m.kind, importance = m.importance))
-            else store.addMemory(Memory(kind = m.kind, about = m.about, text = m.text, importance = m.importance, strength = m.strength,
-                createdAt = m.createdAt, source = m.source, pinned = m.pinned))
+        if (cs.tagLedgerChanged) {
+            val ledger = store.get(TagEffects.KEY_LEDGER)
+            if (cs.tagLedgerAfter == null || ledger == cs.tagLedgerAfter) store.put(TagEffects.KEY_LEDGER, cs.tagLedgerBefore)
+            else if (ledger != cs.tagLedgerBefore) kept += HistoryText.TAG_LEDGER
         }
+        if (cs.linksBefore != null && "week" !in skipped) {
+            val links = WeekLinks.read(store)
+            if (links == cs.linksAfter) WeekLinks.write(store, cs.linksBefore)
+            else if (links != cs.linksBefore) kept += HistoryText.WEEK_LINKS
+        }
+        val (removable, changedSince) = cs.memoriesAdded.partition { memoryStillAsLeft(cs, it) }
+        store.deleteMemories(removable)
+        if (changedSince.any { store.memory(it) != null }) kept += HistoryText.MEMORY
+        cs.memoriesBefore.forEach { if (memoryStillAsLeft(cs, it.id)) restoreMemory(it) else kept += HistoryText.MEMORY }
         put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
         linkedProposals.forEach { saveProposal(it.copy(status = "undone")) }
-        return UndoResult(true, skipped)
+        return UndoResult(true, skipped + kept)
     }
 
     /**
@@ -1541,24 +1604,51 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     /** Records a studio edit as one History entry and returns its id for Undo, or null when nothing changed. */
-    fun recordStudioEdit(before: CharacterCard, after: CharacterCard): String? {
+    fun recordStudioEdit(before: CharacterCard, after: CharacterCard, linksBefore: WeekLinks? = null): String? {
         val patch = CardPatch.between(undoCardJson(before), undoCardJson(after)).captureAfterVersions(store)
-        if (patch.fields.isEmpty()) return null
+        if (patch.fields.isEmpty() && linksBefore == null) return null
         val id = life.records.newId("cs")
+        val unlinked = if (linksBefore == null) emptyList() else listOf(UNLINKED_LINE)
         put(K_CHANGE, id, ChangeSet.serializer(), ChangeSet(id, clock.now(), "Studio edit", "studio",
-            lines = patch.fields.map { "$it changed" }, cardPatch = patch))
+            lines = patch.fields.map { "$it changed" } + unlinked, cardPatch = patch.takeIf { it.fields.isNotEmpty() },
+            linksBefore = linksBefore, linksAfter = linksBefore?.let { WeekLinks.read(store) }))
         return id
+    }
+
+    /** What [importCard] did: whether the card was someone new, and the History entry (null when nothing changed). */
+    data class ImportedCard(val newPerson: Boolean, val changeId: String?)
+
+    /**
+     * Replaces the card with an imported one. The card, its activity links, the identity of a new person and the
+     * History entry commit together or not at all. A card with the same name is the same person: links stay for
+     * the activities the imported week still has.
+     */
+    fun importCard(after: CharacterCard): ImportedCard = store.transaction {
+        val before = engine.character()
+        check(engine.saveCharacter(after)) { "The saved companion couldn't be read, so it wasn't replaced." }
+        val newPerson = before.name.trim() != after.name.trim()
+        val links = WeekLinks.read(store)
+        val kept = if (newPerson) WeekLinks() else {
+            val content = engine.behaviour().weekContent
+            val options = engine.behaviour().options
+            val was = WeekLegacy.preview(before, content, options)
+            val now = WeekLegacy.preview(after, content, options)
+            // The same ID with another kind is another activity.
+            links.owners().filter { id -> now.activity(id).let { it == null || it.kind != was.activity(id)?.kind } }
+                .fold(links) { left, id -> left.withoutActivity(id) }
+        }
+        if (kept != links) WeekLinks.write(store, kept)
+        if (newPerson) LinkState.replaceForNewPerson(store)
+        ImportedCard(newPerson, recordStudioEdit(before, after, links.takeIf { it != kept }))
     }
 
     /**
      * Saves [after] when it differs from the current card and records it as one History entry, so a
      * Choices screen can save at once and offer Undo by that entry's id. Null when nothing changed or the save was refused.
      */
-    fun saveStudioEdit(after: CharacterCard): String? {
+    fun saveStudioEdit(after: CharacterCard): String? = store.transaction {
         val before = engine.character()
-        if (after == before) return null
-        if (!engine.saveCharacter(after)) return null
-        return recordStudioEdit(before, after)
+        if (after == before || !engine.saveCharacter(after)) null else recordStudioEdit(before, after)
     }
 
     /**
@@ -1661,13 +1751,12 @@ class Evolution(private val engine: CompanionEngine) {
             if (after == card) return
             if (card.week != after.week && after.week != null) {
                 val old = WeekLinks.read(store)
-                val owners = old.links.map { it.activityId }.toSet() + old.modes.keys
-                val next = owners.filter { after.week.activity(it) == null }
+                val next = old.owners().filter { after.week.activity(it) == null }
                     .fold(old) { links, id -> links.withoutActivity(id) }
                 if (old != next) {
                     if (linksBefore == null) linksBefore = old
                     WeekLinks.write(store, next)
-                    line("Unlinked removed activities. Their time blocks were kept.")
+                    line(UNLINKED_LINE)
                 }
             }
             val before = undoCardJson(card)
@@ -1710,7 +1799,8 @@ class Evolution(private val engine: CompanionEngine) {
 
         private fun snap(m: Memory) {
             if (memBefore.none { it.id == m.id } && m.id !in memAdded)
-                memBefore += MemorySnap(m.id, m.kind, m.about, m.text, m.importance, m.strength, m.createdAt, m.source, m.pinned)
+                memBefore += MemorySnap(m.id, m.kind, m.about, m.text, m.importance, m.strength, m.createdAt, m.source, m.pinned,
+                    m.neverForget, m.protected, m.eventAt, m.mentions, m.updatedAt, m.sourceIds, m.derivedFrom)
         }
 
         fun updateMemory(id: Long, text: String) {
@@ -1734,7 +1824,10 @@ class Evolution(private val engine: CompanionEngine) {
             val cs = ChangeSet(id, clock.now(), title, source, records = snaps, memoriesBefore = memBefore,
                 memoriesAdded = memAdded, lines = lines, cardPatch = patch?.takeIf { it.fields.isNotEmpty() },
                 tagLedgerBefore = ledgerBefore, tagLedgerChanged = ledgerTouched,
-                linksBefore = linksBefore, linksAfter = linksBefore?.let { WeekLinks.read(store) })
+                linksBefore = linksBefore, linksAfter = linksBefore?.let { WeekLinks.read(store) },
+                recordsAfter = snaps.map { it.copy(json = store.record(it.kind, it.key)) },
+                memoriesAfter = (memBefore.map { it.id } + memAdded).map { memoryState(it) },
+                tagLedgerAfter = if (ledgerTouched) store.get(TagEffects.KEY_LEDGER) else null)
             put(K_CHANGE, cs.id, ChangeSet.serializer(), cs)
             return cs
         }
@@ -1768,6 +1861,10 @@ class Evolution(private val engine: CompanionEngine) {
         const val KEY_SHARED_DONE = "evolution.shared_done"
         const val KEY_SHARED_USED = "evolution.shared_used."
         const val KEY_LAST = "evolution.last"
+        private const val UNLINKED_LINE = "Unlinked removed activities. Their time blocks were kept."
+        /** Marks the app keeps on a record by itself; they aren't a change the user made. */
+        private val RECORD_BOOKKEEPING = mapOf(LifeRecords.K_CAST to setOf("lastMentioned"),
+            ShapingEvents.KIND to setOf("sharedWithUser", "updatedAt"))
         val TYPES = setOf("joke", "ritual", "first")
         val CAST_FIELDS = setOf("name", "relation", "traits", "notes")
         internal val GENERIC = setOf("year", "years", "old", "work", "works", "lives", "live", "like", "likes", "love", "loves",

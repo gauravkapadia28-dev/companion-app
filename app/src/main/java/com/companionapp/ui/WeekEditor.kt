@@ -91,15 +91,19 @@ fun WeekSection(
         onCard(latest().copy(week = next))
     }
 
+    /** The plan to add to: a new ID never repeats one that an undone change used. */
+    fun planForNew() = WeekEdit.withReservedIds(app.store, plan)
+
     fun undoAll() {
         undoPlan?.let { onCard(latest().copy(week = it)) }
         undoPlan = null
     }
 
     fun chooseOption(option: WeekOption) {
-        val res = WeekSearch.choose(plan, option, content, options)
+        val base = planForNew()
+        val res = WeekSearch.choose(base, option, content, options)
         if (res.offerExisting) offer = Offer.FromOption(option, res.activityId)
-        else if (res.plan != plan) {
+        else if (res.plan != base) {
             setPlan(res.plan)
             // A specific role goes straight to its detail card; a side joins the list below.
             editingId = if (option.kind == Weeks.SIDE_KIND) null else res.activityId.takeIf { it.isNotBlank() }
@@ -108,7 +112,7 @@ fun WeekSection(
     }
 
     fun openKind(kind: String, title: String) {
-        val (next, id) = WeekEdit.addActivity(plan, kind, title)
+        val (next, id) = WeekEdit.addActivity(planForNew(), kind, title)
         setPlan(next)
         editingId = id
         addOpen = false
@@ -116,7 +120,7 @@ fun WeekSection(
     }
 
     fun chooseStarter(starter: WeekStarter) {
-        val res = WeekEdit.useStarter(plan, starter, content)
+        val res = WeekEdit.useStarter(planForNew(), starter, content)
         if (res.offerExisting) offer = Offer.FromStarter(starter, res.activityId)
         else {
             setPlan(res.plan)
@@ -230,7 +234,8 @@ fun WeekSection(
 
         // Anything else they do regularly? Once, below all activities.
         if (editingId == null) {
-            AnythingElse(content = content, plan = plan, onPlan = { setPlan(it) }, onPromote = { promote = it })
+            AnythingElse(content = content, plan = plan, onPlan = { setPlan(it) },
+                onAdd = { setPlan(WeekEdit.addSide(planForNew(), it)) }, onPromote = { promote = it })
         }
 
         // Other week details: old facts with more than one possible owner, or no known owner.
@@ -275,9 +280,9 @@ fun WeekSection(
                     }) { Text("Add to ${existing?.title ?: "the existing activity"}") }
                     TextButton(onClick = {
                         val res = when (o) {
-                            is Offer.FromStarter -> WeekEdit.addStarterSeparate(plan, o.starter, content)
+                            is Offer.FromStarter -> WeekEdit.addStarterSeparate(planForNew(), o.starter, content)
                                 .let { WeekEdit.ChooseResult(it.plan, it.activityId, created = it.created) }
-                            is Offer.FromOption -> WeekEdit.choose(plan, o.option, content)
+                            is Offer.FromOption -> WeekEdit.choose(planForNew(), o.option, content)
                         }
                         setPlan(res.plan)
                         editingId = res.activityId
@@ -343,7 +348,7 @@ fun WeekSection(
                     ChipGroup {
                         WeekKinds.ALL.forEach { k ->
                             FilterChip(selected = false, onClick = {
-                                setPlan(WeekEdit.promoteSide(plan, side.instanceId, k, content))
+                                setPlan(WeekEdit.promoteSide(planForNew(), side.instanceId, k, content))
                                 promote = null
                             }, label = { Text(if (k == WeekKinds.OTHER) "Something else" else WeekKinds.path(k)) })
                         }
@@ -413,7 +418,8 @@ private fun ActivityCard(
 
 /** "Anything else they do regularly?": the 30 kept sides grouped by action, once below all activities. */
 @Composable
-private fun AnythingElse(content: WeekContent, plan: WeekPlan, onPlan: (WeekPlan) -> Unit, onPromote: (WeekSide) -> Unit) {
+private fun AnythingElse(content: WeekContent, plan: WeekPlan, onPlan: (WeekPlan) -> Unit,
+                         onAdd: (WeekSideDef) -> Unit, onPromote: (WeekSide) -> Unit) {
     Text("Anything else they do regularly?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
     Note("Grouped by what it is. Stored wording stays as it is; no income is inferred when it isn't mentioned.")
     plan.also.forEach { side ->
@@ -436,10 +442,8 @@ private fun AnythingElse(content: WeekContent, plan: WeekPlan, onPlan: (WeekPlan
                     // Round 4, A-D2: a qualifying side shows its full stored assertion before the tap commits.
                     Column {
                         FilterChip(selected = chosen, onClick = {
-                            val next = if (chosen) {
-                                plan.also.first { it.id == def.id }.let { WeekEdit.removeSide(plan, it.instanceId) }
-                            } else WeekEdit.addSide(plan, def)
-                            onPlan(next)
+                            if (chosen) onPlan(WeekEdit.removeSide(plan, plan.also.first { it.id == def.id }.instanceId))
+                            else onAdd(def)
                         }, label = { Text(def.label) })
                         if (def.qualify) Note(def.meaning)
                     }
