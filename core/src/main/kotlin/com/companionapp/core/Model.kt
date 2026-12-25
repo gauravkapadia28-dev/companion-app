@@ -62,6 +62,11 @@ data class CostEntry(
     val latencyMs: Long,
     val ok: Boolean,
     val error: String? = null,
+    /** What the call was for, a [ProviderUse] ID; blank in older logs. */
+    val purpose: String = "",
+    /** The service it went to, a [ProviderService] ID, and the ID of the saved key it used. Never the key. */
+    val service: String = "",
+    val keyId: String? = null,
 )
 
 /** The character as the studio edits it. Phase 1 keeps it as one record; later phases split it up. */

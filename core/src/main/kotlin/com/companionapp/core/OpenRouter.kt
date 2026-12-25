@@ -71,7 +71,7 @@ data class EmbedResult(
     val costKnown: Boolean = true,
 )
 
-class LlmException(message: String, val status: Int = 0, val body: String? = null) : IOException(message)
+open class LlmException(message: String, val status: Int = 0, val body: String? = null) : IOException(message)
 
 /** What OpenRouter says about the key itself (GET /key). Amounts in US dollars; [limit] is null when the key has none. */
 data class KeyInfo(
@@ -502,15 +502,32 @@ class Router private constructor(
     private val clock: Clock,
     /** Eligibility check for a configured non-ZDR decision fallback; null uses the compiled allowlist and zero price. */
     private val nonZdrEligible: (suspend (String) -> Boolean)?,
-    allowanceSince: () -> Long,
+    private val allowanceSince: () -> Long,
+    /** Which key each job uses. Null only where [client] already carries its one key, as in tests. */
+    private val roles: ProviderRoles?,
 ) {
     constructor(client: OpenRouterClient, store: Store, behaviour: () -> Behaviour, settings: () -> UserSettings, clock: Clock,
                 nonZdrEligible: (suspend (String) -> Boolean)? = null) :
-        this(client, store, behaviour, settings, clock, nonZdrEligible, clock::startOfToday)
+        this(client, store, behaviour, settings, clock, nonZdrEligible, clock::startOfToday, null)
+
+    /** The app's router: [client] only supplies the connection, and every call takes its key from [roles]. */
+    constructor(client: OpenRouterClient, store: Store, behaviour: () -> Behaviour, settings: () -> UserSettings, clock: Clock,
+                roles: ProviderRoles) : this(client, store, behaviour, settings, clock, null, clock::startOfToday, roles)
 
     /** A router for a simulated copy: its own store, settings and clock, and one allowance for the whole run. */
     internal fun simulated(client: OpenRouterClient, store: Store, behaviour: () -> Behaviour, settings: () -> UserSettings, clock: Clock) =
-        Router(client, store, behaviour, settings, clock, null) { 0L }
+        Router(client, store, behaviour, settings, clock, null, { 0L }, roles)
+
+    /** The connection one request uses. [credential] is null when the client carries its own key. */
+    private class Line(val client: OpenRouterClient, val credential: ProviderRoles.Credential?)
+
+    private fun line(role: ProviderRole): Line = roles?.credential(role)?.let { Line(client.withKey(it.key), it) } ?: Line(client, null)
+
+    /** A role switched part-way never moves the rest of that task to the new key. */
+    private fun recheck(line: Line, role: ProviderRole) {
+        if (line.credential != null && roles?.credential(role)?.keyId != line.credential.keyId)
+            throw NoProviderException(role, "The key for ${role.title} changed while this was running. Try again")
+    }
 
     /** Total time allowed for the optional decision step, including retries and any fallback (repair F-16). */
     @Volatile var decisionBudgetMs: Long = 8_000L
@@ -580,13 +597,14 @@ class Router private constructor(
     }
 
     /** Checks the pool's models once a day: providers, prices, and one tiny zero-retention call each. */
-    val poolKeeper = PoolKeeper(store, clock, { behaviour().models.pool }, { client.endpoints(it) }) { model ->
+    val poolKeeper = PoolKeeper(store, clock, { behaviour().models.pool }, { line(ProviderRole.CHAT).client.endpoints(it) }) { model ->
         val cfg = checkConfig()
         runChain("pool_check", cfg, listOf(Try(model, true)), CHECK_MESSAGES, cfg.maxTokens)
     }
 
     /** Runs the pool check if it is due; the nightly work calls this. Never throws. */
     suspend fun refreshPoolIfDue(): List<PoolState> = try {
+        line(ProviderRole.CHAT)
         poolKeeper.refresh()
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
@@ -636,8 +654,12 @@ class Router private constructor(
 
     /** Asks the provider about held charges it can still look up. Returns how many were settled. */
     suspend fun checkHeldCharges(): Int = ledger.beingChecked().count { held ->
-        held.generationId?.let { id -> client.generationCost(id)?.let { ledger.settle(held.id, it) } } ?: false
+        held.generationId?.let { id -> billing(held)?.generationCost(id)?.let { ledger.settle(held.id, it) } } ?: false
     }
+
+    /** A call can only be looked up with the key that made it. */
+    private fun billing(held: HeldCharge?): OpenRouterClient? =
+        if (roles == null) client else held?.entry?.keyId?.let { roles.keyFor(it) }?.let { client.withKey(it) }
 
     // Admission estimates only; providers report the actual charge after the request. A call sent with a price
     // ceiling can't cost more than the ceiling, so an unconfirmed one doesn't use up the day.
@@ -647,8 +669,9 @@ class Router private constructor(
     }
 
     /** What an attempt is reserved as; the ledger fills in how it ended. */
-    private fun quote(job: String, model: String, estimate: Double) = CostEntry(at = clock.now(), job = job, model = model,
-        provider = null, promptTokens = 0, completionTokens = 0, cachedTokens = 0, costUsd = estimate, latencyMs = 0, ok = false)
+    private fun quote(job: String, model: String, estimate: Double, keyId: String?) = CostEntry(at = clock.now(), job = job, model = model,
+        provider = null, promptTokens = 0, completionTokens = 0, cachedTokens = 0, costUsd = estimate, latencyMs = 0, ok = false,
+        purpose = JobRoles.useOf(job).id, service = ProviderServices.OPENROUTER.id, keyId = keyId)
 
     private fun LlmResult.chargedTo(quote: CostEntry) = Charge(quote.copy(model = model.ifBlank { quote.model }, provider = provider,
         promptTokens = promptTokens, completionTokens = completionTokens, cachedTokens = cachedTokens,
@@ -698,27 +721,32 @@ class Router private constructor(
         val fallback = cfg.nonZdrFallback?.trim()?.takeIf { it.isNotEmpty() } ?: throw fallbackError
         val blockedByPolicy = LlmException("The non-zero-retention decision fallback '$fallback' isn't eligible")
         val eligible = nonZdrEligible?.invoke(fallback)
-            ?: (NonZdrDecision.allowed(fallback) && NonZdrDecision.zeroPrice(client, fallback))
+            ?: (NonZdrDecision.allowed(fallback) && NonZdrDecision.zeroPrice(line(ProviderRole.CHAT).client, fallback))
         if (!eligible) throw blockedByPolicy
         val remaining = budgetMs - (System.nanoTime() - startedAt) / 1_000_000L
         if (remaining <= 0) throw LlmException("The decision model timed out")
-        val quote = quote("decide_non_zdr", fallback, chatEstimate(messages, cfg.maxTokens))
+        val line = line(ProviderRole.CHAT)
+        val quote = quote("decide_non_zdr", fallback, chatEstimate(messages, cfg.maxTokens), line.credential?.keyId)
         // A failed fallback attempt is logged like any other attempt, with no payload stored.
         return withTimeoutOrNull(remaining) {
             ledger.charge<LlmResult>(quote, { it.chargedTo(quote) }) {
-                client.chatNonZdr(fallback, messages, cfg.maxTokens, cfg.temperature)
+                line.client.chatNonZdr(fallback, messages, cfg.maxTokens, cfg.temperature)
             }
         } ?: throw LlmException("The decision fallback timed out")
     }
 
     /** Tries each of [tries] in turn with [cfg], logging every attempt under [logJob]. */
     private suspend fun runChain(logJob: String, cfg: JobConfig, tries: List<Try>, messages: List<ChatMessage>, maxTokens: Int,
-                                 via: OpenRouterClient = client): LlmResult {
+                                 via: OpenRouterClient? = null): LlmResult {
         var last: Exception? = null
+        val role = JobRoles.roleOf(logJob)
+        // A key being checked isn't saved yet, so it is used as given and has no ID to log.
+        val line = via?.let { Line(it, null) } ?: line(role)
         for (t in tries) {
             val model = t.model
+            recheck(line, role)
             try {
-                return attempt(logJob, model, messages, maxTokens, cfg, t.fromPool, via).also {
+                return attempt(logJob, model, messages, maxTokens, cfg, t.fromPool, line).also {
                     store.put(KEY_NO_PRIVATE + model, null)
                     if (t.fromPool) store.put(KEY_OVER_PRICE + model, null)
                 }
@@ -733,13 +761,13 @@ class Router private constructor(
     }
 
     private suspend fun attempt(job: String, model: String, messages: List<ChatMessage>, maxTokens: Int, cfg: JobConfig,
-                                underCeiling: Boolean = false, via: OpenRouterClient = client): LlmResult {
+                                underCeiling: Boolean, line: Line): LlmResult {
         val base = behaviour().models.provider
         val policy = if (underCeiling) base.copy(maxPrice = behaviour().models.pool.maxPrice()) else base
         suspend fun send(allowance: Int, reasoning: JsonObject?): LlmResult {
-            val quote = quote(job, model, chatEstimate(messages, maxTokens + allowance, policy.maxPrice))
+            val quote = quote(job, model, chatEstimate(messages, maxTokens + allowance, policy.maxPrice), line.credential?.keyId)
             return ledger.charge<LlmResult>(quote, { it.chargedTo(quote) }) {
-                via.chat(model, messages, maxTokens + allowance, cfg.temperature, policy, reasoning)
+                line.client.chat(model, messages, maxTokens + allowance, cfg.temperature, policy, reasoning)
             }
         }
         if (store.get(KEY_REASONING_MANDATORY + model) != null) return send(REASONING_ALLOWANCE, LOW_REASONING)
@@ -762,14 +790,16 @@ class Router private constructor(
         val cfg = jobConfig("embed")
         val estimate = texts.sumOf { 1.0 + it.length / 4.0 } / 1_000_000.0
         var last: Exception? = null
+        val line = line(ProviderRole.CHAT)
         for (model in listOfNotNull(cfg.model, cfg.fallback).distinct()) {
-            val quote = quote("embed", model, estimate)
+            recheck(line, ProviderRole.CHAT)
+            val quote = quote("embed", model, estimate, line.credential?.keyId)
             try {
                 return ledger.charge<EmbedResult>(quote, { r ->
                     Charge(quote.copy(provider = r.provider, promptTokens = r.promptTokens,
                         costUsd = if (r.costKnown) r.costUsd else quote.costUsd, latencyMs = r.latencyMs, ok = true), r.costKnown)
                 }) {
-                    client.embed(model, texts, behaviour().models.provider)
+                    line.client.embed(model, texts, behaviour().models.provider)
                 }
             } catch (e: LlmException) {
                 last = e
@@ -785,20 +815,23 @@ class Router private constructor(
      * is ImageMaker's job; this only makes and logs the call.
      */
     suspend fun generateImage(model: String, prompt: String, references: List<String>, cfg: ImageGenConfig): ImageResult {
-        val quote = quote("image_gen", model, cfg.maxUsdPerImage)
+        // Pictures have no role of their own; they use the Chat key.
+        val line = line(ProviderRole.CHAT)
+        val quote = quote("image_gen", model, cfg.maxUsdPerImage, line.credential?.keyId)
         return ledger.charge<ImageResult>(quote, { r ->
             Charge(quote.copy(model = r.model, provider = r.provider, costUsd = r.costUsd ?: quote.costUsd,
                 latencyMs = r.latencyMs, ok = true), r.costUsd != null, r.generationId)
         }) {
-            client.generateImage(model, prompt, references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
+            line.client.generateImage(model, prompt, references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
         }
     }
 
     /** What OpenRouter charged for a generation, when the picture's own reply didn't say. */
-    suspend fun generationCost(id: String): Double? = client.generationCost(id)?.also { ledger.settle(id, it) }
+    suspend fun generationCost(id: String): Double? =
+        billing(ledger.beingChecked().firstOrNull { it.generationId == id })?.generationCost(id)?.also { ledger.settle(id, it) }
 
     /** A model's listed endpoints (prices included), for the picture price check. */
-    suspend fun endpointsOf(model: String): List<EndpointInfo> = client.endpoints(model)
+    suspend fun endpointsOf(model: String): List<EndpointInfo> = line(ProviderRole.CHAT).client.endpoints(model)
 
     /**
      * The reply job's settings for a one-word check: reasoning off (as the reply job sends it, or off when it sends
@@ -811,7 +844,7 @@ class Router private constructor(
     }
 
     /** A one-word zero-retention call through the reply job's models (or [model] alone), logged as "check". */
-    suspend fun checkReply(model: String? = null, via: OpenRouterClient = client): LlmResult {
+    suspend fun checkReply(model: String? = null, via: OpenRouterClient? = null): LlmResult {
         val cfg = checkConfig()
         return runChain("check", cfg, plan("compose", model), CHECK_MESSAGES, cfg.maxTokens, via)
     }
@@ -829,7 +862,10 @@ class Router private constructor(
      * Checks the key first, with OpenRouter's own key endpoint (free, no model involved), then the reply model
      * through the normal path. A model that doesn't answer never makes a good key look bad.
      */
-    suspend fun checkKey(): KeyCheck = checkWith(client)
+    suspend fun checkKey(role: ProviderRole = ProviderRole.CHAT): KeyCheck {
+        val line = try { line(role) } catch (_: NoProviderException) { return KeyCheck.NoKey }
+        return checkWith(line.client)
+    }
 
     /**
      * Round 4, A-D3 (D7): validates [candidate] (both the key endpoint and the reply-model probe) without

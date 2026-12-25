@@ -376,7 +376,7 @@ object Backup {
         listOf("", "-wal", "-shm", "-journal").forEach { File(live.path + it).delete() }
         Images.dir(app).deleteRecursively()
         app.cacheDir.deleteRecursively()
-        app.vault.set(null); app.webVault.set(null); app.githubVault.set(null)
+        app.roles.forgetAll(); app.githubVault.set(null)
         androidx.work.WorkManager.getInstance(app).cancelAllWork()
         OutreachAlarm.cancelAll(app)
         // A fresh install has a new generation: no saved route, old grant or restore stage survives.

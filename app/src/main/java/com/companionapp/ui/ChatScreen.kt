@@ -127,7 +127,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val all = remember(version) { app.store.recentMessages(400) }
     val settings = remember(version) { app.settings() }
     val card = remember(version) { app.engine.character() }
-    val hasKey = remember(now / 1_000) { app.vault.hasKey() }
+    val hasKey = remember(now / 1_000) { app.roles.ready(com.companionapp.core.ProviderRole.CHAT) }
     val reviewPending = remember(version) { app.engine.reviewPending() }
     val showWayBack = remember(version, card.name) { card.name.isNotBlank() && app.store.get(KEY_WAY_BACK) == null }
     // A message held for deletion is hidden while its five seconds run.

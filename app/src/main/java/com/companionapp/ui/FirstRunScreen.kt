@@ -593,6 +593,9 @@ private fun LifeSoFarStep(app: CompanionApp, scope: kotlinx.coroutines.Coroutine
             } catch (e: CapReachedException) {
                 restNote = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
                 emptyMap()
+            } catch (e: com.companionapp.core.NoProviderException) {
+                restNote = e.message
+                emptyMap()
             } catch (_: Exception) {
                 emptyMap()
             }

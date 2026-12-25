@@ -4,6 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.companionapp.core.KeySafe
+import com.companionapp.core.ProviderRoles
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -64,4 +66,21 @@ class KeyVault(context: Context, private val alias: String = "companion-openrout
     }
 
     fun hasKey() = get() != null
+}
+
+/** The phone's keys by ID, each encrypted on its own, with the role choices beside them. None of it is backed up. */
+class PhoneKeySafe(private val context: Context, private val first: KeyVault, private val search: KeyVault) : KeySafe {
+    private val prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
+    private val others = java.util.concurrent.ConcurrentHashMap<String, KeyVault>()
+
+    private fun vault(keyId: String): KeyVault = when (keyId) {
+        ProviderRoles.FIRST_KEY -> first
+        ProviderRoles.SEARCH_KEY -> search
+        else -> others.getOrPut(keyId) { KeyVault(context, "companion-key-$keyId", "key.$keyId.") }
+    }
+
+    override fun read(keyId: String): String? = vault(keyId).get()
+    override fun write(keyId: String, key: String?): Boolean = vault(keyId).set(key)
+    override fun readRoles(): String? = prefs.getString("roles", null)
+    override fun writeRoles(json: String?): Boolean = prefs.edit().putString("roles", json).commit()
 }

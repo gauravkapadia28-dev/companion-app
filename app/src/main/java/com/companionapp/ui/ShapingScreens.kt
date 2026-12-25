@@ -102,6 +102,9 @@ fun DescribeChangeScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> U
                     } catch (e: CapReachedException) {
                         problem = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
                         false
+                    } catch (e: com.companionapp.core.NoProviderException) {
+                        problem = e.message
+                        false
                     } catch (_: Exception) {
                         problem = "Couldn't work that out. Try again."
                         false

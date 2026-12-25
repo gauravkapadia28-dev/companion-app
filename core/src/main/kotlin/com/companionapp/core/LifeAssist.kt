@@ -45,6 +45,8 @@ suspend fun CompanionEngine.suggestPeople(limit: Int = 4): List<CastMember> {
         throw e
     } catch (e: CapReachedException) {
         throw e
+    } catch (e: NoProviderException) {
+        throw e
     } catch (_: Exception) {
         emptyList()
     }
@@ -83,6 +85,8 @@ suspend fun CompanionEngine.suggestStorylines(limit: Int = 3): List<Storyline> {
     } catch (e: CancellationException) {
         throw e
     } catch (e: CapReachedException) {
+        throw e
+    } catch (e: NoProviderException) {
         throw e
     } catch (_: Exception) {
         emptyList()

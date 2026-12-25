@@ -218,6 +218,8 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
             images.describe(id)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: com.companionapp.core.NoProviderException) {
+            pictureError = e.message
         } catch (_: Exception) {
             pictureError = "Couldn't describe that picture."
         } finally {

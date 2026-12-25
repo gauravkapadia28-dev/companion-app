@@ -148,7 +148,7 @@ fun Root(app: CompanionApp) {
     val destination = remember(destTick) {
         Entry.decideFor(
             app.store,
-            hasKey = app.vault.hasKey(),
+            hasKey = app.roles.ready(com.companionapp.core.ProviderRole.CHAT),
             restoreMarker = RestoreRecovery.hasPendingRecord(app.recoveryPaths),
             hasStoredCard = app.engine.hasCharacter(),
             cardUnreadable = app.engine.storedCardUnreadable(),

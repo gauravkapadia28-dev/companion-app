@@ -168,6 +168,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
                 ?.filter { it.isNotBlank() }?.take(3) ?: emptyList()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: NoProviderException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }
@@ -186,6 +188,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
             val ev = o["event"] as? JsonObject ?: return null
             parseEvent(ev)
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: NoProviderException) {
             throw e
         } catch (_: Exception) {
             null
@@ -218,6 +222,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
             engine.store.put(KEY_SEEDED, "1")
             events
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: NoProviderException) {
             throw e
         } catch (_: Exception) {
             emptyList()

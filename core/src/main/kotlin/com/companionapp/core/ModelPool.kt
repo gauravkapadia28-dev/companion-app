@@ -165,6 +165,8 @@ class PoolKeeper(
             endpoints(id)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: NoProviderException) {
+            throw e
         } catch (e: LlmException) {
             if (e.status == 404) return PoolState(id, now, false, "OpenRouter no longer lists it")
             null // couldn't read the list; the probe below still decides
@@ -187,6 +189,8 @@ class PoolKeeper(
         } catch (e: CapReachedException) {
             // Not the model's fault: keep what was known and try again next time.
             state(id) ?: PoolState(id, now, true, reason = "Not checked: today's cap was reached")
+        } catch (e: NoProviderException) {
+            throw e
         } catch (e: LlmException) {
             // A key or credit problem says nothing about the model either.
             if (e.status == 401 || e.status == 402) state(id) ?: PoolState(id, now, true, reason = "Not checked: " + (e.message ?: ""))

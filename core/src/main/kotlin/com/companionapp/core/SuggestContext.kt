@@ -214,6 +214,8 @@ suspend fun CompanionEngine.suggestField(draft: CharacterCard, field: String, sh
         throw e
     } catch (e: CapReachedException) {
         throw e
+    } catch (e: NoProviderException) {
+        throw e
     } catch (_: Exception) {
         emptyList()
     }
@@ -279,6 +281,8 @@ suspend fun CompanionEngine.fillRest(draft: CharacterCard): Map<String, String> 
     } catch (e: CancellationException) {
         throw e
     } catch (e: CapReachedException) {
+        throw e
+    } catch (e: NoProviderException) {
         throw e
     } catch (_: Exception) {
         emptyMap()

@@ -278,7 +278,7 @@ fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
     var dsKey by remember { mutableStateOf("") }
     var dsReplacing by remember { mutableStateOf(false) }
     var savedTick by remember { mutableStateOf(0) }
-    val hasOr = remember(version, savedTick) { app.vault.hasKey() }
+    val hasOr = remember(version, savedTick) { app.roles.ready(com.companionapp.core.ProviderRole.CHAT) }
     val hasDs = remember(version) { app.webVault.hasKey() }
     fun saveOrCheck() {
         val key = orKey.trim()
@@ -316,7 +316,7 @@ fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
             Note("Used for every call: replies, memory, their life and pictures. It stays on this phone, locked by Android.")
             if (hasOr && !orReplacing) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Saved, ends in \u2026" + (app.vault.get()?.takeLast(4) ?: ""), modifier = Modifier.weight(1f))
+                    Text("Saved, ends in \u2026" + (app.roles.assignment(com.companionapp.core.ProviderRole.CHAT)?.let { app.roles.lastFour(it.keyId) } ?: ""), modifier = Modifier.weight(1f))
                     TextButton(onClick = { orReplacing = true; orStatus = null }) { Text("Replace") }
                 }
             } else {

@@ -147,6 +147,9 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     restNote = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
                 }
                 emptyMap()
+            } catch (e: com.companionapp.core.NoProviderException) {
+                if (session.generation == generation && restRequest.get() == request) restNote = e.message
+                emptyMap()
             } catch (_: Exception) {
                 emptyMap()
             }

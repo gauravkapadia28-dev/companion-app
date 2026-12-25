@@ -15,6 +15,8 @@ import com.companionapp.core.CompanionEngine
 import com.companionapp.core.DeepSeekWeb
 import com.companionapp.core.LinkPreviewer
 import com.companionapp.core.OpenRouterClient
+import com.companionapp.core.ProviderRole
+import com.companionapp.core.ProviderRoles
 import com.companionapp.core.Router
 import com.companionapp.core.UserSettings
 import com.companionapp.core.Readiness
@@ -37,7 +39,11 @@ import kotlinx.coroutines.withContext
 
 class CompanionApp : Application() {
     lateinit var store: SqliteStore
-    lateinit var vault: KeyVault
+    /** The key from before there were roles; [roles] decides what it is used for. */
+    private lateinit var vault: KeyVault
+    /** Which service and key handle Chat and In-app help. */
+    lateinit var roles: ProviderRoles
+        private set
     /** The separate DeepSeek key for web search, if you added one. */
     lateinit var webVault: KeyVault
     /** A read-only GitHub token for pulling behaviour releases from the repo, if you added one. */
@@ -60,13 +66,10 @@ class CompanionApp : Application() {
     /**
      * Round 4, A-D3 (D7): validates a candidate OpenRouter key without touching the working key, and
      * promotes only the latest matching attempt after its check and durable save both succeed.
+     * The one-key screens use it for both roles.
      */
     val keyPromotion: KeyPromotion by lazy {
-        KeyPromotion(
-            check = { candidate -> router.checkCandidate(candidate) },
-            write = { key -> vault.set(key) },
-            read = { vault.get() },
-        )
+        roles.promotion(ProviderRole.entries.toSet(), replace = true) { router.checkCandidate(it) }
     }
     lateinit var recoveryPaths: RestoreRecovery.Paths
         private set
@@ -209,6 +212,8 @@ class CompanionApp : Application() {
         store = SqliteStore(this)
         linkStaging = LinkStaging(java.io.File(noBackupFilesDir, "link-stage"))
         vault = KeyVault(this)
+        webVault = KeyVault(this, "companion-deepseek", "deepseek.")
+        roles = ProviderRoles(PhoneKeySafe(this, vault, webVault), store)
         githubVault = KeyVault(this, "companion-github", "github.")
         val bundled: (String) -> String? = { path -> runCatching { assets.open(path).bufferedReader().use { it.readText() } }.getOrNull() }
         val server = ServerBehaviourSource({ updateServer() }, { updateKeys })
@@ -224,8 +229,9 @@ class CompanionApp : Application() {
             }
         }
         behaviour = runCatching { sync.current() }.getOrElse { Behaviour.load(bundled) }
-        client = OpenRouterClient({ vault.get() })
-        router = Router(client, store, { behaviour }, { settings() }, clock)
+        // The shared client has no key of its own: a call that skipped the roles would go nowhere.
+        client = OpenRouterClient({ null })
+        router = Router(client, store, { behaviour }, { settings() }, clock, roles)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
         // A1: with a corrupt persisted card nothing may migrate, recover, schedule or dispatch; the card
         // bytes stay untouched and the recovery screen takes over. A key check during healthy setup is
@@ -257,7 +263,6 @@ class CompanionApp : Application() {
         }
         // A2 (URI lifecycle): revoking access ends new reads and any active delivery from this app.
         LinkSender.accessControl = com.companionapp.share.AndroidLinkAccess(this)
-        webVault = KeyVault(this, "companion-deepseek", "deepseek.")
         val web = DeepSeekWeb({ webVault.get() })
         engine.web = { if (webVault.hasKey()) web else null }
         previewer = LinkPreviewer(store, clock)

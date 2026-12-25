@@ -460,6 +460,9 @@ fun PeopleScreen(app: CompanionApp, onBack: () -> Unit) {
             } catch (e: com.companionapp.core.CapReachedException) {
                 note = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
                 emptyList()
+            } catch (e: com.companionapp.core.NoProviderException) {
+                note = e.message
+                emptyList()
             } catch (_: Exception) {
                 emptyList()
             }
@@ -655,6 +658,9 @@ fun StorylinesScreen(app: CompanionApp, onBack: () -> Unit) {
                 throw e
             } catch (e: com.companionapp.core.CapReachedException) {
                 note = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
+                emptyList()
+            } catch (e: com.companionapp.core.NoProviderException) {
+                note = e.message
                 emptyList()
             } catch (_: Exception) {
                 emptyList()
@@ -854,6 +860,9 @@ fun TheirPastScreen(app: CompanionApp, onBack: () -> Unit) {
                             app.engine.shapingAssist.draft(sentence)
                         } catch (e: CancellationException) {
                             throw e
+                        } catch (e: com.companionapp.core.NoProviderException) {
+                            draftError = e.message
+                            null
                         } catch (_: Exception) {
                             null
                         }
@@ -861,7 +870,7 @@ fun TheirPastScreen(app: CompanionApp, onBack: () -> Unit) {
                         if (d != null) {
                             drafting = false
                             editing = d
-                        } else draftError = "Couldn't draft that one."
+                        } else if (draftError == null) draftError = "Couldn't draft that one."
                     }
                 }) { Text(if (draftBusy) "Drafting…" else "Draft") }
             },

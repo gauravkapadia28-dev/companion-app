@@ -101,6 +101,9 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                         // Today's cap is reached: say so here instead of pretending there were no ideas.
                         problem = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
                         emptyList()
+                    } catch (e: com.companionapp.core.NoProviderException) {
+                        problem = e.message
+                        emptyList()
                     } catch (_: Exception) {
                         emptyList()
                     }

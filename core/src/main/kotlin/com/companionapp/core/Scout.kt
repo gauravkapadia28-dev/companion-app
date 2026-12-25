@@ -138,7 +138,8 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
     private suspend fun <T : Any> lookup(job: String, w: WebSearch, billed: (T) -> Boolean, note: (T) -> String?, request: suspend () -> T): T? {
         if (!takeLookup()) return null
         val quote = CostEntry(at = clock.now(), job = job, model = w.name, provider = null, promptTokens = 0, completionTokens = 0,
-            cachedTokens = 0, costUsd = w.pricePerRequest, latencyMs = 0, ok = false)
+            cachedTokens = 0, costUsd = w.pricePerRequest, latencyMs = 0, ok = false,
+            purpose = JobRoles.useOf(job).id, service = w.serviceId, keyId = ProviderRoles.SEARCH_KEY.takeIf { w.serviceId == ProviderServices.DEEPSEEK.id })
         return try {
             engine.router.ledger.charge(quote, { r ->
                 Charge(quote.copy(costUsd = if (billed(r)) w.pricePerRequest else 0.0, latencyMs = clock.now() - quote.at,

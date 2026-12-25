@@ -43,6 +43,8 @@ class WebException(message: String, val status: Int = 0) : IOException(message)
 interface WebSearch {
     /** Shown in the cost log. */
     val name: String
+    /** The [ProviderService] behind it, for the cost log; blank for one that isn't listed. */
+    val serviceId: String get() = ""
     /** Price per billed request, in dollars. */
     val pricePerRequest: Double
     suspend fun search(query: String, count: Int): List<WebResult>
@@ -57,6 +59,7 @@ class DeepSeekWeb(
     private val http: OkHttpClient = defaultHttp(),
 ) : WebSearch {
     override val name = "deepseek-search"
+    override val serviceId = ProviderServices.DEEPSEEK.id
     override val pricePerRequest = 0.00075
 
     private suspend fun post(path: String, body: JsonObject): Pair<Int, String> {

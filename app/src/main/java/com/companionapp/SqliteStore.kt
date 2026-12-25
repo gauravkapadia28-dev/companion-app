@@ -27,7 +27,7 @@ import java.io.OutputStream
 class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, SCHEMA_VERSION), Store {
 
     companion object {
-        internal const val SCHEMA_VERSION = 4
+        internal const val SCHEMA_VERSION = 5
         private const val ACTIVE_MEMORY = "NOT EXISTS (SELECT 1 FROM kv WHERE key = 'memory.pending_recapture.' || memories.id)"
     }
 
@@ -113,7 +113,10 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
                 cost_usd REAL NOT NULL,
                 latency_ms INTEGER NOT NULL,
                 ok INTEGER NOT NULL,
-                error TEXT
+                error TEXT,
+                purpose TEXT NOT NULL DEFAULT '',
+                service TEXT NOT NULL DEFAULT '',
+                key_id TEXT
             )"""
         )
         db.execSQL("CREATE INDEX cost_at ON cost_log(at)")
@@ -130,6 +133,11 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
             db.execSQL("ALTER TABLE messages ADD COLUMN edited_at INTEGER")
             db.execSQL("ALTER TABLE messages ADD COLUMN original_text TEXT")
             db.execSQL("ALTER TABLE messages ADD COLUMN deleted_at INTEGER")
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE cost_log ADD COLUMN purpose TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE cost_log ADD COLUMN service TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE cost_log ADD COLUMN key_id TEXT")
         }
     }
 
@@ -345,6 +353,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
             put("prompt_tokens", c.promptTokens); put("completion_tokens", c.completionTokens)
             put("cached_tokens", c.cachedTokens); put("cost_usd", c.costUsd); put("latency_ms", c.latencyMs)
             put("ok", if (c.ok) 1 else 0); put("error", c.error)
+            put("purpose", c.purpose); put("service", c.service); put("key_id", c.keyId)
         })
         changed()
     }
@@ -363,6 +372,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
                 completionTokens = (c.long("completion_tokens") ?: 0).toInt(), cachedTokens = (c.long("cached_tokens") ?: 0).toInt(),
                 costUsd = c.getDouble(c.getColumnIndexOrThrow("cost_usd")), latencyMs = c.long("latency_ms") ?: 0,
                 ok = (c.long("ok") ?: 0) == 1L, error = c.str("error"),
+                purpose = c.str("purpose").orEmpty(), service = c.str("service").orEmpty(), keyId = c.str("key_id"),
             )
             out
         }
