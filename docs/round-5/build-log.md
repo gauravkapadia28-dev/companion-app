@@ -206,6 +206,34 @@ An independent code review found that a failed dismissal could still hide the ba
 - **Next** Run the command under [Resume here](handoff.md#resume-here) on a disposable
   emulator. B04.1 stays unchecked. B04.2, B04.3 and B05 wait for it.
 
+## B04.1 · 27 December 2026 · diagnostic read, one repair made
+
+- **Authorisation** The owner allowed one evidence-backed performance repair cycle on
+  27 December (IST), keeping all acceptance criteria.
+- **Evidence** `b041-trace.json`, run on `8872b55`, returned at `1c69709`. Both fixtures
+  `not_rejected`. Reopens over 200 ms: 28 of 120 at 0 picks, 71 of 120 at 150; P95 351 and
+  445 ms. Composition plus picker measure and placement covered a median 0.78 and 0.86 of the
+  slow ones. Conflict checks (10 ms at 150 picks) and `PickerVisit.start` (2.5 ms) were small.
+  The first reopen after a process start had medians of 232 and 380 ms, falling to about 110
+  and 175 ms by opens 9 to 15. Even those later opens had P95 of 262 and 330 ms, so warm-up is
+  not the whole cause.
+- **Repair** `8872b55` → `18e01e0d92046dd40fe66a1ebde9d5a9100fe574e2167a987a1af8662236b95c`. A picker opened on its own composes the search field and
+  four choices before the first draw, then the remaining rows, other questions and footer on the
+  next frame. This applies to first-run topics and the comparison editor's picker screen, through
+  `LocalDeferPicker`. The "Who they are" form composes its inline pickers as before. A restored
+  scroll position or search also composes at once, so a shorter first frame cannot clamp it.
+- **What the targets see** The benchmark's endpoint, the first choice drawn, is unchanged. Part
+  of the work now follows that endpoint. The diagnostic reports `full_ms`, the time until the
+  rest is laid out, so both can be read.
+- **Verified here** `python -X utf8 scripts/test_b041_trace.py` 16 passed, including per-editor
+  target judging, a missing row not passing and every verify stage on a fake runner.
+  `scripts/test_round5_codex.py` 6 passed. Kotlin syntax check, debug editor type check against
+  stand-ins, `git diff --check`. A second read-only review found that the deferral would have
+  moved the closed editing form's work past the benchmark's `ready` mark; it is now opt-in.
+- **Not verified** The app has not been compiled or run with this change. No timing, core test,
+  TalkBack or physical-device result exists for it. No claim that any target is now met.
+- **Next** Run the command under [Resume here](handoff.md#resume-here). B04.1 stays unchecked.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

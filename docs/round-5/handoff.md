@@ -7,26 +7,27 @@ Only the owner integrates and pushes. Keep one Duet model active at a time.
 
 ## Resume here
 
-- **Current** B04.1, waiting for one device run of the picker reopen diagnostic. Code at
-  `3bb124fab3d571df5eb20cae2801f7b493a70db5ad9a950e81c45e2b8d4e1e9c`, [log entry](build-log.md#b041--26-december-2026--reopen-diagnostic-ready-device-run-needed).
+- **Current** B04.1, one performance repair made and waiting for its device check. Code at
+  `18e01e0d92046dd40fe66a1ebde9d5a9100fe574e2167a987a1af8662236b95c`, [log entry](build-log.md#b041--27-december-2026--diagnostic-read-one-repair-made).
   Ignore the older Claude handoff for current status.
 - **Device return** Pull `work/round-5`, start a fresh disposable emulator and run this from
   the repo root (change the serial if `adb devices` shows another):
 
   ```powershell
-  python -X utf8 scripts/b041_trace.py --serial emulator-5554 --disposable
+  python -X utf8 scripts/b041_verify.py --serial emulator-5554 --disposable
   ```
 
-  **Needs** Python 3, the SDK with Platform 35 and the cached Gradle dependencies used for
-  earlier offline builds. The script builds the debug APK, installs it and clears the app's
-  data before every block. It refuses an emulator that already has Companion.
-  **Expect** one verdict line each for `editing 0 picks` and `editing 150 picks`
-  (`rejected`, `not_rejected`, `host_load`, `not_reproduced` or `incomplete`), and
-  `docs/round-5/b041-trace.json`. Send that file back, or commit and push only it.
-  **Resolves** whether composing and measuring the rebuilt picker accounts for reopens over
-  200 ms. A build error is also a useful result: send its first error lines.
-- **After the result** Pause remote writing during the transfer. Leave the queue open. A
-  production repair needs a new authorization, since the earlier allowance is exhausted.
+  **Needs** Python 3, the SDK with Platform 35 and the cached Gradle dependencies. It runs the
+  core tests, builds and installs the debug APK, runs the unchanged `b041.py` benchmark for all
+  eight cases, the quote-return check for A and B and the reopen diagnostic. It clears the app's
+  data and refuses an emulator that already has Companion.
+  **Expect** `met`, `not_met` or `incomplete` for each editor, and
+  `docs/round-5/b041-verify.json` with `b041-trace-after.json`. Send both back, or commit and
+  push only them. A build error is also a result: send its first error lines.
+- **Resolves** whether the unchanged P95 targets are now met, then the editor choice.
+- **After the result** Pause remote writing during the transfer. The authorised repair cycle
+  is used. If a target is still missed, return one precise decision instead of another repair.
+  If targets are met, record focus, lost state, effort and the choice, tick B04.1, then B04.2.
 
 ## Diagnosis already agreed
 
