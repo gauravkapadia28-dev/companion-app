@@ -180,6 +180,32 @@ Times are median/P95 in ms. Startup is measured separately from the cold topic t
 
 An independent code review found that a failed dismissal could still hide the banner. Root now changes the live selection only after a successful write. Added a simulated full-disk dismissal and retry test. The final offline core suite passed 957 tests with one skipped LiveProbeTest, zero failures and zero errors. Debug, release and release vital lint passed. Rechecked release isolation and repeated both complete reply journeys successfully on reviewed debug APK `d44c1c5577207099c21daedefab99bff942f1801b6b140b19d5edb42c393b5b9`. The timing table remains from the earlier APK. The temporary AVD was removed.
 
+## B04.1 · 26 December 2026 · reopen diagnostic ready, device run needed
+
+- **Baseline → candidate** `c673b61` → `3bb124fab3d571df5eb20cae2801f7b493a70db5ad9a950e81c45e2b8d4e1e9c`. Debug-only timing hooks in the picker path
+  (`EditorProbe.kt`, `OptionPicker.kt`, `StableOptionPicker.kt`, debug `SharedEditor.kt`),
+  runner `scripts/b041_trace.py` and `scripts/test_b041_trace.py`. No production behaviour
+  change intended. The release source set still supplies no probe. `scripts/b041.py` stays the
+  acceptance check, and its launches do not pass `diag`, so its fields are laid out as before.
+- **Method** Editing fixtures at 0 picks (worst baseline P95) then 150 picks, each in blocks
+  A B B A B A A B, a new process per block, one discarded warm-up and 15 measured reopens, two
+  row toggles after each. Marks cover tap, click, composition, picker measure and placement,
+  first row draw, `PickerVisit.start`, conflict and ledger reads, navigation reads and saves,
+  the refresh effect, row count and UI-thread scheduler wait. Android trace sections carry the
+  same names. The decision rule is in the runner's docstring and was fixed before any timing.
+- **Seen in the old samples** 47 of the 59 warm opens over 200 ms were among the first 10 of
+  each 30 (`b041-runs.json`, all eight cases). Process warm-up is a rival cause to rebuilding.
+  The runner reports medians by position and compares toggles at equal positions.
+- **Verified here** `python -X utf8 scripts/test_b041_trace.py` 12 passed, including host-load,
+  warm-up, rejection and lost-block controls on a fake device. `scripts/test_round5_codex.py`
+  6 passed. Kotlin syntax check, and a type check of the debug editor against small stand-in
+  declarations. `git diff --check` passed. One read-only second review; its warm-up confound,
+  placement gap and log-clearing findings are fixed.
+- **Not verified** No Android SDK or emulator here: the app was not compiled or run, the core
+  Gradle tests were not run (no core source changed) and no timing exists yet.
+- **Next** Run the command under [Resume here](handoff.md#resume-here) on a disposable
+  emulator. B04.1 stays unchecked. B04.2, B04.3 and B05 wait for it.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

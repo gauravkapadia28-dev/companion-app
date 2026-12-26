@@ -7,16 +7,26 @@ Only the owner integrates and pushes. Keep one Duet model active at a time.
 
 ## Resume here
 
-- **Current** B04.1, device diagnosis required. The shared branch includes the previously
-  local 26 December code, [results](build-log.md#device-results-and-decision),
-  [raw samples](b041-runs.json) and benchmark scripts. The previous standalone activity
-  is now a seeder. Ignore the older Claude handoff for current status.
-- **Next owner action** Implement a reproducible, debug-only diagnostic on this revision.
-  Deliver a runnable command and tests even if your environment lacks an emulator.
-  Do not spend another session just restating the hypothesis.
-- **Device return** None yet. If blocked on hardware, replace this line with the tested
-  command, required SDK/device setup, expected output and the one decision it resolves.
-  Leave the queue open. Record results by tested Git SHA in the build log.
+- **Current** B04.1, waiting for one device run of the picker reopen diagnostic. Code at
+  `3bb124fab3d571df5eb20cae2801f7b493a70db5ad9a950e81c45e2b8d4e1e9c`, [log entry](build-log.md#b041--26-december-2026--reopen-diagnostic-ready-device-run-needed).
+  Ignore the older Claude handoff for current status.
+- **Device return** Pull `work/round-5`, start a fresh disposable emulator and run this from
+  the repo root (change the serial if `adb devices` shows another):
+
+  ```powershell
+  python -X utf8 scripts/b041_trace.py --serial emulator-5554 --disposable
+  ```
+
+  **Needs** Python 3, the SDK with Platform 35 and the cached Gradle dependencies used for
+  earlier offline builds. The script builds the debug APK, installs it and clears the app's
+  data before every block. It refuses an emulator that already has Companion.
+  **Expect** one verdict line each for `editing 0 picks` and `editing 150 picks`
+  (`rejected`, `not_rejected`, `host_load`, `not_reproduced` or `incomplete`), and
+  `docs/round-5/b041-trace.json`. Send that file back, or commit and push only it.
+  **Resolves** whether composing and measuring the rebuilt picker accounts for reopens over
+  200 ms. A build error is also a useful result: send its first error lines.
+- **After the result** Pause remote writing during the transfer. Leave the queue open. A
+  production repair needs a new authorization, since the earlier allowance is exhausted.
 
 ## Diagnosis already agreed
 
