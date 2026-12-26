@@ -1,0 +1,348 @@
+{
+ "revision": "97d97d4c88b5feab6aa187a145b8160b35621f8f14f87068c01c10b7303c8e67",
+ "uncommitted_changes": false,
+ "targets_p95_ms": {
+  "cold": 800,
+  "warm": 200,
+  "check": 100,
+  "search": 150
+ },
+ "core_tests_passed": true,
+ "apk_sha256": "8d8dc1a278536d0bf3cfa4037d5b9e9a9215715c254f06c4dd10bf0481ffa9c8",
+ "benchmark_completed": true,
+ "benchmark": {
+  "rows": [
+   {
+    "candidate": "A",
+    "state": "creation",
+    "picks": 0,
+    "metric": "cold",
+    "median": 291.0,
+    "p95": 405,
+    "target": 800,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "creation",
+    "picks": 0,
+    "metric": "warm",
+    "median": 75.5,
+    "p95": 123,
+    "target": 200,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "creation",
+    "picks": 0,
+    "metric": "check",
+    "median": 39.5,
+    "p95": 71,
+    "target": 100,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "creation",
+    "picks": 0,
+    "metric": "search",
+    "median": 53.5,
+    "p95": 66,
+    "target": 150,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "creation",
+    "picks": 0,
+    "metric": "cold",
+    "median": 360.5,
+    "p95": 635,
+    "target": 800,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "creation",
+    "picks": 0,
+    "metric": "warm",
+    "median": 96.5,
+    "p95": 125,
+    "target": 200,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "creation",
+    "picks": 0,
+    "metric": "check",
+    "median": 61.0,
+    "p95": 150,
+    "target": 100,
+    "met": false
+   },
+   {
+    "candidate": "B",
+    "state": "creation",
+    "picks": 0,
+    "metric": "search",
+    "median": 58.0,
+    "p95": 89,
+    "target": 150,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "editing",
+    "picks": 0,
+    "metric": "cold",
+    "median": 297.5,
+    "p95": 390,
+    "target": 800,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "editing",
+    "picks": 0,
+    "metric": "warm",
+    "median": 88.0,
+    "p95": 222,
+    "target": 200,
+    "met": false
+   },
+   {
+    "candidate": "A",
+    "state": "editing",
+    "picks": 0,
+    "metric": "check",
+    "median": 31.5,
+    "p95": 53,
+    "target": 100,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "editing",
+    "picks": 0,
+    "metric": "search",
+    "median": 46.5,
+    "p95": 67,
+    "target": 150,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "editing",
+    "picks": 0,
+    "metric": "cold",
+    "median": 217.0,
+    "p95": 251,
+    "target": 800,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "editing",
+    "picks": 0,
+    "metric": "warm",
+    "median": 74.0,
+    "p95": 108,
+    "target": 200,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "editing",
+    "picks": 0,
+    "metric": "check",
+    "median": 42.0,
+    "p95": 64,
+    "target": 100,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "editing",
+    "picks": 0,
+    "metric": "search",
+    "median": 60.5,
+    "p95": 88,
+    "target": 150,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "creation",
+    "picks": 150,
+    "metric": "cold",
+    "median": 360.0,
+    "p95": 449,
+    "target": 800,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "creation",
+    "picks": 150,
+    "metric": "warm",
+    "median": 91.0,
+    "p95": 273,
+    "target": 200,
+    "met": false
+   },
+   {
+    "candidate": "A",
+    "state": "creation",
+    "picks": 150,
+    "metric": "check",
+    "median": 56.5,
+    "p95": 80,
+    "target": 100,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "creation",
+    "picks": 150,
+    "metric": "search",
+    "median": 56.5,
+    "p95": 80,
+    "target": 150,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "creation",
+    "picks": 150,
+    "metric": "cold",
+    "median": 342.5,
+    "p95": 386,
+    "target": 800,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "creation",
+    "picks": 150,
+    "metric": "warm",
+    "median": 97.5,
+    "p95": 186,
+    "target": 200,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "creation",
+    "picks": 150,
+    "metric": "check",
+    "median": 56.0,
+    "p95": 71,
+    "target": 100,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "creation",
+    "picks": 150,
+    "metric": "search",
+    "median": 58.0,
+    "p95": 77,
+    "target": 150,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "editing",
+    "picks": 150,
+    "metric": "cold",
+    "median": 346.0,
+    "p95": 375,
+    "target": 800,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "editing",
+    "picks": 150,
+    "metric": "warm",
+    "median": 106.5,
+    "p95": 179,
+    "target": 200,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "editing",
+    "picks": 150,
+    "metric": "check",
+    "median": 55.0,
+    "p95": 91,
+    "target": 100,
+    "met": true
+   },
+   {
+    "candidate": "A",
+    "state": "editing",
+    "picks": 150,
+    "metric": "search",
+    "median": 54.0,
+    "p95": 75,
+    "target": 150,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "editing",
+    "picks": 150,
+    "metric": "cold",
+    "median": 341.0,
+    "p95": 364,
+    "target": 800,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "editing",
+    "picks": 150,
+    "metric": "warm",
+    "median": 92.5,
+    "p95": 167,
+    "target": 200,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "editing",
+    "picks": 150,
+    "metric": "check",
+    "median": 56.5,
+    "p95": 71,
+    "target": 100,
+    "met": true
+   },
+   {
+    "candidate": "B",
+    "state": "editing",
+    "picks": 150,
+    "metric": "search",
+    "median": 55.0,
+    "p95": 88,
+    "target": 150,
+    "met": true
+   }
+  ],
+  "missing": [],
+  "candidates": {
+   "A": "not_met",
+   "B": "not_met"
+  },
+  "blocked": []
+ },
+ "quote_return": {
+  "A": true,
+  "B": true
+ },
+ "diagnostic_completed": true
+}
