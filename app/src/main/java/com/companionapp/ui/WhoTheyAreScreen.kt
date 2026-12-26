@@ -398,7 +398,9 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     }
                 }
             }
-            Fields(app, c, history, scope, onShaping, saved = openedCard, tagLedger = tagLedger) { setCard(it) }
+            if (LocalEditorProbe.current?.fields(app, { c }, ::setCard) != true) {
+                Fields(app, c, history, scope, onShaping, saved = openedCard, tagLedger = tagLedger) { setCard(it) }
+            }
         }
         }
     }

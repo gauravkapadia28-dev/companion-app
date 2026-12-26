@@ -267,6 +267,7 @@ object LinkState {
     }
 
     private fun clearIdentity(store: Store) {
+        store.put(ReplyDraft.KEY, null)
         listOf(KEY_PERSON, KEY_GRANT, KEY_ATTEMPT, KEY_BASE, KEY_RESULT, KEY_EDIT).forEach { store.put(it, null) }
         listOf(KEY_SEQ_PREFIX, KEY_FIELDVER_PREFIX, KEY_RECEIPT_PREFIX).forEach { prefix ->
             store.kvKeys(prefix).forEach { store.put(it, null) }

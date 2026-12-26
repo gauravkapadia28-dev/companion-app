@@ -30,6 +30,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.companionapp.CompanionApp
 import com.companionapp.core.Entry
 import com.companionapp.core.Readiness
+import com.companionapp.core.ReplyDraft
 import com.companionapp.core.RestoreRecovery
 
 object Screens {
@@ -164,11 +165,14 @@ fun Root(app: CompanionApp) {
     val personKey = remember(destTick) { runCatching { if (personExists) app.engine.character().name else "" }.getOrDefault("") }
     val meta = "meta:${app.installationGeneration}:${personKey}"
     // Keep only the ID across child routes. Never carry a reply into another installation or person.
-    val replyOwner = remember(destTick, personExists) {
-        if (personExists) com.companionapp.core.LinkState.person(app.store) else null
+    val generation = app.installationGeneration
+    var replyOwner by remember(destTick, personExists, generation) {
+        mutableStateOf(if (personExists) com.companionapp.core.LinkState.person(app.store) else null)
     }
-    var replyTarget by remember(app.installationGeneration, personExists, replyOwner) {
-        mutableStateOf<Long?>(null)
+    val probeQuote = LocalEditorProbe.current?.quote?.takeIf { first.screen == Screens.CHAT }
+    var replyTarget by remember(generation, personExists, replyOwner, first.screen) {
+        mutableStateOf(if (first.screen == Screens.CHAT && personExists)
+            ReplyDraft.restore(app.store, generation, app.clock.now()) ?: probeQuote else null)
     }
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Route>, String>(
         save = { list -> listOf(meta) + list.map { it.encode() } },
@@ -185,7 +189,14 @@ fun Root(app: CompanionApp) {
             }
             sanitized.toMutableStateList()
         },
-    )) { mutableStateListOf(first) }
+    )) {
+        mutableStateListOf(first).apply {
+            if (probeQuote != null) {
+                add(Route(Screens.THEIR_PAGE))
+                add(Route(Screens.WHO_ARE))
+            }
+        }
+    }
     val scrollMemory = rememberSaveable(saver = listSaver<PageScrollMemory, String>(
         save = { m -> m.offsets.map { "${it.key}|${it.value}" } },
         restore = { saved ->
@@ -225,7 +236,10 @@ fun Root(app: CompanionApp) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 when (current.screen) {
-                    Screens.FIRST_RUN -> FirstRunScreen(app, onDone = { reset(Route(Screens.CHAT)) })
+                    Screens.FIRST_RUN -> FirstRunScreen(app, onDone = {
+                        destTick++
+                        reset(Route(Screens.CHAT))
+                    })
                     Screens.RECOVERY -> when (val currentReadiness = app.readiness()) {
                         is Readiness.UnsupportedVersion -> UnsupportedVersionScreen(app, currentReadiness,
                             onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.DATA)) })
@@ -319,7 +333,16 @@ fun Root(app: CompanionApp) {
                         onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
                         onCap = { push(Route(Screens.MODELS, text = "cap")) },
                         onConnect = { push(Route(Screens.KEYS)) },
-                        focusMessage = current.arg, replyTarget = replyTarget, onReplyTarget = { replyTarget = it })
+                        focusMessage = current.arg, replyTarget = replyTarget, onReplyTarget = { id ->
+                            if (generation == app.installationGeneration && app.engine.generationIsCurrent()) {
+                                runCatching { ReplyDraft.save(app.store, generation, replyOwner, id) }
+                                    .onSuccess {
+                                        replyOwner = it
+                                        replyTarget = id
+                                    }
+                                    .onFailure { messages.show("Couldn't save the reply selection on this device.") }
+                            }
+                        })
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }

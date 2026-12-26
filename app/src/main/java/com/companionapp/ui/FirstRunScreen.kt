@@ -75,7 +75,8 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     var state by remember { mutableStateOf(if (initialDraft.real && !initialDraft.corrupt) initialDraft.state else FirstRun.State()) }
     // Round 4, A-D1 (D8): the open mode and topic survive rotation as compact saved-state strings; the
     // durable first-run draft continues to hold the card itself.
-    var mode by rememberSaveable { mutableStateOf(WelcomeMode) }
+    val resumeBasics = LocalEditorProbe.current != null && initialDraft.real && !initialDraft.corrupt
+    var mode by rememberSaveable { mutableStateOf(if (resumeBasics) BasicsMode else WelcomeMode) }
     var topicName by rememberSaveable { mutableStateOf(Entry.Topic.BASICS.name) }
     val topic = Entry.Topic.entries.firstOrNull { it.name == topicName } ?: Entry.Topic.BASICS
     var finishing by remember { mutableStateOf(false) }
@@ -178,7 +179,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             onRestore = { restorePicker.launch(arrayOf("application/zip", "application/octet-stream")) },
         )
         BasicsMode -> BasicsStep(
-            app, scope, state.card, onBack = { flushDraft(); mode = WelcomeMode }, onCard = ::setCard,
+            app, scope, state.card, latestCard = { state.card }, onBack = { flushDraft(); mode = WelcomeMode }, onCard = ::setCard,
             onAddDetails = {
                 notice = null
                 if (state.card.name.isNotBlank()) {
@@ -414,6 +415,7 @@ private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> U
  */
 @Composable
 private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
+                       latestCard: () -> CharacterCard,
                        onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onAddDetails: () -> Unit,
                        onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val engine = app.engine
@@ -423,6 +425,7 @@ private fun BasicsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSco
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
     StepScaffold(title = "Create someone", onBack = onBack, nextLabel = "Add details", onNext = onAddDetails,
         startLabel = if (finishing) "Saving\u2026" else "Start chatting", startEnabled = startEnabled, onStart = onStart) {
+        if (LocalEditorProbe.current?.fields(app, latestCard, onCard) == true) return@StepScaffold
         Note("Only a name is needed. Chat opens straight away; everything else can wait or be changed later.")
         notice?.let { Note(it) }
         SuggestField("Name", card.name, { set(latest.copy(name = it)) }, scope = scope, suggest = suggest("name"))

@@ -221,7 +221,15 @@ fun StableOptionPicker(
             if (skippedForNow) Note("Skipped for this visit only; nothing is hidden for good. Skipped answers can be edited in the family picker during this visit; skipping is not a saved preference.")
         }
         if (!(skippedForNow && field == "family")) {
-        Field(OptionCatalog.searchLabel(field), query, { query = it; searchPage = 0 }, hint = OptionCatalog.searchHint(field))
+        val probe = LocalEditorProbe.current?.takeIf { field == "interests" && it.measuringPicker }
+        val search: @Composable () -> Unit = {
+            Field(OptionCatalog.searchLabel(field), query, {
+                probe?.query()
+                query = it
+                searchPage = 0
+            }, hint = OptionCatalog.searchHint(field))
+        }
+        if (probe == null) search() else Column(probe.search()) { search() }
         if (field == "work") {
             Note("In their own words: write anything in the field above. Picks below are ideas only and never replace your words. Usual hours live on Routine and hours.")
         }
@@ -245,6 +253,7 @@ fun StableOptionPicker(
                     group.hits.forEach { hit ->
                         val checked = hit.option.id in latestPicks()[field].orEmpty()
                         OptionRow(hit.option.label, checked, group.part.label, enabled = true,
+                            measurement = if (probe != null && hit == shownHits.first()) probe.result() else Modifier,
                             detail = if (hit.option.qualify) hit.option.text else null) { tap(hit.option.id) }
                     }
                 }
@@ -298,6 +307,8 @@ fun StableOptionPicker(
                     val review = PickerActions.needsReview(id, all, cur, age, relationshipKind)
                     val option = file.byId(id)
                     OptionRow(option?.label ?: labelOf(id), checked, part.label, enabled = true, review = review,
+                        measurement = if (probe != null && part.id == firstOpen && id == ids.first())
+                            probe.option(id, checked) else Modifier,
                         detail = option?.let { if (it.qualify) it.text else null },
                         legacy = option?.legacy == true) { tap(id) }
                     if (field == "interests" && checked && option != null && option.part != "depth" &&
@@ -647,9 +658,10 @@ private fun conflictText(c: Facts.Contradiction, labelOf: (String) -> String): S
 @Composable
 internal fun OptionRow(label: String, checked: Boolean, group: String, enabled: Boolean = true,
                        review: Boolean = false, detail: String? = null, legacy: Boolean = false,
+                       measurement: Modifier = Modifier,
                        onToggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onToggle).semantics {
+        measurement.fillMaxWidth().clickable(enabled = enabled, onClick = onToggle).semantics {
             contentDescription = "$label, ${if (checked) "checked" else "not checked"}, $group" +
                 (if (review) ", needs review" else "") + (if (detail != null) ", $detail" else "")
         },

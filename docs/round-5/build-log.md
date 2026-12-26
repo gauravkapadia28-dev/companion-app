@@ -150,6 +150,36 @@
 - **Blocker** · The comparison methodology has a fundamental flaw: Candidate B is hosted in a separate debug Activity (B041HarnessActivity) that does not go through the same app startup, readiness check, and navigation path as Candidate A (which uses MainActivity → Root → FirstRun/WhoTheyAre). This makes the cold/warm open measurements non-comparable. Additionally, the 573 ms outlier in Candidate A editing cold open suggests process death was not verified. Tap-latency measurements require UI automation not yet implemented. The performance repair allowance is exhausted.
 - **Next** · Genuine unresolved blocker reached. Preserve evidence. The comparison needs: (1) Candidate B integrated into the same MainActivity/Root navigation path as Candidate A, (2) verified process death before cold open measurements, (3) zero-pick control runs, (4) tap-latency measurement via UI automation. These require significant rework. B04.1 remains unchecked. B04.2 untouched.
 
+## B04.1 · 26 December 2026 · matched editor trials · e833cbe → local changes
+
+- Both candidates now enter MainActivity and Root. The debug activity only seeds a blank emulator. A keeps separate forms, B shares Name, Bio and the custom detail display between callers. Both use the caller's draft writer and open the same Interests picker. B needs one field layout change versus two in A, but its smaller field inventory does not establish equivalent full-editor startup cost. Neither candidate adds a second draft.
+- Run `python scripts/b041.py --serial emulator-5580 --disposable` only on a disposable emulator. This clears the debug app between cases. Use `--smoke` for one short case. The script separates launch from topic tap, verifies process exit and warm PID continuity, checks the typed name, and measures check and search responses through UI-thread draw. Frame counters come from gfxinfo. The first draw excludes display presentation time. Timed edit launches preselect the stack and quote, so they cannot prove real reply navigation or restart.
+- Run `python scripts/b041_quote.py --serial emulator-5580 --disposable --candidate A` and repeat with B. This path enters ordinary Chat with no attached reply. Before repair B retained the banner and text through profile and editor, including dismissal controls, then lost only the banner on force-stop. ReplyDraft now stores a pointer scoped to person, installation and store generation. Unavailable messages are ignored. Switching clears the pointer.
+- Baseline offline core suite 953 passed, one LiveProbeTest skipped. After repair ReplyDraftTest and AD1RepairTest passed 8/8. Offline debug and release builds passed including release vital lint. Inspected both APK manifests and DEX for B041HarnessActivity, B041Fixtures, fixture marker and Comparison. All present in debug and absent in release. Measured debug SHA-256 `10cc433a4d58c5c15c555d75cba39fdd6ec64f01cde3607a95faa9874ad1d603`. No provider calls from the app or publishing.
+
+### Device results and decision
+
+On a disposable B041 sdk_gphone64_x86_64, Android 17 API 37, 4 cores, 4096 MB, 720×1600, 280 dpi, software graphics, window and transition scales 1.0, both A and B passed actual Reply, profile return, Edit details return, dismissal with both returns and reattachment followed by force-stop and restart. Unsent text remained throughout. Earlier interrupted attempts on a larger display and the tap lost to the launch window are excluded. All eight cases below come from one uninterrupted run, in table order. Creation retained typing focus. Names, Bio, custom entry, and ordered picks survived cold starts and picker returns. No accessibility sign-off.
+
+Times are median/P95 in ms. Startup is measured separately from the cold topic tap. Back includes shell injection. Search uses one character. [Raw runs](b041-runs.json) include 10 launches, 10 cold opens, 30 warm opens and returns, 50 toggles and 50 searches per row. Frames are triples of total, janky and missed vsync counters for the 10 cold launches including startup, then warm, toggle and search including clear. The final column sums missed vsync counts across those stages.
+
+| Form | Caller | Picks | Startup | Cold | Warm | Back | Toggle | Search | Missed |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | creation | 0 | 3824.5/5560 | 492.5/850 | 120/233 | 128.5/217 | 37/74 | 54.5/92 | 90 |
+| B | creation | 0 | 4419.5/4630 | 585.5/629 | 195.5/335 | 122.5/175 | 69/118 | 98.5/120 | 145 |
+| A | editing | 0 | 7848/8786 | 575/690 | 174/347 | 829.5/1604 | 60.5/83 | 77/105 | 210 |
+| B | editing | 0 | 4859.5/5518 | 568.5/615 | 180.5/366 | 125/151 | 71/125 | 94/139 | 165 |
+| A | creation | 150 | 2532/4860 | 487.5/1182 | 136/258 | 96.5/164 | 44.5/70 | 55.5/73 | 91 |
+| B | creation | 150 | 2180/2378 | 474/509 | 141.5/311 | 65.5/101 | 46.5/76 | 55/74 | 77 |
+| A | editing | 150 | 4031/4300 | 374.5/419 | 125.5/263 | 434.5/739 | 42.5/67 | 51/71 | 145 |
+| B | editing | 150 | 2421.5/2673 | 484/527 | 145/257 | 76.5/96 | 51/78 | 57/73 | 78 |
+
+**B04.1 remains blocked.** Every warm P95 exceeded 200 ms. A exceeded 800 ms cold in both creation cases. Only B with zero selections exceeded 100 ms toggle P95. All searches met 150 ms. B returned faster in editing but renders fewer fields. Variable host memory and fixed A-first order limit comparisons. The independent Flash review (388 input, 276 output, USD 2.35 displayed before and after) suggested interleaving. Its cold and search conclusions contradicted the samples and were rejected. The previous decision to defer selection stands. The previous performance repair allowance is exhausted. Next diagnostic is an interleaved A/B/B/A trace of the shared warm picker path under stable host load with equivalent fields. Keep activation and dependent work pending.
+
+### Review follow-up
+
+An independent code review found that a failed dismissal could still hide the banner. Root now changes the live selection only after a successful write. Added a simulated full-disk dismissal and retry test. The final offline core suite passed 957 tests with one skipped LiveProbeTest, zero failures and zero errors. Debug, release and release vital lint passed. Rechecked release isolation and repeated both complete reply journeys successfully on reviewed debug APK `d44c1c5577207099c21daedefab99bff942f1801b6b140b19d5edb42c393b5b9`. The timing table remains from the earlier APK. The temporary AVD was removed.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

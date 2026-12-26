@@ -1,14 +1,15 @@
 # Build Companion with one final ChatGPT review
 
+> **Current resource plan, 26 December 2026.** Follow [the off-peak plan](off-peak-plan.md) for model assignments, spending, and handoffs. It supersedes the older Nano, Flash, Sol and Claude allocation instructions below. Keep the product checks, repair limits, independent reviews and evidence rules. Do not invoke legacy paid helpers in this plan.
+
 [Queue](build-queue.md) · [Evidence](build-log.md) · [Task boundaries](implementation-briefs.md) · [PRD](prd.md) · [Technical checks](technical-planning.md#section-by-section-checks)
 
 ## Start here
 
-Open **companion-app** in the coding client that already runs Mistral 5 Nano. Use the current working tree. A remote checkout won't see local planning edits until they are shared. Keep ordinary implementation sessions outside ChatGPT. Paste this once per fresh Nano session.
+Read [the shared checkpoint](handoff.md) and run `python -X utf8 scripts/round5.py` from companion-app. Follow the current scope and branch authorization. Verify the exact revision before relying on device results. Keep local credentials and real app data out of all tests.
 
-> Run `python -X utf8 scripts/round5.py` from the repository root. Follow the printed assignment and docs/round-5/build-process.md. Implement, test and record the result. Continue through verified steps of the same B number while the checks stay green. Stop at the end of that B number, a blocker or the repair limit. Return the evidence and the exact next action. No publishing, real app data or paid calls from the app.
-
-The command runs offline and prints the first unchecked step. B01 is one assignment. It reproduces a newer save being silently downgraded. Start it now even without an Android SDK. Before B02, make **Android SDK Platform 35** available in the SDK used by Gradle, then repeat the debug build below. Leave the project's SDK versions unchanged. A working Android build environment elsewhere can supply the same evidence for the same revision.
+<details>
+<summary>Historical staffing and budget, superseded by the current plan</summary>
 
 ## Who does what
 
@@ -22,7 +23,11 @@ The command runs offline and prints the first unchecked step. B01 is one assignm
 
 These are suggested ceilings, not a forecast. Compare the last two tasks' spend with remaining work at B02, B06, B10 and B15. Reduce repeated context before adding funds. Only consider the optional $5 DeepSeek top-up if observed spend would consume the reserve before the remaining high-risk checks. The four days describe the allowance window. Keep the build order even if it takes longer.
 
+</details>
+
 ## Repeat for each task
+
+In the checks below, use the current writer wherever Nano is named. Use a fresh independent checker within the assigned platform for Flash or Claude review. Do not invoke paid services remotely.
 
 1. **Resume.** Check `git status --short`, the last log entry, dependencies and the matching [brief](implementation-briefs.md). Use the relevant PRD heading, linked technical section and nearby source and tests. Avoid loading the whole tracker. Preserve unrelated changes. Work only in companion-app.
 2. **Resolve just the missing detail.** If two outcomes are plausible, have Flash propose one fictional starting state, action, expected result and counterexample. Require the supporting PRD heading. Nano checks the text and adds only a supported clarification to the PRD. If it changes user intent, permissions, spending or destructive behaviour, log a specific owner decision and continue independent work. Before B16, resolve format and switching decisions against the finished data inventory. Inactive companions stay deferred.
@@ -65,6 +70,9 @@ $env:ANDROID_HOME = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'  # us
 
 Replace the focused test filter after B01. Stop on a failing command. Offline Gradle needs cached dependencies. For a fresh final run add `--rerun` immediately after `:core:test`. The Android module is opt-in locally. A successful core run says nothing about installation, TalkBack, battery, latency or real delivery.
 
+<details>
+<summary>Legacy provider commands, disabled for this plan</summary>
+
 ### Direct Flash on demand
 
 In the shell with `DEEPSEEK_API_KEY`, create an ignored `.round5` directory if absent. Put the prompt and only the selected, sanitised material in a uniquely named UTF-8 text file such as `.round5/B06-review.txt`. Start with the review prompt above or a single missing decision. Use only fictional examples. No raw logs, private records, keys or whole workspace dumps. Review the preview before sending.
@@ -87,6 +95,8 @@ Mistral implements and tests. Use Flash for analysis and the existing independen
 3. Read `.round5/NAME.sol.md` as advice. Check against the owner instructions, PRD and actual code. Record the decision, reported cost, controls and remaining work in the build log. Require local evidence before marking work complete. If inconsistent, unsafe or unavailable, preserve the blocker for Claude or the owner. Continue only independent authorized work.
 
 The script requests only `openai/gpt-6.2-sol`, zero retention, no data collection, no fallback and at most 1,000 output tokens. Price ceilings are USD 2/10 per million input/output tokens. The USD 0.30 allowance is a conservative local reservation, not an account-wide billing limit. Keep the original ignored `.round5/sol-*.json` slots and usage.jsonl on this machine. Do not reset them, rename a repeat request, or run this from a fresh clone. An uncertain send blocks further calls pending billing review. Run `python -X utf8 scripts/test_round5_consult.py` for offline checks.
+
+</details>
 
 ## One final ChatGPT session
 

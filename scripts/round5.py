@@ -33,7 +33,9 @@ def handoff():
         brief = briefs.split("## First assignment · B01", 1)[1].split("## How to take", 1)[0].strip()
     else:
         brief = next(line for line in briefs.splitlines() if line.startswith(f"| {task} ·"))
-    return f"""Work in companion-app only. Follow docs/round-5/build-process.md. Resume {task}.{i}.
+    return f"""Work in companion-app only. Resume {task}.{i}.
+Read docs/round-5/handoff.md for current ownership and scope before starting.
+Use build-process.md for checks and off-peak-plan.md for resource rules.
 Check git status and the latest build-log.md entry. Preserve unrelated edits. Check prerequisites.
 Read the matching PRD and technical sections under docs/round-5. Links below are relative to that folder.
 
