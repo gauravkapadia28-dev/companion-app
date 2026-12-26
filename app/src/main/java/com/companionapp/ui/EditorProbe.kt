@@ -23,6 +23,23 @@ internal interface EditorProbe {
     fun result(): Modifier
     @Composable
     fun option(id: String, checked: Boolean): Modifier
+
+    /** Diagnostic timing. Null and nothing recorded unless a trace run is measuring an open picker. */
+    fun begin(name: String): ProbeSpan?
+    fun end(span: ProbeSpan?)
+    fun count(name: String)
+}
+
+internal class ProbeSpan(val name: String, val startNs: Long, val cpuNs: Long)
+
+/** Time [block] under [name]. Release builds have no probe, so this is only [block]. Never wrap composables. */
+internal inline fun <T> EditorProbe?.timed(name: String, block: () -> T): T {
+    val span = this?.begin(name)
+    try {
+        return block()
+    } finally {
+        this?.end(span)
+    }
 }
 
 internal val LocalEditorProbe = staticCompositionLocalOf<EditorProbe?> { null }

@@ -82,17 +82,22 @@ fun StableOptionPicker(
     if (file == null) return
     val appContext = LocalContext.current.applicationContext as? CompanionApp
     val formScroll = LocalFormScroll.current
+    val trace = LocalEditorProbe.current
     // Round 4, A-D1 (D8): compact picker navigation (query, page, expansion, chosen sheet, scroll offset)
     // is restored by field from private storage, never from a saved-state bundle carrying the card.
     val initialNav = remember(field) {
-        appContext?.let { PickerNavigation.read(it.store, field) } ?: PickerNavigation(field = field)
+        trace.timed("nav_read") {
+            appContext?.let { PickerNavigation.read(it.store, field) } ?: PickerNavigation(field = field)
+        }
     }
     var visit by remember(field, file) {
-        mutableStateOf(PickerVisit.start(file, all, picks, age, relationshipKind, prose))
+        mutableStateOf(trace.timed("visit_start") { PickerVisit.start(file, all, picks, age, relationshipKind, prose) })
     }
     val refreshKey = listOf(field, picks.toString(), age, relationshipKind, prose)
     LaunchedEffect(refreshKey) {
-        visit = visit.withNewEligible(file, all, latestPicks(), age, relationshipKind, prose)
+        visit = trace.timed("refresh") {
+            visit.withNewEligible(file, all, latestPicks(), age, relationshipKind, prose)
+        }
     }
     var query by remember(field, file) { mutableStateOf(initialNav.query) }
     var searchPage by remember(field, file) { mutableStateOf(initialNav.searchPage) }
@@ -109,13 +114,15 @@ fun StableOptionPicker(
     var skippedForNow by remember(field, file) { mutableStateOf(false) }
     fun saveNav() {
         val ctx = appContext ?: return
-        val nav = PickerNavigation(
-            field = field, query = query, searchPage = searchPage, showAllParts = showAllParts,
-            openParts = openParts.toList(), chosenOpen = chosenOpen,
-            expandedSections = initialNav.expandedSections, scrollAnchorId = initialNav.scrollAnchorId,
-            scrollOffset = formScroll?.value ?: initialNav.scrollOffset,
-        )
-        if (PickerNavigation.read(ctx.store, field) != nav) PickerNavigation.write(ctx.store, nav)
+        trace.timed("nav_save") {
+            val nav = PickerNavigation(
+                field = field, query = query, searchPage = searchPage, showAllParts = showAllParts,
+                openParts = openParts.toList(), chosenOpen = chosenOpen,
+                expandedSections = initialNav.expandedSections, scrollAnchorId = initialNav.scrollAnchorId,
+                scrollOffset = formScroll?.value ?: initialNav.scrollOffset,
+            )
+            if (PickerNavigation.read(ctx.store, field) != nav) PickerNavigation.write(ctx.store, nav)
+        }
     }
     LaunchedEffect(query, searchPage, showAllParts, openParts, chosenOpen) { saveNav() }
     DisposableEffect(field) { onDispose { saveNav() } }
@@ -304,7 +311,10 @@ fun StableOptionPicker(
                 ids.forEach { id ->
                     val cur = latestPicks()
                     val checked = id in cur[field].orEmpty()
-                    val review = PickerActions.needsReview(id, all, cur, age, relationshipKind)
+                    trace?.count("rows")
+                    val review = trace.timed("needs_review") {
+                        PickerActions.needsReview(id, all, cur, age, relationshipKind)
+                    }
                     val option = file.byId(id)
                     OptionRow(option?.label ?: labelOf(id), checked, part.label, enabled = true, review = review,
                         measurement = if (probe != null && part.id == firstOpen && id == ids.first())
@@ -342,11 +352,12 @@ fun StableOptionPicker(
                 } else if (ids.isNotEmpty()) Note("That's everything for this question.")
                 // Only a true exclusive state blocks; exact blockers are named and Review opens Replace/Cancel.
                 val curPart = latestPicks()
-                OptionFit.conflicts(file, curPart.values.flatten().toSet(), age, relationshipKind, part = part.id, allOptions = all)
-                    .take(4).forEach { c ->
-                        Note("\u201c${c.option.label}\u201d is exclusive with ${c.blocking.joinToString(" and ") { "\u2018${labelOf(it)}\u2019" }}.")
-                        TextButton(onClick = { conflictId = c.option.id }) { Text("Review") }
-                    }
+                trace.timed("part_conflicts") {
+                    OptionFit.conflicts(file, curPart.values.flatten().toSet(), age, relationshipKind, part = part.id, allOptions = all)
+                }.take(4).forEach { c ->
+                    Note("\u201c${c.option.label}\u201d is exclusive with ${c.blocking.joinToString(" and ") { "\u2018${labelOf(it)}\u2019" }}.")
+                    TextButton(onClick = { conflictId = c.option.id }) { Text("Review") }
+                }
             }
             if (!showAllParts) {
                 TextButton(onClick = { showAllParts = true }) { Text("Add a detail") }
