@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -288,8 +289,12 @@ private fun StepScaffold(
             if (nextLabel != null && onNext != null) OutlinedButton(enabled = nextEnabled, onClick = onNext) { Text(nextLabel) }
             if (startLabel != null && onStart != null) Button(enabled = startEnabled, onClick = onStart) { Text(startLabel) }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp),
-            content = content)
+        val scroll = rememberScrollState()
+        // A first-run step holds at most one picker, which may defer what sits below its first choices.
+        CompositionLocalProvider(LocalFormScroll provides scroll, LocalDeferPicker provides true) {
+            Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 40.dp),
+                content = content)
+        }
     }
 }
 

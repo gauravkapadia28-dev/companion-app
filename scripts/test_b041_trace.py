@@ -1,11 +1,14 @@
 """Offline tests for the B04.1 diagnostic: parsing, the decision rule and the run loop on a fake device."""
 import io
 import json
+from pathlib import Path
 import re
+import tempfile
 import unittest
 from unittest import mock
 
 import b041_trace as trace
+import b041_verify as verify
 
 
 def open_lines(total=300, compose=180, measure=60, refresh_at=250, draw_offset=None):
@@ -35,7 +38,7 @@ def open_lines(total=300, compose=180, measure=60, refresh_at=250, draw_offset=N
 def sample(total, share, toggle=40, block=0, candidate="A", index=1):
     return {"total_ms": total, "share": share, "toggles_ms": [toggle, toggle], "block": block, "index": index,
             "candidate": candidate, "compose_start_ms": 1, "compose_ms": 1, "compose_cpu_ms": 1,
-            "measure_ms": 1, "place_ms": 1, "composed_to_draw_ms": 1, "rows": 8, "ui_wait_ms": None, "phases_ms": {},
+            "measure_ms": 1, "place_ms": 1, "composed_to_draw_ms": 1, "full_ms": None, "rows": 8, "ui_wait_ms": None, "phases_ms": {},
             "effects_before_draw": [], "effects_after_draw": []}
 
 
@@ -70,6 +73,13 @@ class ParseTests(unittest.TestCase):
         got = trace.parse_open(open_lines(refresh_at=320))
         self.assertEqual(got["effects_after_draw"], ["refresh"])
         self.assertNotIn("refresh", got["phases_ms"])
+
+    def test_deferred_content_is_timed_to_its_layout(self):
+        self.assertIsNone(trace.parse_open(open_lines())["full_ms"])
+        later = ["mark full 1350000 950", "span measure 1352000 20000 100"]
+        got = trace.parse_open(open_lines() + later)
+        self.assertEqual(got["full_ms"], 372)
+        self.assertEqual(got["measure_ms"], 60)  # the later layout is not part of the first draw
 
     def test_missing_mark_fails(self):
         for missing in ("mark composed", "mark draw", "span measure", "tap", "options"):
@@ -190,6 +200,57 @@ class RunTests(unittest.TestCase):
         self.assertIsNone(re.search(re.escape(str(trace.Path.home()) + "/"), saved[-1]))
         self.assertEqual(entry["verdict"], "incomplete")
 
+
+def bench_records(warm=180, skip=None):
+    return [dict(event="summary", candidate=c, state=s, picks=p, metric=m, n=n, median=1,
+                 p95=warm if m == "warm" else 1, smoke=False)
+            for c, s, p in verify.CASES for m, n in verify.SAMPLES.items() if (c, s, p, m) != skip]
+
+
+class VerifyTests(unittest.TestCase):
+    def test_targets_are_judged_per_editor(self):
+        self.assertEqual(verify.judge(bench_records())["candidates"], {"A": "met", "B": "met"})
+        self.assertEqual(verify.judge(bench_records(warm=201))["candidates"], {"A": "not_met", "B": "not_met"})
+
+    def test_missing_row_is_not_a_pass(self):
+        got = verify.judge(bench_records(skip=("B", "editing", 150, "warm")))
+        self.assertEqual(got["candidates"], {"A": "met", "B": "incomplete"})
+        self.assertEqual(verify.judge([])["candidates"], {"A": "incomplete", "B": "incomplete"})
+
+    def test_one_command_runs_every_stage_and_records_failures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "docs" / "round-5").mkdir(parents=True)
+            apk = root / "app.apk"
+            apk.write_bytes(b"apk")
+            ran = []
+
+            def run(command, **options):
+                ran.append(" ".join(map(str, command)))
+                if "shell" in command:
+                    return mock.Mock(stdout="1" if "qemu" in command[-1] else "", returncode=0)
+                if any(part.endswith("b041.py") for part in command):
+                    (root / ".round5" / "b041-1.jsonl").write_text(
+                        "\n".join(map(json.dumps, bench_records(warm=250))), encoding="utf-8")
+                return mock.Mock(returncode=1 if ":core:test" in command else 0)
+
+            with mock.patch.object(verify, "ROOT", root), \
+                    mock.patch.object(verify, "RESULT", root / "docs" / "round-5" / "b041-verify.json"), \
+                    mock.patch.object(verify.subprocess, "run", run), \
+                    mock.patch.object(verify.trace, "git", lambda *a: ""), \
+                    mock.patch.object(verify.trace, "build", lambda: apk), \
+                    mock.patch("sys.argv", ["x", "--serial", "emulator-5554", "--disposable", "--adb", "adb"]), \
+                    mock.patch("builtins.print"):
+                verify.main()
+            report = json.loads((root / "docs" / "round-5" / "b041-verify.json").read_text(encoding="utf-8"))
+        self.assertFalse(report["core_tests_passed"])
+        self.assertEqual(report["benchmark"]["candidates"], {"A": "not_met", "B": "not_met"})
+        self.assertEqual(report["quote_return"], {"A": True, "B": True})
+        self.assertTrue(report["diagnostic_completed"])
+        stages = (":core:test", " install ", "b041.py", "b041_quote.py", "b041_trace.py")
+        order = [name for line in ran for name in stages if name in line]
+        self.assertEqual(order, [":core:test", " install ", "b041.py", "b041_quote.py", "b041_quote.py",
+                                 "b041_trace.py"])
 
 if __name__ == "__main__":
     unittest.main()

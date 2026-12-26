@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,6 +29,7 @@ import com.companionapp.core.writeFromPicks
 import com.companionapp.debug.B041Fixtures
 import com.companionapp.ui.EditorProbe
 import com.companionapp.ui.Field
+import com.companionapp.ui.LocalDeferPicker
 import com.companionapp.ui.PickedField
 import com.companionapp.ui.ProbeSpan
 import java.io.File
@@ -92,6 +94,10 @@ private class Comparison(
 
     override fun count(name: String) {
         if (tracing) counts[name] = (counts[name] ?: 0) + 1
+    }
+
+    override fun full() {
+        if (tracing) mark("full")
     }
 
     private fun mark(name: String) {
@@ -181,8 +187,11 @@ private class Comparison(
         if (open) {
             BackHandler { open = false }
             val picker: @Composable () -> Unit = {
-                PickedField("interests", card, app.behaviour.options, latest, onCard) { c, f ->
-                    app.engine.writeFromPicks(c, f)
+                // Opened on its own, like a first-run topic.
+                CompositionLocalProvider(LocalDeferPicker provides true) {
+                    PickedField("interests", card, app.behaviour.options, latest, onCard) { c, f ->
+                        app.engine.writeFromPicks(c, f)
+                    }
                 }
             }
             if (!diag) {

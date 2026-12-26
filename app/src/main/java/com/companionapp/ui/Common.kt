@@ -261,6 +261,9 @@ val LocalBottomMessages = staticCompositionLocalOf { BottomMessages() }
 /** Round 4, A-D1: the enclosing form's scroll state, so a picker visit can keep its scroll offset. */
 val LocalFormScroll = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.foundation.ScrollState?> { null }
 
+/** B04.1: true where a picker is opened on its own, so it may compose what follows its first choices later. */
+internal val LocalDeferPicker = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** The shared bottom message: a plain confirmation, or one with an Undo-style action, gone after five seconds. */
 @Composable
 fun BottomMessageHost(messages: BottomMessages, modifier: Modifier = Modifier) {

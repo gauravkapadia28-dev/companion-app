@@ -117,6 +117,13 @@ def parse_open(lines):
         "effects_before_draw": sorted({n for n, at, wall, _ in spans if n in EFFECTS and at + wall <= draw}),
         "effects_after_draw": sorted({n for n, at, wall, _ in spans if n in EFFECTS and at + wall > draw}),
     }
+    # When the picker defers part of itself past the first draw, time the layout that completes it.
+    full = [int(f[0]) for f in fields(lines, "mark full") if int(f[0]) >= start]
+    if full:
+        laid_out = sorted(at + wall for name, at, wall, _ in spans if name == "measure" and at >= full[0])
+        sample["full_ms"] = round(((laid_out[0] if laid_out else full[0]) - tap) / 1000, 3)
+    else:
+        sample["full_ms"] = None
     try:
         before, after = first(lines, "sched tap"), first(lines, "sched draw")
         sample["ui_run_ms"] = round((int(after[0]) - int(before[0])) / 1e6, 3)
@@ -150,7 +157,7 @@ def describe(samples):
         "toggle_p95_ms": p95(toggles) if toggles else None,
         **{f"{key}_median": middle([s[key] for s in samples])
            for key in ("share", "compose_start_ms", "compose_ms", "compose_cpu_ms", "measure_ms",
-                       "place_ms", "composed_to_draw_ms", "rows", "ui_wait_ms")},
+                       "place_ms", "composed_to_draw_ms", "full_ms", "rows", "ui_wait_ms")},
         "phases_median_ms": {n: middle([s["phases_ms"].get(n, 0) for s in samples]) for n in names},
         "opens_with_effect_before_draw": {e: sum(e in s["effects_before_draw"] for s in samples)
                                           for e in EFFECTS},
@@ -365,7 +372,9 @@ def main():
     parser.add_argument("--reuse", action="store_true", help="Allow an emulator that already has Companion")
     parser.add_argument("--opens", type=int, default=15, help="Measured opens per block")
     parser.add_argument("--fixture", action="append", help="state:picks, default editing:0 and editing:150")
+    parser.add_argument("--out", type=Path, default=RESULT, help="Result file")
     args = parser.parse_args()
+    result = args.out.resolve()
     require(re.fullmatch(r"emulator-\d+", args.serial), "Explicit emulator serial required")
     require(args.opens >= 4, "At least 4 opens per block")
     chosen = [(s, int(p)) for s, p in (f.split(":") for f in args.fixture or ["editing:0", "editing:150"])]
@@ -380,7 +389,9 @@ def main():
                 "Companion is already on this emulator. Use a fresh one, or --reuse to erase its data.")
         revision = git("rev-parse", "HEAD")
         dirty = bool(git("status", "--porcelain", "--untracked-files=no", "--", ".",
-                         ":(exclude)docs/round-5/b041-trace.json"))
+                         ":(exclude)docs/round-5/b041-trace.json",
+                         ":(exclude)docs/round-5/b041-trace-after.json",
+                         ":(exclude)docs/round-5/b041-verify.json"))
         apk = args.apk or build()
         subprocess.run([args.adb, "-s", args.serial, "install", "-r", str(apk)], check=True, timeout=180)
         device.verify()
@@ -396,7 +407,7 @@ def main():
         def save(entry):
             if not any(e is entry for e in report["fixtures"]):
                 report["fixtures"].append(entry)
-            RESULT.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8", newline="\n")
+            result.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8", newline="\n")
 
         for state, picks in chosen:
             run_fixture(device, state, picks, args.opens, save)
@@ -408,7 +419,7 @@ def main():
               f"(n={totals['n']}, p95={totals.get('total_p95_ms')} ms, "
               f"slow share={entry.get('slow_share_median')}, "
               f"composed-to-draw={entry.get('slow_composed_to_draw_median_ms')} ms)")
-    print(f"\nSend back: {RESULT.relative_to(ROOT).as_posix()}")
+    print(f"\nWritten: {result}")
 
 
 if __name__ == "__main__":

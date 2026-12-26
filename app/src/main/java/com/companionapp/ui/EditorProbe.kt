@@ -28,6 +28,8 @@ internal interface EditorProbe {
     fun begin(name: String): ProbeSpan?
     fun end(span: ProbeSpan?)
     fun count(name: String)
+    /** The picker has composed everything, including what followed its first frame. */
+    fun full()
 }
 
 internal class ProbeSpan(val name: String, val startNs: Long, val cpuNs: Long)

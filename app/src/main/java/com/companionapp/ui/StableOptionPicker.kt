@@ -18,11 +18,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +46,9 @@ import com.companionapp.core.PickerVisit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.random.Random
+
+/** B04.1: choices of the open question that are composed before the picker is first drawn. */
+private const val FIRST_FRAME_ROWS = 4
 
 /**
  * Round 4, A2: the stable picker used by setup and later editing. Visible rows live in a per-visit
@@ -112,6 +118,22 @@ fun StableOptionPicker(
     var showAllParts by remember(field, file) { mutableStateOf(initialNav.showAllParts) }
     var openParts by remember(field, file) { mutableStateOf(initialNav.openParts.toSet()) }
     var skippedForNow by remember(field, file) { mutableStateOf(false) }
+    // B04.1: a picker opened on its own first composes only the top of the list (search and the first
+    // choices); everything below follows on the next frame. Forms with several pickers compose them fully.
+    // Never where a scroll position has to survive, because a shorter first frame would clamp it, and never
+    // for a restored search.
+    val mayDefer = LocalDeferPicker.current
+    var complete by remember(field, file) {
+        mutableStateOf(!mayDefer || formScroll == null || query.isNotBlank() ||
+            Snapshot.withoutReadObservation { formScroll.value } != 0)
+    }
+    LaunchedEffect(field, file) {
+        if (!complete) {
+            withFrameNanos { }
+            complete = true
+        }
+    }
+    if (complete && trace != null) SideEffect { trace.full() }
     fun saveNav() {
         val ctx = appContext ?: return
         trace.timed("nav_save") {
@@ -280,6 +302,7 @@ fun StableOptionPicker(
             }?.id
             var moreSeen = false
             for (part in partsWithRows) {
+                if (!complete && part.id != firstOpen) continue
                 val hasPicked = pickedNow.any { file.byId(it)?.part == part.id }
                 val open = (showAllParts || part.id == firstOpen || part.id in openParts || (part.folded && hasPicked)) &&
                     (!part.folded || showAllParts || hasPicked)
@@ -301,7 +324,7 @@ fun StableOptionPicker(
                     moreSeen = true
                     Text("More details", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                 }
-                val ids = visit.visible(part.id)
+                val ids = visit.visible(part.id).let { if (complete) it else it.take(FIRST_FRAME_ROWS) }
                 Text(part.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                 if (field == "interests" && part.id == "depth") {
                     Note("Specific details kept from the old list; a frequency is set beside each interest.")
@@ -347,6 +370,7 @@ fun StableOptionPicker(
                         }
                     }
                 }
+                if (!complete) continue
                 if (!visit.exhausted(part.id)) {
                     TextButton(onClick = { visit = visit.showMore(part.id) }) { Text("Show 8 more") }
                 } else if (ids.isNotEmpty()) Note("That's everything for this question.")
@@ -359,66 +383,70 @@ fun StableOptionPicker(
                     TextButton(onClick = { conflictId = c.option.id }) { Text("Review") }
                 }
             }
-            if (!showAllParts) {
-                TextButton(onClick = { showAllParts = true }) { Text("Add a detail") }
-            } else {
-                TextButton(onClick = { showAllParts = false; openParts = emptySet() }) { Text("Show fewer details") }
+            if (complete) {
+                if (!showAllParts) {
+                    TextButton(onClick = { showAllParts = true }) { Text("Add a detail") }
+                } else {
+                    TextButton(onClick = { showAllParts = false; openParts = emptySet() }) { Text("Show fewer details") }
+                }
+                TextButton(onClick = {
+                    visit = PickerVisit.start(file, all, latestPicks(), age, relationshipKind, prose, seed = Random.nextLong())
+                }) { Text("Refresh ideas") }
             }
-            TextButton(onClick = {
-                visit = PickerVisit.start(file, all, latestPicks(), age, relationshipKind, prose, seed = Random.nextLong())
-            }) { Text("Refresh ideas") }
         }
         }
 
-        (undoPicks ?: undoFreq)?.let {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Note("Selection changed.")
-                TextButton(onClick = {
-                    undoPicks?.let { previous -> commit(previous) }
-                    undoFreq?.let { previous -> commitFreq(previous) }
-                    undoPicks = null; undoFreq = null
-                }) { Text("Undo") }
-            }
-        }
-        if (inField.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${inField.size} picked", modifier = Modifier.weight(1f))
-                TextButton(onClick = { confirmClear = true }) { Text("Clear") }
-            }
-        }
-        if (ownNotes.isNotEmpty()) {
-            // Round 4, A5a: removing or replacing a choice never touches the field's own words; show them here.
-            val first = ownNotes.first().replace(Regex("\\s+"), " ").take(120)
-            Note("Your own words in this field stay when choices change: \u201c$first\u201d" +
-                (if (ownNotes.size > 1) " (+${ownNotes.size - 1} more)" else ""))
-        }
-        // Round 4, A5a: conflict notes show the exact pair; Keep as written, Edit or Archive are explicit choices.
-        val openConflicts = conflicts.filterNot { conflictKey(it) in acknowledged }
-        if (openConflicts.isNotEmpty()) {
-            Text("Saved words and choices that disagree", style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(top = 8.dp))
-            Note("Keep as written, edit or archive one. Nothing is removed for you.")
-            openConflicts.forEach { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(conflictText(c, ::labelOf), modifier = Modifier.weight(1f))
-                    TextButton(onClick = { activeConflict = c }) { Text("Review") }
+        if (complete) {
+            (undoPicks ?: undoFreq)?.let {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Note("Selection changed.")
+                    TextButton(onClick = {
+                        undoPicks?.let { previous -> commit(previous) }
+                        undoFreq?.let { previous -> commitFreq(previous) }
+                        undoPicks = null; undoFreq = null
+                    }) { Text("Undo") }
                 }
             }
-        }
-        if (onWriteFromPicks != null && inField.isNotEmpty()) {
-            OutlinedButton(
-                onClick = {
-                    if (writing) return@OutlinedButton
-                    writing = true
-                    scope.launch {
-                        try { onWriteFromPicks() }
-                        catch (e: CancellationException) { throw e }
-                        finally { writing = false }
+            if (inField.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${inField.size} picked", modifier = Modifier.weight(1f))
+                    TextButton(onClick = { confirmClear = true }) { Text("Clear") }
+                }
+            }
+            if (ownNotes.isNotEmpty()) {
+                // Round 4, A5a: removing or replacing a choice never touches the field's own words; show them here.
+                val first = ownNotes.first().replace(Regex("\\s+"), " ").take(120)
+                Note("Your own words in this field stay when choices change: \u201c$first\u201d" +
+                    (if (ownNotes.size > 1) " (+${ownNotes.size - 1} more)" else ""))
+            }
+            // Round 4, A5a: conflict notes show the exact pair; Keep as written, Edit or Archive are explicit choices.
+            val openConflicts = conflicts.filterNot { conflictKey(it) in acknowledged }
+            if (openConflicts.isNotEmpty()) {
+                Text("Saved words and choices that disagree", style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 8.dp))
+                Note("Keep as written, edit or archive one. Nothing is removed for you.")
+                openConflicts.forEach { c ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(conflictText(c, ::labelOf), modifier = Modifier.weight(1f))
+                        TextButton(onClick = { activeConflict = c }) { Text("Review") }
                     }
-                },
-                enabled = !writing,
-                modifier = Modifier.padding(vertical = 4.dp),
-            ) { Text(if (writing) "Writing\u2026" else "Write it from my picks") }
+                }
+            }
+            if (onWriteFromPicks != null && inField.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = {
+                        if (writing) return@OutlinedButton
+                        writing = true
+                        scope.launch {
+                            try { onWriteFromPicks() }
+                            catch (e: CancellationException) { throw e }
+                            finally { writing = false }
+                        }
+                    },
+                    enabled = !writing,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                ) { Text(if (writing) "Writing\u2026" else "Write it from my picks") }
+            }
         }
     }
 
