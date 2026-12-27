@@ -119,7 +119,7 @@ object ProfileDetails {
     private const val ENTRY_PREFIX = "pe"
 
     /** Card properties that Undo restores item by item. */
-    internal val ITEM_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved", "bondPeriods", "userNicknames")
+    internal val ITEM_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved", "bondPeriods", "userNicknames", "interestEntries")
 
     private fun highest(ids: List<String>, prefix: String): Long =
         ids.mapNotNull { it.removePrefix(prefix).toLongOrNull() }.maxOrNull() ?: 0L

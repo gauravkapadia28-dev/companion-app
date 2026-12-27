@@ -82,7 +82,8 @@ object CardImport {
                 error = "This Companion card has more than one activity with the same ID (" +
                     activityDuplicates.joinToString(", ") + "), so it couldn't be read.")
         }
-        val detailDuplicates = ProfileDetails.duplicateIds(card) + BondHistory.duplicateIds(card)
+        val detailDuplicates = ProfileDetails.duplicateIds(card) + BondHistory.duplicateIds(card) +
+            card.interestEntries.groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys
         if (detailDuplicates.isNotEmpty()) {
             return Preview(true, null, emptyList(), emptyList(), emptyList(),
                 error = "This Companion card has more than one saved detail with the same ID (" +
@@ -97,7 +98,7 @@ object CardImport {
             if (card.appearance.isNotBlank()) add("Looks")
             if (card.personality.isNotBlank() || card.tags.isNotBlank()) add("Personality and tags")
             if (card.values.isNotBlank()) add("Values")
-            if (card.interests.isNotBlank()) add("Interests")
+            if (card.interests.isNotBlank() || card.interestEntries.any { !it.removed }) add("Interests")
             if (card.biography.isNotBlank()) add("Life so far")
             if (card.home.isNotBlank()) add("Home")
             if (card.family.isNotBlank()) add("Family")

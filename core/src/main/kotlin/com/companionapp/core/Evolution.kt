@@ -1484,6 +1484,7 @@ class Evolution(private val engine: CompanionEngine) {
                 ProfileDetails.reserveIds(store, currentCard)
                 BondHistory.reserveIds(store, currentCard)
                 Homes.reserveIds(store, currentCard)
+                Interests.reserveIds(store, currentCard)
                 var restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
                 // Without saved homes the city is the first home's again, even if a move has taken effect since.
                 if (restoredCard.homes.isEmpty() && currentCard.homes.isNotEmpty() && "city" !in patch.fields)
@@ -1654,6 +1655,7 @@ class Evolution(private val engine: CompanionEngine) {
         if (before.meeting != after.meeting) add("meeting changed")
         if (before.bondPeriods != after.bondPeriods) add("how you got here changed")
         if (before.userNicknames != after.userNicknames) add("what else they call you changed")
+        if (before.interestEntries != after.interestEntries) add("interests changed")
         if (before.profileText != after.profileText || before.profileSource != after.profileSource) add("profile changed")
     }
 
@@ -1883,6 +1885,19 @@ class Evolution(private val engine: CompanionEngine) {
         return store.transaction {
             if (engine.storedCardUnreadable() || engine.character() != before) null
             else saveCardAndRoutine(after, null, result.lines.joinToString(" "), title = "Homes")
+        }
+    }
+
+    /**
+     * Saves a change to their interests made with [Interests], and drops unsent messages that lean on what was
+     * withdrawn. Null when the card has changed since [before], or nothing did.
+     */
+    fun saveInterests(before: CharacterCard, after: CharacterCard): ChangeSet? = store.transaction {
+        if (before == after || engine.storedCardUnreadable() || engine.character() != before) null
+        else saveCardAndRoutine(after, null, "Interests changed", title = "Interests").also {
+            val finds = engine.scout.finds()
+            engine.outreach.pending().filter { o -> Interests.withdrawsOpening(after, o, finds) }
+                .forEach { o -> engine.outreach.saveOpening(o.copy(status = "dropped", note = Interests.DROPPED_NOTE)) }
         }
     }
 

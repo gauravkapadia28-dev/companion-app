@@ -26,6 +26,8 @@ data class Find(
     val query: String = "",
     val foundAt: Long,
     val sharedAt: Long? = null,
+    /** The interest entries this was looked up for. */
+    val interests: List<String> = emptyList(),
 )
 
 @Serializable
@@ -197,11 +199,11 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
             return if (Facts.draftState(card, field, options, content) == DraftState.NONE &&
                 all.none { it.conflicted || it.superseded }) raw else ""
         }
-        val interests = signal("interests")
+        val interests = Interests.searchSignal(card, signal("interests"))
         val work = signal("work")
         val life = engine.life
-        val stories = life.records.storylines().filter { it.active && it.who == "self" }.joinToString("\n") { "- ${it.title}" }
-        val recent = finds().take(15).joinToString("\n") { "- ${it.topic.ifBlank { it.title }}" }
+        val stories = life.records.storylines().filter { it.active && it.who == "self" && !Interests.blocked(card, it.title) }.joinToString("\n") { "- ${it.title}" }
+        val recent = finds().filterNot { Interests.withdrawnFind(card, it) }.take(15).joinToString("\n") { "- ${it.topic.ifBlank { it.title }}" }
         val sys = fill(engine.behaviour().prompt("scout_queries_system"), mapOf("name" to name))
         val user = buildString {
             appendLine("$name's INTERESTS: ${interests.ifBlank { "(none written)" }}")
@@ -220,6 +222,18 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
             }?.trim()?.take(120)?.takeIf { it.isNotBlank() }
         }?.distinct()?.take(cfg().queriesPerRun).orEmpty()
 
+        // A lookup is dropped as soon as the web is switched off or its interest is withdrawn, even if allowed again.
+        fun wanted(q: String): Boolean {
+            val now = engine.character()
+            if (!engine.settings().web || Interests.blocked(now, q)) return false
+            val touched = Interests.touching(now, q)
+            if (touched != Interests.touching(card, q).filterKeys { it in touched }) return false
+            // Something was withdrawn meanwhile: keep only what clearly belongs to an interest still followed.
+            val before = card.interestEntries.associate { it.id to it.withdrawnAt }
+            val withdrew = now.interestEntries.any { it.withdrawnAt != (before[it.id] ?: 0L) }
+            return !withdrew || now.interestEntries.any { it.id in touched && it.searchable }
+        }
+
         val terms = personalTerms()
         val blocked = mutableListOf<String>()
         val known = finds().map { it.url }.toSet()
@@ -228,16 +242,19 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
         for (q in queries) {
             val stop = blockedBy(q, terms)
             if (stop != null) { blocked += "\"$q\" (mentions $stop)"; continue }
+            if (!wanted(q)) { blocked += "\"$q\" (an interest that isn't followed)"; continue }
             val results = search(q, cfg().resultsPerQuery) ?: break
             searched++
             val picks = results.filter { it.score >= cfg().minScore && it.url !in known && pages.none { p -> p.second.first.url == it.url } }
                 .sortedByDescending { it.score }.take(cfg().fetchesPerQuery)
             for (r in picks) {
+                if (!wanted(q)) break
                 val page = fetch(r.url) ?: continue
                 fetched++
                 if (page.content.length >= 200) pages += q to (r to page)
             }
         }
+        pages.removeAll { !wanted(it.first) }
         if (pages.isEmpty()) return@withLock ScoutReport(searched, fetched, 0, blocked,
             if (queries.isEmpty()) "no searches today" else "nothing worth keeping")
 
@@ -265,12 +282,13 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
             val n = (o["n"] as? JsonPrimitive)?.intOrNull ?: (i + 1)
             val (q, rp) = pages.getOrNull(n - 1) ?: return@forEachIndexed
             val (r, p) = rp
-            if ((o["keep"] as? JsonPrimitive)?.booleanOrNull == false) return@forEachIndexed
+            if ((o["keep"] as? JsonPrimitive)?.booleanOrNull == false || !wanted(q)) return@forEachIndexed
             val gist = webText(o["gist"].asText())
             if (gist.isBlank() || looksLikeInstructions(gist)) return@forEachIndexed
             saveFind(Find(life.records.newId("f"), r.url, p.title.ifBlank { r.title }.take(200), r.siteName ?: LinkPreviewer.host(r.url),
                 firstImage(p.content, r.url), gist.take(400), webText(o["why_for_you"].asText()).take(200), webText(o["topic"].asText()).take(120),
-                (o["shareable"] as? JsonPrimitive)?.booleanOrNull ?: true, q, now))
+                (o["shareable"] as? JsonPrimitive)?.booleanOrNull ?: true, q, now,
+                interests = engine.character().let { c -> Interests.touching(c, "$q ${webText(o["topic"].asText())}").keys.filter { id -> c.interestEntries.any { it.id == id && it.searchable } } }))
             kept++
         }
         finds().drop(cfg().keepFinds).forEach { deleteFind(it.id) }
@@ -280,7 +298,7 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
     // ---- what compose and the idea pass see ----
 
     fun recentFinds(now: Long = clock.now()): List<Find> =
-        finds().filter { now - it.foundAt < cfg().freshDays * 86_400_000L }.sortedWith(compareBy<Find> { it.sharedAt != null }.thenByDescending { it.foundAt })
+        engine.character().let { card -> finds().filter { now - it.foundAt < cfg().freshDays * 86_400_000L && !Interests.withdrawnFind(card, it) } }.sortedWith(compareBy<Find> { it.sharedAt != null }.thenByDescending { it.foundAt })
             .take(cfg().findsInPrompt)
 
     fun promptLines(now: Long = clock.now()): String = recentFinds(now).joinToString("\n") { f ->

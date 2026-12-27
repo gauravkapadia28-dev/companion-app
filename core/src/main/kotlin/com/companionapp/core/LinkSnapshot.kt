@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonObject
  */
 object LinkSnapshot {
     /** Card fields that never go to Companion 2. */
-    private val UNSHARED_CARD_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved", "bondPeriods", "userNicknames", "homes")
+    private val UNSHARED_CARD_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved", "bondPeriods", "userNicknames", "homes", "interestEntries")
 
     data class Built(
         val bytes: ByteArray,
