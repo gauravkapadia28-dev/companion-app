@@ -70,6 +70,22 @@ class RemindersTest {
     private suspend fun wake(time: Long): DeliveryReport { clock.time = time; return e.outreach.deliverDue(background = true) }
     private fun lastWriting() = client.calls.last { it.second.first().content.contains("You read the newest").not() }.second.joinToString("\n") { it.content }
 
+    // ---- choosing by hand ----
+
+    @Test fun oneThatWasNotSetCanBeGivenATimeOrPutAway() = runTest {
+        say("remind me to call the bank tomorrow at nine", ask("tomorrow at nine", "", "call the bank", "bank call time"))
+        val refused = e.reminders.all().single()
+        assertEquals(Reminder.NOT_SET, refused.state)
+        assertEquals(ReminderWhy.QUIET_HOURS, e.reminderDesk.choose(refused.id, at(23)))
+        assertEquals(Reminder.NOT_SET, e.reminders.all().single().state)
+        assertNull(e.reminderDesk.choose(refused.id, at(20)))
+        val set = e.reminders.all().single()
+        assertEquals(Reminder.SET, set.state); assertEquals(at(20), set.at)
+        assertEquals(set.planId, e.loops.all().single().id)
+        e.reminders.dismiss(set.id)
+        assertEquals(1, e.reminders.all().size, "one that is set isn't put away")
+    }
+
     // ---- agreeing ----
 
     @Test fun itIsSavedBeforeSheSaysYesAndKeepsItsOwnPlan() = runTest {

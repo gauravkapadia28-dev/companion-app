@@ -290,7 +290,8 @@ fun Root(app: CompanionApp) {
                     Screens.CHAT_SETTINGS -> ChatSettingsScreen(app, onBack = { pop() })
                     Screens.MESSAGES_SETTINGS -> MessagesStartSettingsScreen(app, onBack = { pop() },
                         onPhone = { push(Route(Screens.PHONE)) })
-                    Screens.LOOKING_SETTINGS -> LookingThingsUpScreen(app, onBack = { pop() })
+                    Screens.LOOKING_SETTINGS -> LookingThingsUpScreen(app, onBack = { pop() },
+                        onMessage = { id -> reset(Route(Screens.CHAT, arg = id)) })
                     Screens.PICTURE_SETTINGS -> PictureSettingsScreen(app, onBack = { pop() })
                     Screens.MODELS -> ModelsSpendingScreen(app, onBack = { pop() },
                         onReplyModel = { push(Route(Screens.REPLY_MODEL)) },
@@ -330,7 +331,9 @@ fun Root(app: CompanionApp) {
                     Screens.THEIR_PAST -> TheirPastScreen(app, onBack = { pop() })
                     Screens.DIARY -> DiaryScreen(app, onBack = { pop() })
                     Screens.SEASONS -> SeasonsScreen(app, onBack = { pop() })
-                    Screens.FOLLOW_UPS -> FollowUpsScreen(app, onBack = { pop() })
+                    Screens.FOLLOW_UPS -> FollowUpsScreen(app, onBack = { pop() },
+                        onMessageSettings = { push(Route(Screens.MESSAGES_SETTINGS)) },
+                        onBackgroundSettings = { push(Route(Screens.SETTINGS)) })
                     Screens.WHY -> shown.arg?.let { id ->
                         WhyScreen(app, messageId = id, onBack = { pop() },
                             onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })
@@ -342,6 +345,7 @@ fun Root(app: CompanionApp) {
                             onCap = { push(Route(Screens.MODELS, text = "cap")) },
                             onConnect = { push(Route(Screens.KEYS)) },
                             onHelp = { help(GuideContext.CHAT) },
+                            onFollowUps = { push(Route(Screens.FOLLOW_UPS)) },
                             focusMessage = shown.arg)
                     }
                 } }

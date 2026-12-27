@@ -55,7 +55,9 @@ import com.companionapp.core.CompanionImages
 import com.companionapp.core.ImageMaker
 import com.companionapp.core.ImageSanitiser
 import com.companionapp.core.ModelNames
+import com.companionapp.core.PictureChoices
 import com.companionapp.core.PictureMoments
+import com.companionapp.core.PicturePrompt
 import com.companionapp.core.PictureSettings
 import com.companionapp.core.PictureTakes
 import com.companionapp.core.ProfilePictures
@@ -69,6 +71,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A picture whose takes are waiting for one to be kept (the dialog has no cancel: the run can't go on without one). */
+/** Choices not used yet, kept while the app runs so that Back doesn't lose them. */
+private var heldChoices = PictureChoices()
+
 private class KeepingAsk(val id: String, val takes: List<StoredTake>) {
     val chosen = CompletableDeferred<Int>()
 }
@@ -103,11 +108,14 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
     var makeNotes by remember { mutableStateOf(emptyList<String>()) }
     var keeping by remember { mutableStateOf<KeepingAsk?>(null) }
     var makeJob by remember { mutableStateOf<Job?>(null) }
+    var picked by remember { mutableStateOf(heldChoices) }
+    heldChoices = picked
+    val requests = remember(version, picked) { ProfilePictures.SCENES.map { app.engine.pictureMoments.promptFor(it, picked) } }
     // Leaving the screen stops the run; the takes of a picture not yet kept stay on disk with their record.
     DisposableEffect(Unit) { onDispose { makeJob?.cancel() } }
 
     /** Makes the four profile pictures in order, two takes each, keeping one take of every picture before the next. */
-    suspend fun makeThem() {
+    suspend fun makeThem(requests: List<ImageSanitiser.Outcome>) {
         val maker = app.engine.imageMaker
         val capUsd = app.settings().dailyCapUsd ?: app.behaviour.models.dailyCapUsd
         val capLine = "Today's cap of $" + "%.2f".format(capUsd) + " is reached."
@@ -127,7 +135,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 var stopNotice: String? = null
                 val takes = if (moments.awaitingSave(id)) moments.retrySave(id, write) else {
                     // The same shared builder as chat pictures (repair F-04): safe visual traits and a minimal scene only.
-                    val built = moments.promptFor(scene)
+                    val built = requests[index]
                     if (built is ImageSanitiser.Outcome.Refused) {
                         makeNotes = makeNotes + built.reason
                         return
@@ -200,6 +208,8 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                     return
                 }
             }
+            // The set is finished, so the one-off choices are done with.
+            picked = PictureChoices()
         } finally {
             makeProgress = null
             making = false
@@ -265,7 +275,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowPics.forEach { picture ->
                         key(picture.id, picture.path) {
-                            Column(Modifier.widthIn(max = 104.dp).clickable { selectedId = picture.id }) {
+                            Column(Modifier.widthIn(max = 104.dp).clickable(onClickLabel = "Open this picture") { selectedId = picture.id }) {
                                 val bitmap by produceState<Bitmap?>(null, picture.path) { value = Images.local(picture.path, 240, app) }
                                 bitmap?.let {
                                     Image(it.asImageBitmap(), contentDescription = "Their picture", contentScale = ContentScale.Crop,
@@ -300,9 +310,11 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 fullSet -> "Their ten picture places are full. Remove one to add new ones."
                 else -> null
             }
+            PictureChoicesSection(PicturePrompt.details(card, app.behaviour.options), picked, { picked = it }, requests)
             Button(enabled = cannotMake == null && !making, onClick = {
                 makeNotes = emptyList()
-                makeJob = app.scope.launch(Dispatchers.Main) { makeThem() }
+                val asShown = requests
+                makeJob = app.scope.launch(Dispatchers.Main) { makeThem(asShown) }
             }, modifier = Modifier.padding(top = 8.dp)) {
                 Text(if (making) (makeProgress ?: "Making…") else "Make their pictures")
             }
@@ -413,7 +425,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                     Text("Keep one of these", style = MaterialTheme.typography.titleLarge)
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ask.takes.forEachIndexed { index, take ->
-                            Column(Modifier.clickable { if (!ask.chosen.isCompleted) ask.chosen.complete(index) }) {
+                            Column(Modifier.clickable(onClickLabel = "Keep picture ${index + 1}") { if (!ask.chosen.isCompleted) ask.chosen.complete(index) }) {
                                 val bitmap by produceState<Bitmap?>(null, take.path) { value = Images.local(take.path, 480, app) }
                                 bitmap?.let {
                                     Image(it.asImageBitmap(), contentDescription = "A take", contentScale = ContentScale.Crop,

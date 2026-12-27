@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
+import com.companionapp.core.savePictureAgain
 import com.companionapp.ExchangeScheduler
 import com.companionapp.core.Availability
 import com.companionapp.core.ChatDraft
@@ -125,7 +126,7 @@ const val KEY_WAY_BACK = "chat.way_back_seen"
 @Composable
 fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
                onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, onConnect: () -> Unit = onSettings, onHelp: () -> Unit = {},
-               focusMessage: Long? = null) {
+               focusMessage: Long? = null, onFollowUps: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -553,6 +554,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                                     onShowOriginal = { showingOriginal = m },
                                     onQuoteTap = ::jumpToMessage, onReply = { replyTo(m) }, onDoubleTap = { heart(m) },
                                     tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
+                                if (m.role == Role.USER) ReminderUnderMessage(app, m.id, version, onFollowUps)
                                 if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                                     Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -875,6 +877,8 @@ private fun NoticeLine(app: CompanionApp, m: Message, version: Long, trying: Boo
     val detail = Notices.detail(m)
     var open by remember(m.id) { mutableStateOf(false) }
     val canTry = remember(m.id, version) { kind == NoticeKind.FAILED_REPLY && app.engine.canTryAgain(m) }
+    var saving by remember(m.id) { mutableStateOf(false) }
+    val unsavedPicture = !saving && m.text == PictureMoments.UNSAVED && app.engine.pictureMoments.unsavedChat() != null
     Column(
         Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -889,6 +893,17 @@ private fun NoticeLine(app: CompanionApp, m: Message, version: Long, trying: Boo
                 textAlign = TextAlign.Center)
         }
         when {
+            unsavedPicture -> TextButton(onClick = {
+                saving = true
+                app.scope.launch(Dispatchers.Main) {
+                    try {
+                        // The picture takes this note's place; the note stays if it still can't be written.
+                        if (app.engine.savePictureAgain() != null) app.store.updateMessage(m.copy(deletedAt = app.clock.now()))
+                    } finally {
+                        saving = false
+                    }
+                }
+            }) { Text("Try saving the picture again") }
             canTry -> TextButton(enabled = !trying, onClick = onTryAgain) {
                 Text(if (trying) "Trying…" else Notices.TRY_AGAIN)
             }

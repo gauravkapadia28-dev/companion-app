@@ -169,6 +169,9 @@ class Reminders(private val store: Store, private val clock: Clock) {
         return null
     }
 
+    /** Puts away one that was never set, keeping its plan. */
+    fun dismiss(id: String) = store.transaction { if (get(id)?.state == Reminder.NOT_SET) delete(id) }
+
     internal fun planOpen(planId: String): Boolean {
         val json = store.record(Loops.KIND, planId) ?: return false
         val loop = runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull() ?: return false

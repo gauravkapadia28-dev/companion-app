@@ -138,8 +138,8 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
                         p.story?.let { Note("Lead-up: $it") }
                         ev.offeredStart(p)?.let { Note("That date has passed. Yes starts it on $it instead.") }
                         Row(Modifier.padding(top = 4.dp)) {
-                            Button(onClick = { decide(p, true) }) { Text("Yes") }
-                            TextButton(onClick = { decide(p, false) }) { Text("No") }
+                            Button(onClick = { decide(p, true) }, modifier = Modifier.spoken("Yes to ${p.title}")) { Text("Yes") }
+                            TextButton(onClick = { decide(p, false) }, modifier = Modifier.spoken("No to ${p.title}")) { Text("No") }
                         }
                     }
                 }
@@ -149,7 +149,13 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
             held.forEach { p ->
                 Text(p.title, style = MaterialTheme.typography.titleSmall)
                 Note(p.reviewReason)
-                TextButton(onClick = { decide(p, false) }) { Text("No") }
+                ChipGroup {
+                    TextButton(modifier = Modifier.spoken("Check ${p.title} again"), onClick = {
+                        if (ev.reconsider(p.id)) messages.show("It's waiting for your yes again.")
+                        else messages.show("It still doesn't fit their life as it is now.")
+                    }) { Text("Check again") }
+                    TextButton(onClick = { decide(p, false) }, modifier = Modifier.spoken("No to ${p.title}")) { Text("No") }
+                }
             }
 
             Section("Coming up")

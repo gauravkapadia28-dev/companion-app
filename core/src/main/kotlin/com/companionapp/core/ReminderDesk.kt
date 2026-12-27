@@ -58,6 +58,28 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
     private fun canText(at: Long): Boolean = runCatching { engine.life.liveState(at) }.getOrNull()
         ?.let { it.availability != Availability.ASLEEP && it.availability != Availability.BUSY_AWAY } ?: true
 
+    /** A time the person picked for one that is set, or was never set. Says why it can't, leaving it as it was. */
+    fun choose(id: String, at: Long, now: Long = clock.now()): ReminderWhy? = try {
+        val r = reminders.get(id)
+        when {
+            r == null || !r.active && r.state != Reminder.NOT_SET -> ReminderWhy.NOT_SAVED
+            r.active -> reminders.move(id, at, now)
+            else -> clash(at, now) ?: prepare("", r.about).let { text ->
+                if (text == null) ReminderWhy.NO_WORDS else store.transaction {
+                    val plan = engine.loops.get(r.planId)?.takeIf { it.state == "open" || it.state == "muted" }
+                        ?: engine.loops.add("user", r.about, "event", "", 4, r.sourceIds, now)
+                    reminders.save(r.copy(planId = plan.id, text = text, at = at, usefulUntil = usefulUntil(at, plan),
+                        approximate = !engine.reminderPhone().exact, zone = clock.zone().id, timeWords = "", state = Reminder.SET,
+                        why = "", hold = "", checkAt = 0, closedAt = null, updatedAt = now))
+                    null
+                }
+            }
+        }
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        ReminderWhy.NOT_SAVED
+    }
+
     // ---- reading a request ----
 
     /** The agreed ones by the number the reader sees. */
