@@ -1929,7 +1929,7 @@ class CompanionEngine(
             val tagLabels = tagVocab.parse(c.tags)
             if (tagLabels.isNotEmpty()) appendLine("How it shows: " + tagVocab.phrases(tagLabels).joinToString(" "))
             line("Values", shown("values", c.values))
-            line("Interests", shown("interests", c.interests)); line("Life so far", shown("biography", c.biography))
+            line("Interests", Interests.unwithdrawn(c, shown("interests", c.interests))); line("Life so far", shown("biography", c.biography))
             line("How you met them", c.meeting)
             line("What you two have been to each other", BondHistory.line(c))
             line("How you look", shown("appearance", c.appearance))

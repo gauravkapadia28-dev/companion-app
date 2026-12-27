@@ -1760,16 +1760,16 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
-    fun deleteShapingEvent(id: String) {
+    /** Returns the History entry, so Undo brings the event back with the people who were in it. */
+    fun deleteShapingEvent(id: String): String =
         store.transaction {
             val title = engine.shaping.get(id)?.title.orEmpty()
             val tx = Tx("Studio: what shaped them: ${title.ifBlank { "(deleted)" }}", "studio")
             tx.putRecord(ShapingEvents.KIND, id, null)
             life.records.personLinks().filter { it.kind == LinkKind.EVENT && it.targetId == id }
                 .forEach { tx.putRecord(LifeRecords.K_PERSON_LINK, it.id, null) }
-            tx.commit()
+            tx.commit().id
         }
-    }
 
     fun peopleIds() = PeopleIds(life.records::newId) { ProfileDetails.nextEntryId(store, engine.character()) }
 

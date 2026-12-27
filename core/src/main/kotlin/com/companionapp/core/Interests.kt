@@ -164,9 +164,25 @@ object Interests {
         if (card.interestEntries.isEmpty()) return written
         val entries = card.interestEntries.filter { it.searchable }
             .map { it.text + if (it.enjoys.isBlank()) "" else " (${it.enjoys})" }
-        val rest = written.split(Regex("""(?<=[.!?;,])\s+|\n+""")).filterNot { blocked(card, it) }.joinToString(" ").trim()
+        val rest = unwithdrawn(card, written)
         return (entries + rest).filter { it.isNotBlank() }.joinToString("; ")
     }
+
+    /** Written interests without any part on something past, excluded or corrected away. Unchanged when none is. */
+    fun unwithdrawn(card: CharacterCard, written: String): String {
+        if (card.interestEntries.isEmpty()) return written
+        val parts = written.split(Regex("""(?<=[.!?;,])\s+|\n+"""))
+        val kept = parts.filterNot { blocked(card, it) }
+        return if (kept.size == parts.size) written else kept.joinToString(" ").trim().trimEnd(',', ';')
+    }
+
+    /** One entry as edited on its page. Null when the wording is blank or the entry has gone. */
+    fun edit(
+        card: CharacterCard, id: String, text: String, enjoys: String, often: String, past: Boolean, excluded: Boolean, now: Long,
+    ): CharacterCard? = correct(card, id, text, now)
+        ?.let { describe(it, id, enjoys, often) }
+        ?.let { setPast(it, id, past, now) }
+        ?.let { setExcluded(it, id, excluded, now) }
 
     /** What a reply may know about their interests. */
     fun context(card: CharacterCard): List<String> = card.interestEntries.filterNot { it.removed }.map { e ->

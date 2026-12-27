@@ -141,7 +141,8 @@ object LinkSnapshot {
             totalMem = memories.count { !forgotten(it.text) },
             totalMsg = store.countSharedMessages(now) - messages.count { forgotten(it.text) },
             guard = guard,
-            facts = collectFacts(card, store, options, weekContent).mapNotNull { f -> guard.usable(f.text)?.let { if (it == f.text) f else f.copy(text = it) } },
+            facts = collectFacts(card, store, options, weekContent)
+                .filterNot { it.field == "interests" && Interests.blocked(card, it.text) }.mapNotNull { f -> guard.usable(f.text)?.let { if (it == f.text) f else f.copy(text = it) } },
             fieldVersions = versions,
         )
     }
@@ -293,7 +294,10 @@ object LinkSnapshot {
         card: CharacterCard, caps: LinkCapabilities.Current, view: View,
         person: String, grant: String, transfer: String, seq: Long, now: Long,
     ): String {
-        val shared = caps.fields.mapNotNull { (k, v) -> view.guard.usable(v)?.let { k to it } }.toMap(LinkedHashMap())
+        val shared = caps.fields.mapNotNull { (k, v) ->
+            val followed = if (k == "interests") Interests.unwithdrawn(card, v) else v
+            view.guard.usable(followed)?.let { k to it }
+        }.toMap(LinkedHashMap())
         // A field sent only in part gets no token: a replacement would overwrite what Companion 2 never saw.
         val partial = caps.fields.keys.filter { shared[it] != caps.fields[it] }.toSet()
         val fields = buildString {
