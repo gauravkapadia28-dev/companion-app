@@ -176,6 +176,7 @@ object LinkReturn {
         "usualMood" -> card.usualMood
         "fixTypos" -> card.fixTypos
         "relationshipKind" -> card.relationshipKind
+        "relationship" -> card.relationship
         else -> ""
     }
 
@@ -197,6 +198,7 @@ object LinkReturn {
         "usualMood" -> card.copy(usualMood = value)
         "fixTypos" -> card.copy(fixTypos = value)
         "relationshipKind" -> card.copy(relationshipKind = value)
+        "relationship" -> card.copy(relationship = value)
         else -> card
     }
 
@@ -317,6 +319,12 @@ object LinkReturn {
             updated = withRawField(updated, "relationshipKind", relationship.kind)
             undoFields += LinkUndoField("relationshipKind", before, relationship.kind)
             lines += "relationshipKind changed"
+            // Only a one-word label reaches here (a custom one gets no token), and the old one would contradict the kind.
+            val label = card.relationship.trim()
+            if (label.isNotBlank() && !label.equals(relationship.kind, ignoreCase = true)) {
+                updated = withRawField(updated, "relationship", relationship.kind)
+                undoFields += LinkUndoField("relationship", card.relationship, relationship.kind)
+            }
         }
         if (updated != card) {
             // A refused Boolean save is an error, never an empty successful change.

@@ -136,7 +136,7 @@ class CompanionEngine(
             { bytes -> saveGeneratedImage(bytes) }, { path -> deleteImageFile(path) },
             { life.records.personNames() },
             // Round 4, A-D3: a picture provider result that lands after a restore boundary writes nothing.
-            current = { generationIsCurrent() })
+            current = { generationIsCurrent() }, allowed = { router.exclusions().usable(it) })
     }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */

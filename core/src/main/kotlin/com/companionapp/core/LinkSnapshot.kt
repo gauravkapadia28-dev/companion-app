@@ -47,8 +47,10 @@ object LinkSnapshot {
     private class View(
         val memories: List<Memory>,
         val messages: List<Message>,
+        /** What could be shared: forgotten rows aren't counted, so leaving them out isn't an omission. */
         val totalMem: Int,
         val totalMsg: Int,
+        val guard: ExclusionGuard,
         val facts: List<Fact>,
         val fieldVersions: Map<String, Long>,
     )
@@ -131,12 +133,14 @@ object LinkSnapshot {
         }
         // The other app sends what it is given to a service of its own, so forgotten things stay out of this too.
         val guard = Exclusions.guard(store)
+        fun forgotten(text: String) = text.isNotBlank() && guard.usable(text) == null
         val versions = LinkCapabilities.TRACKED_FIELDS.associateWith { LinkState.fieldVersion(store, it) }
         return View(
             memories = memories.mapNotNull { m -> guard.usable(m.text)?.let { if (it == m.text) m else m.copy(text = it) } },
             messages = messages.mapNotNull { m -> guard.usable(m.text)?.let { if (it == m.text) m else m.copy(text = it) } },
-            totalMem = memories.size,
-            totalMsg = store.countSharedMessages(now),
+            totalMem = memories.count { !forgotten(it.text) },
+            totalMsg = store.countSharedMessages(now) - messages.count { forgotten(it.text) },
+            guard = guard,
             facts = collectFacts(card, store, options, weekContent).mapNotNull { f -> guard.usable(f.text)?.let { if (it == f.text) f else f.copy(text = it) } },
             fieldVersions = versions,
         )
@@ -211,7 +215,13 @@ object LinkSnapshot {
             d.str("$field.fingerprint", fingerprint)
             d.num("$field.version", view.fieldVersions[field] ?: 0L)
         }
-        for ((k, v) in LinkCapabilities.forwardFields(card)) d.str("field:$k", v)
+        for ((k, v) in LinkCapabilities.forwardFields(card)) {
+            d.str("field:$k", v)
+            // Forgetting can change what is sent without changing the card.
+            val left = view.guard.usable(v)
+            if (left != v) d.str("left:$k", left)
+        }
+        view.guard.usable(card.name).let { if (it != card.name && card.name.isNotBlank()) d.str("left:name", it) }
         // Active fact sources as rendered into the packet.
         for (f in view.facts) {
             d.str("fact.field", f.field)
@@ -283,9 +293,12 @@ object LinkSnapshot {
         card: CharacterCard, caps: LinkCapabilities.Current, view: View,
         person: String, grant: String, transfer: String, seq: Long, now: Long,
     ): String {
+        val shared = caps.fields.mapNotNull { (k, v) -> view.guard.usable(v)?.let { k to it } }.toMap(LinkedHashMap())
+        // A field sent only in part gets no token: a replacement would overwrite what Companion 2 never saw.
+        val partial = caps.fields.keys.filter { shared[it] != caps.fields[it] }.toSet()
         val fields = buildString {
             append('{')
-            caps.fields.entries.forEachIndexed { i, (k, v) ->
+            shared.entries.forEachIndexed { i, (k, v) ->
                 if (i > 0) append(',')
                 append(jsonStr(k)); append(':'); append(jsonStr(v))
             }
@@ -293,7 +306,7 @@ object LinkSnapshot {
         }
         val edit = buildString {
             append('{')
-            caps.edit.entries.forEachIndexed { i, (k, v) ->
+            caps.edit.filterKeys { it !in partial }.entries.forEachIndexed { i, (k, v) ->
                 if (i > 0) append(',')
                 append(jsonStr(k)); append(':'); append(jsonStr(v))
             }
@@ -316,7 +329,7 @@ object LinkSnapshot {
             append(",\"transfer\":").append(jsonStr(transfer))
             append(",\"seq\":").append(seq)
             append(",\"at\":").append(now)
-            append(",\"name\":").append(jsonStr(card.name))
+            append(",\"name\":").append(jsonStr(view.guard.usable(card.name).orEmpty()))
             append(",\"fields\":").append(fields)
             append(",\"facts\":").append(factsJson)
             append(",\"edit\":").append(edit)

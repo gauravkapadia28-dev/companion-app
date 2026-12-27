@@ -328,7 +328,7 @@ object Backup {
      * Applies a previewed card to an existing person only through the intentional replace path:
      * their chat and life stay. Returns the line to show.
      */
-    suspend fun applyImportedCard(app: CompanionApp, card: CharacterCard): String = withContext(Dispatchers.IO) {
+    suspend fun applyImportedCard(app: CompanionApp, card: CharacterCard, sameCharacter: Boolean? = null): String = withContext(Dispatchers.IO) {
         require(card.name.isNotBlank()) { "No character found in that file." }
         // Round 4, A-D3 (D12): duplicate detail identities are refused explicitly, never guessed past.
         val duplicates = com.companionapp.core.SupplementalDetails.duplicateIds(card)
@@ -340,7 +340,8 @@ object Backup {
             "That card has more than one activity with the same ID (" + activityDuplicates.joinToString(", ") + "), so it wasn't loaded."
         }
         val imported = try {
-            app.engine.evolution.importCard(card)
+            val evolution = app.engine.evolution
+            evolution.importCard(card, sameCharacter ?: !evolution.importAsksAboutLink(card))
         } catch (failure: IllegalStateException) {
             throw failure
         } catch (failure: Exception) {

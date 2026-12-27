@@ -55,7 +55,7 @@ import com.companionapp.core.CompanionImages
 import com.companionapp.core.ImageMaker
 import com.companionapp.core.ImageSanitiser
 import com.companionapp.core.ModelNames
-import com.companionapp.core.PicturePrompt
+import com.companionapp.core.PictureMoments
 import com.companionapp.core.PictureSettings
 import com.companionapp.core.PictureTakes
 import com.companionapp.core.ProfilePictures
@@ -111,43 +111,48 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
         val maker = app.engine.imageMaker
         val capUsd = app.settings().dailyCapUsd ?: app.behaviour.models.dailyCapUsd
         val capLine = "Today's cap of $" + "%.2f".format(capUsd) + " is reached."
-        val castNames = app.engine.life.records.cast().map { it.name.trim() }.filter { it.isNotEmpty() }
+        val moments = app.engine.pictureMoments
         making = true
         makeNotes = emptyList()
         try {
             var keptMain: String? = null
-            for ((index, scene) in ProfilePictures.SCENES.withIndex()) {
+            // Takes that were paid for but not written are saved before anything new is made.
+            val waiting = ProfilePictures.SCENES.withIndex().filter { moments.awaitingSave("profile_${it.index + 1}") }
+            for ((index, scene) in waiting.ifEmpty { ProfilePictures.SCENES.withIndex().toList() }) {
                 val n = index + 1
                 makeProgress = if (n == 1) "Making the main picture…" else "Making picture $n of 4…"
-                // The same shared builder as chat pictures (repair F-04): safe visual traits and a minimal scene only.
-                val built = PicturePrompt.forCard(card, app.behaviour.options, scene, castNames)
-                if (built is ImageSanitiser.Outcome.Refused) {
-                    makeNotes = makeNotes + built.reason
-                    return
-                }
-                val promptText = (built as ImageSanitiser.Outcome.Ok).prompt
-                val references = ProfilePictures.references(index, keptMain) { path -> app.engine.imageBytes(path) }
-                val picture = maker.make(promptText, references, asked = true, counted = false)
-                val notTried = picture.notTried
-                if (notTried != null && picture.takes.isEmpty()) {
-                    // Off, or stopped before anything was tried: nothing to keep and no reason to go on.
-                    makeNotes = makeNotes + notTried
-                    return
-                }
                 val id = "profile_$n"
-                val takes = mutableListOf<StoredTake>()
+                val write: suspend (ByteArray) -> String? = { Images.saveGenerated(app, it, prefix = "gen_${id}_") }
                 var capped = false
-                for (t in picture.takes) {
-                    val bytes = t.bytes
-                    if (bytes == null) {
+                var stopNotice: String? = null
+                val takes = if (moments.awaitingSave(id)) moments.retrySave(id, write) else {
+                    // The same shared builder as chat pictures (repair F-04): safe visual traits and a minimal scene only.
+                    val built = moments.promptFor(scene)
+                    if (built is ImageSanitiser.Outcome.Refused) {
+                        makeNotes = makeNotes + built.reason
+                        return
+                    }
+                    val promptText = (built as ImageSanitiser.Outcome.Ok).prompt
+                    val references = ProfilePictures.references(index, keptMain) { path -> app.engine.imageBytes(path) }
+                    val picture = maker.make(promptText, references, asked = true, counted = false)
+                    val notTried = picture.notTried
+                    if (notTried != null && picture.takes.isEmpty()) {
+                        // Off, or stopped before anything was tried: nothing to keep and no reason to go on.
+                        makeNotes = makeNotes + notTried
+                        return
+                    }
+                    stopNotice = picture.stopNotice
+                    for (t in picture.takes) {
+                        if (t.bytes != null) continue
                         val why = t.problem ?: "it didn't make a picture"
                         makeNotes = makeNotes + "Couldn't make a take with ${ModelNames.friendly(t.model)}: $why"
                         if (why.contains("today's spending cap is reached")) capped = true
-                    } else {
-                        val saved = Images.saveGenerated(app, bytes, prefix = "gen_${id}_")
-                        if (saved != null) takes += StoredTake(t.model, saved, t.costUsd, t.problem)
-                        else makeNotes = makeNotes + "Couldn't save a take from ${ModelNames.friendly(t.model)}."
                     }
+                    moments.saveTakes(id, picture.takes, write)
+                }
+                if (moments.awaitingSave(id)) {
+                    makeNotes = makeNotes + (PictureMoments.UNSAVED + " Tap Make their pictures to try saving it again; nothing new is made or charged.")
+                    return
                 }
                 if (takes.isEmpty()) {
                     makeNotes = makeNotes + "Couldn't make that picture."
@@ -155,7 +160,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                         makeNotes = makeNotes + capLine
                         return
                     }
-                    picture.stopNotice?.let {
+                    stopNotice?.let {
                         makeNotes = makeNotes + it
                         return
                     }
@@ -165,7 +170,6 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                     }
                     continue
                 }
-                PictureTakes.save(app.store, id, takes)
                 val ask = KeepingAsk(id, takes)
                 keeping = ask
                 val chosen = try {
