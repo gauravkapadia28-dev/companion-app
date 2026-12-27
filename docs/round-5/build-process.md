@@ -1,6 +1,6 @@
 # Build Companion with one final ChatGPT review
 
-> **Current resource plan, 26 December 2026.** Follow [the off-peak plan](off-peak-plan.md) for model assignments, spending, and handoffs. It supersedes the older Nano, Flash, Sol and Claude allocation instructions below. Keep the product checks, repair limits, independent reviews and evidence rules. Do not invoke legacy paid helpers in this plan.
+> **Current resource plan, 27 December 2026.** Follow [the off-peak plan](off-peak-plan.md) for model assignments, spending, and handoffs. It supersedes the older Nano, Flash, Sol and Claude allocation instructions below. Keep the product checks, repair limits, independent reviews and evidence rules. Do not invoke legacy paid helpers in this plan.
 
 [Queue](build-queue.md) · [Evidence](build-log.md) · [Task boundaries](implementation-briefs.md) · [PRD](prd.md) · [Technical checks](technical-planning.md#section-by-section-checks)
 

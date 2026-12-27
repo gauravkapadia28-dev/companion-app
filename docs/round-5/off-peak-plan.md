@@ -1,31 +1,42 @@
-# Companion · off-peak work plan
+# Companion · Round 5 resource plan
 
-**Current assignment** [Duet owns B04 and B05](handoff.md) on `work/round-5`. Use Sonnet 4.6 High with one writer. A second checker is optional. Keep the shared checkpoint current. No routine consultation loop.
+**27 December · [current checkpoint](handoff.md)**. Use the two subscriptions first.
+Local Codex integrates and verifies on Windows. Claude Code Web handles independent
+review and bounded implementation batches. Use one writer and at most one independent
+checker. No Duet or Mistral assignments. Leave OpenRouter unused. A new explicit decision
+would be needed to spend emergency credits. No remote paid API calls.
 
-[Evidence](build-log.md#device-results-and-decision) · [Queue](build-queue.md) · [Dependencies](implementation-briefs.md) · [Product checks](build-process.md#repeat-for-each-task)
+## Claude Code Web · start now
 
-## Start a Duet session
+Use Sonnet High, one session. Review while the local writer handles the compile failure.
+No Opus or extra agents for this pass.
 
-> Work on companion-app, branch work/round-5. Verify you have the shared checkpoint, read AGENTS.md and docs/round-5/handoff.md, then run python -X utf8 scripts/round5.py. Own B04 through B05. Begin by implementing and testing the diagnostic runner. Commit and push checkpoints only to work/round-5. Continue on verified evidence without routine approvals. If blocked on a device, return one runnable command and wait for the results on this branch. No paid API calls, releases or changes to main.
+> Review companion-app on work/round-5 at code revision 4fb3029, read-only. Verify the revision first. Read AGENTS.md, docs/round-5/handoff.md on the current branch and the B04/B05 briefs. Compare the implementation and scripts/b05_verify.py with the relevant PRD sections. The missing FirstRun.State.field build fix is already assigned locally. Respect the editor B decision and skip performance retuning. Check for false passes and untested requirements, especially no greeting, navigation and photo recovery, stable search return, accessibility, gender, creation pictures and user-named fields. Return at most three prioritized actionable defects with file, symbol, reproduction, expected result and smallest regression test, plus a short coverage-gap list. Separate static findings from executed tests. No edits, push, downloads or paid calls. Stop before B06.
 
-## Resource choices after the handoff
+If the review would duplicate completed checks, skip it. One short review per batch is
+enough. Pass findings to the integrator once. Keep routine failures and retries within
+the owning session. Never assume a remote checkout includes uncommitted changes.
 
-Duet owns implementation, tests, focused repairs and evidence while it holds the branch. Windows owns installed verification when the remote lacks a suitable device. Use local DeepSeek only for narrow work on copies. Keep Claude Code Web on a frozen revision until assigned a separate scope or ownership transfers. Hand off via Git instead of manually copying routine progress.
+## Subsequent batches
 
-Use Claude Code Web only after its limits actually recover. Give it the exact local snapshot for a bounded review, or let it implement one self-contained module on a matching base. Keep Duet on a single model until the stage ends. Use Sonnet Medium for straightforward tasks, High for cross-file state changes. Move to Opus High once for a hard causal or privacy question. Extra is optional only for a concrete unresolved disagreement. Check available credits at handoffs. Preserve ChatGPT for decisions and the final audit. A fresh Claude session can replace a Duet review, or vice versa.
-
-| Gate | Primary work | Independent work and stop condition |
+| Gate | Writer | Independent check |
 |---|---|---|
-| B04 still blocked | Claude Sonnet reviews the trace or Opus examines one unresolved cause. Duet carries out one supported fix once cleared. | Recheck locally. Without a choice, only prepare fixtures or acceptance examples for later work. |
-| B04 passed | Duet owns B05 and the local operator verifies the UI. Claude Code Web Sonnet High can draft B06 provider tests and spending logic against a matched snapshot. | Agree on interfaces first. Serialize shared UI/store changes. Flash supplies fake endpoints and negative cases. Fresh review after B06 for stale drafts, role isolation and double charges. |
-| B05 passed | Sonnet owns B07 → B08 → B09 in order. B06 can finish alongside these. | Flash can draft tests for ambiguous identities, dated jobs and manual overrides. Require B06 through B09 before memory. |
-| B10 | One senior writer owns memory, correction, Forget and invalidation. | Fresh reviewer checks late results and indirect leaks. Escalate one reproduced conflict to Opus or a high-effort ChatGPT session. |
-| B10 passed | Local writer integrates B11 with Duet review. Claude Code Web Sonnet High can propose isolated B12 Retry changes against a matched snapshot. | Integrate serially and review both together after B12, including late acceptance, partial Retry and repeat learning. |
-| B12 passed | One writer runs B13 → B14 → B15. B11 can finish separately. | Flash drafts clock and revocation tests. Fresh B15 review covers restart, delivery, media and spend. |
-| B11–B15 passed | Duet Opus High or Claude Opus tackles B16 data operations after the inventory is final. | Independent restore, export, switch and rollback review. Require a real decision on unresolved data policy. |
-| B16 passed | Sonnet completes B17 installed guide and prepares a short evidence packet. | Owner walks the two device paths. Use one fresh high-effort ChatGPT audit for remaining critical risks. Keep missing evidence open. |
+| B04/B05 now | Local Codex fixes compilation, runs the device journey and closes verified gaps. | Claude Sonnet High audits the frozen code as above. |
+| After B04/B05 device check and required prerequisites | Claude Sonnet High handles B06 fake adapters, role isolation and spending tests. | Local Codex checks cancellation, shared keys, races and Android integration. |
+| B05 verified | Claude Sonnet Medium for B07, High for B08 then B09. Switch once if needed. | Local Codex verifies shared identities, dated changes and overrides on-device. |
+| B06–B09 verified | Local Codex High owns B10 memory, correction and Forget. | Claude Opus High tests one focused privacy boundary including late results. |
+| B10 verified | Claude Sonnet High handles B11. Local Codex handles B12. Parallel only with disjoint files on separate snapshots. | Integrate sequentially. Fresh review covers partial acceptance, Retry and stale replies. |
+| B12 verified | Claude Sonnet handles B13 → B14 → B15, using High for delivery or permission logic. | Local Codex verifies restarts, scheduling, revocation and spend. |
+| B11–B15 verified | Local Codex High owns B16 import, restore, switching and rollback. | Claude Opus High independently checks destructive paths and identity isolation. |
+| B16 verified | Claude Sonnet Medium prepares B17 guide coverage and evidence gaps. | Local device checks, owner journeys and one fresh ChatGPT audit. |
 
-Use the [review questions](build-process.md#independent-review-without-chatgpt) at each boundary. A reviewer should not approve their own patch. Use Astra, Sol or Luna only if already covered by the chosen subscription and useful for that one decision. Skip pay-per-call routes outside the launcher. Haiku and extra teams add little when Flash and Sonnet are available.
+These are assignments for planning. The [checkpoint](handoff.md) controls current scope.
+For later batches, give the writer only the gate, file ownership, exact SHA, acceptance
+cases and stop condition. Use a single Sonnet session by default. Use a second agent
+only for a clearly separate test or review. Reserve Opus for high-impact uncertainty.
+When one subscription is constrained, transfer one complete batch at a checkpoint.
+Do not use a model for unattended build polling or a second full review of unchanged work.
+Avoid branches matching release workflows. Review the diff locally before integration.
 
 ## DeepSeek lane
 
@@ -33,7 +44,7 @@ Use the [review questions](build-process.md#independent-review-without-chatgpt) 
 
 Use DeepSeek only off-peak. Weekends in UTC are entirely off-peak. India time this weekend stays open through Monday 28 December at 06:20 IST, including the launcher's ten-minute stop margin before the 06:30 peak. Regular weekday dispatch windows in IST are 00:00–06:20, 09:30–11:20 and 15:30–midnight. The launcher conservatively treats Chinese holidays as weekdays. Work already accepted by the provider can outlast a cutoff. Keep long runs away from the boundary. Recheck rates and hours if the provider changes them.
 
-Use the local launcher for all metered model requests in this plan. Run from the companion-app root. The first three commands are offline. The last command is a paid **example** with a fresh job name and explicitly selected files.
+Use Flash only for small isolated patches, test fixtures or failure summaries. Use Pro for a narrow second opinion only when a subscription reviewer is unavailable. Local checks decide correctness. Use the local launcher for all metered model requests in this plan. Run from the companion-app root. The first three commands are offline. The last command is a paid **example** with a fresh job name and explicitly selected files.
 
 ```powershell
 python -X utf8 scripts/round5.py
@@ -46,7 +57,7 @@ python -X utf8 scripts/round5_codex.py picker-review-01 scripts/b041.py docs/rou
 - The launcher copies listed files into `.round5/codex/JOB/files`. Use only reviewed source or synthetic data, never real keys, signing material, conversations, account logs or private documents. The CLI can send the prompt, file excerpts and tool output to DeepSeek. Scratch copies limit edits. They do not constitute a confidential read sandbox. The provider key stays in the relay process. Logs, reports and patches stay local. The CLI uses fallback model metadata for these model IDs. Both routes were exercised.
 - Read `report.md`, inspect `changes.patch` and verify paths. Run `git apply --check .round5/codex/JOB/changes.patch` on the intended checkout. Only integrate a reviewed patch on a matching base. Run focused local tests, the required negative control and relevant device journey. Build and run Gradle outside the model session with live flags and keys removed as in [Local commands](build-process.md#local-commands). One local integrator updates evidence and the queue.
 - The ledger `.round5/codex/usage.sqlite` charges estimated USD from provider token counts, rounded up per response. Preserve it across sessions and days. Missing usage retains the full per-request reserve. The default cumulative pilot ceiling is **$2**. Assess actual accepted work per dollar before using `--after-pilot` on individual calls. This raises the cumulative ceiling to **$8.50 including the pilot**. Each Flash job is capped at $0.25 and Pro at $0.90. Conservative reservations of $0.18/$0.77 before each call can stop a job early. Do not delete the ledger, use a second checkout for billing, or bypass a stop with direct calls. This is local accounting, not a provider account limit. Old helpers, other clients and paid tests are outside it. Keep those off.
-- Suggested cumulative checkpoints are $2 after setup and early B04–B06 work, $4 after B10, $6 after B15, $7.50 after B17 with $1 held for regressions. At a checkpoint move work to Duet or the recovered subscription. Leave the remaining $1.50 of the $10 outside the launcher. No API spend target.
+- Suggested cumulative checkpoints are $2 after setup and early B04–B06 work, $4 after B10, $6 after B15, $7.50 after B17 with $1 held for regressions. At a checkpoint use either subscription for remaining work. Leave the remaining $1.50 of the $10 outside the launcher. No API spend target.
 
 ## Handoff between sessions
 
