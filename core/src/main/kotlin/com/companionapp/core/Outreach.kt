@@ -260,7 +260,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     }
 
     /** When your quiet hours end next, after [at]. */
-    private fun quietEndsAfter(at: Long): Long {
+    internal fun quietEndsAfter(at: Long): Long {
         val end = hm(engine.settings().quietEnd) ?: return at
         val d = clock.zoned(at).toLocalDate()
         val today = clock.at(d, end)
@@ -503,6 +503,8 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
                 }
             } else {
                 val loop = engine.loops.get(id) ?: return@forEach
+                // Moving or closing the plan would take a promised reminder along, and only they can do that.
+                if (engine.reminders.forPlan(loop.id).any { it.active }) return@forEach
                 when {
                     close -> engine.loops.update(loop.id, "done", null, "", now)
                     follow != null -> engine.loops.update(loop.id, "moved", follow, null, now)
@@ -825,6 +827,19 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         }
         val takes = PictureTakes.load(store, madeId)
         if (takes.isEmpty()) return emptyList<Message>() to "no picture could be made"
+        // Making it takes a while: they may have started talking or called it off since.
+        return store.transaction {
+            val stopped = if (!stillPending(o)) "called off while its picture was made" else gate(o, clock.now())
+            if (stopped == null) sendPicture(o, takes, madeId, now, background) to null else {
+                PictureTakes.dropMessage(store, madeId, engine.deleteImageFile)
+                emptyList<Message>() to (if (stopped.startsWith("wait:")) "its moment passed while the picture was made" else stopped)
+            }
+        }
+    }
+
+    private fun stillPending(o: Opening) = pending().any { it.id == o.id }
+
+    private fun sendPicture(o: Opening, takes: List<StoredTake>, madeId: String, now: Long, background: Boolean): List<Message> {
         val exchangeId = now
         store.put("$KEY_WHY$exchangeId", o.why)
         val caption = o.bubbles.firstOrNull() ?: ""
@@ -840,10 +855,12 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (o.thread != null && o.followUpId != null) {
             engine.loops.markDone(o.thread, o.followUpId, "opening", now)
         }
-        return listOf(saved) to null
+        return listOf(saved)
     }
 
-    private fun send(opening: Opening, now: Long, background: Boolean): List<Message> {
+    /** The messages and the opening's new state are saved together, so a failure can't send it twice. */
+    private fun send(opening: Opening, now: Long, background: Boolean): List<Message> = store.transaction {
+        if (!stillPending(opening)) return@transaction emptyList()
         val o = opening.copy(bubbles = withinLimits(engine.scout.guardLinks(opening.bubbles, now)))
         val exchangeId = now
         store.put("$KEY_WHY$exchangeId", o.why)
@@ -862,7 +879,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (o.thread != null && o.followUpId != null) {
             engine.loops.markDone(o.thread, o.followUpId, "opening", now)
         }
-        return out
+        out
     }
 
     companion object {
