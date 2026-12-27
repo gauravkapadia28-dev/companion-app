@@ -33,6 +33,7 @@ object HistoryText {
         LifeRecords.K_JOIN to "Who is the same person", LifeRecords.K_APART to "Who is the same person",
         LifeRecords.K_PERSON_LINK to "Who was there",
         LifeRecords.K_STORY to "Storylines", LifeRecords.K_PLACE to "Trips and stays", LifeRecords.K_DIARY to "Their diary",
+        Evolution.K_PROPOSAL to "Big changes",
         Loops.KIND to "Things to follow up", ShapingEvents.KIND to "What shaped them",
         MEMORY to "Memories", TAG_LEDGER to "What their tags set", WEEK_LINKS to "Activity hours links", "week" to "Their week",
     )

@@ -69,11 +69,17 @@ data class Proposal(
     /** A storyline that leads up to and follows the change. */
     val story: String? = null,
     val place: PlaceChange? = null,
-    /** pending, approved, declined, applied, undone */
+    /** pending, approved, review (their life changed and it no longer fits), declined, applied, undone */
     val status: String = "pending",
     val createdAt: Long,
     val decidedAt: Long? = null,
     val changeId: String? = null,
+    /** What it was suggested for; see [ProposalCheck]. */
+    val basis: ProposalBasis? = null,
+    /** Why it needs review. */
+    val reviewReason: String = "",
+    /** The lead-up its approval started. */
+    val storyId: String = "",
 )
 
 @Serializable
@@ -560,6 +566,53 @@ class Evolution(private val engine: CompanionEngine) {
     fun proposals(): List<Proposal> = all(K_PROPOSAL, Proposal.serializer()).sortedByDescending { it.createdAt }
     fun saveProposal(p: Proposal) = put(K_PROPOSAL, p.id, Proposal.serializer(), p)
     fun pendingBig() = proposals().filter { it.size == "big" && it.status == "pending" }
+    fun needingReview() = proposals().filter { it.status == ProposalCheck.REVIEW }
+
+    /** The day to offer for a change nobody answered in time. [approve] needs a day still to come for it. */
+    fun offeredStart(p: Proposal): LocalDate? = ProposalCheck.newStart(p, today(), cfg().bigLeadDays)
+
+    private fun withBasis(p: Proposal): Proposal {
+        val card = engine.character()
+        return p.copy(basis = ProposalCheck.basis(p, life.timetable(), today()) { fieldOf(card, it) })
+    }
+
+    private fun problemWith(p: Proposal): String? {
+        val card = engine.character()
+        return ProposalCheck.problem(p, { life.timetable() }, today()) { fieldOf(card, it) }
+    }
+
+    /**
+     * Holds waiting and approved changes that no longer fit their life, and stops what an approval had started.
+     * [put] writes a record, so a change that causes this can take it back with its own Undo.
+     */
+    private fun holdStale(except: String? = null, put: (String, String, String?) -> Unit = store::putRecord) {
+        for (p in proposals()) {
+            if (p.id == except || p.basis == null || (p.status != "pending" && p.status != "approved")) continue
+            val why = problemWith(p) ?: continue
+            stopPreparing(p, put)
+            put(K_PROPOSAL, p.id, lenientJson.encodeToString(Proposal.serializer(), p.copy(status = ProposalCheck.REVIEW, reviewReason = why)))
+        }
+    }
+
+    /** Ends the lead-up an approval started, with its follow-ups and any unsent message about it. */
+    private fun stopPreparing(p: Proposal, put: (String, String, String?) -> Unit = store::putRecord) {
+        if (p.size != "big" || p.story == null) return
+        val stories = life.records.storylines().filter {
+            if (p.storyId.isNotBlank()) it.id == p.storyId else it.who == "self" && it.title == p.story && it.kind == p.category && it.stage == 0
+        }
+        val loops = engine.loops.all().filter { l -> stories.any { it.id == l.storyId } }
+        stories.forEach { s ->
+            put(LifeRecords.K_STORY, s.id, if (s.steps.isEmpty()) null else lenientJson.encodeToString(Storyline.serializer(), s.copy(active = false)))
+        }
+        loops.filter { it.state == "open" || it.state == "muted" }.forEach { l ->
+            put(Loops.KIND, l.id, lenientJson.encodeToString(OpenLoop.serializer(), l.copy(state = "cancelled", closedAt = clock.now(), updatedAt = clock.now())))
+        }
+        if (p.status != "approved") return
+        engine.outreach.pending().filter { o ->
+            val words = "${o.topic} ${o.why} ${o.bubbles.joinToString(" ")}"
+            loops.any { it.id == o.thread } || DayAccounts.mentions(words, p.title) || DayAccounts.mentions(words, p.story)
+        }.forEach { engine.outreach.saveOpening(it.copy(status = "dropped", note = "the change it was about is on hold")) }
+    }
 
     fun reviewDue(now: Long = clock.now()): Boolean {
         if (!engine.settings().evolution || !engine.hasCharacter()) return false
@@ -595,7 +648,7 @@ class Evolution(private val engine: CompanionEngine) {
         val s = engine.settings()
         val diaries = (1..7).mapNotNull { life.records.diary(d.minusDays(it.toLong()).toString()) }.reversed()
         val stories = life.records.storylines().filter { it.active }
-        val recentChanges = proposals().filter { it.status in setOf("applied", "approved", "pending") }.take(12)
+        val recentChanges = proposals().filter { it.status in setOf("applied", "approved", "pending", ProposalCheck.REVIEW) }.take(12)
         val sys = fill(engine.behaviour().prompt("evolution_system"), mapOf("name" to engine.name(card), "user" to engine.userName(card)))
         val user = buildString {
             appendLine("TODAY: $d")
@@ -631,7 +684,7 @@ class Evolution(private val engine: CompanionEngine) {
             tryProposal {
                 val p = parseProposal(el, "small", now, d) ?: return@tryProposal
                 if (!allowed(p.category)) return@tryProposal
-                saveProposal(p); small++
+                saveProposal(withBasis(p)); small++
                 if (s.autoApplySmall && commitProposal(p.id) != null) applied++
             }
         }
@@ -642,7 +695,7 @@ class Evolution(private val engine: CompanionEngine) {
                 if (!allowed(p.category)) return@tryProposal
                 val earliest = d.plusDays(c.bigLeadDays.toLong())
                 val starts = runCatching { LocalDate.parse(p.startsOn) }.getOrNull()?.let { if (it < earliest) earliest else it } ?: earliest
-                saveProposal(p.copy(startsOn = starts.toString())); big++
+                saveProposal(withBasis(p.copy(startsOn = starts.toString()))); big++
             }
         }
         store.put(KEY_LAST_REVIEW, now.toString())
@@ -671,26 +724,36 @@ class Evolution(private val engine: CompanionEngine) {
             o["story"].asText().trim().takeIf { it.isNotBlank() }?.take(160), place, createdAt = now)
     }
 
-    /** Your yes to a big change: its lead-up starts now, and the change itself on its date. */
-    fun approve(id: String) {
+    /**
+     * Your yes to a big change: its lead-up starts now, and the change itself on its date, or on [startsOn]. False when it
+     * wasn't approved: its date has passed and no other was chosen ([offeredStart] has one), or it no longer fits their life.
+     */
+    fun approve(id: String, startsOn: LocalDate? = null): Boolean {
+        if (startsOn != null && startsOn < today()) return false
         val approved = store.transaction {
             val p = get(K_PROPOSAL, id, Proposal.serializer())
                 ?.takeIf { it.status == "pending" && it.changeId == null && allowed(it.category) }
                 ?: return@transaction false
-            saveProposal(p.copy(status = "approved", decidedAt = clock.now()))
-            if (p.size == "big" && p.story != null) {
-                life.records.saveStory(Storyline(life.records.newId("s"), p.story, "self", p.category, 0,
-                    nextStepOn = today().plusDays(3).toString()))
+            if (startsOn == null && offeredStart(p) != null) return@transaction false
+            val dated = if (startsOn == null) p else ProposalCheck.startingOn(p, startsOn)
+            if (problemWith(dated) != null) {
+                holdStale()
+                return@transaction false
             }
+            val story = if (p.size == "big" && p.story != null) life.records.newId("s") else ""
+            saveProposal(dated.copy(status = "approved", decidedAt = clock.now(), storyId = story))
+            if (story.isNotBlank()) life.records.saveStory(Storyline(story, checkNotNull(p.story), "self", p.category, 0,
+                nextStepOn = today().plusDays(3).toString()))
             true
         }
         if (approved) applyDue()
+        return approved
     }
 
     fun decline(id: String) {
         store.transaction {
             val p = get(K_PROPOSAL, id, Proposal.serializer())
-                ?.takeIf { it.status == "pending" && it.changeId == null } ?: return@transaction
+                ?.takeIf { it.status in setOf("pending", ProposalCheck.REVIEW) && it.changeId == null } ?: return@transaction
             saveProposal(p.copy(status = "declined", decidedAt = clock.now()))
         }
     }
@@ -707,20 +770,29 @@ class Evolution(private val engine: CompanionEngine) {
         val done = store.transaction {
             val cur = get(K_PROPOSAL, id, Proposal.serializer()) ?: return@transaction false
             if (cur.status != "approved" && cur.status != "declined") return@transaction false
-            saveProposal(cur.copy(status = "pending", decidedAt = null))
-            if (cur.status == "approved" && cur.size == "big" && cur.story != null) {
-                life.records.storylines().filter { it.who == "self" && it.title == cur.story && it.kind == cur.category && it.stage == 0 }
-                    .forEach { life.records.deleteStory(it.id) }
-            }
+            if (cur.status == "approved") stopPreparing(cur)
+            saveProposal(cur.copy(status = if (cur.reviewReason.isBlank()) "pending" else ProposalCheck.REVIEW, decidedAt = null, storyId = ""))
             true
         }
         if (done) life.replanFrom(today())
         return done
     }
 
+    /** Puts a change that needed review back to waiting once it fits their life again. An earlier yes doesn't carry over. */
+    fun reconsider(id: String): Boolean = store.transaction {
+        val p = get(K_PROPOSAL, id, Proposal.serializer())?.takeIf { it.status == ProposalCheck.REVIEW } ?: return@transaction false
+        if (problemWith(p) != null) return@transaction false
+        saveProposal(p.copy(status = "pending", reviewReason = "", decidedAt = null, storyId = ""))
+        true
+    }
+
+    /** What the phone missed while it was off or background work wasn't allowed. Works on the phone alone, with no call. */
+    fun catchUp(): Int = if (engine.settings().evolution && engine.hasCharacter()) applyDue() else 0
+
     /** Applies approved changes whose day has come, counting only committed changes. */
     fun applyDue(): Int {
         val day = today()
+        store.transaction { holdStale() }
         val n = proposals().count { p ->
             p.status == "approved" && p.eligibleOn(day) && tryProposal { commitProposal(p.id) } != null
         }
@@ -738,6 +810,10 @@ class Evolution(private val engine: CompanionEngine) {
         val day = today()
         val p = get(K_PROPOSAL, id, Proposal.serializer())
             ?.takeIf { it.eligibleOn(day) && allowed(it.category) } ?: return@transaction null
+        if (problemWith(p) != null) {
+            holdStale()
+            return@transaction null
+        }
         val tx = Tx("Change: ${p.title}", "evolution")
         if (p.edits.isNotEmpty()) tx.editCard(p.edits)
         p.place?.let { pl -> tx.putPlace(LocationPeriod(life.records.newId("p"), pl.place, pl.start, pl.end, pl.reason)) }
@@ -745,7 +821,8 @@ class Evolution(private val engine: CompanionEngine) {
             tx.putStory(Storyline(life.records.newId("s"), p.story, "self", p.category, 0, nextStepOn = day.plusDays(2).toString()))
         }
         tx.line(p.why)
-        tx.commit().also { saveProposal(p.copy(status = "applied", changeId = it.id)) }
+        Occurrences.date(p.startsOn.orEmpty())?.takeIf { it < day }?.let { tx.line("Agreed for $it") }
+        tx.commit(proposal = p.id).also { saveProposal(p.copy(status = "applied", changeId = it.id)) }
     }
 
     // ---- consistency ----
@@ -1378,7 +1455,10 @@ class Evolution(private val engine: CompanionEngine) {
     fun nextChangeId(): String = life.records.newId("cs")
 
     /** Inside the return's own transaction: stores the one "From Companion 2" History entry. */
-    fun recordLinkChange(change: ChangeSet) = put(K_CHANGE, change.id, ChangeSet.serializer(), change)
+    fun recordLinkChange(change: ChangeSet) = store.transaction {
+        put(K_CHANGE, change.id, ChangeSet.serializer(), change)
+        holdStale()
+    }
 
     /** Later recorded writes to one card field, ordered by their captured versions when available. */
     private fun laterCardChanges(all: List<ChangeSet>, cs: ChangeSet, field: String): List<ChangeSet> {
@@ -1524,7 +1604,11 @@ class Evolution(private val engine: CompanionEngine) {
         planned.filter { (d, was) -> life.awayOn(d) != was }.forEach { store.putRecord(LifeRecords.K_PLAN, it.first.toString(), null) }
         if (timetable != null) changedDays(timetable, life.timetable()).forEach { store.putRecord(LifeRecords.K_PLAN, it.toString(), null) }
         put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
-        linkedProposals.forEach { saveProposal(it.copy(status = "undone")) }
+        linkedProposals.forEach { p ->
+            stopPreparing(p)
+            saveProposal(p.copy(status = "undone"))
+        }
+        holdStale()
         return UndoResult(true, skipped + kept)
     }
 
@@ -1774,6 +1858,7 @@ class Evolution(private val engine: CompanionEngine) {
         put(K_CHANGE, id, ChangeSet.serializer(), ChangeSet(id, clock.now(), "Studio edit", "studio",
             lines = patch.fields.map { "$it changed" } + unlinked, cardPatch = patch.takeIf { it.fields.isNotEmpty() },
             linksBefore = linksBefore, linksAfter = linksBefore?.let { WeekLinks.read(store) }))
+        store.transaction { holdStale() }
         return id
     }
 
@@ -2169,7 +2254,8 @@ class Evolution(private val engine: CompanionEngine) {
 
         fun addMemory(m: Memory) { memAdded += store.addMemory(m) }
 
-        fun commit(timetable: Boolean = false): ChangeSet {
+        fun commit(timetable: Boolean = false, proposal: String? = null): ChangeSet {
+            holdStale(proposal, ::putRecord)
             val patch = cardBefore?.let {
                 CardPatch.between(it, undoCardJson(engine.character())).captureAfterVersions(store)
             }
