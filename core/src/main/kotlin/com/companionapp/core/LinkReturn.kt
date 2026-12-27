@@ -119,6 +119,15 @@ object SupplementalDetails {
         return card.copy(additionalDetails = card.additionalDetails + (topic to updated))
     }
 
+    /** Sets one entry's own tags from comma-separated words. Its wording and revision stay as they were. */
+    fun tag(card: CharacterCard, topic: String, id: String, typed: String): CharacterCard {
+        val tags = typed.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val list = all(card, topic)
+        if (list.none { it.id == id && it.tags != tags }) return card
+        return card.copy(additionalDetails = card.additionalDetails +
+            (topic to list.map { if (it.id == id) it.copy(tags = tags) else it }))
+    }
+
     /** Removes exactly one detail by its exact ID; a duplicate (if one ever existed) is never touched. */
     fun remove(card: CharacterCard, topic: String, id: String): CharacterCard {
         val list = all(card, topic)

@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
@@ -28,7 +29,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.companionapp.CompanionApp
+import com.companionapp.core.CharacterCard
+import com.companionapp.core.EditingDraft
 import com.companionapp.core.Entry
+import com.companionapp.core.LinkState
+import com.companionapp.core.WhoDraftStore
 import com.companionapp.core.Readiness
 import com.companionapp.core.ReplyDraft
 import com.companionapp.core.RestoreRecovery
@@ -80,6 +85,7 @@ object Screens {
     const val PICTURES = "pictures"
     const val PICTURE_SETTINGS = "picture_settings"
     const val POOL_STATUS = "pool_status"
+    const val SEARCH = "profile_search"
 }
 
 /** Where a row on their page opens. */
@@ -131,6 +137,14 @@ data class Route(val screen: String, val arg: Long? = null, val text: String? = 
         private fun unpackText(s: String): String? = if (s.isBlank()) null
             else runCatching { String(java.util.Base64.getUrlDecoder().decode(s)) }.getOrNull()
     }
+}
+
+/** The character as it's being edited: the private draft when there is one, else what's saved. */
+private fun draftOrSaved(app: CompanionApp): CharacterCard {
+    val person = runCatching { LinkState.person(app.store) }.getOrNull().orEmpty().ifBlank { "local" }
+    val saved = app.engine.character()
+    val kept = WhoDraftStore.read(app.store, person) ?: return saved
+    return EditingDraft(person, saved, visitId = kept.visitId).also { it.restore(kept) }.card
 }
 
 @Composable
@@ -209,6 +223,10 @@ fun Root(app: CompanionApp) {
         },
     )) { PageScrollMemory() }
     val messages = remember { BottomMessages() }
+    // B05: the guide is drawn over the current screen. The value is the topic it opens at, "" for the list.
+    var guide by rememberSaveable { mutableStateOf<String?>(null) }
+    // Search keeps its words, filters and place while the field it led to is open.
+    val searchStates = rememberSaveableStateHolder()
     fun push(route: Route) { stack.add(route) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun reset(route: Route) { stack.clear(); stack.add(route) }
@@ -253,7 +271,19 @@ fun Root(app: CompanionApp) {
                     Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) },
                         initialScroll = scrollMemory.offsets[Screens.THEIR_PAGE] ?: 0,
                         onScroll = { scrollMemory.offsets[Screens.THEIR_PAGE] = it })
+                    Screens.SEARCH -> searchStates.SaveableStateProvider("search") {
+                        val card = remember(app) { draftOrSaved(app) }
+                        val cast = remember(app) { app.engine.life.records.cast().sortedBy { it.name } }
+                        ProfileSearchScreen(card, cast, onBack = { pop() }, onGoTo = { field ->
+                            pop()
+                            if (stack.last().screen == Screens.WHO_ARE) pop()
+                            push(Route(Screens.WHO_ARE, text = field))
+                        })
+                    }
                     Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
+                        focusField = current.text,
+                        onHelp = { guide = it },
+                        onSearch = { push(Route(Screens.SEARCH)) },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) },
                         onShaping = { push(Route(Screens.THEIR_PAST)) },
                         initialScroll = scrollMemory.offsets[Screens.WHO_ARE] ?: 0,
@@ -273,6 +303,7 @@ fun Root(app: CompanionApp) {
                     Screens.TOGETHER -> YoursTogetherScreen(app, onBack = { pop() })
                     Screens.HISTORY -> HistoryScreen(app, onBack = { pop() })
                     Screens.SETTINGS -> SettingsScreen(app, onBack = { pop() },
+                        onHelp = { guide = "" },
                         onChat = { push(Route(Screens.CHAT_SETTINGS)) },
                         onMessages = { push(Route(Screens.MESSAGES_SETTINGS)) },
                         onLooking = { push(Route(Screens.LOOKING_SETTINGS)) },
@@ -329,6 +360,7 @@ fun Root(app: CompanionApp) {
                             onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })
                     }
                     else -> ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
+                        onHelp = { guide = "" },
                         onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
                         onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
                         onCap = { push(Route(Screens.MODELS, text = "cap")) },
@@ -345,6 +377,12 @@ fun Root(app: CompanionApp) {
                         })
                 }
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
+                guide?.let { start ->
+                    GuideDialog(onDismiss = { guide = null }, start = start.ifEmpty { null }, onOpen = { d ->
+                        guide = null
+                        if (stack.last().screen != d.id) push(Route(d.id))
+                    })
+                }
             }
         }
     }

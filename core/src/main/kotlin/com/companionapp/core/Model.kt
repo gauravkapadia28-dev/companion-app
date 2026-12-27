@@ -180,6 +180,8 @@ data class SupplementalDetail(
     val version: Int = 0,
     /** companion2 for a returned detail, blank for a locally added one. */
     val source: String = "",
+    /** B05: the person's own words for finding this entry again. A tag changes no setting. */
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable

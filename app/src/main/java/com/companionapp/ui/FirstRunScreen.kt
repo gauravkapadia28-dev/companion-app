@@ -96,6 +96,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     var returnTo by rememberSaveable { mutableStateOf(if (resumable) initialPlace.returnTo else "") }
     val topic = Entry.Topic.entries.firstOrNull { it.name == topicName }
     var wantName by remember { mutableStateOf(false) }
+    var guide by rememberSaveable { mutableStateOf(false) }
     val nameFocus = remember { FocusRequester() }
     val screens = rememberSaveableStateHolder()
     var finishing by remember { mutableStateOf(false) }
@@ -177,11 +178,13 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                 else -> { flushDraft(); welcome = true }
             }
             FirstRun.SCREEN_TOPICS -> go(FirstRun.SCREEN_CHARACTER)
+            FirstRun.SCREEN_SEARCH -> go(FirstRun.SCREEN_TOPICS)
             else -> when (returnTo) {
                 // On the guided path Back retraces one topic at a time.
                 ReturnGuided -> t?.let { EditorFields.guidedPrevious(it) }
                     ?.let { go(FirstRun.SCREEN_TOPIC, it, ReturnGuided) } ?: go(FirstRun.SCREEN_CHARACTER)
                 FirstRun.SCREEN_CHARACTER -> go(FirstRun.SCREEN_CHARACTER)
+                FirstRun.SCREEN_SEARCH -> go(FirstRun.SCREEN_SEARCH)
                 else -> go(FirstRun.SCREEN_TOPICS)
             }
         }
@@ -202,8 +205,28 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             ReturnGuided -> t?.let { EditorFields.guidedNext(it) }
                 ?.let { go(FirstRun.SCREEN_TOPIC, it, ReturnGuided) } ?: go(FirstRun.SCREEN_TOPICS)
             FirstRun.SCREEN_CHARACTER -> go(FirstRun.SCREEN_CHARACTER)
+            FirstRun.SCREEN_SEARCH -> go(FirstRun.SCREEN_SEARCH)
             else -> go(FirstRun.SCREEN_TOPICS)
         }
+    }
+    /** Search names a field; creation shows it on one topic. */
+    fun openField(field: String) {
+        val spot = when (field) {
+            "name", "age", "pronouns", "city" -> Entry.Topic.BASICS
+            "relationship", "userName" -> Entry.Topic.RELATIONSHIP
+            "work" -> Entry.Topic.WEEK
+            "appearance" -> Entry.Topic.LOOKS
+            "personality" -> Entry.Topic.PERSONALITY
+            "values" -> Entry.Topic.VALUES
+            "interests" -> Entry.Topic.INTERESTS
+            "biography" -> Entry.Topic.LIFE_SO_FAR
+            "home" -> Entry.Topic.HOME
+            "family" -> Entry.Topic.FAMILY
+            "friends" -> Entry.Topic.FRIENDS
+            else -> null
+        } ?: return
+        go(FirstRun.SCREEN_TOPIC, spot, FirstRun.SCREEN_SEARCH)
+        fieldFocus.expect(field)
     }
     fun finishCharacter() {
         if (finishing) return
@@ -285,7 +308,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     } else {
         // Each screen keeps its own scroll position while the others are open.
         screens.SaveableStateProvider("$screen:$topicName") {
-            CompositionLocalProvider(LocalFieldFocus provides fieldFocus) {
+            CompositionLocalProvider(LocalFieldFocus provides fieldFocus, LocalStepHelp provides { guide = true }) {
                 when (screen) {
                     FirstRun.SCREEN_CHARACTER -> CompositionLocalProvider(
                         LocalStepNav provides StepNav(::skip, "Next \u00b7 Relationship") {
@@ -306,7 +329,10 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                         name = state.card.name.trim(), notice = notice, finishing = finishing,
                         onBack = ::goBack, onStart = ::finishCharacter,
                         onOpen = { notice = null; go(FirstRun.SCREEN_TOPIC, it, FirstRun.SCREEN_TOPICS) },
+                        onSearch = { notice = null; go(FirstRun.SCREEN_SEARCH) },
                     )
+                    FirstRun.SCREEN_SEARCH -> ProfileSearchScreen(state.card, emptyList(), onBack = ::goBack,
+                        onGoTo = ::openField)
                     else -> {
                         val open = topic ?: Entry.Topic.BASICS
                         val next = EditorFields.guidedNext(open).takeIf { returnTo == ReturnGuided }
@@ -329,6 +355,8 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             }
         }
     }
+
+    if (guide) GuideDialog(onDismiss = { guide = false }, onOpen = null, start = "details")
 
     confirmCreate.takeIf { it }?.let {
         NewCompanionConfirmDialog(draftName = draftReading.state.card.name.trim(),
@@ -375,6 +403,7 @@ private const val ReturnGuided = "guided"
 private class StepNav(val onSkip: () -> Unit, val nextLabel: String?, val onNext: () -> Unit)
 
 private val LocalStepNav = compositionLocalOf<StepNav?> { null }
+private val LocalStepHelp = compositionLocalOf<(() -> Unit)?> { null }
 
 /** True when the only change is typing in one free-text field, so persistence can coalesce it. */
 private fun textOnlyChange(a: CharacterCard, b: CharacterCard): Boolean {
@@ -410,6 +439,7 @@ private fun StepScaffold(
             }
             extra()
             if (nextLabel != null && onNext != null) OutlinedButton(enabled = nextEnabled, onClick = onNext) { Text(nextLabel) }
+            LocalStepHelp.current?.let { help -> TextButton(onClick = help) { Text("Help") } }
             LocalStepNav.current?.let { nav -> TextButton(onClick = nav.onSkip) { Text("Skip") } }
         }
         val scroll = rememberScrollState()
@@ -474,12 +504,13 @@ private fun WelcomeStep(
 @Composable
 private fun TopicsStep(
     name: String, notice: String?, finishing: Boolean,
-    onBack: () -> Unit, onOpen: (Entry.Topic) -> Unit, onStart: () -> Unit,
+    onBack: () -> Unit, onOpen: (Entry.Topic) -> Unit, onStart: () -> Unit, onSearch: () -> Unit,
 ) {
     StepScaffold(title = if (name.isBlank()) "Edit details" else "Details for $name", onBack = onBack,
         startLabel = "Start chatting", startEnabled = !finishing, onStart = onStart) {
         Note("Open any topic in any order. What you write is kept on this phone as you go; nothing is scored. Start chatting saves it.")
         notice?.let { Note(it) }
+        TextButton(onClick = onSearch) { Text("Search profile") }
         Entry.Topic.entries.forEach { t ->
             SummaryRow(t.title, t.example, onClick = { onOpen(t) })
         }

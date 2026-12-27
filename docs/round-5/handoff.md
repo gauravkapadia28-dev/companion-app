@@ -7,16 +7,19 @@ Only the owner integrates and pushes. Keep one Duet model active at a time.
 
 ## Resume here
 
-- **Current** B04.2 written, on a branch towards B05. The app module has not been compiled for it.
+- **Current** B04.2 to B05 written and pushed. The app module has not been compiled for them.
+  Queue boxes stay unticked until the device check.
+- **Device return** Pending. On a disposable emulator (erases Companion's data there):
+  `python -X utf8 scripts/b05_verify.py --serial emulator-5554 --disposable --reuse`,
+  then commit `docs/round-5/b05-verify.json`. If the build fails, return the error lines.
 - **Owner decision, 27 December** Shared editor B is the architecture. B04.2 through B05 proceed
   as an explicit exception to the B04.1 sequencing gate, not a waiver. B04.1 stays unticked.
 - **Outstanding, revisit in B05 integration and before release** Against the unchanged targets:
   B's toggle P95 in creation with 0 picks was 150 ms against 100. The full option list is
   drawn after the first choices (deferred rendering). TalkBack is unchecked. No physical phone.
   No standalone performance repair cycles for now.
-- **Device results for B04.1** [build log](build-log.md#b041--27-december-2026--repair-checked-on-device-editor-choice-pending),
-  code `97d97d4`, returned at `714a135`.
-- **Next** B04.3, then B05. Device check for B04 and B05 comes as one command at the end.
+- **Also open** See the Not built lines for B04.2 and B05 in the build log.
+- **Stop** Do not start B06 before the device check of B04 and B05.
 
 ## Diagnosis already agreed
 

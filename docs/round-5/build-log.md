@@ -291,6 +291,20 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
 - **Checked** `:core:test` offline, 0 failures, 1 skipped.
 - **Unchecked** Settings detour, restart, Back and photo on a device.
 
+## B05 · 27 December 2026 · code written, app not compiled
+
+- **Changed** One field list for creation and editing, with Suggest, written choices, skip and
+  custom details. Details take tags and can move between topics. Offline search by wording, tag
+  and person, opening the exact passage. Bundled guide with checked destinations, reached from
+  Chat, Settings, Who they are and creation; it opens over the screen so the draft stays put.
+- **Checked** `:core:test` offline, 985 tests, 0 failures, 1 skipped (live probe).
+  `test_b05_verify.py` and `test_b041_trace.py` pass. No app sources have syntax errors.
+- **Unchecked** App compile and every screen. Run
+  `python -X utf8 scripts/b05_verify.py --serial emulator-5554 --disposable --reuse`.
+- **Not built** A person filter matches names written in the text; explicit person links belong
+  to B07. Tags exist on custom details and personality tags, not on field passages. Custom field
+  names (S14) are not built. The guide has no AI answers, which need B06 providers.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

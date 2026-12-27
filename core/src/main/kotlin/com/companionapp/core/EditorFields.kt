@@ -34,6 +34,8 @@ object EditorFields {
     val all: List<Spec> = listOf(NAME, BIO, AGE, PRONOUNS, USER_NAME, CITY, APPEARANCE, PERSONALITY, VALUES,
         INTERESTS, HOME, FAMILY, FRIENDS)
 
+    fun byId(id: String): Spec? = all.firstOrNull { it.id == id }
+
     const val BIO_WORDS = 2000
     private val gap = Regex("\\s+")
 

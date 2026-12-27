@@ -73,7 +73,8 @@ internal val whoFieldLabels = mapOf(
  */
 @Composable
 fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit, onHistory: () -> Unit,
-                     onShaping: (() -> Unit)? = null, initialScroll: Int = 0, onScroll: (Int) -> Unit = {}) {
+                     onShaping: (() -> Unit)? = null, initialScroll: Int = 0, onScroll: (Int) -> Unit = {},
+                     focusField: String? = null, onHelp: (String) -> Unit = {}, onSearch: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val engine = app.engine
     val saved = remember(version) { engine.character() }
@@ -353,11 +354,15 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     )
                     DropdownMenuItem(text = { Text("Start from an example") },
                         onClick = { overflow = false; exampleAsk = true })
+                    DropdownMenuItem(text = { Text("How do I\u2026?") },
+                        onClick = { overflow = false; writer.flush(); onHelp("details") })
                 }
             }
         },
     ) {
-        CompositionLocalProvider(LocalFormScroll provides scroll) {
+        // Search can send the reader straight to one field.
+        val fieldFocus = remember(focusField) { focusField?.let { FieldFocus(it) {} } }
+        CompositionLocalProvider(LocalFormScroll provides scroll, LocalFieldFocus provides fieldFocus) {
         saving?.let { Note(it) }
         restNote?.let { Note(it) }
         if (restDrafts.isNotEmpty()) {
@@ -410,6 +415,11 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 }
             }
             if (LocalEditorProbe.current?.fields(app, { c }, ::setCard) != true) {
+                TextButton(onClick = {
+                    // The draft is written before search reads it.
+                    writer.flush()
+                    onSearch()
+                }) { Text("Search profile") }
                 Fields(app, c, history, scope, onShaping, saved = openedCard, tagLedger = tagLedger) { setCard(it) }
             }
         }

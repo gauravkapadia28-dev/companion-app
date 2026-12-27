@@ -22,6 +22,7 @@ object FirstRun {
     const val SCREEN_CHARACTER = "character"
     const val SCREEN_TOPICS = "topics"
     const val SCREEN_TOPIC = "topic"
+    const val SCREEN_SEARCH = "search"
 
     /** Where first run is: its step and the card being built (typed in so far, nothing saved yet). */
     @Serializable
@@ -48,7 +49,8 @@ object FirstRun {
         val topic = Entry.Topic.entries.firstOrNull { it.name == state.topic }
             ?: Entry.Topic.entries.firstOrNull { it.legacyStep == state.step }
         val screen = when {
-            state.screen == SCREEN_CHARACTER || state.screen == SCREEN_TOPICS -> state.screen
+            state.screen == SCREEN_CHARACTER || state.screen == SCREEN_TOPICS ||
+                state.screen == SCREEN_SEARCH -> state.screen
             state.screen == SCREEN_TOPIC && topic != null -> SCREEN_TOPIC
             // Older drafts: the basics step was the first screen; a later step was one of its topics.
             state.step == STEP_BASICS || topic == null -> SCREEN_CHARACTER
