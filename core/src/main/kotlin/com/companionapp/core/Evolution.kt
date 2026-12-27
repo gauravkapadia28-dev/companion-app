@@ -1122,7 +1122,9 @@ class Evolution(private val engine: CompanionEngine) {
                     "memory" -> e.targetId.toLongOrNull()?.let { tx.deleteMemory(it) }
                     "diary" -> tx.putRecord(LifeRecords.K_DIARY, e.targetId, null)
                     "story" -> tx.putRecord(LifeRecords.K_STORY, e.targetId, null)
-                    "cast" -> tx.putRecord(LifeRecords.K_CAST, e.targetId, null)
+                    "cast" -> life.records.peopleBook(engine.character()).let { b ->
+                        if (b.cast.any { it.id == e.targetId }) tx.putPeople(b, People.removeOne(b, e.targetId, peopleIds()))
+                    }
                     "place" -> tx.putRecord(LifeRecords.K_PLACE, e.targetId, null)
                     "routine" -> tx.putRoutine(null)
                     "shaping" -> tx.putRecord(ShapingEvents.KIND, e.targetId, null)
@@ -1337,8 +1339,11 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     /** Reports the card fields, records and memories left alone because they changed after this edit. */
-    fun undoWithResult(changeId: String): UndoResult {
-        val result = store.transaction { undoInTransaction(changeId) }
+    fun undoWithResult(changeId: String): UndoResult = undoWithResult(changeId, emptyMap())
+
+    /** [assign] answers the loose facts of [separationForUndo]. */
+    fun undoWithResult(changeId: String, assign: Map<String, String>): UndoResult {
+        val result = store.transaction { undoInTransaction(changeId, assign) }
         if (result.undone) life.replanFrom(today())
         return result
     }
@@ -1351,6 +1356,7 @@ class Evolution(private val engine: CompanionEngine) {
     fun undoAlsoUndoes(changeId: String): List<ChangeSet> {
         val all = history()
         val cs = all.firstOrNull { it.id == changeId && !it.undone } ?: return emptyList()
+        if (joinsMadeBy(cs).isNotEmpty()) return emptyList()
         val records = cs.records.filter { stillAsLeft(cs, it) }.map { it.kind to it.key }.toSet()
         val memories = (cs.memoriesBefore.map { it.id } + cs.memoriesAdded).filter { memoryStillAsLeft(cs, it) }.toSet()
         if (records.isEmpty() && memories.isEmpty()) return emptyList()
@@ -1429,9 +1435,26 @@ class Evolution(private val engine: CompanionEngine) {
             protected = m.protected, derivedFrom = m.derivedFrom))
     }
 
-    private fun undoInTransaction(changeId: String): UndoResult {
+    private fun undoInTransaction(changeId: String, assign: Map<String, String>): UndoResult {
         val cs = get(K_CHANGE, changeId, ChangeSet.serializer())?.takeUnless { it.undone } ?: return UndoResult(false)
         if (cs.linkUndo != null) return undoLinkInTransaction(cs)
+        // Undoing a join is separating again, so what was added since goes to whoever it is about.
+        val madeJoins = joinsMadeBy(cs).map { it.id }
+        if (madeJoins.isNotEmpty()) {
+            // Joined on to someone else since, or already separated: there is nothing left that this alone would undo.
+            if (life.records.joins().none { it.id == madeJoins.first() && it.active } || engine.storedCardUnreadable())
+                return UndoResult(false, setOf(LifeRecords.K_JOIN))
+            for (id in madeJoins) {
+                val before = peopleBook()
+                if (before.joins.none { it.id == id && it.active }) continue
+                val members = before.joins.first { it.id == id }.members
+                val after = People.separate(before, id, peopleIds(), assign.filterValues { it in members })
+                peopleWrites(before, after).forEach { store.putRecord(it.kind, it.key, it.json) }
+                val card = checkNotNull(mergedEntries(before, after, before.card))
+                if (card != before.card) engine.saveCharacter(card)
+                withdrawOpenings(before, listOf(id))
+            }
+        }
         val linkedProposals = proposals().filter { it.changeId == cs.id }
         val before = if (cs.cardPatch == null) legacyCardBefore(cs) else null
         var skipped = emptySet<String>()
@@ -1463,7 +1486,7 @@ class Evolution(private val engine: CompanionEngine) {
             }
         }
         val kept = mutableSetOf<String>()
-        cs.records.reversed().forEach {
+        cs.records.reversed().filterNot { it.kind == LifeRecords.K_JOIN && it.key in madeJoins }.forEach {
             if (stillAsLeft(cs, it)) restoreRecord(it)
             else if (!sameRecord(it.kind, store.record(it.kind, it.key), it.json)) kept += it.kind
         }
@@ -1608,8 +1631,90 @@ class Evolution(private val engine: CompanionEngine) {
             val title = engine.shaping.get(id)?.title.orEmpty()
             val tx = Tx("Studio: what shaped them: ${title.ifBlank { "(deleted)" }}", "studio")
             tx.putRecord(ShapingEvents.KIND, id, null)
+            life.records.personLinks().filter { it.kind == LinkKind.EVENT && it.targetId == id }
+                .forEach { tx.putRecord(LifeRecords.K_PERSON_LINK, it.id, null) }
             tx.commit()
         }
+    }
+
+    fun peopleIds() = PeopleIds(life.records::newId) { ProfileDetails.nextEntryId(store, engine.character()) }
+
+    fun peopleBook(): PeopleBook = life.records.peopleBook(engine.character())
+
+    sealed interface PeopleSave {
+        data class Saved(val changeId: String) : PeopleSave
+        data object Unchanged : PeopleSave
+        /** Something this would write has changed since [before] was read, so nothing was saved. */
+        data object Stale : PeopleSave
+    }
+
+    /** Saves people, their joins and links and the details that moved with them as one History entry. */
+    fun savePeople(before: PeopleBook, after: PeopleBook, title: String = "People"): PeopleSave {
+        val saved = store.transaction {
+            val writes = peopleWrites(before, after)
+            val current = peopleBook()
+            if (writes.isEmpty() && before.card.profileEntries == after.card.profileEntries) return@transaction PeopleSave.Unchanged
+            val now = peopleRecords(current)
+            val was = peopleRecords(before)
+            if (writes.any { !sameRecord(it.kind, now[it.kind to it.key], was[it.kind to it.key]) } ||
+                mergedEntries(before, after, current.card) == null) return@transaction PeopleSave.Stale
+            val tx = Tx(title, "studio")
+            tx.putPeople(before, after)
+            // Messages written ahead may rest on who was who.
+            val changed = writes.filter { it.kind == LifeRecords.K_JOIN || (it.kind == LifeRecords.K_CAST && it.json == null) }
+            if (changed.isNotEmpty()) withdrawOpenings(before, changed.map { it.key })
+            PeopleSave.Saved(tx.commit().id)
+        }
+        if (saved is PeopleSave.Saved) life.replanFrom(today())
+        return saved
+    }
+
+    /** Runs one People change on what is saved now. */
+    fun editPeople(title: String, change: (PeopleBook) -> PeopleBook): PeopleSave =
+        store.transaction { peopleBook().let { savePeople(it, change(it), title) } }
+
+    private fun withdrawOpenings(book: PeopleBook, ids: List<String>) {
+        val members = ids + book.joins.filter { it.id in ids }.flatMap { it.members }
+        val names = (book.cast.filter { it.id in members } + book.joins.filter { it.id in ids }.map { it.own })
+            .flatMap(People::names).map { Regex("\\b${Regex.escape(it)}\\b", RegexOption.IGNORE_CASE) }
+        engine.outreach.openings().filter { o ->
+            val text = (o.bubbles + o.topic + o.why).joinToString("\n")
+            o.status == "pending" && names.any { it.containsMatchIn(text) }
+        }.forEach { engine.outreach.saveOpening(it.copy(status = "dropped", note = "Who this is about has changed.")) }
+    }
+
+    private fun peopleRecords(b: PeopleBook): Map<Pair<String, String>, String> = buildMap {
+        b.cast.forEach { put(LifeRecords.K_CAST to it.id, lenientJson.encodeToString(CastMember.serializer(), it)) }
+        b.joins.forEach { put(LifeRecords.K_JOIN to it.id, lenientJson.encodeToString(PersonJoin.serializer(), it)) }
+        b.apart.forEach { put(LifeRecords.K_APART to it.key, lenientJson.encodeToString(ApartPair.serializer(), it)) }
+        b.links.forEach { put(LifeRecords.K_PERSON_LINK to it.id, lenientJson.encodeToString(PersonLink.serializer(), it)) }
+        b.stories.forEach { put(LifeRecords.K_STORY to it.id, lenientJson.encodeToString(Storyline.serializer(), it)) }
+    }
+
+    private fun peopleWrites(before: PeopleBook, after: PeopleBook): List<RecordSnap> {
+        val a = peopleRecords(before); val b = peopleRecords(after)
+        return (a.keys + b.keys).filter { a[it] != b[it] }.map { RecordSnap(it.first, it.second, b[it]) }
+    }
+
+    /** [current] with only the details that differ between the books changed, or null when one of those has moved on. */
+    private fun mergedEntries(before: PeopleBook, after: PeopleBook, current: CharacterCard): CharacterCard? {
+        val was = before.card.profileEntries.associateBy { it.id }
+        val made = after.card.profileEntries.associateBy { it.id }
+        val changed = (was.keys + made.keys).filter { was[it] != made[it] }
+        if (changed.any { ProfileDetails.entry(current, it) != was[it] }) return null
+        val kept = current.profileEntries.mapNotNull { if (it.id in changed) made[it.id] else it }
+        return current.copy(profileEntries = kept + changed.filter { it !in was }.mapNotNull { made[it] })
+    }
+
+    /** What undoing [changeId] would separate, when that change joined two people who are still joined. */
+    fun separationForUndo(changeId: String): Separation? =
+        history().firstOrNull { it.id == changeId && !it.undone }?.let(::joinsMadeBy)
+            ?.firstOrNull { it.active }?.let { People.separation(peopleBook(), it.id) }
+
+    /** The joins the user made in [cs], the latest first. One left behind by separating a bigger group has no sides. */
+    private fun joinsMadeBy(cs: ChangeSet): List<PersonJoin> {
+        val made = cs.records.filter { it.kind == LifeRecords.K_JOIN && it.json == null }.map { it.key }
+        return life.records.joins().filter { it.id in made && it.sides.isNotEmpty() }.sortedByDescending { it.members.size }
     }
 
     /** Records a studio edit as one History entry and returns its id for Undo, or null when nothing changed. */
@@ -1632,8 +1737,11 @@ class Evolution(private val engine: CompanionEngine) {
      * History entry commit together or not at all. A card with the same name is the same person: links stay for
      * the activities the imported week still has.
      */
-    fun importCard(after: CharacterCard): ImportedCard = store.transaction {
+    fun importCard(imported: CharacterCard): ImportedCard = store.transaction {
         val before = engine.character()
+        // A person ID in someone else's file means one of their people, never one of these.
+        val after = if (before.name.trim() == imported.name.trim()) imported else imported.copy(
+            profileEntries = imported.profileEntries.map { e -> e.copy(links = e.links.filterNot { it.kind == LinkKind.PERSON }) })
         check(engine.saveCharacter(after)) { "The saved companion couldn't be read, so it wasn't replaced." }
         val newPerson = before.name.trim() != after.name.trim()
         val links = WeekLinks.read(store)
@@ -1736,6 +1844,16 @@ class Evolution(private val engine: CompanionEngine) {
         fun putRecord(kind: String, key: String, json: String?) {
             if (snaps.none { it.kind == kind && it.key == key }) snaps += RecordSnap(kind, key, store.record(kind, key))
             store.putRecord(kind, key, json)
+        }
+
+        fun putPeople(before: PeopleBook, after: PeopleBook) {
+            peopleWrites(before, after).forEach { putRecord(it.kind, it.key, it.json) }
+            val card = engine.character()
+            val merged = checkNotNull(mergedEntries(before, after, card)) { "Those details changed meanwhile." }
+            if (merged == card) return
+            if (cardBefore == null) cardBefore = undoCardJson(card)
+            check(engine.saveCharacter(merged)) { "The saved companion couldn't be read, so it wasn't changed." }
+            line("profileEntries changed")
         }
 
         fun putStory(s: Storyline) = putRecord(LifeRecords.K_STORY, s.id, lenientJson.encodeToString(Storyline.serializer(), s))

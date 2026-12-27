@@ -151,7 +151,7 @@ object DataWiper {
     const val COSTS = "costs"
 
     val LIFE_KINDS = listOf(LifeRecords.K_ROUTINE, LifeRecords.K_PLAN, LifeRecords.K_EVENTS, LifeRecords.K_ILLNESS, LifeRecords.K_CAST,
-        LifeRecords.K_STORY, LifeRecords.K_PLACE, LifeRecords.K_DIARY, LifeRecords.K_CLIMATE, LifeRecords.K_WEATHER,
+        LifeRecords.K_JOIN, LifeRecords.K_APART, LifeRecords.K_PERSON_LINK, LifeRecords.K_STORY, LifeRecords.K_PLACE, LifeRecords.K_DIARY, LifeRecords.K_CLIMATE, LifeRecords.K_WEATHER,
         LifeRecords.K_FESTIVALS, LifeRecords.K_STATE, Evolution.K_SHARED, Evolution.K_PROPOSAL, Evolution.K_CHANGE, Evolution.K_DRAFT,
         Scout.K_FIND, Outreach.K_THREAD, Outreach.K_OPENING, ShapingEvents.KIND, UsNotes.KIND)
 
@@ -169,7 +169,10 @@ object DataWiper {
             }
             MEMORY -> { store.wipe("memory"); store.deleteKvPrefix("memory.") }
             LIFE -> {
+                // Saved details can still name a person by ID, so the counter carries on.
+                val nextId = store.get(LifeRecords.KEY_NEXT_ID)
                 listOf("life.", "evolution.", "scout.", "outreach.", "shaping.").forEach { store.deleteKvPrefix(it) }
+                store.put(LifeRecords.KEY_NEXT_ID, nextId)
                 store.put(TagEffects.KEY_LEDGER, null)
                 ConflictLedger.clear(store)
                 store.put(Loops.KEY_STORIES, null)

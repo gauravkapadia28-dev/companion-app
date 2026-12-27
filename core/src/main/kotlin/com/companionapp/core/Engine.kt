@@ -134,7 +134,7 @@ class CompanionEngine(
     val pictureMoments by lazy {
         PictureMoments(store, clock, imageMaker, { character() }, { behaviour().options },
             { bytes -> saveGeneratedImage(bytes) }, { path -> deleteImageFile(path) },
-            { life.records.cast().mapNotNull { it.name.trim().takeIf { n -> n.isNotEmpty() } } },
+            { life.records.personNames() },
             // Round 4, A-D3: a picture provider result that lands after a restore boundary writes nothing.
             current = { generationIsCurrent() })
     }
@@ -1830,7 +1830,7 @@ class CompanionEngine(
             .filter { it.second.isNotBlank() }.map { "${it.first}: ${it.second.trim()}" }
         // A failure here (no life records yet, say) just leaves the cast line out.
         val people = runCatching {
-            life.records.cast().mapNotNull { m ->
+            People.forReplies(life.records.people()).mapNotNull { m ->
                 val name = m.name.trim()
                 when {
                     name.isEmpty() -> null

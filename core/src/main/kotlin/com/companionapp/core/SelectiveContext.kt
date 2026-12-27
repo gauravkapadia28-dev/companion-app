@@ -256,7 +256,7 @@ object SelectiveContext {
         val allQuery = priority + userTokens
         val recencyTokens = history.takeLast(2).flatMap { Words.tokens(it.text) }.toSet()
         val loopTokens = loops.flatMap { Words.tokens(it.what + " " + it.dueText) }.toSet()
-        val castTokens = cast.flatMap { Words.tokens(it.name) }.toSet()
+        val castTokens = cast.flatMap { p -> People.names(p).flatMap { Words.tokens(it) } }.toSet()
         val personTokens = castTokens.filter { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }.toSet()
         val corrections = memories.filter { it.source == Memory.SOURCE_YOU || it.pinned || it.neverForget }
             .map { it.text.trim() }.filter { it.isNotEmpty() }
@@ -274,7 +274,7 @@ object SelectiveContext {
         val meetingLines = if (meeting.isNotEmpty() && meetingTokens.any { it in allQuery || it in expanded })
             listOf("How you met them: $meeting") else emptyList()
 
-        val blockedNames = (listOf(card.name, card.userName, card.city) + cast.map { it.name })
+        val blockedNames = (listOf(card.name, card.userName, card.city) + cast.flatMap(People::names))
             .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val blockedTokens = blockedNames.flatMap { Words.tokens(it) }.toSet()
         val hide = Words.tokens(card.userName).toSet() + blockedTokens
@@ -282,7 +282,7 @@ object SelectiveContext {
 
         val allFacts = mutableListOf<ContextFact>()
         val supersededIds = mutableListOf<String>()
-        val details = ProfileReplies.facts(card, cast.associate { it.id to it.name })
+        val details = ProfileReplies.facts(card, cast.flatMap { p -> p.allIds.map { it to p.name } }.toMap())
         val outdated = ProfileReplies.outdatedWording(card)
         for ((field, label) in FIELDS) {
             // Round 4, A5a: the one resolver read gives authored notes and picks (F-03), grouped week facts
@@ -326,16 +326,15 @@ object SelectiveContext {
         val fieldsIncluded = selected.map { it.field }.distinct()
         val fieldsExcluded = FIELDS.map { it.first }.filter { it !in fieldsIncluded &&
             (fieldValue(card, it).isNotBlank() || card.picks[it].orEmpty().isNotEmpty() || details.any { d -> d.field == it }) }
-        val people = cast.mapNotNull { m ->
-            val n = m.name.trim()
-            when { n.isEmpty() -> null; m.relation.isBlank() -> n; else -> "$n, ${m.relation.trim()}" }
-        }
+        val people = cast.zip(People.forReplies(cast)).filter { it.first.name.isNotBlank() }
         val wantedPeople = if (personTokens.isNotEmpty()) {
-            people.filter { p -> cast.any { c -> c.name.isNotBlank() && p.startsWith(c.name.trim()) && Words.tokens(c.name).any { it in personTokens } } }
+            people.filter { (p, _) -> People.names(p).any { n -> Words.tokens(n).any { it in personTokens } } }
         } else if (fieldsIncluded.any { it in setOf("family", "friends", "home") }) {
-            people.filter { p -> selected.any { f -> Words.tokens(p).any { t -> t in f.tokens } } }
+            people.filter { (p, _) -> selected.any { f -> Words.tokens("${p.name} ${p.relation}").any { t -> t in f.tokens } } }
         } else emptyList()
-        val castLine = if (wantedPeople.isEmpty()) "" else "Their people: " + wantedPeople.joinToString("; ")
+        val castLine = if (wantedPeople.isEmpty()) "" else "Their people: " + wantedPeople.joinToString("; ") { (_, m) ->
+            if (m.relation.isBlank()) m.name.trim() else "${m.name.trim()}, ${m.relation.trim()}"
+        }
 
         val topicWords = displayHint(read.topics + read.query, hide)
         val reasons = mutableListOf<String>()
@@ -462,7 +461,7 @@ fun CompanionEngine.selectiveContextLocal(
     val tagLine = if (labels.isEmpty()) "" else "How it shows: " + tagVocab.phrases(labels).joinToString(" ")
     return SelectiveContext.select(
         card, read, incoming, history,
-        cast = runCatching { life.records.cast() }.getOrDefault(emptyList()),
+        cast = runCatching { life.records.people() }.getOrDefault(emptyList()),
         events = runCatching { shaping.all() }.getOrDefault(emptyList()),
         loops = runCatching { loops.open().take(8) }.getOrDefault(emptyList()),
         memories = store.memories(),

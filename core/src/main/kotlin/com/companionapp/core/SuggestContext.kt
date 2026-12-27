@@ -166,7 +166,7 @@ private fun voiceSummary(c: CharacterCard): String {
 /** The context block for [card] with the engine's own tag vocabulary, its people, its past events and its facts. */
 fun CompanionEngine.suggestContext(card: CharacterCard, canonicalOrder: Boolean = false): String = suggestContext(
     card, behaviour().tags.tags,
-    runCatching { life.records.cast() }.getOrDefault(emptyList()),
+    runCatching { life.records.people() }.getOrDefault(emptyList()),
     runCatching { shaping.all() }.getOrDefault(emptyList()),
     runCatching { behaviour().options }.getOrDefault(emptyMap()),
     runCatching { behaviour().weekContent }.getOrDefault(WeekContent.EMPTY),

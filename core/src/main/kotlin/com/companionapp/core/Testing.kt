@@ -268,7 +268,7 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
     /** Copies its life and memories, never your chat, into the simulated copy. */
     private fun copyInto(to: Store) {
         val from = real.store
-        listOf(LifeRecords.K_ROUTINE, LifeRecords.K_CAST, LifeRecords.K_STORY, LifeRecords.K_PLACE, LifeRecords.K_CLIMATE,
+        listOf(LifeRecords.K_ROUTINE, LifeRecords.K_CAST, LifeRecords.K_JOIN, LifeRecords.K_APART, LifeRecords.K_PERSON_LINK, LifeRecords.K_STORY, LifeRecords.K_PLACE, LifeRecords.K_CLIMATE,
             LifeRecords.K_FESTIVALS, LifeRecords.K_ILLNESS, LifeRecords.K_DIARY, Evolution.K_SHARED, Evolution.K_STATE)
             .forEach { k -> from.records(k).forEach { (key, json) -> to.putRecord(k, key, json) } }
         from.memories().forEach { to.addMemory(it.copy(id = 0)) }

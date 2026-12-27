@@ -584,7 +584,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             val urlHit = url.isNotEmpty() && (normLink(url) in links || containsEntity(lowerText, normLink(url)))
             urlHit || Words.overlap(f.topic.ifBlank { f.title }, idea.topic) >= 0.5
         }
-        val cast = runCatching { life.records.cast() }.getOrDefault(emptyList())
+        val cast = runCatching { life.records.people() }.getOrDefault(emptyList())
         val mentionsCast = cast.any { c ->
             val name = c.name.trim()
             name.length > 1 && containsEntity(raw, name)

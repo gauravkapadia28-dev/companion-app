@@ -8,6 +8,8 @@ object ProfileSearch {
         val tag: String = "",
         val personId: String = "",
         val unfiledOnly: Boolean = false,
+        /** The other IDs of a joined person; see [CastMember.allIds]. */
+        val alsoPersonIds: List<String> = emptyList(),
     ) {
         val active: Boolean get() = this != Filter()
     }
@@ -61,7 +63,7 @@ object ProfileSearch {
             if (filter.unfiledOnly && field != null) continue
             if (filter.topic.isNotEmpty() && ProfileDetails.topicOf(card, e.fieldId) != filter.topic) continue
             if (filter.tag.isNotEmpty() && filter.tag !in e.tags) continue
-            if (filter.personId.isNotEmpty() && ProfileLink(LinkKind.PERSON, filter.personId) !in e.links) continue
+            if (filter.personId.isNotEmpty() && (filter.alsoPersonIds + filter.personId).none { ProfileLink(LinkKind.PERSON, it) in e.links }) continue
 
             val names = e.links.filter { it.kind == LinkKind.PERSON }.mapNotNull { people[it.targetId] }
             val path = ProfileDetails.path(card, e.fieldId)

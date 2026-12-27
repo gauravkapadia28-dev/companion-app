@@ -104,7 +104,8 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
 
     fun block(e: ShapingEvent, userName: String): String = buildString {
         append("SOMETHING FROM YOUR PAST THIS TOUCHES: ${e.title} (${e.whenText}). ${e.whatHappened}")
-        if (e.people.isNotEmpty()) append(" People: ${e.people.joinToString(", ")}.")
+        val people = People.namesOn(LifeRecords(store).peopleBook(), LinkKind.EVENT, e.id, e.people)
+        if (people.isNotEmpty()) append(" People: ${people.joinToString(", ")}.")
         append("\n")
         append(when (e.processed.trim().lowercase()) {
             "raw" -> "It's still raw: you shy away from it, change the subject or go quiet; you don't explain."

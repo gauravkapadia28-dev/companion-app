@@ -370,7 +370,7 @@ object LinkSnapshot {
                 add("routine", "routine:work", "${s.workDays} ${s.workStart}-${s.workEnd}: regular commitment.")
             }
         }
-        runCatching { life.cast() }.getOrDefault(emptyList()).forEach { m ->
+        runCatching { life.people() }.getOrDefault(emptyList()).forEach { m ->
             if (m.name.isNotBlank()) {
                 val text = listOf(m.name, m.relation, m.traits).filter { it.isNotBlank() }.joinToString(", ")
                 add("people", "people:${m.id}", text)

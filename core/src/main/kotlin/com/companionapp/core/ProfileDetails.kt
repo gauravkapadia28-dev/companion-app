@@ -304,6 +304,12 @@ object ProfileDetails {
     fun unlink(card: CharacterCard, id: String, link: ProfileLink): CharacterCard =
         update(card, id) { it.copy(links = it.links - link) }
 
+    /** Nobody has said who this is about, so it waits in Unfiled and stays out of replies. */
+    internal fun leaveOpen(card: CharacterCard, id: String): CharacterCard =
+        update(card, id) { it.copy(fieldId = "", attributionPending = true) }
+
+    internal fun settle(card: CharacterCard, id: String): CharacterCard = update(card, id) { it.copy(attributionPending = false) }
+
     fun deletion(card: CharacterCard, id: String): EntryDeletion? {
         val e = entry(card, id) ?: return null
         return EntryDeletion(e, passageState(card, e), linkedTo(card, LinkKind.ENTRY, id).filterNot { it.id == id })
