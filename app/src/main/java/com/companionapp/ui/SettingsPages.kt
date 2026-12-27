@@ -311,7 +311,7 @@ fun LookingThingsUpScreen(app: CompanionApp, onBack: () -> Unit) {
                     }) { Text("Remove") }
                 }
             } else {
-                Field(if (hasKey) "Replace DeepSeek key" else "DeepSeek key", keyField, { keyField = it.trim() }, hint = "sk-\u2026")
+                KeyField(if (hasKey) "Replace DeepSeek key" else "DeepSeek key", keyField, { keyField = it.trim() }, hint = "sk-\u2026")
                 Row {
                     OutlinedButton(enabled = keyField.trim().length > 10, onClick = { saveKey() }) { Text("Save key") }
                     if (replacing) TextButton(onClick = { replacing = false; keyField = "" }) { Text("Cancel") }

@@ -292,13 +292,15 @@ fun PickedField(
             write(atTap, field)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             when (val done = previewGate.timeout(request)) {
-                is PreviewCompletion.TimedOut -> previewMessage = done.message
+                is PreviewCompletion.TimedOut -> previewMessage = com.companionapp.core.RoleText.callProblem(e) ?: done.message
                 else -> Unit
             }
             return@writeDraft ""
         }
+        // With no service the choices are only joined up on the phone; say why nothing was written.
+        appContext?.roles?.problem(com.companionapp.core.ProviderRole.HELP)?.let { previewMessage = "$it. For now this only joins the choices." }
         val now = latest()
         val valuesChanged = SuggestFields.value(now, field) != typedBefore || now.picks[field].orEmpty() != picksBefore
         when (val done = previewGate.complete(request, text)) {

@@ -766,12 +766,14 @@ fun TheirPastScreen(app: CompanionApp, onBack: () -> Unit) {
     var draftError by remember { mutableStateOf<String?>(null) }
     var seedBusy by remember { mutableStateOf(false) }
     var seedEmpty by remember { mutableStateOf(false) }
+    var seedProblem by remember { mutableStateOf<String?>(null) }
     var seedDrafts by remember { mutableStateOf<List<ShapingEvent>>(emptyList()) }
 
     fun readStory() {
         if (seedBusy) return
         seedBusy = true
         seedEmpty = false
+        seedProblem = null
         seedDrafts = emptyList()
         app.scope.launch {
             try {
@@ -779,9 +781,10 @@ fun TheirPastScreen(app: CompanionApp, onBack: () -> Unit) {
                 seedEmpty = seedDrafts.isEmpty()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                seedProblem = com.companionapp.core.RoleText.callProblem(e)
                 seedDrafts = emptyList()
-                seedEmpty = true
+                seedEmpty = seedProblem == null
             } finally {
                 seedBusy = false
             }
@@ -800,6 +803,7 @@ fun TheirPastScreen(app: CompanionApp, onBack: () -> Unit) {
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             if (seedEmpty) Note("Nothing found this time.")
+            seedProblem?.let { Note(it) }
             if (seedDrafts.isNotEmpty()) Section("Drafts from their story")
             seedDrafts.forEach { draft ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
