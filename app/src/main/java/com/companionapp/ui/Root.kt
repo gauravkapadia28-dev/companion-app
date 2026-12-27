@@ -214,12 +214,17 @@ fun Root(app: CompanionApp) {
             }
         },
     )) { PageScrollMemory() }
-    // The topic open in Who they are, so a visit to another screen comes back to it.
-    var whoTopic by rememberSaveable { mutableStateOf("") }
+    // Save search and topic state only for the lifetime of this editor stack entry.
+    val editors = rememberSaveableStateHolder()
+    fun editorKey(index: Int) = "$meta:editor:$index"
+    fun removeLast() {
+        if (stack.last().screen == Screens.WHO_ARE) editors.removeState(editorKey(stack.lastIndex))
+        stack.removeAt(stack.lastIndex)
+    }
     val messages = remember { BottomMessages() }
     fun push(route: Route) { stack.add(route) }
-    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun reset(route: Route) { stack.clear(); stack.add(route) }
+    fun pop() { if (stack.size > 1) removeLast() }
+    fun reset(route: Route) { while (stack.isNotEmpty()) removeLast(); stack.add(route) }
     // Leaving recovery or first run whenever the readiness result changes (person created, import, retry).
     LaunchedEffect(destination) {
         val currentScreen = stack.last().screen
@@ -234,9 +239,8 @@ fun Root(app: CompanionApp) {
     }
     // After a draft is applied or dropped: back to their page, wherever Check was opened from.
     fun popToPage() {
-        whoTopic = ""
         val idx = stack.indexOfLast { it.screen == Screens.THEIR_PAGE }
-        if (idx >= 0) while (stack.size > idx + 1) stack.removeAt(stack.lastIndex) else pop()
+        if (idx >= 0) while (stack.size > idx + 1) removeLast() else pop()
     }
     val current = stack.last()
     var quickGuide by rememberSaveable { mutableStateOf(false) }
@@ -270,14 +274,17 @@ fun Root(app: CompanionApp) {
                     Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) },
                         initialScroll = scrollMemory.offsets[Screens.THEIR_PAGE] ?: 0,
                         onScroll = { scrollMemory.offsets[Screens.THEIR_PAGE] = it })
-                    Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
-                        onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) },
-                        onShaping = { push(Route(Screens.THEIR_PAST)) },
-                        onHowTheyText = { push(Route(Screens.HOW_THEY_TEXT)) }, onRoutine = { push(Route(Screens.ROUTINE_HOURS)) },
-                        initialSearch = shown.text == "profile_search", initialTopic = whoTopic, onTopic = { whoTopic = it },
-                        scrollOf = { scrollMemory.offsets["${Screens.WHO_ARE}:$it"] ?: 0 },
-                        onScroll = { topic, offset -> scrollMemory.offsets["${Screens.WHO_ARE}:$topic"] = offset },
-                        onHelp = { help(GuideContext.EDITOR) })
+                    Screens.WHO_ARE -> editors.SaveableStateProvider(editorKey(stack.lastIndex - if (helpOpen) 1 else 0)) {
+                        var whoTopic by rememberSaveable { mutableStateOf("") }
+                        WhoTheyAreScreen(app, onBack = { pop() },
+                            onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) },
+                            onShaping = { push(Route(Screens.THEIR_PAST)) },
+                            onHowTheyText = { push(Route(Screens.HOW_THEY_TEXT)) }, onRoutine = { push(Route(Screens.ROUTINE_HOURS)) },
+                            initialSearch = shown.text == "profile_search", initialTopic = whoTopic, onTopic = { whoTopic = it },
+                            scrollOf = { scrollMemory.offsets["${Screens.WHO_ARE}:$it"] ?: 0 },
+                            onScroll = { topic, offset -> scrollMemory.offsets["${Screens.WHO_ARE}:$topic"] = offset },
+                            onHelp = { help(GuideContext.EDITOR) })
+                    }
                     Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.CHECK)) })
                     Screens.HOW_THEY_TEXT -> HowTheyTextScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })

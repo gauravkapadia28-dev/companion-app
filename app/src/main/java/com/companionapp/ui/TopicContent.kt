@@ -99,8 +99,10 @@ internal fun TopicContent(
             RelationshipChoice(card) { save(it) }
             earlier("relationship")
             text("userName", "What they call you")
-            Field("How you met", card.meeting, { save(latest.copy(meeting = it)) }, minLines = 2,
-                hint = "At a college film club six years ago…")
+            FocusField("meeting") {
+                Field("How you met", card.meeting, { save(latest.copy(meeting = it)) }, minLines = 2,
+                    hint = "At a college film club six years ago…")
+            }
             WordCount("meeting", card.meeting)
         }
         Entry.Topic.LOOKS -> {

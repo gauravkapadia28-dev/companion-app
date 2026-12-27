@@ -4,9 +4,9 @@
 
 **Branch** `work/round-5-integration`. **Writer** Local Codex. **Tested code** `7525b124cb1f10417aa0ee03817c84cbedc5e689dbad358538351da336650f3e`, containing both source tips. Debug and unsigned release builds, release lint, 1,339 core passes with one live test skipped, 34 Python passes and [12/12 API 37 steps](b05-integration-verify.json). The source PRs should stay separate from main. The owner has no Git tasks.
 
-**Claude Code Web** Sonnet High, one read-only review of the published integration checkpoint. Compare the merge with both parents for material regressions in draft ownership, old-format upgrades, restore and same-name person switches. Look for a stale callback or unintended provider call. Prioritize actual callers. Skip rechecking the three demonstrated fixes unless new evidence contradicts them. Report at most three actionable findings, with exact symbol, reproduction and smallest regression test. No edits, pushes, downloads or paid calls. See [roles](off-peak-plan.md).
+**Claude Code Web** The read-only review of `fa30f25` is complete. Both search findings are fixed and checked on API 37. No repeat review needed. See [build evidence](build-log.md). The 12-step report above describes the earlier combined build.
 
-**Next local task** Triage review findings, finish B04.3's combined unsent text, quote and photo through Settings and restart, then B05's remaining search, access and field inventory. Check B06–B16 against the existing code before adding features. Keep B17 and the outstanding physical-device, performance and TalkBack checks open.
+**Next local task** Track the existing same-name card import concern for B16, finish B04.3's combined unsent text, quote and photo through Settings and restart, then B05's remaining search, access and field inventory. Check B06–B16 against the existing code before adding features. Keep B17 and the outstanding physical-device, performance and TalkBack checks open.
 
 ## Frozen inputs and evidence
 

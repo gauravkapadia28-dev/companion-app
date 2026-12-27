@@ -32,7 +32,7 @@ object ProfileSearch {
     /** A result opened: the whole text holding it, where the passage is, and the field to edit it in. */
     data class Opened(val title: String, val full: String, val start: Int, val end: Int, val field: String?)
 
-    private val textFields = listOf("name", "relationship", "userName", "city", "age", "pronouns", "work",
+    private val textFields = listOf("name", "relationship", "meeting", "userName", "city", "age", "pronouns", "work",
         "appearance", "personality", "values", "interests", "biography", "home", "family", "friends")
 
     private fun splitTags(typed: String): List<String> =
@@ -41,6 +41,7 @@ object ProfileSearch {
     fun label(field: String): String = when (field) {
         "work" -> "Their week"
         "relationship" -> "What they are to you"
+        "meeting" -> "How you met"
         else -> EditorFields.byId(field)?.label ?: field.replaceFirstChar { it.uppercase() }
     }
 

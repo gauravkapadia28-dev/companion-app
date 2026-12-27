@@ -223,7 +223,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     fun openField(field: String) {
         val spot = when (field) {
             "name", "age", "pronouns", "city" -> Entry.Topic.BASICS
-            "relationship", "userName" -> Entry.Topic.RELATIONSHIP
+            "relationship", "userName", "meeting" -> Entry.Topic.RELATIONSHIP
             "work" -> Entry.Topic.WEEK
             "appearance" -> Entry.Topic.LOOKS
             "personality" -> Entry.Topic.PERSONALITY
@@ -675,7 +675,9 @@ private fun RelationshipTopic(app: CompanionApp, scope: kotlinx.coroutines.Corou
         notice?.let { Note(it) }
         RelationshipChoice(card) { onCard(it) }
         SharedField(app, EditorFields.USER_NAME, card, { latest }, scope, onCard)
-        Field("How you met", card.meeting, { onCard(latest.copy(meeting = it)) }, minLines = 2)
+        FocusField("meeting") {
+            Field("How you met", card.meeting, { onCard(latest.copy(meeting = it)) }, minLines = 2)
+        }
         WordCount("meeting", card.meeting)
     }
 }

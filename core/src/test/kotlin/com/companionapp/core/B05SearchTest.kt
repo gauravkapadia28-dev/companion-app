@@ -25,6 +25,17 @@ class B05SearchTest {
     private fun search(card: CharacterCard, query: String = "", tag: String? = null, person: String? = null) =
         ProfileSearch.search(card, cast, query, tag, person)
 
+    @Test fun meetingOpensTheRelationshipField() {
+        val card = CharacterCard(meeting = "We met at a film club.")
+        val hit = search(card, "film club").single()
+        assertEquals("meeting", hit.ref.key)
+        assertEquals("How you met", hit.title)
+        val passage = assertNotNull(ProfileSearch.open(card, cast, hit.ref))
+        assertEquals(card.meeting, passage.full)
+        assertEquals("meeting", passage.field)
+        assertEquals(Entry.Topic.RELATIONSHIP, EditorFields.topicFor(hit.ref.key))
+    }
+
     @Test fun nothingIsListedUntilSomethingIsAsked() {
         assertTrue(search(card()).isEmpty())
     }

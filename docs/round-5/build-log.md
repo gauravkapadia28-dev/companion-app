@@ -406,6 +406,27 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
   paste, B04.3's Settings interruption with quote and photo, B05's broader inventory,
   accessibility and later batches. See the [next assignment](handoff.md).
 
+## B05 · profile search review of fa30f25 · 27 December 2026
+
+- Kept the topic, search and field state per editor stack entry, including over a child
+  screen. Pop, reset and return to the person page retire the corresponding saved state.
+  Indexed meeting as How you met and wired focus in creation and saved-profile editing.
+- Offline debug build passed. All 35 tests in B04StartTest, B05SearchTest, ProfileDetailsTest
+  and IntegrationDraftTest passed, including the film club regression. Python discovery
+  passed 34 tests. No full core or release rerun for this patch.
+- Fresh disposable API 37 emulator. Debug SHA-256
+  `262f22eba5ef4f3c03012f5e8fd0c759a6d9b8097f3f8930549f426119b24833`.
+  Help → Open Search profile → Back → Routines → Back stayed on the topic list.
+  The following test needed to scroll up to Search after the list kept its offset.
+  Reran from Chat after adjusting the runner. Bio passage return, meeting search and
+  focus, and saved Bio activation checks passed. Separately reopened the private edit,
+  searched film_club, opened the field and Save review, then backed out through the
+  focused field and passage to the same query and result. Did not apply the review.
+  Added this sequence to the runner after the separate check. No full uninterrupted
+  runner pass is claimed. No live calls. Creation-side meeting focus was not device tested.
+- Keep broader B05 acceptance open. The review also flagged an older same-name import
+  ambiguity before first sharing. Check that separately under B16.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

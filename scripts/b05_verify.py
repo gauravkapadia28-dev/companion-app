@@ -96,6 +96,16 @@ class Journey:
             self.shell(f"input swipe {x} {y * 3 // 2} {x} {y // 2} 400")
         self.tap(label, exact)
 
+    def open_profile_search(self):
+        # The editor remembers its list offset, including a visit to Routines at the bottom.
+        self.wait("Who they are")
+        root = self.screen()
+        if find(root, "Search profile") is None:
+            x, y = centre(root.find("node"))
+            self.shell(f"input swipe {x} {y // 2} {x} {y * 3 // 2} 110")
+            time.sleep(1)
+        self.tap("Search profile")
+
     def open_supplemental_detail(self):
         # The picker has a separate "Add a detail" above Refresh ideas.
         for _ in range(5):
@@ -269,10 +279,26 @@ def walk(j):
         j.tap("Back")
         j.wait("see_you_at_nine")
 
+    def help_search_stays_closed_after_routines():
+        j.tap("Help")
+        j.wait("Search the guide")
+        j.tap_below("Find something you wrote about them")
+        j.tap("Open Search profile")
+        j.wait("Words, a name or a tag")
+        j.back()
+        j.wait("Who they are")
+        j.tap_below("Routines")
+        j.wait("Routine and hours")
+        j.back()
+        j.wait("Who they are")
+        require(find(j.screen(), "Words, a name or a tag") is None, "Search reopened after Routines")
+        j.back()
+        j.wait("see_you_at_nine")
+
     def search_opens_the_passage_and_returns():
         j.tap("Mina")
         j.tap("Edit details")
-        j.tap("Search profile")
+        j.open_profile_search()
         j.type(0, "sea")
         j.hide_keyboard()
         j.tap(BIO)
@@ -289,13 +315,49 @@ def walk(j):
         require(any(n.get("text") == "sea" for n in fields(j.screen())), "Lost the search query")
         j.wait(BIO)
 
+    def meeting_search_focuses_the_private_field():
+        j.back()
+        j.wait("Who they are")
+        j.tap_below("Relationship")
+        j.wait("How you met")
+        j.type(2, "We_met_at_a_film_club")
+        j.hide_keyboard()
+        j.back()
+        j.open_profile_search()
+        j.type(0, "film_club")
+        j.hide_keyboard()
+        j.tap("We_met_at_a_film_club")
+        j.wait("Passage")
+        j.wait("How you met")
+        j.tap("Go to this field")
+        j.wait("Relationship")
+        require(any(n.get("text") == "We_met_at_a_film_club" and n.get("focused") == "true"
+                    for n in fields(j.screen())), "Search did not focus How you met")
+
+    def save_review_preserves_search():
+        j.hide_keyboard()
+        j.tap("Save")
+        j.wait("Check what this changes")
+        j.back()
+        j.wait("Relationship")
+        j.hide_keyboard()
+        j.back()
+        j.wait("Passage")
+        j.wait("How you met")
+        j.back()
+        j.wait("Search profile")
+        j.wait("We_met_at_a_film_club")
+        require(any(n.get("text") == "film_club" for n in fields(j.screen())), "Lost query after Save review")
+
     def saved_bio_without_bond_or_greeting():
         check_activation(j.stopped_database(), BIO)
 
     return [(step.__name__, step) for step in (
         skip_then_back_leaves_no_work, unnamed_bio_offers_continue, restart_reopens_the_bio,
         start_chatting_asks_for_the_name, activate_with_saved_bio, unsent_words_survive_a_restart,
-        help_keeps_the_unsent_words, search_opens_the_passage_and_returns, saved_bio_without_bond_or_greeting)]
+        help_keeps_the_unsent_words, help_search_stays_closed_after_routines,
+        search_opens_the_passage_and_returns, meeting_search_focuses_the_private_field,
+        save_review_preserves_search, saved_bio_without_bond_or_greeting)]
 
 
 def cases(j):
