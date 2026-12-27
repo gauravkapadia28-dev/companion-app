@@ -46,6 +46,8 @@ class MemoryKeeper(
     val recall = Recall(store, cfg, forgetting, clock)
     /** Forgetting one part of a memory, and taking that back. */
     val details = DetailForgetting(store, clock)
+    /** Guesses, corrections and what used to be so. */
+    val claims = MemoryClaims(store, clock) { m, at -> forgetting.grow(m, cfg().correctionGrowth, at) }
     private val mutex = Mutex()
 
     private val revisions = CaptureRevisions(store)
@@ -54,6 +56,7 @@ class MemoryKeeper(
 
     internal fun messageChanged(before: Message, deleted: Boolean) {
         revisions.invalidate(before, deleted)
+        claims.messageChanged(before.id)
         val at = time(before)
         // A month can also contain a weekly summary whose first or last days fall outside that month.
         val thursday = clock.zoned(at).toLocalDate()
@@ -152,7 +155,7 @@ class MemoryKeeper(
             appendLine("Today is ${dateTime(now)}.")
             appendLine()
             appendLine("WHAT $name ALREADY REMEMBERS (#id [kind; about] text)")
-            appendLine(existing.joinToString("\n") { "#${it.id} [${it.kind}; ${it.about}] ${it.text}" }.ifBlank { "(nothing yet)" })
+            appendLine(existing.joinToString("\n") { "#${it.id} [${it.kind}; ${it.about}${guessMark(it)}] ${it.text}" }.ifBlank { "(nothing yet)" })
             if (context.isNotEmpty()) {
                 appendLine()
                 appendLine("EARLIER, FOR CONTEXT ONLY (don't cite these)")
@@ -207,9 +210,8 @@ class MemoryKeeper(
                     val dupe = store.memories().firstOrNull { it.isDuplicate(kind, txt, c.duplicateOverlap) }
                     if (dupe != null) {
                         if (protectUserMemories && dupe.source == Memory.SOURCE_YOU) continue
-                        store.updateMemory(forgetting.grow(dupe, c.mentionGrowth, now).copy(
-                            mentions = dupe.mentions + 1, sourceIds = (dupe.sourceIds + sources).distinct()))
-                        strengthened++; continue
+                        if (strengthen(dupe, sources, byId, now)) strengthened++
+                        continue
                     }
                     val importance = (item.int("importance") ?: 3).coerceIn(1, 10)
                     val extracted = Memory(
@@ -228,9 +230,7 @@ class MemoryKeeper(
                 "mention" -> {
                     val m = item.long("id")?.let { store.memory(it) } ?: run { dropped++; null } ?: continue
                     if (sources.isEmpty() || (protectUserMemories && m.source == Memory.SOURCE_YOU)) { dropped++; continue }
-                    store.updateMemory(forgetting.grow(m, c.mentionGrowth, now).copy(
-                        mentions = m.mentions + 1, sourceIds = (m.sourceIds + sources).distinct()))
-                    strengthened++
+                    if (strengthen(m, sources, byId, now)) strengthened++
                 }
                 "update", "correct" -> {
                     val m = item.long("id")?.let { store.memory(it) } ?: run { dropped++; null } ?: continue
@@ -239,13 +239,23 @@ class MemoryKeeper(
                         dropped++; continue
                     }
                     if (forgotten(txt, tombs, guard)) { dropped++; continue }
-                    val growth = if (op == "correct") c.correctionGrowth else c.mentionGrowth
+                    val told = sources.mapNotNull { byId[it] }.filter { it.role == Role.USER }
+                    val standing = m.kind == Memory.KIND_FACT || m.kind == Memory.KIND_PREFERENCE
+                    if (op == "update" && standing && MemoryClaims.tentative(told)) { dropped++; continue }
+                    val news = sources.any { it !in m.sourceIds }
+                    if (txt != m.text) {
+                        if (op == "correct") claims.retract(m, txt, told.map { it.id })
+                        else if (standing && WrongRule(m.text, txt) { false }.differs)
+                            claims.keepPast(m, told.maxOf { it.createdAt }, false, told.map { it.id })
+                    }
+                    val growth = if (!news) 1.0 else if (op == "correct") c.correctionGrowth else c.mentionGrowth
                     val importance = item.int("importance")?.coerceIn(1, 10)
                         ?: if (op == "correct") (m.importance + 1).coerceAtMost(10) else m.importance
                     store.updateMemory(forgetting.grow(m, growth, now).copy(
-                        text = txt, importance = importance, mentions = m.mentions + 1,
+                        text = txt, importance = importance, mentions = m.mentions + if (news) 1 else 0,
                         eventAt = item.date("event_date") ?: m.eventAt,
                         sourceIds = (m.sourceIds + sources).distinct(),
+                        source = if (m.isGuess) Memory.SOURCE_CHAT else m.source,
                         protected = m.protected || item.bool("protect") || isProtected(txt),
                         embedding = null, embedModel = null,
                     ))
@@ -255,6 +265,20 @@ class MemoryKeeper(
             }
         }
         return CaptureReport(added, updated, strengthened, dropped)
+    }
+
+    private fun guessMark(m: Memory) = if (m.isGuess) "; a guess" else ""
+
+    /**
+     * Counts a fresh mention. The same message read again, or the companion repeating it, supports nothing new;
+     * the person saying it settles a guess.
+     */
+    private fun strengthen(m: Memory, sources: List<Long>, window: Map<Long, Message>, now: Long): Boolean {
+        val fresh = sources.filter { it !in m.sourceIds && (m.kind == Memory.KIND_PROMISE || window[it]?.role == Role.USER) }
+        if (fresh.isEmpty()) return false
+        store.updateMemory(forgetting.grow(m, cfg().mentionGrowth, now).copy(mentions = m.mentions + 1,
+            sourceIds = (m.sourceIds + fresh).distinct(), source = if (m.isGuess) Memory.SOURCE_CHAT else m.source))
+        return true
     }
 
     /** Whether a model's line says something forgotten, however it came by it. */
@@ -302,7 +326,7 @@ class MemoryKeeper(
         val now = clock.now()
         for (r in recalled) {
             val m = r.memory ?: continue
-            if (r.recollection == Recollection.ASK_AGAIN) continue
+            if (r.recollection == Recollection.ASK_AGAIN || m.isGuess) continue
             // The reply was written from a copy; what was edited or forgotten meanwhile must not come back with it.
             if (store.memory(m.id)?.text != m.text) continue
             if (Words.overlap(m.text, text) >= 0.3) store.updateMemory(forgetting.grow(m, cfg().useGrowth, now).copy(updatedAt = m.updatedAt))
@@ -474,7 +498,7 @@ class MemoryKeeper(
             appendLine("Today is ${dateTime(now)}.")
             appendLine()
             appendLine("MEMORIES (#id [kind; about; importance] text). Ones marked * changed today.")
-            related.forEach { m -> appendLine("#${m.id}${if (m in changed) "*" else ""} [${m.kind}; ${m.about}; ${m.importance}] ${m.text}") }
+            related.forEach { m -> appendLine("#${m.id}${if (m in changed) "*" else ""} [${m.kind}; ${m.about}; ${m.importance}${guessMark(m)}] ${m.text}") }
             appendLine()
             appendLine("TODAY'S MESSAGES")
             appendLine(lines(msgs, name, user).ifBlank { "(none)" })
@@ -508,12 +532,19 @@ class MemoryKeeper(
                 "merge" -> {
                     val keep = op.long("keep")?.let { store.memory(it) } ?: continue
                     val drops = op.longs("drop").mapNotNull { store.memory(it) }
-                        .filter { it.id != keep.id && !it.pinned && (Words.overlap(it.text, keep.text) >= 0.5 || (it.about.isNotBlank() && it.about.equals(keep.about, true))) }
+                        .filter { it.id != keep.id && !it.pinned && it.isGuess == keep.isGuess && (Words.overlap(it.text, keep.text) >= 0.5 || (it.about.isNotBlank() && it.about.equals(keep.about, true))) }
                     if (drops.isEmpty()) continue
                     val txt = op.str("text").trim().takeIf { it.isNotBlank() }?.take(280)?.takeIf { !guard.states(it) } ?: keep.text
+                    // Two memories of the same messages were still only said once.
+                    val counted = keep.sourceIds.toMutableSet()
+                    val mentions = keep.mentions + drops.sumOf { d ->
+                        val news = d.sourceIds.isEmpty() || d.sourceIds.any { it !in counted }
+                        counted += d.sourceIds
+                        if (news) d.mentions else 0
+                    }
                     store.updateMemory(keep.copy(
                         text = txt, importance = (drops.map { it.importance } + keep.importance).max(),
-                        strength = (drops.map { it.strength } + keep.strength).max(), mentions = keep.mentions + drops.sumOf { it.mentions },
+                        strength = (drops.map { it.strength } + keep.strength).max(), mentions = mentions,
                         sourceIds = (keep.sourceIds + drops.flatMap { it.sourceIds }).distinct(),
                         derivedFrom = (keep.derivedFrom + drops.flatMap { it.derivedFrom }).distinct(),
                         pinned = keep.pinned || drops.any { it.pinned }, neverForget = keep.neverForget || drops.any { it.neverForget },
@@ -533,7 +564,13 @@ class MemoryKeeper(
                     val txt = op.str("text").trim().take(280)
                     if (txt.isBlank() || sources.isEmpty() || m.source == Memory.SOURCE_YOU) continue
                     if (forgotten(txt, tombs, guard)) continue
+                    if (m.kind == Memory.KIND_FACT || m.kind == Memory.KIND_PREFERENCE) {
+                        val told = sources.mapNotNull { byId[it] }
+                        if (MemoryClaims.tentative(told)) continue
+                        if (WrongRule(m.text, txt) { false }.differs) claims.keepPast(m, told.maxOf { it.createdAt }, false, sources)
+                    }
                     store.updateMemory(m.copy(text = txt, updatedAt = now, sourceIds = (m.sourceIds + sources).distinct(),
+                        source = if (m.isGuess) Memory.SOURCE_CHAT else m.source,
                         eventAt = op.date("event_date") ?: m.eventAt, embedding = null, embedModel = null))
                     n++
                 }
@@ -627,7 +664,9 @@ class MemoryKeeper(
         val gone = withDerived(id)
         if (gone.isEmpty()) return@transaction null
         val now = clock.now()
-        val tombstoneIds = gone.map { store.addTombstone(Tombstone(text = it.text, about = it.about, deletedAt = now, embedding = it.embedding, embedModel = it.embedModel)) }
+        val past = gone.flatMap { m -> claims.stored(m.id).map { Tombstone(text = it.text, about = m.about, deletedAt = now) } }
+            .distinctBy { it.text }.map { store.addTombstone(it) }
+        val tombstoneIds = past + gone.map { store.addTombstone(Tombstone(text = it.text, about = it.about, deletedAt = now, embedding = it.embedding, embedModel = it.embedModel)) }
         store.deleteMemories(gone.map { it.id })
         val flagged = mutableListOf<Long>()
         for (s in store.summaries()) {

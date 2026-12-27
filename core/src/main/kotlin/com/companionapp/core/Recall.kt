@@ -172,6 +172,7 @@ class Recall(
         val tombs = store.tombstones()
         val guard = Exclusions.guard(store)
         // Part of these was forgotten on purpose, so a lapse must not turn into asking for it again.
+        val claims = MemoryClaims(store, clock) { m, _ -> m }
         val partly = Exclusions.all(store).flatMap { e -> e.held.map { it.id } }.toSet()
         val mems = store.memories().filter { m ->
             !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT) &&
@@ -201,7 +202,7 @@ class Recall(
             if (relevance <= 0.0 || score < c.recallMinScore) continue
             val r = forgetting.recollection(m, now, clock.zone())
             if (r == Recollection.ASK_AGAIN && m.id in partly) continue
-            scored += Recalled(m, null, r, score, line(m, r))
+            scored += Recalled(m, null, r, score, line(m, r, claims.pastOf(m.id)))
         }
         for (s in sums) {
             val k = (kw[s.id + offset] ?: 0.0) / kwMax
@@ -216,16 +217,18 @@ class Recall(
         val pinned = mems.filter { it.pinned }.sortedByDescending { it.importance }
             .filter { p -> scored.none { it.memory?.id == p.id } }
             .take(c.pinnedAlways)
-            .map { Recalled(it, null, Recollection.SURE, 0.0, line(it, Recollection.SURE)) }
+            .map { Recalled(it, null, Recollection.SURE, 0.0, line(it, Recollection.SURE, claims.pastOf(it.id))) }
         return (pinned + scored.sortedByDescending { it.score }).take(c.recallMax)
     }
 
-    fun line(m: Memory, r: Recollection): String {
+    fun line(m: Memory, r: Recollection, past: List<PastClaim> = emptyList()): String {
         val date = dateLabel(m.updatedAt)
         val event = m.eventAt?.let { " [on ${dateLabel(it)}]" } ?: ""
+        val guess = if (m.isGuess) ", your own guess; they haven't said so" else ""
+        val before = past.firstOrNull()?.let { " [until ${dateLabel(it.until)}: ${it.text}]" }.orEmpty()
         return when (r) {
-            Recollection.SURE -> "- ($date) ${m.text}$event"
-            Recollection.HEDGE -> "- ($date, you're not fully sure of this; check lightly if you use it) ${m.text}$event"
+            Recollection.SURE -> "- ($date$guess) ${m.text}$event$before"
+            Recollection.HEDGE -> "- ($date$guess, you're not fully sure of this; check lightly if you use it) ${m.text}$event$before"
             Recollection.ASK_AGAIN -> {
                 val topic = m.about.ifBlank { Words.tokens(m.text).take(3).joinToString(" ") }
                 "- You know they told you something about $topic, but the detail has slipped your mind; ask again if it comes up" +

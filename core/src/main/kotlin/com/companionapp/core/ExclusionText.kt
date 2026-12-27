@@ -215,6 +215,10 @@ internal class WholeRule(text: String, about: String, private val own: (String) 
 internal class WrongRule(old: String, new: String, private val own: (String) -> Boolean) : ExclusionRule {
     private val words = ExclusionWords.of(old)
     private val differ = words - ExclusionWords.of(new)
+    val differs get() = differ.isNotEmpty()
+
+    /** Whether [passage] repeats any of the words that turned out wrong. */
+    fun shares(passage: String) = ExclusionWords.of(passage).any { it in differ }
 
     fun covers(passage: String): Boolean {
         val said = ExclusionWords.of(passage)

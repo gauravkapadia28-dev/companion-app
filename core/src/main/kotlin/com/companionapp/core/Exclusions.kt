@@ -37,6 +37,7 @@ internal data class HeldMemory(
 
 /** A detail someone asked to have forgotten: whose it is, what kind, and every value of it seen so far. */
 @Serializable
+@ConsistentCopyVisibility
 data class Exclusion internal constructor(
     val id: Long,
     val kind: DetailKind,
@@ -60,7 +61,13 @@ data class Exclusion internal constructor(
 
 /** Something corrected as never having been so. */
 @Serializable
-internal data class WrongClaim(val old: String, val new: String, val at: Long)
+internal data class WrongClaim(
+    val old: String, val new: String, val at: Long,
+    /** The newest message at the time. A later one can still say it was so after all. */
+    val afterMessage: Long = 0,
+    /** The messages that corrected it, when it was put right in chat. */
+    val by: List<Long> = emptyList(),
+)
 
 /**
  * What the person asked to have forgotten, decided and enforced on the phone. Forgotten memories are the store's
@@ -103,6 +110,21 @@ object Exclusions {
         }
     }
 
+    private val denial = Regex("""\b(not|never|no longer|used to|stopped)\b|n['’]t\b""", RegexOption.IGNORE_CASE)
+
+    /** Drops a wrong claim once the person says, in a newer message, that it is so. */
+    private fun stillWrong(store: Store): List<Pair<String, WrongClaim>> {
+        val all = wrongClaims(store)
+        if (all.isEmpty()) return all
+        val recent = store.recentMessages(LOOK_BACK).filter { it.role == Role.USER && !denial.containsMatchIn(it.text) }
+        return all.filter { (key, w) ->
+            val rule = WrongRule(w.old, w.new) { false }
+            val back = recent.any { it.id > w.afterMessage && rule.covers(it.text) }
+            if (back) removeWrong(store, key)
+            !back
+        }
+    }
+
     internal fun removeWrong(store: Store, key: String) = store.put(key, null)
 
     /** The exclusions a copy of the companion has to keep to. */
@@ -115,7 +137,7 @@ object Exclusions {
     fun guard(store: Store, shipped: Collection<String> = emptyList()): ExclusionGuard {
         val revision = revision(store)
         val details = all(store)
-        val wrong = wrongClaims(store)
+        val wrong = stillWrong(store)
         val tombs = store.tombstones()
         if (details.isEmpty() && tombs.isEmpty() && wrong.isEmpty()) return ExclusionGuard(revision, emptyList(), shipped)
         val card by lazy { cardStrings(store) }

@@ -59,7 +59,8 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
         if (subject.isEmpty() && detail.kind != DetailKind.NAME) return null
         val messages = store.messagesAfter(0)
         val values = setOf(detail.value) + if (detail.kind != DetailKind.TIME) emptySet() else
-            (messages.filter { it.role == Role.USER }.map { it.text } + store.memories().map { it.text })
+            (messages.filter { it.role == Role.USER }.map { it.text } + store.memories().map { it.text } +
+                MemoryClaims(store, clock) { x, _ -> x }.stored(memoryId).map { it.text })
                 .flatMap { Exclusions.valuesIn(it, subject) }
         val draft = Exclusion(id = 0, kind = detail.kind, about = m.about.ifBlank { m.text }, subject = subject, values = values, at = now)
         val rule = Exclusions.rule(draft, names) ?: return null

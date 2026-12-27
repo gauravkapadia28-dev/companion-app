@@ -391,7 +391,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             .take(cfg().memoriesInPrompt)
         val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
         return ms.joinToString("\n") { m ->
-            "- (${m.kind}) ${m.text}" + (m.eventAt?.let { " [on ${clock.zoned(it).format(dayFmt)}]" } ?: "")
+            "- (${m.kind}${if (m.isGuess) ", your guess" else ""}) ${m.text}" + (m.eventAt?.let { " [on ${clock.zoned(it).format(dayFmt)}]" } ?: "")
         }.ifBlank { "(nothing dated or pressing)" }
     }
 

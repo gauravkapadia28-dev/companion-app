@@ -1778,7 +1778,7 @@ class CompanionEngine(
     private fun cardText(c: CharacterCard): String {
         val b = behaviour()
         val corrections = store.memories()
-            .filter { it.source == Memory.SOURCE_YOU || it.pinned || it.neverForget }
+            .filter { it.source == Memory.SOURCE_YOU || (it.pinned || it.neverForget) && !it.isGuess }
             .map { it.text.trim() }.filter { it.isNotEmpty() }
         val nameTokens = listOf(c.name, c.userName, c.city).flatMap { Words.tokens(it) }.toSet()
         // Round 4, A6.1: the full-card path (selective context off) still never shows a stale generated draft
