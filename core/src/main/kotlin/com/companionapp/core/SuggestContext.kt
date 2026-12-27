@@ -64,7 +64,7 @@ fun suggestContext(
     canonicalOrder: Boolean = false, keptConflicts: Set<String> = emptySet(),
     maxTokens: Int = CONTEXT_TOKENS,
 ): String {
-    val c = card
+    val c = ProfileReplies.current(card)
     val lines = mutableListOf<String>()
     fun flat(v: String) = v.trim().replace(Regex("\\s+"), " ")
     fun line(label: String, v: String) { if (v.isNotBlank()) lines += "$label: ${flat(v)}" }
@@ -122,7 +122,7 @@ fun suggestContext(
         val shows = flat(e.effectNow)
         if (shows.isBlank()) "- $title" else "- $title: How it shows now: $shows"
     }
-    val emptyFields = SuggestFields.empty(c)
+    val emptyFields = SuggestFields.empty(card)
     val tail = if (emptyFields.isEmpty()) emptyList() else listOf("Empty fields: " + emptyFields.joinToString(", "))
 
     fun block(e: List<String>) = lines + (if (e.isEmpty()) emptyList() else listOf("Past events:") + e) + tail

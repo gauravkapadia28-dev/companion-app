@@ -1084,7 +1084,7 @@ class LifeEngine(
         awayOn(d)?.let { sb.append(" You're away in ${it.place}" + (if (it.reason.isNotBlank()) " (${it.reason})" else "") + " until ${pretty(it.end)}.") }
         illnessOn(d)?.let { sb.append(" You've had ${it.what} since ${pretty(it.start)}.") }
         sb.appendLine()
-        Homes.context(character(), records.cast(), d).forEach { sb.appendLine(it) }
+        Homes.context(character(), records.people(), d).forEach { sb.appendLine(it) }
         Interests.context(character()).forEach { sb.appendLine(it) }
         val all = (yesterday.blocks.filter { it.kind == "sleep" } + plan.blocks).sortedBy { it.start }
         val wake = all.firstOrNull { it.kind == "sleep" && it.end <= now && it.end > now - 20 * 3_600_000L }?.end

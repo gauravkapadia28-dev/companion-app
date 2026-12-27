@@ -51,4 +51,16 @@ object ProfileReplies {
         if (outdated.isEmpty() || sentences.none { Facts.normalize(it) in outdated }) return prose
         return sentences.filterNot { Facts.normalize(it) in outdated }.joinToString(" ")
     }
+
+    private val PROSE = listOf("work", "home", "family", "friends", "personality", "values", "interests", "biography", "appearance")
+
+    /** [card] with only what still holds in its written fields: nothing outdated, and no interest they have left behind. */
+    fun current(card: CharacterCard): CharacterCard {
+        val outdated = outdatedWording(card)
+        val kept = PROSE.fold(card) { c, f ->
+            val written = SuggestFields.value(c, f)
+            withoutOutdated(written, outdated).let { if (it == written) c else SuggestFields.apply(c, f, it) }
+        }
+        return Interests.unwithdrawn(card, kept.interests).let { if (it == kept.interests) kept else kept.copy(interests = it) }
+    }
 }
