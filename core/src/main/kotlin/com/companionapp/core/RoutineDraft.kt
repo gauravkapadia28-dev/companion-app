@@ -137,6 +137,8 @@ object RoutinePlanner {
         val clean = updated.copy(
             id = old.id.ifBlank { WeekRoutine.nextBlockId(draft.routine) },
             firstDay = updated.firstDay.ifBlank { old.firstDay }, lastDay = updated.lastDay.ifBlank { old.lastDay },
+            // The block editor doesn't show this; [TimetableEdit.setAnywhere] changes it.
+            anywhere = old.anywhere,
             // New days or times answer the question; anything else leaves it open.
             check = old.check && RoutineCheck.daysOf(updated.days) == RoutineCheck.daysOf(old.days) &&
                 WeekRoutine.normTime(updated.start) == WeekRoutine.normTime(old.start) &&

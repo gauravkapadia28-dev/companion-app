@@ -168,7 +168,9 @@ class CompanionEngine(
 
     // ---- character ----
 
-    fun character(): CharacterCard = store.get(KEY_CHARACTER)?.let { decodeCard(it) } ?: CharacterCard()
+    fun character(): CharacterCard = store.get(KEY_CHARACTER)?.let { decodeCard(it) }?.let { Homes.today(it, localDate()) } ?: CharacterCard()
+
+    private fun localDate() = clock.zoned(clock.now()).toLocalDate()
 
     /**
      * Decodes a stored card, moving an old-shape card to the new shape in memory (never saving it) if one turns up,
@@ -194,10 +196,11 @@ class CompanionEngine(
      * Saves the card, unless the stored card exists and can't be read: [character] would have handed out a blank card,
      * and saving now would write that blank over the real one. Returns false when it refused.
      */
-    fun saveCharacter(c: CharacterCard): Boolean {
+    fun saveCharacter(card: CharacterCard): Boolean {
         val stored = store.get(KEY_CHARACTER)
         if (profileDecision() is CardMigration.ProfileDecision.Unsupported) return false
-        val before = stored?.let { decodeCard(it) }
+        val before = stored?.let { decodeCard(it) }?.let { Homes.today(it, localDate()) }
+        val c = before?.let { Homes.followCity(it, card, localDate()) } ?: card
         if (stored != null && before == null) {
             if (store.get(KEY_UNREADABLE_NOTICE) == null) {
                 store.put(KEY_UNREADABLE_NOTICE, clock.now().toString())
@@ -212,6 +215,7 @@ class CompanionEngine(
             SupplementalDetails.reserveIds(store, c)
             WeekEdit.reserveIds(store, c)
             ProfileDetails.reserveIds(store, c)
+            Homes.reserveIds(store, c)
         }
         // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
         runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }

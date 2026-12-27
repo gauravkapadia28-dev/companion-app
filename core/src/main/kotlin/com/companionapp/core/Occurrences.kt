@@ -23,6 +23,8 @@ data class OccurrenceChange(
     val where: String? = null,
     val with: String? = null,
     val phone: String? = null,
+    /** Kept, or missed, just this once while they're away. */
+    val anywhere: Boolean? = null,
 ) {
     val key: String get() = Occurrences.key(blockId, date)
     val isUsual: Boolean get() = this == OccurrenceChange(blockId, date)
@@ -94,7 +96,7 @@ object Occurrences {
 
     private fun changed(i: Int, b: RoutineBlock, c: OccurrenceChange, from: LocalDate, on: LocalDate) = Occurrence(
         i, b, b.copy(start = c.start ?: b.start, end = c.end ?: b.end, what = c.what ?: b.what, where = c.where ?: b.where,
-            with = c.with ?: b.with, phone = c.phone ?: b.phone, check = b.check && c.start == null && c.end == null),
+            with = c.with ?: b.with, phone = c.phone ?: b.phone, anywhere = c.anywhere ?: b.anywhere, check = b.check && c.start == null && c.end == null),
         from, on, c.undecided, changed = true)
 
     /** The next dates [blockId] would run on, for a preview. */
@@ -153,7 +155,7 @@ object Occurrences {
             val sameDays = { o: RoutineBlock -> RoutineCheck.daysOf(o.days) == RoutineCheck.daysOf(b.days) }
             val o = take { sameDays(it) && it.what.equals(b.what, true) && it.start == b.start && it.end == b.end }
                 ?: take { sameDays(it) && it.what.equals(b.what, true) } ?: return@map b
-            b.copy(id = o.id, firstDay = o.firstDay, lastDay = o.lastDay,
+            b.copy(id = o.id, anywhere = o.anywhere, firstDay = o.firstDay, lastDay = o.lastDay,
                 check = o.check && o.start == b.start && o.end == b.end)
         }
         return old.copy(blocks = kept + left.filter { !isUsual(it, today) })

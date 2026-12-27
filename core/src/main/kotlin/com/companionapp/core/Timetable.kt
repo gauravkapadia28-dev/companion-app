@@ -107,6 +107,12 @@ object TimetableEdit {
             links = t.links.setMode(activityId, WeekKindsHours.CHECK)), listOf("${name(a)}: hours to check."))
     }
 
+    /** Whether a trip leaves this in place, such as a class they join online. */
+    fun setAnywhere(t: Timetable, blockId: String, anywhere: Boolean): TimetableResult {
+        val b = t.block(blockId) ?: return no(NO_BLOCK)
+        return TimetableResult(edited(t, b.copy(anywhere = anywhere)), listOf(if (anywhere) "${b.what} carries on during trips." else "${b.what} pauses during trips."))
+    }
+
     /** The old hours turned out to be right. */
     fun settle(t: Timetable, blockId: String): TimetableResult {
         val b = t.block(blockId) ?: return no(NO_BLOCK)

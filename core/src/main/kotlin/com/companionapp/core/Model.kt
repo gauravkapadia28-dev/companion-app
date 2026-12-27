@@ -124,6 +124,8 @@ data class CharacterCard(
      * are referenced from outside this structure.
      */
     val week: WeekPlan? = null,
+    /** Where they live and have lived; see [Homes]. Empty means [city] is all that's known. Not shared with Companion 2. */
+    val homes: List<Home> = emptyList(),
     /**
      * Round 4, A5a: provenance for field prose that was accepted from a "Write from choices" preview.
      * Keyed by field name (work, interests, ...). A present entry means the field's text is a presentation

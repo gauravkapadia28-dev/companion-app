@@ -46,6 +46,8 @@ data class RoutineBlock(
     val lastDay: String = "",
     /** These hours changed and nobody has said how. A blank [start] is simply unknown. */
     val check: Boolean = false,
+    /** They can do this wherever they are, such as an online class, so a trip doesn't pause it. */
+    val anywhere: Boolean = false,
 )
 
 @Serializable

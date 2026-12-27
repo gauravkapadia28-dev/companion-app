@@ -17,7 +17,7 @@ object HistoryText {
         "appearance" to "How they look", "picks" to "Picks",
         "voiceNotes" to "Texting notes", "petPhrases" to "Pet phrases", "replyPace" to "Reply pace",
         "usualMood" to "Usual mood", "fixTypos" to "Fix typos",
-        "profileFields" to "Your own fields", "profileEntries" to "Saved details",
+        "homes" to "Homes", "profileFields" to "Your own fields", "profileEntries" to "Saved details",
     )
 
     const val TAG_LEDGER = "tagLedger"

@@ -1459,13 +1459,20 @@ class Evolution(private val engine: CompanionEngine) {
             if (restored != current) {
                 WeekEdit.reserveIds(store, currentCard)
                 ProfileDetails.reserveIds(store, currentCard)
-                store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
-                val restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
+                Homes.reserveIds(store, currentCard)
+                var restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
+                // Without saved homes the city is the first home's again, even if a move has taken effect since.
+                if (restoredCard.homes.isEmpty() && currentCard.homes.isNotEmpty() && "city" !in patch.fields)
+                    restoredCard = restoredCard.copy(city = currentCard.homes.first().city)
+                store.put(CompanionEngine.KEY_CHARACTER, if (restoredCard.city == restored["city"].asText()) restored.toString()
+                    else JsonObject(restored + ("city" to JsonPrimitive(restoredCard.city))).toString())
                 LinkState.onCardSaved(store, currentCard, restoredCard, engine.behaviour().tags.tags)
             }
         }
         val kept = mutableSetOf<String>()
         val timetable = if (cs.timetable) life.timetable() else null
+        val planned = if (cs.records.none { it.kind == LifeRecords.K_PLACE }) emptyList()
+            else store.records(LifeRecords.K_PLAN).mapNotNull { Occurrences.date(it.first) }.map { it to life.awayOn(it) }
         // Hours without their activity would make no sense, so a week changed since keeps the rest as well.
         val leaveTimetable = cs.timetable && "week" in skipped
         cs.records.reversed().forEach {
@@ -1489,6 +1496,7 @@ class Evolution(private val engine: CompanionEngine) {
         store.deleteMemories(removable)
         if (changedSince.any { store.memory(it) != null }) kept += HistoryText.MEMORY
         cs.memoriesBefore.forEach { if (memoryStillAsLeft(cs, it.id)) restoreMemory(it) else kept += HistoryText.MEMORY }
+        planned.filter { (d, was) -> life.awayOn(d) != was }.forEach { store.putRecord(LifeRecords.K_PLAN, it.first.toString(), null) }
         if (timetable != null) changedDays(timetable, life.timetable()).forEach { store.putRecord(LifeRecords.K_PLAN, it.toString(), null) }
         put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
         linkedProposals.forEach { saveProposal(it.copy(status = "undone")) }
@@ -1650,7 +1658,7 @@ class Evolution(private val engine: CompanionEngine) {
 
     /** Records a studio edit as one History entry and returns its id for Undo, or null when nothing changed. */
     fun recordStudioEdit(before: CharacterCard, after: CharacterCard, linksBefore: WeekLinks? = null): String? {
-        val patch = CardPatch.between(undoCardJson(before), undoCardJson(after)).captureAfterVersions(store)
+        val patch = CardPatch.between(undoCardJson(before), undoCardJson(Homes.followCity(before, after, today()))).captureAfterVersions(store)
         if (patch.fields.isEmpty() && linksBefore == null) return null
         val id = life.records.newId("cs")
         val unlinked = if (linksBefore == null) emptyList() else listOf(UNLINKED_LINE)
@@ -1715,7 +1723,8 @@ class Evolution(private val engine: CompanionEngine) {
      * [before] is the timetable the change was made from; null when that is no longer what's saved, or nothing
      * changed. Days whose visits changed are worked out again, past ones included.
      */
-    fun saveTimetable(before: Timetable, after: Timetable, title: String = "Routine and hours", lines: List<String> = emptyList()): ChangeSet? {
+    fun saveTimetable(before: Timetable, after: Timetable, title: String = "Routine and hours", lines: List<String> = emptyList(),
+                      stay: LocationPeriod? = null): ChangeSet? {
         if (before == after) return null
         val cs = store.transaction {
             if (engine.storedCardUnreadable() || life.timetable() != before) return@transaction null
@@ -1748,11 +1757,43 @@ class Evolution(private val engine: CompanionEngine) {
                     lenientJson.encodeToString(ListSerializer(LifeEvent.serializer()), kept))
                 store.putRecord(LifeRecords.K_PLAN, d.toString(), null)
             }
+            stay?.let { tx.putPlace(it); tx.line("${it.place}, ${it.start} to ${it.end}") }
             dropUnsentAbout(before, after)
             lines.forEach { tx.line(it) }
             tx.commit(timetable = true)
         }
         if (cs != null) life.replanFrom(today())
+        return cs
+    }
+
+    /** Saves a reviewed change to their homes. Null when the card has changed since [before], or nothing did. */
+    fun saveHomes(before: CharacterCard, result: HomesResult): ChangeSet? {
+        val after = result.after ?: return null
+        return store.transaction {
+            if (engine.storedCardUnreadable() || engine.character() != before) null
+            else saveCardAndRoutine(after, null, result.lines.joinToString(" "), title = "Homes")
+        }
+    }
+
+    /**
+     * Saves a stay, together with any commitments adjusted for it. Null with nothing written when the dates don't
+     * work ([Homes.stayProblem] says why) or the timetable has changed since [before].
+     */
+    fun saveStay(stay: LocationPeriod, before: Timetable? = null, after: Timetable? = null): ChangeSet? {
+        if (Homes.stayProblem(stay) != null) return null
+        val p = stay.copy(id = stay.id.ifBlank { life.records.newId("p") }, place = stay.place.trim(), start = stay.start.trim(), end = stay.end.trim())
+        val old = life.records.places().firstOrNull { it.id == p.id }
+        val adjusted = before != null && after != null && before != after
+        if (old == p && !adjusted) return null
+        fun on(x: LocationPeriod?, d: LocalDate) = x != null && Occurrences.date(x.start)?.let { d >= it } == true && Occurrences.date(x.end)?.let { d <= it } == true
+        val cs = if (adjusted) saveTimetable(checkNotNull(before), checkNotNull(after), "Places and trips", stay = p) else store.transaction {
+            Tx("Places and trips", "studio").also { it.putPlace(p); it.line("${p.place}, ${p.start} to ${p.end}") }.commit()
+        }
+        if (cs != null) {
+            store.records(LifeRecords.K_PLAN).mapNotNull { Occurrences.date(it.first) }.filter { on(old, it) != on(p, it) }
+                .forEach { store.putRecord(LifeRecords.K_PLAN, it.toString(), null) }
+            life.replanFrom(today())
+        }
         return cs
     }
 

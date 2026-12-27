@@ -190,8 +190,8 @@ class LifeEngine(
         return groups
     }
 
-    /** Where it is on a date: an active location period's place, or its home city. */
-    fun placeOn(d: LocalDate): String = awayOn(d)?.place ?: character().city.trim()
+    /** Where it is on a date: a stay's place, or the city of its home that day. Blank when that isn't settled. */
+    fun placeOn(d: LocalDate): String = awayOn(d)?.place ?: Homes.cityOn(character(), d)
     fun awayOn(d: LocalDate): LocationPeriod? = records.places().filter {
         runCatching { !d.isBefore(LocalDate.parse(it.start)) && !d.isAfter(LocalDate.parse(it.end)) }.getOrDefault(false)
     }.maxByOrNull { it.start }
@@ -543,10 +543,10 @@ class LifeEngine(
         val changes = records.occurrences()
         val yesterdays = Occurrences.startingOn(yesterday, r, changes)
         val awayBefore = awayOn(yesterday)
-        // Its routine pauses while it's away; only its sleep carries on.
-        val visits = Occurrences.startingOn(d, r, changes).filter { away == null || isSleepBlock(it.block) }
+        // Its routine pauses while it's away; its sleep and what it can do anywhere carry on.
+        val visits = Occurrences.startingOn(d, r, changes).filter { away == null || isSleepBlock(it.block) || it.block.anywhere }
         // A visit missed because of a trip is missed whole: being back by midnight doesn't bring its tail back.
-        val late = yesterdays.filter { away == null && awayBefore == null && !isSleepBlock(it.block) }
+        val late = yesterdays.filter { ((away == null && awayBefore == null) || it.block.anywhere) && !isSleepBlock(it.block) }
         val morningSleepEnd = yesterdays.filter { isSleepBlock(it.block) && !it.open }.mapNotNull { blockOn(it) }
             .filter { it.start < dayStart && it.end > dayStart }.maxOfOrNull { it.end }
         val wake = morningSleepEnd ?: dayStart
@@ -1002,8 +1002,9 @@ class LifeEngine(
     // ---- weather and festivals ----
 
     fun weather(d: LocalDate): Weather? {
-        records.weather(d.toString())?.let { return it }
         val place = placeOn(d)
+        // A changed home or stay leaves the old place's weather behind.
+        records.weather(d.toString())?.takeIf { it.place.equals(place, true) }?.let { return it }
         val climate = records.climate(place) ?: return null
         val m = climate.months.getOrNull(d.monthValue - 1) ?: return null
         val previousDay = d.minusDays(1)
@@ -1045,6 +1046,7 @@ class LifeEngine(
         awayOn(d)?.let { sb.append(" You're away in ${it.place}" + (if (it.reason.isNotBlank()) " (${it.reason})" else "") + " until ${pretty(it.end)}.") }
         illnessOn(d)?.let { sb.append(" You've had ${it.what} since ${pretty(it.start)}.") }
         sb.appendLine()
+        Homes.context(character(), records.cast(), d).forEach { sb.appendLine(it) }
         val all = (yesterday.blocks.filter { it.kind == "sleep" } + plan.blocks).sortedBy { it.start }
         val wake = all.firstOrNull { it.kind == "sleep" && it.end <= now && it.end > now - 20 * 3_600_000L }?.end
             ?: plan.blocks.firstOrNull()?.start ?: now
