@@ -115,4 +115,22 @@ class ScreenFormsTest {
         // The words as written are still on the card.
         assertEquals("Old railway maps, stargazing, baking.", now.interests)
     }
+
+    @Test fun savingAPersonKeepsWhatChangedElsewhereMeanwhile() {
+        val opened = PeopleBook(cast = listOf(CastMember("c1", "Leela", "cousin", traits = "early", notes = "tall")))
+        val start = PersonForm.of(opened, "c1")
+        val now = People.rename(People.edit(opened, "c1") { it.copy(traits = "always late") }, "c1", "Leela Rao")
+        val saved = start.copy(notes = "tall, plays the sitar").apply(now, "c1", start).cast.single()
+        assertEquals("always late", saved.traits)
+        assertEquals("Leela Rao", saved.name)
+        assertEquals("tall, plays the sitar", saved.notes)
+    }
+
+    @Test fun undoingOneSettingKeepsALaterOne() {
+        val before = UserSettings()
+        val after = before.copy(replyModel = "a/b", pacing = false)
+        assertEquals(before.copy(dailyCapUsd = 0.2), after.copy(dailyCapUsd = 0.2).undoing(before, after))
+        assertEquals("c/d", after.copy(replyModel = "c/d").undoing(before, after).replyModel)
+        assertEquals(after, before.undoing(after, before))
+    }
 }

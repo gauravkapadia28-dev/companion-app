@@ -229,6 +229,22 @@ class LifeTest {
         assertTrue(life.nightlyDone(clock.now()))
     }
 
+    @Test fun aFailedDayPlanIsNotPaidForAgainAfterEveryReply() = runTest {
+        var broken = true
+        val client = FakeClient(lifeReplies { _, msgs -> if (broken && msgs.first().content.contains("You plan one day")) "sorry" else null })
+        val (e, clock) = engine(client, clockAt = at(monday, 8))
+        val life = e.life
+        life.nightly()
+        assertFalse(life.nightlyDone(clock.now()))
+        assertFalse(life.catchUpDue(clock.now() + 60_000))
+        clock.time += 60 * 60_000L
+        assertTrue(life.catchUpDue(clock.now()))
+        broken = false
+        life.nightly()
+        assertTrue(life.nightlyDone(clock.now()))
+        assertTrue(life.catchUpDue(clock.now() + 86_400_000L), "the next day starts afresh")
+    }
+
     @Test fun storylinesMoveOnlyWhenDueAndBigOnesWaitForYou() = runTest {
         var newStory = """{"title":"Quitting to go freelance","who":"self","kind":"work","text":"Thinking about handing in notice"}"""
         val client = FakeClient(lifeReplies { _, msgs ->

@@ -25,7 +25,7 @@ Every record the app keeps, and where it goes. `DataInventoryTest` reads this ta
 | Forgotten details and corrected mistakes: `kv/memory.exclusion.*` `kv/memory.wrong_claim.*` `kv/memory.next_exclusion` `kv/memory.exclusions_revision` | yes; newer ones survive an older backup | no | no | everything only | no, only obeyed |
 | What a memory used to be: `kv/memory.past.*` | yes | no | no | memory | no |
 | Unfinished edit to a memory: `kv/memory.edit_draft.*` | yes | no | no | memory | no |
-| Learning progress: `kv/memory.capture_now` `kv/memory.capture_window.*` `kv/memory.recapture_message.*` `kv/memory.pending_recapture.*` `kv/memory.rebuild_summary.*` `kv/memory.nightly_wait` `kv/memory.last_error` `kv/memory.last_nightly` | yes | no | no | memory | no |
+| Learning progress: `kv/memory.capture_now` `kv/memory.capture_wait` `kv/memory.capture_window.*` `kv/memory.recapture_message.*` `kv/memory.pending_recapture.*` `kv/memory.rebuild_summary.*` `kv/memory.nightly_wait` `kv/memory.last_error` `kv/memory.last_nightly` | yes | no | no | memory | no |
 | Where learning starts: `kv/memory.captured_through` `kv/memory.curated_at` `kv/memory.nightly_done` `kv/memory.starts_at` | yes | no | no | partly: moved on by memory, so the old chat isn't learned again | no |
 | Things to follow up: `rec/loop` | yes | no | no | partly: memory for those from the chat with no reminder still to come, life for those from storylines | no |
 | Follow-ups from before Things to follow up: `rec/thread` | yes | no | no | memory, life | no |
@@ -49,7 +49,7 @@ Every record the app keeps, and where it goes. `DataInventoryTest` reads this ta
 | About us notes: `rec/us_note` | yes | no | no | life | yes, both ways |
 | Shared history: `rec/shared` | yes | no | no | life | no |
 | History, suggestions to review and described changes: `rec/change` `rec/proposal` `rec/shaping` | yes | no | no | life | no |
-| Life bookkeeping: `kv/life.nightly_done` `kv/life.drafted` `kv/life.last_nightly` `kv/life.routine_sleep_translated` `kv/life.zone` `kv/life.illness_draws_migrated` `kv/life.last_continuity` `kv/evolution.last` `kv/evolution.last_consistency` `kv/evolution.last_review` `kv/evolution.shared_done` `kv/evolution.shared_used.*` `kv/shaping.seeded` | yes | no | no | life | no |
+| Life bookkeeping: `kv/life.nightly_done` `kv/life.nightly_retry_at` `kv/life.drafted` `kv/life.last_nightly` `kv/life.routine_sleep_translated` `kv/life.zone` `kv/life.illness_draws_migrated` `kv/life.last_continuity` `kv/evolution.last` `kv/evolution.last_consistency` `kv/evolution.last_review` `kv/evolution.shared_done` `kv/evolution.shared_used.*` `kv/shaping.seeded` | yes | no | no | life | no |
 | What they found: `rec/find` `kv/scout.count.*` `kv/scout.festivals_checked` `kv/scout.last` `kv/scout.last_run` | yes | no | no | life | no |
 | Texting first: `rec/outreach.rare_day` `kv/outreach.last` `kv/outreach.last_plan` `kv/outreach.planned` `kv/outreach.planned_at` | yes | no | no | life | no |
 | First messages planned or sent: `rec/opening` | yes | no | no | partly: life for all, memory for those not sent yet | no |

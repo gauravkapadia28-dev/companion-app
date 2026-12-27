@@ -50,8 +50,9 @@ fun BondScreen(app: CompanionApp, onBack: () -> Unit) {
             Field("Since (roughly, optional)", since, { since = it }, hint = "June")
             TickRow("As well as what you were, not instead", alongside) { alongside = it }
             OutlinedButton(enabled = words.isNotBlank(), onClick = {
-                choices.saveCard { BondHistory.changed(it, words, ::newId, since, alongside) }
-                words = ""; since = ""; alongside = false
+                if (choices.keepTyped { BondHistory.changed(it, words, ::newId, since, alongside) }) {
+                    words = ""; since = ""; alongside = false
+                }
             }) { Text("Save the change") }
 
             if (card.bondPeriods.isNotEmpty()) Section("History")
@@ -73,8 +74,7 @@ fun BondScreen(app: CompanionApp, onBack: () -> Unit) {
                         Field("Until", fixUntil, { fixUntil = it })
                         ChipGroup {
                             NamedButton("Save correction", enabled = fixWords.isNotBlank()) {
-                                choices.saveCard { BondHistory.correct(it, p.id, fixWords, fixFrom, fixUntil) }
-                                editing = ""
+                                if (choices.keepTyped { BondHistory.correct(it, p.id, fixWords, fixFrom, fixUntil) }) editing = ""
                             }
                             NamedButton("Cancel", "Cancel the correction") { editing = "" }
                         }
@@ -106,14 +106,14 @@ fun BondScreen(app: CompanionApp, onBack: () -> Unit) {
             ChipGroup {
                 NamedButton(if (nickEditing.isEmpty()) "Add nickname" else "Save nickname", enabled = nick.isNotBlank()) {
                     val period = nickPeriod.takeIf { id -> app.engine.character().bondPeriods.any { it.id == id } }.orEmpty()
-                    if (nickEditing.isEmpty()) {
+                    val saved = if (nickEditing.isEmpty()) {
                         val id = newId()
-                        choices.saveCard { BondHistory.addNickname(it, id, nick, nickWhen, period) }
+                        choices.keepTyped { BondHistory.addNickname(it, id, nick, nickWhen, period) }
                     } else {
                         val target = nickEditing
-                        choices.saveCard { c -> BondHistory.changeNickname(c, target) { it.copy(name = nick.trim(), whenText = nickWhen.trim(), periodId = period) } }
+                        choices.keepTyped { c -> BondHistory.changeNickname(c, target) { it.copy(name = nick.trim(), whenText = nickWhen.trim(), periodId = period) } }
                     }
-                    nick = ""; nickWhen = ""; nickPeriod = ""; nickEditing = ""
+                    if (saved) { nick = ""; nickWhen = ""; nickPeriod = ""; nickEditing = "" }
                 }
                 if (nickEditing.isNotEmpty()) NamedButton("Cancel", "Cancel changing the nickname") {
                     nick = ""; nickWhen = ""; nickPeriod = ""; nickEditing = ""
