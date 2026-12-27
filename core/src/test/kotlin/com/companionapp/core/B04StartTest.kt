@@ -24,6 +24,29 @@ class B04StartTest {
         assertEquals("Grew up by the sea.", reading.state.card.biography)
     }
 
+    @Test fun focusSurvivesReopenAndCanChangeOrClearWithoutChangingTheCard() {
+        val state = FirstRun.State(FirstRun.STEP_BASICS, card(bio = "Near the sea"),
+            screen = FirstRun.SCREEN_CHARACTER, field = EditorFields.BIO.id)
+        val store = draft(state)
+        assertEquals(state, FirstRun.readDraft(store).state)
+        FirstRun.write(store, FirstRun.read(store).copy(field = EditorFields.NAME.id))
+        assertEquals(state.copy(field = EditorFields.NAME.id), FirstRun.readDraft(store).state)
+        FirstRun.write(store, FirstRun.read(store).copy(field = ""))
+        assertEquals(state.copy(field = ""), FirstRun.readDraft(store).state)
+        assertFalse(FirstRun.hasContent(FirstRun.State(field = EditorFields.NAME.id)))
+    }
+
+    @Test fun draftWithoutFieldStillRestoresItsOriginalContents() {
+        val store = InMemoryStore()
+        store.put(FirstRun.KEY, """{"step":2,"card":{"name":"Mina"},"screen":"character"}""")
+        val reading = FirstRun.readDraft(store)
+        assertFalse(reading.corrupt)
+        assertTrue(reading.real)
+        assertEquals("", reading.state.field)
+        assertEquals("Mina", reading.state.card.name)
+        assertEquals(FirstRun.SCREEN_CHARACTER, FirstRun.place(reading.state).screen)
+    }
+
     @Test fun topicsThatShareALegacyStepResumeAsThemselves() {
         val state = FirstRun.State(FirstRun.STEP_PERSONALITY, card(name = "Mina"),
             screen = FirstRun.SCREEN_TOPIC, topic = Entry.Topic.INTERESTS.name)

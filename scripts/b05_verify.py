@@ -131,7 +131,10 @@ def walk(j):
     def restart_reopens_the_bio():
         j.restart()
         j.wait("Character")
-        j.wait(BIO)
+        bio = j.wait(BIO)
+        require(bio.get("class") == "android.widget.EditText" and bio.get("focused") == "true",
+                "The Bio text returned without restoring the input focus")
+        j.hide_keyboard()
 
     def start_chatting_asks_for_the_name():
         j.tap("Start chatting")

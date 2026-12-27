@@ -129,10 +129,12 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     fun setCard(card: CharacterCard) = update(state.copy(card = card))
     val fieldFocus = remember {
         FieldFocus(if (resumable) initialDraft.state.field else "") { id ->
-            if (!finishing && state.field != id && !draftReading.corrupt &&
-                (draftReading.present || FirstRun.hasContent(state))) {
-                state = state.copy(field = id)
-                writer.submit(state, typing = true)
+            if (!finishing && state.field != id && !draftReading.corrupt) {
+                // Focus precedes the first keystroke. Keep it for the first edit without
+                // creating a durable draft merely because an empty field was tapped.
+                val focused = state.copy(field = id)
+                if (draftReading.present || FirstRun.hasContent(state)) update(focused)
+                else state = focused
             }
         }
     }

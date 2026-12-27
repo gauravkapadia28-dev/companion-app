@@ -37,6 +37,8 @@ object FirstRun {
         val topic: String = "",
         /** The screen that opened the topic, so Back returns there after a restart too. */
         val returnTo: String = "",
+        /** EditorFields ID to refocus. Older drafts and newly opened screens have no target. */
+        val field: String = "",
     )
 
     /**
