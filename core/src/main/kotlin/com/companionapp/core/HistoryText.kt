@@ -18,6 +18,7 @@ object HistoryText {
         "voiceNotes" to "Texting notes", "petPhrases" to "Pet phrases", "replyPace" to "Reply pace",
         "usualMood" to "Usual mood", "fixTypos" to "Fix typos",
         "profileFields" to "Your own fields", "profileEntries" to "Saved details", "profileRemoved" to "Saved details",
+        "bondPeriods" to "How you got here", "userNicknames" to "What else they call you",
     )
 
     const val TAG_LEDGER = "tagLedger"
@@ -27,6 +28,8 @@ object HistoryText {
     /** What Undo can leave alone besides card fields, by record kind. */
     private val keptLabels = mapOf(
         LifeRecords.K_ROUTINE to "Routine and hours", LifeRecords.K_CAST to "People in their life",
+        LifeRecords.K_JOIN to "Who is the same person", LifeRecords.K_APART to "Who is the same person",
+        LifeRecords.K_PERSON_LINK to "Who was there",
         LifeRecords.K_STORY to "Storylines", LifeRecords.K_PLACE to "Trips and stays", LifeRecords.K_DIARY to "Their diary",
         Loops.KIND to "Things to follow up", ShapingEvents.KIND to "What shaped them",
         MEMORY to "Memories", TAG_LEDGER to "What their tags set", WEEK_LINKS to "Activity hours links", "week" to "Their week",

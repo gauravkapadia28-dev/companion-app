@@ -141,6 +141,9 @@ data class CharacterCard(
     val profileEntries: List<ProfileEntry> = emptyList(),
     /** What deleted details said, so organising the Bio never brings them back. Left out of shared copies. */
     val profileRemoved: List<RemovedDetail> = emptyList(),
+    /** How the bond got here and what else they call the user; see [BondHistory]. Not shared with Companion 2. */
+    val bondPeriods: List<BondPeriod> = emptyList(),
+    val userNicknames: List<UserNickname> = emptyList(),
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
     /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */

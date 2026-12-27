@@ -47,7 +47,7 @@ object TheirPage {
     }
 
     fun people(e: CompanionEngine): String {
-        val n = runCatching { e.life.records.cast().size }.getOrDefault(0)
+        val n = runCatching { e.life.records.people().size }.getOrDefault(0)
         return if (n == 0) "No one yet" else plural(n, "person", "people")
     }
 

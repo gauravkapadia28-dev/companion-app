@@ -652,7 +652,7 @@ class LifeEngine(
         val out = mutableListOf<LifeEvent>()
         val weekend = d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY
         val ill = illnessOn(d) != null
-        val cast = records.cast()
+        val cast = records.people()
         for (table in cfg().events) {
             if (table.weekendOnly && !weekend) continue
             val rnd = seeded("events", d, table.category)
@@ -999,10 +999,10 @@ class LifeEngine(
         }
         val stories = records.storylines().filter { it.active }.sortedBy { it.nextStepOn }.take(4)
         if (stories.isNotEmpty()) {
-            val cast = records.cast().associateBy { it.name.lowercase() }
+            val people = records.people()
             sb.appendLine("Going on in your life:")
             stories.forEach { s ->
-                val who = cast[s.who.lowercase()]?.let { "${it.name} (${it.relation})" } ?: if (s.who == "self") "you" else s.who
+                val who = People.inStory(people, s)?.let { "${it.name} (${it.relation})" } ?: if (s.who == "self") "you" else s.who
                 val last = s.steps.lastOrNull()?.text?.take(160) ?: ""
                 sb.appendLine("- ${s.title}, $who, ${Storyline.STAGES.getOrElse(s.stage) { "" }}: $last")
             }
@@ -1049,7 +1049,7 @@ class LifeEngine(
     /** Asks a small model whether the draft contradicts its own day, diary or people. Null when it fits. */
     suspend fun continuityProblem(bubbles: List<String>, now: Long, memories: String): String? {
         val (name, user) = character().let { it.name.ifBlank { "Sam" } to it.userName.ifBlank { "your person" } }
-        val people = records.cast().joinToString("\n") { "- ${it.name}: ${it.relation}; ${it.traits}" }.ifBlank { "(none recorded)" }
+        val people = People.forReplies(records.people()).joinToString("\n") { "- ${it.name}: ${it.relation}; ${it.traits}" }.ifBlank { "(none recorded)" }
         val sys = fill(behaviour().prompt("continuity_system"), mapOf("name" to name, "user" to user))
         val msg = buildString {
             appendLine("ITS LIFE")
@@ -1121,7 +1121,7 @@ class LifeEngine(
 
     /** The one context block the life prompts read; the nightly jobs always see the saved card. */
     private fun cardBrief(): String = suggestContext(
-        character(), behaviour().tags.tags, records.cast(), ShapingEvents(store) { behaviour().shaping }.all())
+        character(), behaviour().tags.tags, records.people(), ShapingEvents(store) { behaviour().shaping }.all())
 
     private suspend fun ask(job: String, prompt: String, user: String): String {
         val c = character()
@@ -1159,15 +1159,16 @@ class LifeEngine(
     private fun addPeople(
         arr: JsonArray?, limit: Int, save: (CastMember) -> Unit = { records.saveCast(it) },
     ): List<CastMember> {
-        val existing = records.cast().map { it.name.lowercase() }.toMutableSet()
+        val existing = records.people().toMutableList()
         val added = mutableListOf<CastMember>()
         arr?.forEach { el ->
             val p = el as? JsonObject ?: return@forEach
             val name = (p["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
-            if (name.isBlank() || name.lowercase() in existing || added.size >= limit || existing.size >= 14) return@forEach
-            val c = CastMember(records.newId("c"), name, (p["relation"] as? JsonPrimitive)?.content?.trim().orEmpty(),
+            val relation = (p["relation"] as? JsonPrimitive)?.content?.trim().orEmpty()
+            if (name.isBlank() || existing.any { People.soundsLike(it, name, relation) } || added.size >= limit || existing.size >= 14) return@forEach
+            val c = CastMember(records.newId("c"), name, relation,
                 (p["traits"] as? JsonPrimitive)?.content?.trim().orEmpty())
-            save(c); existing += name.lowercase(); added += c
+            save(c); existing += c; added += c
         }
         return added
     }
@@ -1265,11 +1266,12 @@ class LifeEngine(
             }
             appendLine()
             appendLine("ITS PEOPLE:")
-            records.cast().forEach { appendLine("- ${it.name}: ${it.relation}; ${it.traits}") }
+            val people = records.people()
+            People.forReplies(people).forEach { appendLine("- ${it.name}: ${it.relation}; ${it.traits}") }
             if (active.isNotEmpty()) {
                 appendLine("STORYLINES GOING ON:")
                 active.forEach { s ->
-                    appendLine("- [${s.id}] ${s.title} (${s.who}, ${s.kind}), now at ${Storyline.STAGES.getOrElse(s.stage) { "?" }}. " +
+                    appendLine("- [${s.id}] ${s.title} (${People.inStory(people, s)?.name ?: s.who}, ${s.kind}), now at ${Storyline.STAGES.getOrElse(s.stage) { "?" }}. " +
                         "So far: " + s.steps.takeLast(3).joinToString(" / ") { it.text })
                 }
             }
@@ -1363,8 +1365,10 @@ class LifeEngine(
                 val big = isBigStory(about, self)
                 if (!big && s("title").isNotBlank() && s("text").isNotBlank()) {
                     val id = records.newId("s")
-                    saveStory(Storyline(id, s("title").take(80), s("who").ifBlank { "self" }, kind, 0,
-                        d.plusDays(pace(kind, d, id).toLong()).toString(), listOf(StoryStep(d.toString(), 0, s("text").take(300)))))
+                    val who = s("who").ifBlank { "self" }
+                    saveStory(Storyline(id, s("title").take(80), who, kind, 0,
+                        d.plusDays(pace(kind, d, id).toLong()).toString(), listOf(StoryStep(d.toString(), 0, s("text").take(300))),
+                        whoId = if (self) "" else People.onlyOneNamed(records.people(), who)?.id.orEmpty()))
                 }
             }
             remember(LifeRecords.K_PLAN, d.toString())

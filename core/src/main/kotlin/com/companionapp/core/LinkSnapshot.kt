@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonObject
  */
 object LinkSnapshot {
     /** Card fields that never go to Companion 2. */
-    private val UNSHARED_CARD_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved")
+    private val UNSHARED_CARD_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved", "bondPeriods", "userNicknames")
 
     data class Built(
         val bytes: ByteArray,
@@ -372,7 +372,7 @@ object LinkSnapshot {
                 add("routine", "routine:work", "${s.workDays} ${s.workStart}-${s.workEnd}: regular commitment.")
             }
         }
-        runCatching { life.cast() }.getOrDefault(emptyList()).forEach { m ->
+        runCatching { life.people() }.getOrDefault(emptyList()).forEach { m ->
             if (m.name.isNotBlank()) {
                 val text = listOf(m.name, m.relation, m.traits).filter { it.isNotBlank() }.joinToString(", ")
                 add("people", "people:${m.id}", text)

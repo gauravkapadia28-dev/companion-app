@@ -2,6 +2,7 @@ package com.companionapp.core
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
 import java.time.DayOfWeek
 
@@ -200,7 +201,18 @@ data class CastMember(
     val traits: String = "",
     val notes: String = "",
     val lastMentioned: Long? = null,
-)
+    /** Names they used to go by, so old wording still finds them. */
+    val formerNames: List<String> = emptyList(),
+    /** Read with [People.roles]: [relation] is what the current ones say together. */
+    val roles: List<PersonRole> = emptyList(),
+    /** What the companion calls them, and what they call the companion. */
+    val nickname: String = "",
+    val nicknameForThem: String = "",
+    /** On a joined person from [People.everyone], every ID they answer to; never saved. */
+    @Transient val ids: List<String> = emptyList(),
+) {
+    val allIds: List<String> get() = ids.ifEmpty { listOf(id) }
+}
 
 @Serializable
 data class StoryStep(val date: String, val stage: Int, val text: String)
@@ -217,6 +229,8 @@ data class Storyline(
     val nextStepOn: String,
     val steps: List<StoryStep> = emptyList(),
     val active: Boolean = true,
+    /** The person it is about, once that is known by more than the name in [who]. */
+    val whoId: String = "",
 ) {
     companion object { val STAGES = listOf("beginning", "developing", "turning point", "resolution", "aftermath") }
 }
@@ -361,7 +375,7 @@ class LifeRecords(private val store: Store) {
     private fun <T> put(kind: String, key: String, s: KSerializer<T>, v: T?) =
         store.putRecord(kind, key, v?.let { lenientJson.encodeToString(s, it) })
 
-    fun newId(prefix: String): String = "$prefix${store.nextId("life.next_id")}"
+    fun newId(prefix: String): String = "$prefix${store.nextId(KEY_NEXT_ID)}"
 
     fun routine(): Routine? = get(K_ROUTINE, "routine", Routine.serializer())
     fun saveRoutine(r: Routine?) = put(K_ROUTINE, "routine", Routine.serializer(), r)
@@ -377,8 +391,27 @@ class LifeRecords(private val store: Store) {
     fun saveIllness(i: Illness) = put(K_ILLNESS, i.start + ":" + i.id, Illness.serializer(), i)
 
     fun cast(): List<CastMember> = all(K_CAST, CastMember.serializer())
-    fun saveCast(c: CastMember) = put(K_CAST, c.id, CastMember.serializer(), c)
+    /** A changed name keeps the old one findable. */
+    fun saveCast(c: CastMember) {
+        val was = get(K_CAST, c.id, CastMember.serializer())
+        val former = if (was == null || was.name.isBlank() || was.name == c.name || was.formerNames != c.formerNames) c.formerNames
+            else (c.formerNames + was.name).distinct() - c.name
+        put(K_CAST, c.id, CastMember.serializer(), c.copy(formerNames = former))
+    }
     fun deleteCast(id: String) = store.putRecord(K_CAST, id, null)
+
+    fun joins(): List<PersonJoin> = all(K_JOIN, PersonJoin.serializer())
+    fun apart(): List<ApartPair> = all(K_APART, ApartPair.serializer())
+    fun personLinks(): List<PersonLink> = all(K_PERSON_LINK, PersonLink.serializer())
+
+    /** The people in their life, joined ones once. [cast] has the separate records. */
+    fun people(): List<CastMember> = People.everyone(cast(), joins())
+
+    fun peopleBook(card: CharacterCard = CharacterCard()): PeopleBook =
+        PeopleBook(card, cast(), joins(), apart(), personLinks(), storylines())
+
+    /** Every name anyone goes by or went by, for keeping them out of what leaves the phone. */
+    fun personNames(): List<String> = (cast() + joins().map { it.own }).flatMap(People::names).distinct()
 
     fun storylines(): List<Storyline> = all(K_STORY, Storyline.serializer())
     fun saveStory(s: Storyline) = put(K_STORY, s.id, Storyline.serializer(), s)
@@ -423,11 +456,15 @@ class LifeRecords(private val store: Store) {
     fun saveFrictionClearedAt(at: Long?) = store.putRecord(K_STATE, "friction_cleared_at", at?.toString())
 
     companion object {
+        const val KEY_NEXT_ID = "life.next_id"
         const val K_ROUTINE = "routine"
         const val K_PLAN = "plan"
         const val K_EVENTS = "events"
         const val K_ILLNESS = "illness"
         const val K_CAST = "cast"
+        const val K_JOIN = "person_join"
+        const val K_APART = "person_apart"
+        const val K_PERSON_LINK = "person_link"
         const val K_STORY = "story"
         const val K_PLACE = "place"
         const val K_DIARY = "diary"
