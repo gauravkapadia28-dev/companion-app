@@ -110,6 +110,8 @@ data class OutreachConfig(
     val coveredOverlap: Double = 0.5,
     val memoriesInPrompt: Int = 14,
     val transcriptMessages: Int = 40,
+    /** How long a reminder they asked for stays useful after its time, when nothing else says. */
+    val reminderUsefulMinutes: Int = 60,
 )
 
 data class OutreachReport(val planned: Int, val note: String)
@@ -162,7 +164,16 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     fun openings(): List<Opening> = all(K_OPENING, Opening.serializer()).sortedBy { it.sendAt }
     fun saveOpening(o: Opening) = store.putRecord(K_OPENING, o.id, lenientJson.encodeToString(Opening.serializer(), o))
     fun pending() = openings().filter { it.status == "pending" }
-    fun nextAt(): Long? = pending().minOfOrNull { it.sendAt }
+    fun nextAt(): Long? = listOfNotNull(pending().minOfOrNull { it.sendAt }, engine.reminders.nextAt()).minOrNull()
+
+    /** Saves the settings. Turning texting first off withdraws everything waiting, and turning it on starts fresh. */
+    fun saveSettings(s: UserSettings) = store.transaction {
+        store.put(CompanionEngine.KEY_SETTINGS, lenientJson.encodeToString(UserSettings.serializer(), s))
+        if (!s.outreach) {
+            pending().forEach { saveOpening(it.copy(status = "dropped", note = "writing first is off")) }
+            engine.reminders.withdrawAll(clock.now())
+        }
+    }
 
     private fun pruneOpenings(now: Long) {
         expiredOpenings(openings(), now, cfg()).forEach { store.putRecord(K_OPENING, it.id, null) }
@@ -256,6 +267,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         return if (today > at) today else clock.at(d.plusDays(1), end)
     }
 
+    internal fun dailyLimit() = perDay()
     private fun perDay() = engine.settings().openingsPerDay ?: cfg().perDay
 
     /** How often it texts first: rarely, sometimes or often. */
@@ -284,6 +296,14 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     }
 
     private fun sentOn(d: LocalDate) = openings().filter { it.status == "sent" && it.sentAt != null && life.dateOf(it.sentAt) == d }
+
+    private fun remindersSent() = engine.reminders.all().mapNotNull { it.sentAt }
+
+    /** Everything it sent first that day, reminders they asked for included. */
+    internal fun sentFirstOn(d: LocalDate): Int = sentOn(d).size + remindersSent().count { life.dateOf(it) == d }
+
+    /** Reminders still to come that day: their room in the daily limit isn't given to anything else. */
+    private fun promisedOn(d: LocalDate): Int = engine.reminders.active().count { life.dateOf(it.at) == d }
 
     private fun lastUserMessageAt(since: Long): Long? = store.messagesBetween(since, Long.MAX_VALUE).asSequence()
         .filter { it.role == Role.USER }.maxOfOrNull { it.createdAt }
@@ -344,7 +364,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (!engine.hasCharacter()) return@withLock complete(0, "no character yet")
         if (paused()) return@withLock complete(0, "waiting for you to reply to its last two")
         val planned = sentOn(d).size + kept.size
-        val left = perDay() - planned
+        val left = perDay() - sentFirstOn(d) - kept.size - promisedOn(d)
         if (left <= 0) return@withLock complete(0, "already has today's planned")
         // A rarely card plans at most one opening, and only on about two days in five.
         val slots = if (textsFirst() == "rarely") {
@@ -711,10 +731,12 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     suspend fun deliverDue(background: Boolean): DeliveryReport = mutex.withLock {
         val now = clock.now()
         val c = cfg()
+        // What they asked for goes before anything it only wanted to say.
+        val reminded = engine.reminderDesk.deliverDue(now)
         val due = pending().filter { it.sendAt <= now }
         if (due.isEmpty()) {
             pruneOpenings(now)
-            return@withLock DeliveryReport(emptyList(), emptyList(), nextAt())
+            return@withLock DeliveryReport(reminded, emptyList(), nextAt())
         }
         val dropped = mutableListOf<Opening>()
         fun drop(o: Opening, why: String) { val x = o.copy(status = "dropped", note = why); saveOpening(x); dropped += x }
@@ -724,7 +746,9 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val candidates = if (late) {
             val ok = due.filter { it.staleAt > now }
             due.filter { it !in ok.takeLast(1) }.forEach { drop(it, if (it.staleAt <= now) "went stale" else "missed while the phone was off") }
-            ok.takeLast(1)
+            // One message is enough after a silence, and a reminder was it.
+            if (reminded.isNotEmpty()) { ok.takeLast(1).forEach { drop(it, "missed while the phone was off") }; emptyList() }
+            else ok.takeLast(1)
         } else due
         var sent: List<Message> = emptyList()
         for (o in candidates) {
@@ -743,7 +767,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             } else drop(o, why)
         }
         pruneOpenings(now)
-        DeliveryReport(sent, dropped, nextAt())
+        DeliveryReport(reminded + sent, dropped, nextAt())
     }
 
     /** A message written ahead is checked against the limits in force when it goes. */
@@ -751,6 +775,9 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val card = engine.character()
         return bubbles.map { WordLimits.apply(card, it) }.filter { it.isNotBlank() }
     }
+
+    /** Only the reminders, for when the app is opened: they are checked again, and nothing else is sent. */
+    suspend fun deliverReminders(): List<Message> = mutex.withLock { engine.reminderDesk.deliverDue(clock.now()) }
 
     /** Null when the opening can go now; "wait:<time>" when it only needs to wait; otherwise why it's dropped. */
     fun gate(o: Opening, now: Long): String? {
@@ -768,9 +795,8 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (engine.life.frictionNow(now) != null) return "things are still sore between you"
         if (paused()) return "waiting for you to reply to its last two"
         if (inQuietHours(now)) return "wait:${quietEndsAfter(now) + rnd.nextLong(5 * 60_000L)}"
-        val sentToday = sentOn(d)
-        if (sentToday.size >= perDay()) return "today's limit was reached"
-        val last = openings().filter { it.status == "sent" }.maxOfOrNull { it.sentAt ?: 0 } ?: 0L
+        if (sentFirstOn(d) + promisedOn(d) >= perDay()) return "today's limit was reached"
+        val last = (openings().filter { it.status == "sent" }.map { it.sentAt ?: 0 } + remindersSent()).maxOrNull() ?: 0L
         if (now - last < c.minGapMinutes * 60_000L) return "wait:${last + c.minGapMinutes * 60_000L}"
         // It came up anyway since the draft was written.
         val since = store.messagesBetween(o.createdAt, now + 1).filter { it.kind != Message.KIND_NOTICE && it.visibleAt(now) }

@@ -63,25 +63,25 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 | 3.2 Homes, stays and moves | done in code, not checked on a phone |
 | 3.3 Bond history and corrections | done in code, not checked on a phone |
 | 3.4 Jobs that end, open hours, one-off changes | done in code, not checked on a phone |
-| 3.5 Interests | todo |
+| 3.5 Interests | done in code, not checked on a phone |
 | 3.6 Screens for 3.1–3.5 | todo |
 | 4.1 Staged Retry | done in code, not checked on a phone |
-| 4.2 Scoped feedback and word limits | todo |
-| 4.3 Hurt, apology and tag settings | todo |
+| 4.2 Scoped feedback and word limits | done in code, not checked on a phone |
+| 4.3 Hurt, apology and tag settings | done in code, not checked on a phone |
 | 4.4 Forget one detail | done in code, not checked on a phone |
 | 4.5 Memory corrections and guesses | done in code, not checked on a phone |
 | 4.6 Chat and memory screens | todo |
 | 5.1 Helper requests and review | done in code, not checked on a phone |
 | 5.2 Helper screens | todo |
-| 6.1 One account of a day | todo |
-| 6.2 Reminders | todo |
-| 6.3 Proposals and corrections | todo |
-| 6.4 Pictures and discovery | todo |
+| 6.1 One account of a day | done in code, not checked on a phone |
+| 6.2 Reminders | done in code, not checked on a phone |
+| 6.3 Proposals and corrections | done in code, not checked on a phone |
+| 6.4 Pictures and discovery | done in code, not checked on a phone |
 | 6.5 Screens for 6.1–6.4 | todo |
 | 7.1 Data round trips | todo |
 | 7.2 Android checks | todo |
 | 7.3 Final audit | todo |
-| 8.1 Sharing with Companion 2 | todo |
+| 8.1 Sharing with Companion 2 | done in code, not checked on a phone |
 | 8.2 Old module: findings for Companion 2 | written down, belongs to the other app |
 | 8.3 Old releases | ask |
 
@@ -176,6 +176,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 ### 3.6 Screens for 3.1–3.5
 - **Needs** 1.2. **Do** Compare, join and separate; homes and stays; changed or wrong; this visit or all future visits; interests.
 - **Use** `Evolution.editPeople` and `separationForUndo` (not `deleteCast`), `BondHistory`, `TimetableEdit` with `Evolution.saveTimetable`, `Occurrences.overlaps` to offer Undecided, `TimetableEdit.isPastAt` instead of `WeekActivity.past`, `Homes` with `saveHomes` and `saveStay`. Undo of a deleted shaping event also restores its guests.
+- **Interests** use `Evolution.saveInterests`. Show the older free-text interests beside the entries. Wording for a past or excluded interest that is still in that text must not reach replies or Companion 2.
 
 ## 4 · Conversation and memory
 
@@ -209,6 +210,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 ### 4.6 Chat and memory screens
 - **Needs** 1.5, 4.1–4.5. **Do** Retry preview with the exact range and reminder status, feedback scope, forget preview, confirm or correct, unread position and New messages.
 - **Use** `memory.details` (preview, forget, undo, let it learn again), `memory.claims` (wrong or changed, confirm, sources), `router.exclusions().states(draft)`. A request to forget typed in Chat opens the same preview. Clear memory says that forgotten details can be learned again.
+- **Also** A tag offers “Keep tag only” or “Also change”; only accepted tags go to `planTagPick`. Fields for *never call me* and *never use the word*, kept when creation merges its fields. The preference list with its scope and end, the apology warning in the Retry preview (`retryRemovesApology`), `retryReminders`, when a hurt ends, and View original.
 
 ## 5 · Helper
 
@@ -247,6 +249,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 
 ### 6.5 Screens for 6.1–6.4
 - **Do** Browse another day, reminder rows and actions, Needs review, picture choices, What they found.
+- **Use** `LifeEngine.account()` in Today (it still lists events that haven't happened), `Evolution.correctEvent` and the marks on diary entries, `ReminderText` and the reminder actions, `offeredStart` and Needs review, `PictureChoices`, `retrySave`, and `engine.forgetFind` instead of `scout.deleteFind`.
 
 ## 7 · Finish
 

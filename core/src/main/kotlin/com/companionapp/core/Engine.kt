@@ -40,6 +40,7 @@ data class ReadResult(
     val newLoops: List<NewLoop> = emptyList(),
     val loopUpdates: List<LoopUpdate> = emptyList(),
     val eventNews: String = "",
+    val reminders: List<ReminderAsk> = emptyList(),
 )
 
 @Serializable
@@ -85,7 +86,7 @@ sealed class ExchangeOutcome {
     ) : ExchangeOutcome()
     /** A retry replaced nothing, because something changed while the new answer was being written. */
     data class ReviewChanges(val what: Changed) : ExchangeOutcome()
-    enum class Changed { MESSAGES, CHAT_SERVICE, FORGOTTEN }
+    enum class Changed { MESSAGES, CHAT_SERVICE, FORGOTTEN, REMINDERS }
 }
 
 /**
@@ -116,6 +117,10 @@ class CompanionEngine(
     val loops = Loops(store, clock, { behaviour().loops }, rnd)
     val shaping = ShapingEvents(store) { behaviour().shaping }
     val outreach by lazy { Outreach(this, rnd) }
+    val reminders get() = loops.reminders
+    val reminderDesk = ReminderDesk(this)
+    /** What the phone allows right now. Set by the app. */
+    var reminderPhone: () -> ReminderPhone = { ReminderPhone() }
     val evolution by lazy { Evolution(this) }
     val shapingAssist by lazy { ShapingAssist(this) }
     val tagVocab = TagVocab { behaviour().tags }
@@ -158,6 +163,7 @@ class CompanionEngine(
     private val editFeedback = EditStyleFeedback(store)
 
     init {
+        reminders.clash = { at, ignoring -> reminderDesk.clash(at, ignoring = ignoring) }
         memory.shown = { shownText(it) }
         life.onWriteHours = { routine, seed, line -> evolution.writeUsualHours(routine, seed, line) }
         life.onNightlyDone = { now ->
@@ -644,6 +650,18 @@ class CompanionEngine(
         return retryPlan(messageId)?.any { it.id in counted } == true
     }
 
+    /** The reminders asked for or changed in what a retry of [messageId] answers again or removes, as they are now. */
+    fun retryReminders(messageId: Long): List<RetryReminder> = retryRange(messageId)?.let { range ->
+        val gone = range.discard.map { it.id }.toSet()
+        val plans = loops.all().filter { l -> l.sourceIds.any { it in gone } }.map { it.id }.toSet()
+        reminders.forMessages(gone + range.answered.map { it.id })
+            .map { r -> RetryReminder(r, r.active && (r.planId in plans || r.sourceIds.any { it in gone })) }
+    }.orEmpty()
+
+    /** What the new answer may say about them has changed when this has. */
+    private fun reminderRevision(messageId: Long): List<Any?> =
+        retryReminders(messageId).map { (r, stops) -> listOf(r.id, r.state, r.at, r.hold, r.conditionMetAt, stops) }
+
     private fun retryRange(messageId: Long): RetryRange? {
         val now = clock.now()
         val target = store.message(messageId) ?: return null
@@ -746,8 +764,9 @@ class CompanionEngine(
                 val waiting = waitingWork()
                 val conversation = conversationRevision(store, ids)
                 val forgotten = Exclusions.revision(store)
+                val agreed = reminderRevision(messageId)
                 staged = StagedStore(store)
-                prepared = { PreparedRetry(messageId, note, service, waiting, ids, conversation, forgotten, staged, it) }
+                prepared = { PreparedRetry(messageId, note, service, waiting, ids, conversation, forgotten, agreed, staged, it) }
                 range
             }
             val now = clock.now()
@@ -786,6 +805,8 @@ class CompanionEngine(
                                 ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.MESSAGES)
                             Exclusions.revision(store) != p.forgotten ->
                                 ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.FORGOTTEN)
+                            reminderRevision(p.messageId) != p.reminders ->
+                                ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.REMINDERS)
                             else -> {
                                 files += rewind(range, draft, clock.now())
                                 if (waitingWork() == p.waiting) store.put(KEY_DUE, null)
@@ -1060,13 +1081,17 @@ class CompanionEngine(
         val ruleCrisis = incoming.any { it.kind == Message.KIND_CRISIS || guardrails.crisisByRule(it.text) }
         val rereads = if (ruleCrisis) emptyList() else loops.needingReread().take(4)
         val cueLine = reactionCue?.let { reactionLine(history, card, it.first, it.second) }.orEmpty()
-        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine)
+        val reminderRefs = reminderDesk.refs()
+        val reminderLines = reminderDesk.readerLines(reminderRefs, noticeAt)
+        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine, reminderLines)
         val crisis = read.crisis || ruleCrisis
         val effects = if (counted.isEmpty() || crisis) read
-            else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads)
+            else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads,
+                reminderLines = reminderLines)
         val aiQuestion = read.sincereAiQuestion || incoming.any { guardrails.aiQuestionByRule(it.text) }
 
         var brushOffCause: String? = null
+        var remindersSaved = true
         if (crisis) {
             // Nothing from a crisis exchange is kept as a memory unless they ask, and no picture follows one.
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
@@ -1111,6 +1136,7 @@ class CompanionEngine(
                     strength = behaviour().memory.baseStrengthDays * 4, createdAt = noticeAt, sourceIds = repaired.sourceIds + fresh.map { it.id }))
             }
             val incomingIds = fresh.map { it.id }
+            val agreedBefore = reminders.active()
             val beforeAdd = loops.open().map { it.id }.toSet()
             effects.newLoops.forEach { nl ->
                 loops.add("user", nl.what, nl.kind, nl.`when`, nl.importance, incomingIds, noticeAt)
@@ -1139,6 +1165,7 @@ class CompanionEngine(
                     "stop_asking" -> applyLoopUpdate(id, "muted", null, null)
                 }
             }
+            remindersSaved = reminderDesk.apply(effects.reminders, fresh, history + counted, loopMap, reminderRefs, agreedBefore, noticeAt)
             val afterUpdate = loops.open().map { it.id }.toSet()
             if (closing.any { it in afterAdd && it !in afterUpdate }) signals += Emotion.CONTENT
             if (!aiQuestion) feelings.read(noticeAt, fresh.lastOrNull()?.id ?: reactionCue?.first ?: 0L, signals)
@@ -1147,8 +1174,10 @@ class CompanionEngine(
             loops.lapse(noticeAt)
         }
 
+        val agreed = reminderDesk.view(incoming, noticeAt, remindersSaved)
         // A retry or a forced reply asked for an answer, so neither ever answers with silence.
-        val quietAck = retryUpTo == null && !forced && !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5
+        val quietAck = retryUpTo == null && !forced && !read.needsReply && !crisis && !aiQuestion && rnd.nextDouble() < 0.5 &&
+            agreed.touched.isEmpty() && remindersSaved
         val busy = state.availability in setOf(Availability.BUSY_AWAY, Availability.BUSY_NEARBY, Availability.WITH_PEOPLE)
         val canReact = !quietAck && reactAllowed(noticeAt, read, crisis, aiQuestion)
         val canBringUpContext = !quietAck && !crisis && !aiQuestion
@@ -1225,6 +1254,7 @@ class CompanionEngine(
                 append("\n" + decision.followUpLine)
                 if (followUp?.first?.storyId?.isBlank() == true) append(" Bring it up only if it fits the moment; one light question at most.")
             }
+            if (!decision.crisis && !decision.aiQuestion) append(reminderDesk.lines(agreed, replay, noticeAt))
             decision.shapingIds.forEach { append("\n" + shaping.block(pickedById.getValue(it), userName(card))) }
             if (retryNote != null && !decision.crisis) {
                 append("\n${userName(card)} asked you to answer this again, differently from your last try. Their note, " +
@@ -1309,6 +1339,17 @@ class CompanionEngine(
 
         shapeCandidate()
 
+        // A promise is only said once the phone has it.
+        if (!decision.crisis && !decision.aiQuestion) {
+            reminderDesk.problem(bubbles, agreed)?.let { wrong ->
+                if (recompose("\nYour last try can't be sent: $wrong. Say only what the lines about reminders say.")) shapeCandidate()
+                if (reminderDesk.problem(bubbles, agreed) != null) {
+                    composed = composed.copy(move = "reply", bubbles = emptyList())
+                    bubbles = polisher.polish(listOf(reminderDesk.plain(agreed, noticeAt)), card, tired = false)
+                }
+            }
+        }
+
         // A forced turn must never end in silence: a model move of "none", a reaction-only answer, or
         // post-processing that left no words gets one bounded re-compose asking for a written reply. The
         // resulting candidate then goes through the same final checks as every other reply (repair F-01).
@@ -1365,7 +1406,14 @@ class CompanionEngine(
 
         // Commit the whole set of bubbles, delivery bookkeeping and completion together.
         // No provider calls or suspension inside this transaction.
-        val publish: () -> ExchangeOutcome = {
+        val publish: () -> ExchangeOutcome = publish@{
+            if (!staging && !decision.crisis && reminderDesk.overtaken(agreed, incoming, clock.now())) {
+                // The promise it was about to make no longer holds. These messages are answered again along with the
+                // newer one; what they set off has been counted already.
+                incoming.lastOrNull()?.let { store.put(KEY_RETRY, it.id.toString()) }
+                val next = dueAt() ?: clock.now().also { store.put(KEY_DUE, it.toString()) }
+                return@publish ExchangeOutcome.NotYet(next)
+            }
             if (!replay) memory.markUsed(recalled, bubbles)
             life.noteMentions(bubbles, noticeAt)
             if (raisingFriction && bubbles.isNotEmpty()) life.markFrictionRaised(noticeAt)
@@ -1562,7 +1610,7 @@ class CompanionEngine(
 
     private suspend fun readMessage(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>, at: Long,
-        loopLines: String, rereads: List<OpenLoop>, cue: String = "",
+        loopLines: String, rereads: List<OpenLoop>, cue: String = "", reminderLines: String = "",
     ): ReadResult {
         val revisedSources = rereads.mapIndexedNotNull { index, loop ->
             val sources = loop.sourceIds.mapNotNull { store.message(it) }.filter { it.isCaptureCandidate() && it.visibleAt(at) }
@@ -1572,6 +1620,7 @@ class CompanionEngine(
         val user = buildString {
             appendLine("Time: ${formatTime(at)}. ${name(card)} is ${state.availability.line}.")
             appendLine("In the result JSON, also include event_news: \"good\", \"difficult\", or \"\". Use it only for explicit news about something that happened, not a guess about their mood. If unclear, leave it empty.")
+            reminderDesk.readNote(incoming, at)?.let(::appendLine)
             appendLine("Recent chat:")
             appendLine(transcript(card, history).ifBlank { "(nothing yet)" })
             appendLine()
@@ -1582,6 +1631,11 @@ class CompanionEngine(
                 appendLine()
                 appendLine("THINGS STILL OPEN")
                 appendLine(loopLines)
+            }
+            if (reminderLines.isNotBlank()) {
+                appendLine()
+                appendLine("REMINDERS ${name(card)} HAS AGREED TO SEND")
+                appendLine(reminderLines)
             }
             if (revisedSources.isNotEmpty()) {
                 appendLine()
@@ -1642,6 +1696,7 @@ class CompanionEngine(
             newLoops = parseNewLoops(o["new_loops"] as? JsonArray),
             loopUpdates = parseLoopUpdates(o["loop_updates"] as? JsonArray),
             eventNews = s("event_news").takeIf { it == "good" || it == "difficult" }.orEmpty(),
+            reminders = reminderDesk.parse(o["reminders"] as? JsonArray),
         )
     }
 
@@ -1832,6 +1887,9 @@ class CompanionEngine(
             corrections = card.fixTypos.trim().lowercase() != "off")
         return s.bubbles + listOfNotNull(s.correction)
     }
+
+    /** One line written ahead, kept to their voice and limits as they are now; blank when none of it may be said. */
+    fun polishPrepared(text: String): String = polisher.polish(listOf(text), character(), tired = false).joinToString(" ")
 
     // ---- prompt pieces ----
 

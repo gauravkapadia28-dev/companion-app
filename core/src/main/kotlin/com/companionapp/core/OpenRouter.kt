@@ -678,7 +678,7 @@ class Router private constructor(
         costUsd = if (costKnown) costUsd else quote.costUsd, latencyMs = latencyMs, ok = true), costKnown)
 
     /** What may leave the phone now. Every request below goes through this, whoever asked for it. */
-    fun exclusions(): ExclusionGuard = Exclusions.guard(store, behaviour().prompts.values)
+    fun exclusions(): ExclusionGuard = Exclusions.guard(store, behaviour().prompts.values + ReminderDesk.READ_NOTE)
 
     /** Refuses an answer when something forgotten since it was asked for was in the question or is in the answer. */
     private fun recheckForgotten(before: ExclusionGuard, sent: List<String>, answer: String = "") {

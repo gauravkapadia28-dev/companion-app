@@ -166,6 +166,7 @@ object DataWiper {
                 }
                 store.wipe("messages")
                 listOf("exchange.", "image.", "link.", "recall.", "picture_takes.", "picture_kept.").forEach { store.deleteKvPrefix(it) }
+                Reminders.chatDeleted(store)
             }
             MEMORY -> { store.wipe("memory"); store.deleteKvPrefix("memory.") }
             LIFE -> {
@@ -183,6 +184,8 @@ object DataWiper {
                 }
                 // Its life's records only; behaviour releases, test runs and link previews stay.
                 LIFE_KINDS.forEach { k -> store.records(k).forEach { (key, _) -> store.putRecord(k, key, null) } }
+                // A reminder belongs to the person's own plan, so it stays as long as that does.
+                Reminders.dropOrphans(store)
             }
             COSTS -> { store.wipe("costs"); store.deleteKvPrefix(SpendLedger.KEY_HELD) }
         }

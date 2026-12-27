@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
         if (app.initialized) app.scope.launch(Dispatchers.IO) {
             if (app.readiness().allowsWork) runCatching { app.engine.evolution.catchUp() }
         }
+        OutreachAlarm.opened(CompanionApp.instance)
     }
 }
 

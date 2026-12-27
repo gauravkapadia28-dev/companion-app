@@ -252,6 +252,9 @@ class Loops(
     private val cfg: () -> LoopsConfig,
     private val rnd: Random,
 ) {
+    /** The texts asked for about these plans. Each follows its plan, but is a record of its own. */
+    val reminders = Reminders(store, clock)
+
     private fun decode(json: String): OpenLoop? =
         runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull()?.withLegacyFollowUpIds()
 
@@ -270,7 +273,10 @@ class Loops(
     )
 
     @Synchronized
-    fun delete(id: String) = store.putRecord(KIND, id, null)
+    fun delete(id: String) = store.transaction {
+        store.putRecord(KIND, id, null)
+        reminders.planClosed(id, ReminderWhy.PLAN_DELETED, clock.now())
+    }
 
     @Synchronized
     fun add(
@@ -514,7 +520,12 @@ class Loops(
         }
         if (outcome != null && state != "done" && state != "cancelled") out = out.copy(outcome = outcome)
         out = out.copy(updatedAt = now)
-        save(out)
+        store.transaction {
+            save(out)
+            // Muting stops check-ins only.
+            if (out.state == "done" || out.state == "cancelled") reminders.planClosed(id, ReminderWhy.PLAN_CLOSED, now)
+            else if (state == "moved") reminders.planMoved(l, out, now)
+        }
         return out
     }
 
@@ -539,6 +550,7 @@ class Loops(
 
     @Synchronized
     internal fun messageChanged(id: Long, deleted: Boolean, now: Long) {
+        reminders.messageChanged(id, deleted, now)
         for (l in all().filter { id in it.sourceIds }) {
             val active = l.state == "open" || l.state == "muted"
             if (!active && !deleted) continue
@@ -546,6 +558,7 @@ class Loops(
                 followUps = emptyList(), updatedAt = now, needsReread = active && !deleted,
                 state = if (active && deleted) "cancelled" else l.state,
                 closedAt = if (active && deleted) now else l.closedAt))
+            if (deleted) reminders.planClosed(l.id, ReminderWhy.MESSAGE_DELETED, now)
         }
     }
 
@@ -556,6 +569,7 @@ class Loops(
         val l = get(expected.id)?.takeIf { it == expected && it.needsReread } ?: return
         if (revised == null) {
             save(l.copy(state = "cancelled", closedAt = now, updatedAt = now, needsReread = false))
+            reminders.planClosed(l.id, ReminderWhy.PLAN_CLOSED, now)
             return
         }
         val sourceAt = l.sourceIds.mapNotNull { store.message(it)?.createdAt }.maxOrNull() ?: now

@@ -20,6 +20,7 @@ import com.companionapp.core.ProviderRoles
 import com.companionapp.core.Router
 import com.companionapp.core.UserSettings
 import com.companionapp.core.Readiness
+import com.companionapp.core.ReminderPhone
 import com.companionapp.core.lenientJson
 import com.companionapp.core.BackgroundJobs
 import com.companionapp.core.Entry
@@ -233,6 +234,9 @@ class CompanionApp : Application() {
         client = OpenRouterClient({ null })
         router = Router(client, store, { behaviour }, { settings() }, clock, roles)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
+        engine.reminderPhone = {
+            ReminderPhone(backgroundAllowed(), OutreachAlarm.canExact(this), Notifier.canNotify(this))
+        }
         // A1: with a corrupt persisted card nothing may migrate, recover, schedule or dispatch; the card
         // bytes stay untouched and the recovery screen takes over. A key check during healthy setup is
         // unaffected (it never goes through this gate).
@@ -373,8 +377,7 @@ class CompanionApp : Application() {
         ?.let { runCatching { lenientJson.decodeFromString(UserSettings.serializer(), it) }.getOrNull() }
         ?: UserSettings()
 
-    fun saveSettings(s: UserSettings) =
-        store.put(CompanionEngine.KEY_SETTINGS, lenientJson.encodeToString(UserSettings.serializer(), s))
+    fun saveSettings(s: UserSettings) = engine.outreach.saveSettings(s)
 
     fun isForeground(): Boolean =
         ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
