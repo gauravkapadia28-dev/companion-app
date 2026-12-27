@@ -219,9 +219,31 @@ class CompanionEngine(
             Homes.reserveIds(store, c)
             Interests.reserveIds(store, c)
         }
+        if (before != null && (before.neverWords != c.neverWords || before.neverCallMe != c.neverCallMe)) reviseUnshown(c)
         // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
         runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }
         return true
+    }
+
+    /** Bubbles still waiting to appear are brought inside a new limit; what was already shown stays as sent. */
+    private fun reviseUnshown(card: CharacterCard) = store.transaction {
+        val now = clock.now()
+        for (m in store.recentMessages(100)) {
+            if (m.role != Role.COMPANION || m.deletedAt != null || m.deliverAt <= now) continue
+            if (m.kind == Message.KIND_CRISIS || m.kind == Message.KIND_NOTICE || m.kind == Message.KIND_REACTION) continue
+            val text = WordLimits.apply(card, m.text)
+            if (text == m.text) continue
+            if (text.isBlank() && m.canEditOrDelete) store.deleteMessage(m.id, now) else store.updateMessage(m.copy(text = text))
+        }
+    }
+
+    /** What a notification not yet shown may say for [m], or null when it should not appear at all. */
+    fun notificationMessage(m: Message): Message? {
+        val stored = store.message(m.id)?.takeIf { it.deletedAt == null } ?: return null
+        if (stored.kind == Message.KIND_CRISIS) return stored
+        val text = WordLimits.apply(character(), stored.text)
+        if (text.isBlank() && stored.text.isNotBlank() && stored.kind != Message.KIND_PICTURE) return null
+        return stored.copy(text = text)
     }
 
     /**
@@ -616,6 +638,12 @@ class CompanionEngine(
     /** What a retry of [messageId] would discard, oldest first, or null when it can't be retried. */
     fun retryPlan(messageId: Long): List<Message>? = retryRange(messageId)?.discard
 
+    /** True when a retry of [messageId] would take an apology out of the chat, for its preview to say so. */
+    fun retryRemovesApology(messageId: Long): Boolean {
+        val counted = life.records.apologies().toSet()
+        return retryPlan(messageId)?.any { it.id in counted } == true
+    }
+
     private fun retryRange(messageId: Long): RetryRange? {
         val now = clock.now()
         val target = store.message(messageId) ?: return null
@@ -655,22 +683,29 @@ class CompanionEngine(
      * Returns null when the reply can't be retried (a crisis, already gone, not delivered yet, or nothing to answer).
      */
     suspend fun retry(messageId: Long, note: String = "", teachVoice: Boolean = true,
-                      reviewed: List<Message>? = null): ExchangeOutcome? = writing.withLock {
+                      reviewed: List<Message>? = null, scope: NoteScope? = null): ExchangeOutcome? = writing.withLock {
         val asked = note.trim().take(500)
         if (!readiness().allowsWork) return@withLock ExchangeOutcome.Nothing
         val ready = preparedRetry?.takeIf { it.messageId == messageId && it.note == asked }
         preparedRetry = null
+        val given = retryDraft(messageId)?.takeIf { it.note == asked && it.at > 0 }?.at ?: clock.now()
+        val draft = RetryDraft(messageId, asked, teachVoice).also { it.at = given; it.scope = scope }
         inFlight.set(true)
         try {
-            val prepared = ready ?: when (val written = writeRetry(messageId, asked, teachVoice, reviewed)) {
+            val prepared = ready ?: when (val written = writeRetry(draft, reviewed)) {
                 is RetryWrite.Ready -> written.prepared
                 is RetryWrite.Stopped -> return@withLock written.outcome
             }
-            commitRetry(prepared, teachVoice)
+            commitRetry(prepared, draft)
         } finally {
             inFlight.set(false)
         }
     }
+
+    /** What they asked of its voice that still applies: firm limits, today's requests and lasting notes. */
+    fun voicePreferences(): List<VoicePreference> = editFeedback.preferences(clock.now())
+    fun editVoicePreference(id: String, text: String) = editFeedback.edit(id, text, clock.now())
+    fun removeVoicePreference(id: String) = editFeedback.remove(id, clock.now())
 
     /** The note and teaching choice of a retry of [messageId] that hasn't succeeded yet. */
     fun retryDraft(messageId: Long): RetryDraft? = store.get(KEY_RETRY_DRAFT)?.let {
@@ -690,7 +725,9 @@ class CompanionEngine(
 
     private fun waitingWork(): List<String?> = listOf(store.get(KEY_DUE), store.get(KEY_REACTION_CUE))
 
-    private suspend fun writeRetry(messageId: Long, note: String, teachVoice: Boolean, reviewed: List<Message>?): RetryWrite {
+    private suspend fun writeRetry(draft: RetryDraft, reviewed: List<Message>?): RetryWrite {
+        val messageId = draft.messageId
+        val note = draft.note
         return try {
             lateinit var staged: StagedStore
             lateinit var prepared: (() -> ExchangeOutcome) -> PreparedRetry
@@ -703,7 +740,7 @@ class CompanionEngine(
                 if (reviewed != null && seen(reviewed) != seen(range.discard)) {
                     return RetryWrite.Stopped(ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.MESSAGES))
                 }
-                store.put(KEY_RETRY_DRAFT, lenientJson.encodeToString(RetryDraft.serializer(), RetryDraft(messageId, note, teachVoice)))
+                store.put(KEY_RETRY_DRAFT, lenientJson.encodeToString(RetryDraft.serializer(), draft))
                 val ids = range.discard.map { it.id }.toSet()
                 val service = chatServiceVersion()
                 val waiting = waitingWork()
@@ -719,7 +756,7 @@ class CompanionEngine(
             writer.web = web
             writer.imageBytes = imageBytes
             writer.linkPreview = linkPreview
-            writer.rewind(range, note, teachVoice, now)
+            writer.rewind(range, draft, now)
             staged.startAnswer()
             val out = writer.exchange(now)
             writer.stagedPublish?.let { RetryWrite.Ready(prepared(it)) } ?: RetryWrite.Stopped(out)
@@ -733,7 +770,7 @@ class CompanionEngine(
     }
 
     /** Swaps the new answer in, if the chat and the service are still the ones it was written for. */
-    private suspend fun commitRetry(p: PreparedRetry, teachVoice: Boolean): ExchangeOutcome? = mutex.withLock {
+    private suspend fun commitRetry(p: PreparedRetry, draft: RetryDraft): ExchangeOutcome? = mutex.withLock {
         val files = mutableListOf<String>()
         try {
             val out = memory.withMessageRevision {
@@ -750,7 +787,7 @@ class CompanionEngine(
                             Exclusions.revision(store) != p.forgotten ->
                                 ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.FORGOTTEN)
                             else -> {
-                                files += rewind(range, p.note, teachVoice, clock.now())
+                                files += rewind(range, draft, clock.now())
                                 if (waitingWork() == p.waiting) store.put(KEY_DUE, null)
                                 p.staged.applyAnswer()
                                 store.put(KEY_RETRY_DRAFT, null)
@@ -773,7 +810,8 @@ class CompanionEngine(
      * Takes [range] out of the chat and sets its messages up to be answered again. Returns the picture files that
      * went with it, for deleting once that is saved.
      */
-    private fun rewind(range: RetryRange, note: String, teachVoice: Boolean, now: Long): List<String> {
+    private fun rewind(range: RetryRange, draft: RetryDraft, now: Long): List<String> {
+        val note = draft.note
         val files = mutableListOf<String>()
         for (m in range.discard) {
             val before = store.deleteMessage(m.id, now)
@@ -792,7 +830,9 @@ class CompanionEngine(
         store.put(KEY_HELD, null)
         store.put(KEY_RETRY, (range.answered.maxOfOrNull { it.id } ?: range.rewindTo).toString())
         store.put(KEY_RETRY_NOTE, note.ifBlank { null })
-        editFeedback.recordRetryNote(note, now, teachVoice && storedSettings().editsTeachStyle != EditStyle.OFF)
+        val scope = if (!draft.teachVoice || storedSettings().editsTeachStyle == EditStyle.OFF) NoteScope.THIS_REPLY
+            else draft.scope ?: FeedbackScope.suggest(note)
+        editFeedback.recordRetryNote(note, scope, clock.zoned(draft.at), now)
         return files
     }
 
@@ -1041,14 +1081,23 @@ class CompanionEngine(
             }
             val previousFriction = life.frictionNow(noticeAt)
             // A brush-off can never be counted as a full repair, whatever the read says (round 3, D3).
-            val brushOff = previousFriction != null && effects.repairQuality == "full" &&
+            // After a failed reply an apology already counted is read again with the newer messages.
+            val heard = if (previousFriction == null) emptyList() else life.records.apologies()
+            val unheard = fresh.filter { it.id !in heard }
+            val repairQuality = when (unheard.size) {
+                fresh.size -> effects.repairQuality
+                0 -> "none"
+                else -> readMessage(card, state, history.takeLast(8), unheard, noticeAt, loopLines, rereads).repairQuality
+            }
+            val brushOff = previousFriction != null && repairQuality == "full" &&
                 RepairCheck.isBrushOff(fresh.joinToString(" ") { it.text })
             if (brushOff) brushOffCause = previousFriction!!.cause
             val repaired = life.applyFriction(effects.friction, effects.frictionCause,
-                if (brushOff) "none" else effects.repairQuality, fresh.map { it.id }, noticeAt)
+                if (brushOff) "none" else repairQuality, unheard.map { it.id }, noticeAt)
             val currentFriction = life.frictionNow(noticeAt)
             if (currentFriction != null && (previousFriction == null ||
-                    currentFriction.since != previousFriction.since || currentFriction.level > previousFriction.level)) {
+                    currentFriction.level > previousFriction.level ||
+                    currentFriction.level == previousFriction.level && currentFriction.since != previousFriction.since)) {
                 signals += Emotion.HURT
             }
             if (currentFriction != null && previousFriction != null && currentFriction.repairs > previousFriction.repairs) {
@@ -1397,7 +1446,11 @@ class CompanionEngine(
                 else now
         val exchangeId = noticeAt
         val out = mutableListOf<Message>()
-        fun add(text: String, kind: String) {
+        // Checked again here: a limit may have been saved while this was being written.
+        val limits = character()
+        fun add(written: String, kind: String) {
+            val text = if (crisis || kind == Message.KIND_REACTION) written else WordLimits.apply(limits, written)
+            if (text.isBlank()) return
             val typing = when {
                 immediateDelivery -> 0L
                 crisis -> (behaviour().timing.crisisTypingSeconds * 1000).toLong()
@@ -1648,6 +1701,8 @@ class CompanionEngine(
         val avoid = variety.avoidList(
             store.recentMessages(behaviour().voice.variety.window).filter { it.role == Role.COMPANION }.map { it.text }, card)
         val holdEmoji = emojiShareTooHigh(card)
+        val excluded = card.neverWords.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val saidBefore = history.any { m -> excluded.any { m.text.contains(it, ignoreCase = true) } }
         val now = clock.now()
         // History is numbered #1..#k and the new messages continue from #k+1, matching the exchange's map.
         val shown = history.takeLast(18).filter { it.role != Role.SYSTEM }
@@ -1668,6 +1723,8 @@ class CompanionEngine(
             "read_note" to readNote(read),
             "avoid" to listOfNotNull(
                 avoid.takeIf { it.isNotEmpty() }?.let { "Avoid for now (you've used these a lot lately): ${it.joinToString(", ")}." },
+                if (saidBefore) "Earlier messages use a word you never use now. Don't repeat it, even to quote yourself: " +
+                    "point back to that message or say what it meant, and never present a paraphrase as the exact words." else null,
                 if (holdEmoji) "Hold back on emoji for now: recent messages have used more than your usual share of them." else null,
             ).joinToString("") { "\n$it" },
             "extra" to extra,
@@ -1874,8 +1931,12 @@ class CompanionEngine(
             val items = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
             return if (items.isEmpty()) null else "$label:\n" + items.joinToString("\n") { "- $it" }
         }
-        val words = block("Words you never use", c.neverWords)
-        val does = block("Things you don't do", c.neverDo)
+        val used = block("Words you never use", c.neverWords)
+        val called = block("Never call them", c.neverCallMe)?.plus(
+            "\nIf they ask what you wrote before, you may still quote the old message exactly.")
+        val words = listOfNotNull(used, called).joinToString("\n\n").ifEmpty { null }
+        val firm = editFeedback.scoped(clock.now()).filter { it.until == null }.map { it.text }
+        val does = block("Things you don't do", (c.neverDo.lines() + firm).joinToString("\n"))
         return when {
             words != null && does != null -> "\n\n$words\n" to "\n$does"
             words != null -> "\n\n$words" to ""

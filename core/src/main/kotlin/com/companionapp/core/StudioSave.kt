@@ -34,7 +34,7 @@ object StudioSave {
         "stage" -> c.stage; "userName" -> c.userName; "city" -> c.city; "work" -> c.work
         "home" -> c.home; "family" -> c.family; "friends" -> c.friends; "personality" -> c.personality
         "tags" -> c.tags; "values" -> c.values; "interests" -> c.interests; "biography" -> c.biography
-        "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
+        "samples" -> c.samples; "neverWords" -> c.neverWords; "neverCallMe" -> c.neverCallMe; "neverDo" -> c.neverDo
         "relationshipKind" -> c.relationshipKind; "appearance" -> c.appearance
         else -> ""
     }

@@ -161,6 +161,8 @@ data class CharacterCard(
     val samples: String = "",
     /** Words and phrases it never uses, one per line: a word-for-word filter on what it sends. */
     val neverWords: String = "",
+    /** What it must never call the person, one per line. Unlike [neverWords] it may still quote an old message. */
+    val neverCallMe: String = "",
     /** Things it doesn't do, one per line: guidance for the prompt, never a filter. */
     val neverDo: String = "",
     /** How fast it notices and answers: quick, steady, slow or patchy. */

@@ -1,5 +1,6 @@
 package com.companionapp.core
 
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -286,6 +287,8 @@ data class Friction(
     val repairs: Int = 0,
     /** Hours removed from its life by partial repairs. */
     val shortenedBy: Double = 0.0,
+    /** The latest it can last, fixed when it began or was softened, so a longer limit or an apology can't extend it. */
+    val endsBy: Long? = null,
 )
 
 // ---- settings (behaviour/settings/life.json) ----
@@ -471,6 +474,10 @@ class LifeRecords(private val store: Store) {
 
     fun friction(): Friction? = get(K_STATE, "friction", Friction.serializer())
     fun saveFriction(f: Friction?) = put(K_STATE, "friction", Friction.serializer(), f)
+
+    /** Messages whose apology has already been counted, newest last. */
+    fun apologies(): List<Long> = get(K_STATE, "apologies", ListSerializer(Long.serializer())).orEmpty()
+    fun saveApologies(ids: List<Long>) = put(K_STATE, "apologies", ListSerializer(Long.serializer()), ids.takeLast(50))
 
     fun frictionClearedAt(): Long? = store.record(K_STATE, "friction_cleared_at")?.toLongOrNull()
     fun saveFrictionClearedAt(at: Long?) = store.putRecord(K_STATE, "friction_cleared_at", at?.toString())

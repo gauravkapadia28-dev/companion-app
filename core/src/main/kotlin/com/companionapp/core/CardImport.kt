@@ -104,7 +104,7 @@ object CardImport {
             if (card.family.isNotBlank()) add("Family")
             if (card.friends.isNotBlank()) add("Friends")
             if (card.samples.isNotBlank()) add("Example messages")
-            if (card.neverWords.isNotBlank() || card.neverDo.isNotBlank()) add("Things they don't do")
+            if (card.neverWords.isNotBlank() || card.neverDo.isNotBlank() || card.neverCallMe.isNotBlank()) add("Things they don't do")
             if (card.voice != VoiceProfile()) add("How they text")
             if (card.schedule != SimpleSchedule()) add("Routine and hours")
             if (card.picks.isNotEmpty()) add("Option picks")

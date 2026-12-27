@@ -115,7 +115,7 @@ object TagEffects {
         val removedTags = removed.mapNotNull { byLabel[it.trim().lowercase()] }
         val affected = (addedTags + removedTags).flatMap { it.sets.keys }.filter { it in KEYS }.toSet()
         var out = card
-        val nextKeys = ledger.keys.toMutableMap()
+        val nextKeys = stillHeld(card, ledger).keys.toMutableMap()
         val setBy = linkedMapOf<String, String>()
         val lines = mutableListOf<String>()
         val notes = mutableListOf<String>()
@@ -146,7 +146,10 @@ object TagEffects {
             }
             if (removed.isNotEmpty()) {
                 // The latest active tag that still sets this key wins.
-                val activeLabels = card.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                // Only a tag whose change was accepted can set it again; a kept label alone never does.
+                state = state.copy(applied = state.applied.filterNot { a -> removed.any { it.trim().equals(a.tag, true) } })
+                val accepted = state.applied.map { it.tag.lowercase() }.toSet()
+                val activeLabels = card.tags.split(',').map { it.trim() }.filter { it.lowercase() in accepted }
                 val activeWinner = activeLabels.mapNotNull { byLabel[it.lowercase()] }
                     .filter { it.sets[key]?.let { raw -> normalized(key, raw.content) } != null }
                     .lastOrNull()
@@ -172,6 +175,10 @@ object TagEffects {
         }
         return TagEffectResult(out, TagLedger(nextKeys), sleepShift, phoneAway, setBy, lines, notes.joinToString(" "))
     }
+
+    /** [ledger] without the settings the person has since chosen for themselves: that choice now stands. */
+    fun stillHeld(card: CharacterCard, ledger: TagLedger): TagLedger =
+        ledger.copy(keys = ledger.keys.filter { (key, state) -> value(card, key) == state.current })
 
     // ---- draft provenance storage (separate from the committed card) ----
     const val KEY_LEDGER = "draft.tag_ledger"
