@@ -25,11 +25,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
-import com.companionapp.core.CapReachedException
 import com.companionapp.core.ChangeSet
 import com.companionapp.core.HistoryText
 import com.companionapp.core.ModelNames
 import com.companionapp.core.Proposal
+import com.companionapp.core.ProposalCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -66,7 +66,7 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
                 answer = null; after = null; compared = emptyList()
                 app.scope.launch {
                     suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): String =
-                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse { "Couldn't get an answer (${it.message})." }
+                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse { com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer (${it.message})." }
                     try {
                         answer = ask(model)
                         if (open != null) after = ask(model, ev.cardWith(open.edits))
@@ -103,16 +103,21 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
     val all = remember(version) { ev.proposals() }
     val pending = all.filter { it.status == "pending" }
     val approved = all.filter { it.status == "approved" }
+    val held = all.filter { it.status == ProposalCheck.REVIEW }
     var reviewing by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
     fun decide(p: Proposal, yes: Boolean) {
-        if (yes) ev.approve(p.id) else ev.decline(p.id)
+        if (!yes) ev.decline(p.id)
+        else if (!ev.approve(p.id, ev.offeredStart(p))) {
+            messages.show(ev.needingReview().firstOrNull { it.id == p.id }?.reviewReason ?: "Couldn't approve that one.")
+            return
+        }
         val now = ev.proposals().firstOrNull { it.id == p.id }
         val outcome = when {
             !yes -> "No: ${p.title}"
             now?.changeId != null -> "Yes, and it's done: ${p.title}"
-            else -> "Yes: ${p.title}" + (p.startsOn?.let { " starts on $it" } ?: "")
+            else -> "Yes: ${p.title}" + (now?.startsOn?.let { " starts on $it" } ?: "")
         }
         messages.show(outcome, "Undo") { ev.undoDecision(p.id) }
     }
@@ -131,11 +136,25 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
                         p.edits.forEach { (k, v) -> Note(HistoryText.fieldLabel(k) + " becomes: $v") }
                         p.place?.let { Note("Stays in ${it.place} from ${it.start} to ${it.end}") }
                         p.story?.let { Note("Lead-up: $it") }
+                        ev.offeredStart(p)?.let { Note("That date has passed. Yes starts it on $it instead.") }
                         Row(Modifier.padding(top = 4.dp)) {
-                            Button(onClick = { decide(p, true) }) { Text("Yes") }
-                            TextButton(onClick = { decide(p, false) }) { Text("No") }
+                            Button(onClick = { decide(p, true) }, modifier = Modifier.spoken("Yes to ${p.title}")) { Text("Yes") }
+                            TextButton(onClick = { decide(p, false) }, modifier = Modifier.spoken("No to ${p.title}")) { Text("No") }
                         }
                     }
+                }
+            }
+
+            if (held.isNotEmpty()) Section("Needs review")
+            held.forEach { p ->
+                Text(p.title, style = MaterialTheme.typography.titleSmall)
+                Note(p.reviewReason)
+                ChipGroup {
+                    TextButton(modifier = Modifier.spoken("Check ${p.title} again"), onClick = {
+                        if (ev.reconsider(p.id)) messages.show("It's waiting for your yes again.")
+                        else messages.show("It still doesn't fit their life as it is now.")
+                    }) { Text("Check again") }
+                    TextButton(onClick = { decide(p, false) }, modifier = Modifier.spoken("No to ${p.title}")) { Text("No") }
                 }
             }
 
@@ -154,10 +173,8 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
                         null
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: CapReachedException) {
-                        "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
-                    } catch (_: Exception) {
-                        "Couldn't run the review this time. Try again."
+                    } catch (e: Exception) {
+                        com.companionapp.core.RoleText.callProblem(e) ?: "Couldn't run the review this time. Try again."
                     } finally {
                         reviewing = false
                     }
@@ -228,9 +245,10 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
     val messages = LocalBottomMessages.current
     val list = remember(version) { ev.history() }
     var asking by remember { mutableStateOf<Pair<ChangeSet, List<ChangeSet>>?>(null) }
+    var separating by remember { mutableStateOf<ChangeSet?>(null) }
 
-    fun doUndo(cs: ChangeSet) {
-        val r = ev.undoWithResult(cs.id)
+    fun doUndo(cs: ChangeSet, assign: Map<String, String> = emptyMap()) {
+        val r = ev.undoWithResult(cs.id, assign)
         val notes = listOfNotNull(HistoryText.skippedNote(r.skippedFields), HistoryText.skippedItemsNote(r.skippedItems))
             .joinToString(" ")
         when {
@@ -241,6 +259,8 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
     }
 
     fun undo(cs: ChangeSet) {
+        // Undoing a join separates two people, so it asks the same questions first.
+        if (ev.separationForUndo(cs.id) != null) { separating = cs; return }
         val also = ev.undoAlsoUndoes(cs.id)
         if (also.isNotEmpty()) asking = cs to also else doUndo(cs)
     }
@@ -262,6 +282,13 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+    separating?.let { cs ->
+        val joined = ev.separationForUndo(cs.id)?.parts?.firstOrNull()?.firstOrNull()
+        if (joined != null) SeparateDialog(app, joined, "Undo this join?", onDismiss = { separating = null }) { assign ->
+            separating = null
+            doUndo(cs, assign)
         }
     }
     asking?.let { (cs, also) ->

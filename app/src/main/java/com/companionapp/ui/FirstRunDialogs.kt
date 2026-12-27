@@ -24,7 +24,7 @@ fun ImportPreviewDialog(
                 else {
                     Note((if (preview.native) "Companion card" else "Another app's card") +
                         " \u00b7 " + (preview.sections.joinToString(", ").ifBlank { "no sections found" }))
-                    if (preview.missingName) Note("This card has no name. Add one in Basics before Start chatting.")
+                    if (preview.missingName) Note("This card has no name. Add one before you start chatting.")
                     preview.notes.forEach { Note(it) }
                     if (hasDraft) Note("Opening this draft replaces the unfinished draft" +
                         (if (draftName.isBlank()) "" else " for $draftName") + " you already have.")
@@ -49,6 +49,8 @@ fun RestoreConfirmDialog(staged: Backup.StagedRestore, onCancel: () -> Unit, onC
                 Note("This replaces the chat, memories, their life, the character and settings on this phone. The app will restart after restoring.")
                 Note("Photos in the backup: ${staged.photoCount}." +
                     if (staged.missingPhotos.isNotEmpty()) " Missing photos the chat refers to: ${staged.missingPhotos.size}." else "")
+                Note(if (staged.keepsForgotten) "Anything you've asked them to forget stays forgotten, even if the backup is older."
+                    else "What you've asked them to forget since this backup can't be read here, so it may come back. Check What they remember after restoring.")
                 Note("Device keys are not in the backup. A key stays on the phone it was added to; a new device needs its own key.")
                 Note("Cancel keeps everything exactly as it is now.")
             }
@@ -58,15 +60,15 @@ fun RestoreConfirmDialog(staged: Backup.StagedRestore, onCancel: () -> Unit, onC
     )
 }
 
-/** Confirm starting a new companion while an unfinished draft exists; nothing is discarded yet. */
+/** Confirm starting a new companion while an unfinished draft exists; confirming replaces it. */
 @Composable
 fun NewCompanionConfirmDialog(draftName: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Start over?") },
         text = {
-            Text("This discards the unfinished draft" + (if (draftName.isBlank()) "" else " for $draftName") +
-                " on this phone. It can't be undone.")
+            Text("This replaces your unfinished draft" + (if (draftName.isBlank()) "" else " for $draftName") +
+                " with an empty one. It can't be brought back.")
         },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Start over") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },

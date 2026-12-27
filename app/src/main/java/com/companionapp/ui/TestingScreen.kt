@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
-import com.companionapp.core.CapReachedException
 import com.companionapp.core.ModelNames
 import com.companionapp.core.ReplayRunner
 import com.companionapp.core.Simulation
@@ -173,10 +172,8 @@ private fun RunNowGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy:
                     (if (r.errors.isNotEmpty()) ". Problems: ${r.errors.joinToString("; ")}" else "")
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: CapReachedException) {
-                "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
-            } catch (_: Exception) {
-                "Couldn't run it. Try again."
+            } catch (e: Exception) {
+                com.companionapp.core.RoleText.callProblem(e) ?: "Couldn't run it. Try again."
             } finally {
                 onBusy(false)
             }

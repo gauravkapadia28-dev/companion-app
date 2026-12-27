@@ -368,6 +368,22 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
 - Next, reconcile the shared state and test these failures again on the combined candidate.
   Keep B04.2, B04.3 and B05 open. No production data, paid work or changes to main.
 
+## Combined build · 27 December 2026 · 6c3192b + 826aab3
+
+- Integrated PR 29 into the PR 30 baseline on the integration branch. See the
+  [decisions](handoff.md#integration-decisions) for retained behavior and the archived plan.
+  The resolved tree includes fixes for all three B04/B05 reproductions. Device verification follows.
+- The first full run exposed stale debug APIs, mismatched topic names and the old
+  friendship analogy in the bundled prompt. The neutral path now changes the template
+  before inserting authored text. Existing explicit bonds and pinned prompt fixtures are unchanged.
+- Windows SDK 35, offline Gradle with `--max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -PwithApp=true :app:assembleDebug :core:test :app:assembleRelease --continue`.
+  Passed in 8m 43s. XML totals of 1,340 include 1,339 passes, one skipped LiveProbeTest,
+  no failures or errors. Both APKs built and release lint passed. KeysScreen has a deprecated
+  KeyboardOptions constructor warning. No signing or release. Python discovery passed 34/34.
+- Debug APK SHA-256 `c4e8da8765349e32c6b18959b7b6aff6ef00646606a7726b5043448310318a43`.
+  Unsigned release SHA-256 `d49e37d08f67bf2499b6f14bd0b35039ccc321b2edcaea172cc7f983b95b5e03`.
+  No paid calls. Remaining device and product checks stay open.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

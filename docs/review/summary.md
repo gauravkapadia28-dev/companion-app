@@ -117,7 +117,7 @@ Rejected at L3 as false positives:
   - a run-on bubble
   - reused pet phrases
 
-## Not fixed: for Gaurav
+## Not fixed: for the owner
 
 1. **CI and signing (major conflict).** `build.yml` runs on every push to `claude/**`. It builds and publishes an APK, tags `behaviour-vN` and pushes logs. Through `sign.sh`, it would generate and commit a *new* signing key on a branch without `app/signing`, which includes this one. So every commit here carries `[skip ci]`, and checks ran locally (core tests and app compile). That means "merge only when CI passes" couldn't be met without risking a second signing key, so nothing was merged. Workflows were off-limits.
 2. **Behaviour VERSION is still 7.** Prompt and settings changes (`scout_digest_system`, `festival_check_system`, `evolution.json`) reach phones only after a bump to 8. FinishTest hard-codes the version, so bump both together.

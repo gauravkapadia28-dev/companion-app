@@ -16,7 +16,7 @@ object SuggestFields {
         "work" -> card.work; "personality" -> card.personality; "values" -> card.values
         "interests" -> card.interests; "biography" -> card.biography
         "home" -> card.home; "family" -> card.family; "friends" -> card.friends
-        "appearance" -> card.appearance
+        "appearance" -> card.appearance; "meeting" -> card.meeting
         else -> ""
     }
 
@@ -43,7 +43,7 @@ object SuggestFields {
         "personality" -> card.copy(personality = value); "values" -> card.copy(values = value)
         "interests" -> card.copy(interests = value); "biography" -> card.copy(biography = value)
         "home" -> card.copy(home = value); "family" -> card.copy(family = value); "friends" -> card.copy(friends = value)
-        "appearance" -> card.copy(appearance = value)
+        "appearance" -> card.copy(appearance = value); "meeting" -> card.copy(meeting = value)
         else -> card
     }
 }
@@ -62,8 +62,9 @@ fun suggestContext(
     card: CharacterCard, tags: List<Tag>, cast: List<CastMember>, events: List<ShapingEvent>,
     options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
     canonicalOrder: Boolean = false, keptConflicts: Set<String> = emptySet(),
+    maxTokens: Int = CONTEXT_TOKENS,
 ): String {
-    val c = card
+    val c = ProfileReplies.current(card)
     val lines = mutableListOf<String>()
     fun flat(v: String) = v.trim().replace(Regex("\\s+"), " ")
     fun line(label: String, v: String) { if (v.isNotBlank()) lines += "$label: ${flat(v)}" }
@@ -97,7 +98,8 @@ fun suggestContext(
     // Only when set, so the context (and the profile hash built from it) is unchanged for cards without it.
     fieldLine("How they look", "appearance", c.appearance)
     line("What they are to you", c.relationship)
-    val kind = c.relationshipKind.trim().lowercase(Locale.ROOT).ifBlank { "close friend" }
+    line("How the two of you met", c.meeting)
+    val kind = BondWords.kind(c).lowercase(Locale.ROOT).ifBlank { "warm, no particular bond given" }
     val stage = c.stage.trim().lowercase(Locale.ROOT).ifBlank { "middle" }
     lines += "Talks like: $kind, $stage stage"
     lines += "How they text: " + voiceSummary(c)
@@ -120,12 +122,12 @@ fun suggestContext(
         val shows = flat(e.effectNow)
         if (shows.isBlank()) "- $title" else "- $title: How it shows now: $shows"
     }
-    val emptyFields = SuggestFields.empty(c)
+    val emptyFields = SuggestFields.empty(card)
     val tail = if (emptyFields.isEmpty()) emptyList() else listOf("Empty fields: " + emptyFields.joinToString(", "))
 
     fun block(e: List<String>) = lines + (if (e.isEmpty()) emptyList() else listOf("Past events:") + e) + tail
     fun chars(l: List<String>) = l.joinToString("\n").length
-    val cap = CONTEXT_TOKENS * 4
+    val cap = maxTokens * 4
     // Past events give way first, from the last one back.
     while (pastEvents.isNotEmpty() && chars(block(pastEvents)) > cap) pastEvents = pastEvents.dropLast(1)
     var all: List<String> = block(pastEvents)
@@ -165,7 +167,7 @@ private fun voiceSummary(c: CharacterCard): String {
 /** The context block for [card] with the engine's own tag vocabulary, its people, its past events and its facts. */
 fun CompanionEngine.suggestContext(card: CharacterCard, canonicalOrder: Boolean = false): String = suggestContext(
     card, behaviour().tags.tags,
-    runCatching { life.records.cast() }.getOrDefault(emptyList()),
+    runCatching { life.records.people() }.getOrDefault(emptyList()),
     runCatching { shaping.all() }.getOrDefault(emptyList()),
     runCatching { behaviour().options }.getOrDefault(emptyMap()),
     runCatching { behaviour().weekContent }.getOrDefault(WeekContent.EMPTY),
@@ -213,6 +215,8 @@ suspend fun CompanionEngine.suggestField(draft: CharacterCard, field: String, sh
     } catch (e: CancellationException) {
         throw e
     } catch (e: CapReachedException) {
+        throw e
+    } catch (e: NoProviderException) {
         throw e
     } catch (_: Exception) {
         emptyList()
@@ -279,6 +283,8 @@ suspend fun CompanionEngine.fillRest(draft: CharacterCard): Map<String, String> 
     } catch (e: CancellationException) {
         throw e
     } catch (e: CapReachedException) {
+        throw e
+    } catch (e: NoProviderException) {
         throw e
     } catch (_: Exception) {
         emptyMap()

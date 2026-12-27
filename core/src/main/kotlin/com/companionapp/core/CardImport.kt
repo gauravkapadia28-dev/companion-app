@@ -82,24 +82,33 @@ object CardImport {
                 error = "This Companion card has more than one activity with the same ID (" +
                     activityDuplicates.joinToString(", ") + "), so it couldn't be read.")
         }
+        val detailDuplicates = ProfileDetails.duplicateIds(card) + BondHistory.duplicateIds(card) +
+            card.interestEntries.groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys
+        if (detailDuplicates.isNotEmpty()) {
+            return Preview(true, null, emptyList(), emptyList(), emptyList(),
+                error = "This Companion card has more than one saved detail with the same ID (" +
+                    detailDuplicates.joinToString(", ") + "), so it couldn't be read.")
+        }
         val sections = buildList {
             if (card.name.isNotBlank()) add("Name")
             if (card.age.isNotBlank() || card.pronouns.isNotBlank()) add("About them")
-            if (card.relationship.isNotBlank() || card.userName.isNotBlank()) add("Relationship")
+            if (BondWords.kind(card).isNotBlank() || card.relationship.isNotBlank() || card.userName.isNotBlank() || card.meeting.isNotBlank() ||
+                card.bondPeriods.isNotEmpty() || card.userNicknames.isNotEmpty()) add("Relationship")
             if (card.city.isNotBlank() || card.work.isNotBlank()) add("Work and city")
             if (card.appearance.isNotBlank()) add("Looks")
             if (card.personality.isNotBlank() || card.tags.isNotBlank()) add("Personality and tags")
             if (card.values.isNotBlank()) add("Values")
-            if (card.interests.isNotBlank()) add("Interests")
+            if (card.interests.isNotBlank() || card.interestEntries.any { !it.removed }) add("Interests")
             if (card.biography.isNotBlank()) add("Life so far")
             if (card.home.isNotBlank()) add("Home")
             if (card.family.isNotBlank()) add("Family")
             if (card.friends.isNotBlank()) add("Friends")
             if (card.samples.isNotBlank()) add("Example messages")
-            if (card.neverWords.isNotBlank() || card.neverDo.isNotBlank()) add("Things they don't do")
+            if (card.neverWords.isNotBlank() || card.neverDo.isNotBlank() || card.neverCallMe.isNotBlank()) add("Things they don't do")
             if (card.voice != VoiceProfile()) add("How they text")
             if (card.schedule != SimpleSchedule()) add("Routine and hours")
             if (card.picks.isNotEmpty()) add("Option picks")
+            if (card.profileEntries.isNotEmpty() || card.profileFields.isNotEmpty()) add("Saved details")
         }
         val unsupported = unsupportedFields(data, root, native = true)
         val notes = buildList {

@@ -1,7 +1,9 @@
 package com.companionapp.core
 
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
 import java.time.DayOfWeek
 
@@ -41,10 +43,21 @@ data class RoutineBlock(
      * the old content-derived key; new blocks get "blk_n" once saved.
      */
     val id: String = "",
+    /** The dates it applies to, both included; blank leaves that end open. A visit past midnight belongs to the day it starts. */
+    val firstDay: String = "",
+    val lastDay: String = "",
+    /** These hours changed and nobody has said how. A blank [start] is simply unknown. */
+    val check: Boolean = false,
+    /** They can do this wherever they are, such as an online class, so a trip doesn't pause it. */
+    val anywhere: Boolean = false,
 )
 
 @Serializable
-data class Routine(val blocks: List<RoutineBlock> = emptyList())
+data class Routine(
+    val blocks: List<RoutineBlock> = emptyList(),
+    /** The highest number a removed block used, so its ID is never given to another. */
+    val retiredBlockNumber: Int = 0,
+)
 
 /**
  * The usual hours read from the routine itself: wake and sleep from its sleep blocks, work hours from its
@@ -97,8 +110,9 @@ object RoutineCheck {
         if (k == "all" || k == "dai") null else DayOfWeek.entries.firstOrNull { it.name.take(3).lowercase(java.util.Locale.ROOT) == k }
     }.toSet().ifEmpty { DayOfWeek.entries.toSet() }
 
-    /** Null when the times are readable and different; otherwise a plain reason. */
+    /** Null when the times are readable and different, or only the end is known; otherwise a plain reason. */
     fun timeProblem(start: String, end: String): String? {
+        if (start.isBlank()) return if (minutes(end) == null) "End time should look like 07:30." else null
         val s = minutes(start) ?: return "Start time should look like 07:30."
         val e = minutes(end) ?: return "End time should look like 07:30."
         if (s == e) return "Start and end can't be the same time."
@@ -118,21 +132,15 @@ object RoutineCheck {
      */
     fun clash(blocks: List<RoutineBlock>, candidate: RoutineBlock, ignoredIndex: Int = -1): String? {
         timeProblem(candidate.start, candidate.end)?.let { return it }
-        val a = span(candidate) ?: return "Start time should look like 07:30."
-        val aDays = daysOf(candidate.days)
-        fun shifted(d: DayOfWeek, by: Int): DayOfWeek = DayOfWeek.of(((d.value - 1 + by) % 7 + 7) % 7 + 1)
+        // With only an end time there is nothing to compare.
+        val a = span(candidate) ?: return null
         for ((i, other) in blocks.withIndex()) {
-            if (i == ignoredIndex || other === candidate) continue
+            if (i == ignoredIndex || other === candidate || Occurrences.isExtra(other)) continue
             val b = span(other) ?: continue
-            val bDays = daysOf(other.days)
             // An overnight block runs into the next morning's blocks too: compare each shift with the day
             // labels aligned (0 = same day, +1440 = the other block on the next day, -1440 = the day before).
             for (shift in listOf(0, 1440, -1440)) {
-                val aligned = when (shift) {
-                    0 -> aDays.any { it in bDays }
-                    1440 -> aDays.any { shifted(it, 1) in bDays }
-                    else -> aDays.any { shifted(it, -1) in bDays }
-                }
+                val aligned = Occurrences.datesMeet(candidate, other, shift / 1440L)
                 if (aligned && a.first < b.second + shift && b.first + shift < a.second) return other.what
             }
         }
@@ -200,7 +208,18 @@ data class CastMember(
     val traits: String = "",
     val notes: String = "",
     val lastMentioned: Long? = null,
-)
+    /** Names they used to go by, so old wording still finds them. */
+    val formerNames: List<String> = emptyList(),
+    /** Read with [People.roles]: [relation] is what the current ones say together. */
+    val roles: List<PersonRole> = emptyList(),
+    /** What the companion calls them, and what they call the companion. */
+    val nickname: String = "",
+    val nicknameForThem: String = "",
+    /** On a joined person from [People.everyone], every ID they answer to; never saved. */
+    @Transient val ids: List<String> = emptyList(),
+) {
+    val allIds: List<String> get() = ids.ifEmpty { listOf(id) }
+}
 
 @Serializable
 data class StoryStep(val date: String, val stage: Int, val text: String)
@@ -217,6 +236,8 @@ data class Storyline(
     val nextStepOn: String,
     val steps: List<StoryStep> = emptyList(),
     val active: Boolean = true,
+    /** The person it is about, once that is known by more than the name in [who]. */
+    val whoId: String = "",
 ) {
     companion object { val STAGES = listOf("beginning", "developing", "turning point", "resolution", "aftermath") }
 }
@@ -226,7 +247,16 @@ data class Storyline(
 data class LocationPeriod(val id: String, val place: String, val start: String, val end: String, val reason: String = "")
 
 @Serializable
-data class DiaryEntry(val date: String, val text: String)
+data class DiaryEntry(
+    val date: String,
+    val text: String,
+    /** What has been corrected since it was written. The wording stays as it was. */
+    val corrections: List<DiaryCorrection> = emptyList(),
+) {
+    /** The entry for anyone relying on it, with what no longer holds. */
+    fun told(limit: Int = Int.MAX_VALUE): String = text.take(limit) + if (corrections.isEmpty()) "" else
+        corrections.joinToString("; ", " (Corrected since: ", ")") { "\"${it.was}\" " + if (it.now.isBlank()) "didn't happen" else "was really \"${it.now}\"" }
+}
 
 @Serializable
 data class MonthClimate(
@@ -266,6 +296,8 @@ data class Friction(
     val repairs: Int = 0,
     /** Hours removed from its life by partial repairs. */
     val shortenedBy: Double = 0.0,
+    /** The latest it can last, fixed when it began or was softened, so a longer limit or an apology can't extend it. */
+    val endsBy: Long? = null,
 )
 
 // ---- settings (behaviour/settings/life.json) ----
@@ -361,10 +393,24 @@ class LifeRecords(private val store: Store) {
     private fun <T> put(kind: String, key: String, s: KSerializer<T>, v: T?) =
         store.putRecord(kind, key, v?.let { lenientJson.encodeToString(s, it) })
 
-    fun newId(prefix: String): String = "$prefix${store.nextId("life.next_id")}"
+    fun newId(prefix: String): String = "$prefix${store.nextId(KEY_NEXT_ID)}"
 
     fun routine(): Routine? = get(K_ROUTINE, "routine", Routine.serializer())
-    fun saveRoutine(r: Routine?) = put(K_ROUTINE, "routine", Routine.serializer(), r)
+    /** [r] ready for new blocks. Undo can put back a routine from before a number was used. */
+    fun withUsedBlockIds(r: Routine): Routine {
+        val used = store.get(KEY_LAST_BLOCK)?.toIntOrNull() ?: 0
+        return if (used > WeekRoutine.highestBlock(r)) r.copy(retiredBlockNumber = used) else r
+    }
+    fun saveRoutine(r: Routine?) = store.transaction {
+        reserveBlockIds(r)
+        put(K_ROUTINE, "routine", Routine.serializer(), r)
+    }
+    fun reserveBlockIds(r: Routine?) {
+        val high = r?.let { WeekRoutine.highestBlock(it) } ?: return
+        if (high > (store.get(KEY_LAST_BLOCK)?.toIntOrNull() ?: 0)) store.put(KEY_LAST_BLOCK, high.toString())
+    }
+
+    fun occurrences(): List<OccurrenceChange> = all(K_OCCURRENCE, OccurrenceChange.serializer())
 
     fun plan(date: String): DayPlan? = get(K_PLAN, date, DayPlan.serializer())
     fun savePlan(p: DayPlan) = put(K_PLAN, p.date, DayPlan.serializer(), p)
@@ -377,8 +423,27 @@ class LifeRecords(private val store: Store) {
     fun saveIllness(i: Illness) = put(K_ILLNESS, i.start + ":" + i.id, Illness.serializer(), i)
 
     fun cast(): List<CastMember> = all(K_CAST, CastMember.serializer())
-    fun saveCast(c: CastMember) = put(K_CAST, c.id, CastMember.serializer(), c)
+    /** A changed name keeps the old one findable. */
+    fun saveCast(c: CastMember) {
+        val was = get(K_CAST, c.id, CastMember.serializer())
+        val former = if (was == null || was.name.isBlank() || was.name == c.name || was.formerNames != c.formerNames) c.formerNames
+            else (c.formerNames + was.name).distinct() - c.name
+        put(K_CAST, c.id, CastMember.serializer(), c.copy(formerNames = former))
+    }
     fun deleteCast(id: String) = store.putRecord(K_CAST, id, null)
+
+    fun joins(): List<PersonJoin> = all(K_JOIN, PersonJoin.serializer())
+    fun apart(): List<ApartPair> = all(K_APART, ApartPair.serializer())
+    fun personLinks(): List<PersonLink> = all(K_PERSON_LINK, PersonLink.serializer())
+
+    /** The people in their life, joined ones once. [cast] has the separate records. */
+    fun people(): List<CastMember> = People.everyone(cast(), joins())
+
+    fun peopleBook(card: CharacterCard = CharacterCard()): PeopleBook =
+        PeopleBook(card, cast(), joins(), apart(), personLinks(), storylines())
+
+    /** Every name anyone goes by or went by, for keeping them out of what leaves the phone. */
+    fun personNames(): List<String> = (cast() + joins().map { it.own }).flatMap(People::names).distinct()
 
     fun storylines(): List<Storyline> = all(K_STORY, Storyline.serializer())
     fun saveStory(s: Storyline) = put(K_STORY, s.id, Storyline.serializer(), s)
@@ -419,15 +484,25 @@ class LifeRecords(private val store: Store) {
     fun friction(): Friction? = get(K_STATE, "friction", Friction.serializer())
     fun saveFriction(f: Friction?) = put(K_STATE, "friction", Friction.serializer(), f)
 
+    /** Messages whose apology has already been counted, newest last. */
+    fun apologies(): List<Long> = get(K_STATE, "apologies", ListSerializer(Long.serializer())).orEmpty()
+    fun saveApologies(ids: List<Long>) = put(K_STATE, "apologies", ListSerializer(Long.serializer()), ids.takeLast(50))
+
     fun frictionClearedAt(): Long? = store.record(K_STATE, "friction_cleared_at")?.toLongOrNull()
     fun saveFrictionClearedAt(at: Long?) = store.putRecord(K_STATE, "friction_cleared_at", at?.toString())
 
     companion object {
+        const val KEY_NEXT_ID = "life.next_id"
         const val K_ROUTINE = "routine"
+        const val K_OCCURRENCE = "occurrence"
+        const val KEY_LAST_BLOCK = "life.last_block_number"
         const val K_PLAN = "plan"
         const val K_EVENTS = "events"
         const val K_ILLNESS = "illness"
         const val K_CAST = "cast"
+        const val K_JOIN = "person_join"
+        const val K_APART = "person_apart"
+        const val K_PERSON_LINK = "person_link"
         const val K_STORY = "story"
         const val K_PLACE = "place"
         const val K_DIARY = "diary"

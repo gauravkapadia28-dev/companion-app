@@ -74,7 +74,7 @@ fun FeelingsScreen(app: CompanionApp, onBack: () -> Unit) {
     val card = remember(version) { engine.character() }
     val tags = remember { engine.behaviour().tags.tags }
     val now = app.clock.now()
-    val friction = remember(version, now / 60_000) { runCatching { engine.life.frictionNow(now)?.cause }.getOrNull() }
+    val friction = remember(version, now / 60_000) { runCatching { engine.life.frictionNow(now) }.getOrNull() }
 
     fun <T> write(change: () -> T, onSaved: (T) -> Unit = {}) {
         scope.launch {
@@ -124,7 +124,8 @@ fun FeelingsScreen(app: CompanionApp, onBack: () -> Unit) {
                 }
             }
             if (friction != null) {
-                Note("Still on their mind: $friction")
+                Note("Still on their mind: ${friction.cause}")
+                Note(com.companionapp.core.PreferenceText.hurtEnds(engine.life.endsAt(friction), app.clock.zone()))
                 TextButton(onClick = { engine.life.records.saveFriction(null) }) { Text("Clear it") }
             }
 

@@ -29,6 +29,8 @@ class ProfileDraft(private val engine: CompanionEngine) {
         clean(result.text, length).ifBlank { null }
     } catch (e: CancellationException) {
         throw e
+    } catch (e: NoProviderException) {
+        throw e
     } catch (_: Exception) {
         null
     }

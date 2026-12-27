@@ -9,7 +9,7 @@ import com.companionapp.core.LinkState
 import com.companionapp.core.Message
 import com.companionapp.core.Role
 import com.companionapp.core.SupplementalDetail
-import com.companionapp.ui.KEY_COMPOSER_DRAFT
+import com.companionapp.core.ComposerState
 
 /** Only seed a blank disposable emulator. Never clear or replace existing user data. */
 internal object B041Fixtures {
@@ -21,7 +21,7 @@ internal object B041Fixtures {
         require(Build.HARDWARE in setOf("ranchu", "goldfish"))
         require(fixture == "creation" || fixture == "editing")
         require(count == 0 || count == 150)
-        check(app.initialized && app.readiness().allowsWork && !app.vault.hasKey())
+        check(app.initialized && app.readiness().allowsWork && app.roles.savedKeys().isEmpty())
         val ids = app.behaviour.options.getValue("interests").options.take(count).map { it.id }
         check(ids.distinct().size == count)
         val card = CharacterCard(
@@ -36,7 +36,7 @@ internal object B041Fixtures {
         val store = app.store
         store.transaction {
             check(store.get(STATE) == null && store.get("character") == null)
-            check(store.get(FirstRun.KEY) == null && store.get(KEY_COMPOSER_DRAFT) == null)
+            check(store.get(FirstRun.KEY) == null && store.get(ComposerState.KEY_DRAFT) == null)
             check(store.recentMessages(1).isEmpty())
             if (fixture == "creation") {
                 FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_BASICS, card = card))
@@ -47,7 +47,7 @@ internal object B041Fixtures {
                 val id = store.addMessage(Message(role = Role.COMPANION,
                     text = "Fictional quoted reply", createdAt = app.clock.now() - 60_000))
                 store.put(QUOTE, id.toString())
-                store.put(KEY_COMPOSER_DRAFT, "Unsent quote draft")
+                store.put(ComposerState.KEY_DRAFT, "Unsent quote draft")
             }
             store.put(STATE, fixture)
             store.put(COUNT, count.toString())

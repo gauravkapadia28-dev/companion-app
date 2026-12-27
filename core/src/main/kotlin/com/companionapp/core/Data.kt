@@ -23,9 +23,9 @@ object CardExport {
         options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
         keptConflicts: Set<String> = emptySet(),
     ): String {
-        val safe = WeekLegacy.portable(c)
+        val safe = WeekLegacy.portable(c).copy(profileRemoved = emptyList())
         fun text(field: String): String = Facts.publicText(safe, field, options, weekContent, keptConflicts)
-        val relationship = c.relationship.trim().ifBlank { c.relationshipKind.trim().ifBlank { "close friend" } }
+        val relationship = c.relationship.trim().ifBlank { BondWords.kind(c) }
         val description = buildString {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
             line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", text("work"))
@@ -43,7 +43,9 @@ object CardExport {
                 put("name", c.name)
                 put("description", description)
                 put("personality", c.personality)
-                put("scenario", "{{char}} is {{user}}'s $relationship, and the two of them text each other.")
+                put("scenario", (if (relationship.isBlank()) "{{char}} and {{user}} text each other."
+                    else "{{char}} is {{user}}'s $relationship, and the two of them text each other.") +
+                    (if (c.meeting.isBlank()) "" else " How they met: ${c.meeting.trim()}"))
                 put("first_mes", "")
                 put("mes_example", examples)
                 put("creator_notes", "Exported from the companion app. The extension holds the full card, including its voice and hours.")
@@ -76,6 +78,7 @@ object CardExport {
             .joinToString("\n")
         return CharacterCard(
             name = data["name"].asText(),
+            relationship = "",
             personality = data["personality"].asText(),
             biography = data["description"].asText(),
             samples = samples,
@@ -92,7 +95,11 @@ object ChatExport {
         return store.recentMessages(Int.MAX_VALUE).filter { m -> m.visibleAt(now) && m.kind != Message.KIND_NOTICE && m.role != Role.SYSTEM }
             .joinToString("\n") { m ->
                 val who = if (m.role == Role.USER) me else it
-                val body = if (m.kind == Message.KIND_IMAGE) "[photo] ${m.text}".trim() else m.text
+                val body = when (m.kind) {
+                    Message.KIND_IMAGE -> "[photo] ${m.text}".trim()
+                    Message.KIND_PICTURE -> "[picture] ${m.text}".trim()
+                    else -> m.text
+                }
                 "${clock.zoned(m.deliverAt).format(fmt)}  $who: $body"
             }
     }
@@ -147,12 +154,19 @@ object DataWiper {
     const val LIFE = "life"
     const val COSTS = "costs"
 
-    val LIFE_KINDS = listOf(LifeRecords.K_ROUTINE, LifeRecords.K_PLAN, LifeRecords.K_EVENTS, LifeRecords.K_ILLNESS, LifeRecords.K_CAST,
-        LifeRecords.K_STORY, LifeRecords.K_PLACE, LifeRecords.K_DIARY, LifeRecords.K_CLIMATE, LifeRecords.K_WEATHER,
+    val LIFE_KINDS = listOf(LifeRecords.K_ROUTINE, LifeRecords.K_OCCURRENCE, LifeRecords.K_PLAN, LifeRecords.K_EVENTS, LifeRecords.K_ILLNESS, LifeRecords.K_CAST,
+        LifeRecords.K_JOIN, LifeRecords.K_APART, LifeRecords.K_PERSON_LINK, LifeRecords.K_STORY, LifeRecords.K_PLACE, LifeRecords.K_DIARY, LifeRecords.K_CLIMATE, LifeRecords.K_WEATHER,
         LifeRecords.K_FESTIVALS, LifeRecords.K_STATE, Evolution.K_SHARED, Evolution.K_PROPOSAL, Evolution.K_CHANGE, Evolution.K_DRAFT,
-        Scout.K_FIND, Outreach.K_THREAD, Outreach.K_OPENING, ShapingEvents.KIND, UsNotes.KIND)
+        Scout.K_FIND, Outreach.K_THREAD, Outreach.K_OPENING, Outreach.K_RARE_DAY, IllnessDrawMarkers.K_DRAW, Simulation.K_SIM, ShapingEvents.KIND, UsNotes.KIND)
 
     fun wipe(store: Store, part: String, deleteFile: (String) -> Unit = {}, keepPaths: () -> Set<String> = { emptySet() }) {
+        // Files can't be put back, so they go only once everything else has.
+        val files = mutableListOf<String>()
+        store.transaction { wipeStored(store, part, keepPaths) { files += it } }
+        files.forEach(deleteFile)
+    }
+
+    private fun wipeStored(store: Store, part: String, keepPaths: () -> Set<String>, deleteFile: (String) -> Unit) {
         when (part) {
             CHAT -> {
                 val keep = keepPaths()
@@ -161,25 +175,51 @@ object DataWiper {
                         if (path !in keep) deleteFile(path)
                     }
                 }
+                for (key in store.kvKeys(CompanionEngine.KEY_IMAGE_PATH)) store.get(key)?.let { if (it !in keep) deleteFile(it) }
                 store.wipe("messages")
-                listOf("exchange.", "image.", "link.", "recall.", "picture_takes.", "picture_kept.").forEach { store.deleteKvPrefix(it) }
+                listOf("exchange.", "image.path.", "image.desc.", "image.request", "image.ask_pending", "link.", "recall.",
+                    "picture_takes.", "picture_kept.", Outreach.KEY_WHY, EditStyleFeedback.PREFIX).forEach { store.deleteKvPrefix(it) }
+                listOf(Reactions.K_REACTION, Reactions.K_REPLY, LinkPreviewer.K_PREVIEW).forEach { clear(store, it) }
+                Reminders.chatDeleted(store)
             }
-            MEMORY -> { store.wipe("memory"); store.deleteKvPrefix("memory.") }
+            MEMORY -> {
+                MemoryKeeper.forgetAll(store)
+                store.deleteKvPrefix("recall.")
+                listOf(Simulation.K_SIM, Outreach.K_THREAD).forEach { clear(store, it) }
+                val promised = Reminders(store, Clock()).active().map { it.planId }.toSet()
+                plans(store).filter { it.storyId.isBlank() && it.id !in promised }.forEach { store.putRecord(Loops.KIND, it.id, null) }
+                Reminders.dropOrphans(store)
+                // A first message already written from what they remembered.
+                store.records(Outreach.K_OPENING).forEach { (key, json) ->
+                    val o = runCatching { lenientJson.decodeFromString(Opening.serializer(), json) }.getOrNull()
+                    if (o?.status == "pending") store.putRecord(Outreach.K_OPENING, key, null)
+                }
+            }
             LIFE -> {
-                listOf("life.", "evolution.", "scout.", "outreach.", "shaping.").forEach { store.deleteKvPrefix(it) }
+                // Saved details can still name a person, a block of hours or an event by ID, so the counters carry on.
+                val counters = listOf(LifeRecords.KEY_NEXT_ID, LifeRecords.KEY_LAST_BLOCK, ShapingEvents.KEY_NEXT).associateWith(store::get)
+                listOf("life.", "evolution.", "scout.", "outreach.", "shaping.", Outreach.KEY_WHY).forEach { store.deleteKvPrefix(it) }
+                counters.forEach { (key, value) -> store.put(key, value) }
+                // The hours they pointed at are gone; how each activity's hours work is part of the profile.
+                WeekLinks.read(store).let { if (it.links.isNotEmpty()) WeekLinks.write(store, it.copy(links = emptyList())) }
                 store.put(TagEffects.KEY_LEDGER, null)
                 ConflictLedger.clear(store)
                 store.put(Loops.KEY_STORIES, null)
                 // Story loops carry life text too; keep loops from chat.
-                store.records(Loops.KIND).forEach { (key, json) ->
-                    val loop = runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull()
-                    if (loop != null && loop.storyId.isNotBlank()) store.putRecord(Loops.KIND, key, null)
-                }
-                // Its life's records only; behaviour releases, test runs and link previews stay.
-                LIFE_KINDS.forEach { k -> store.records(k).forEach { (key, _) -> store.putRecord(k, key, null) } }
+                plans(store).filter { it.storyId.isNotBlank() }.forEach { store.putRecord(Loops.KIND, it.id, null) }
+                // Its life's records only; behaviour releases and link previews stay.
+                LIFE_KINDS.forEach { clear(store, it) }
+                // A reminder belongs to the person's own plan, so it stays as long as that does.
+                Reminders.dropOrphans(store)
             }
-            COSTS -> store.wipe("costs")
+            COSTS -> { store.wipe("costs"); store.deleteKvPrefix(SpendLedger.KEY_HELD) }
         }
+    }
+
+    private fun clear(store: Store, kind: String) = store.records(kind).forEach { (key, _) -> store.putRecord(kind, key, null) }
+
+    private fun plans(store: Store) = store.records(Loops.KIND).mapNotNull { (_, json) ->
+        runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), json) }.getOrNull()
     }
 }
 

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.companionapp.Backup
 import com.companionapp.CompanionApp
 import com.companionapp.core.CardImport
+import com.companionapp.core.CharacterCard
 import com.companionapp.core.DataWiper
 import com.companionapp.core.LinkState
 import com.companionapp.core.SettingsText
@@ -59,6 +60,7 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
     var confirm by remember { mutableStateOf<Pair<String, Pair<String, () -> Unit>>?>(null) }
     var stagedRestore by remember { mutableStateOf<Backup.StagedRestore?>(null) }
     var cardPreview by remember { mutableStateOf<CardImport.Preview?>(null) }
+    var samePersonCard by remember { mutableStateOf<CharacterCard?>(null) }
     fun run(block: suspend () -> String) {
         note = "Working\u2026"
         scope.launch { note = runCatching { block() }.getOrElse { "Couldn't: ${it.message}" } }
@@ -156,7 +158,7 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
                 modifier = Modifier.padding(top = 16.dp))
             listOf(
                 Triple("Delete the chat", DataWiper.CHAT, "Delete every message, on both sides? Their memory of you stays."),
-                Triple("Delete their memory of you", DataWiper.MEMORY, "Delete everything they remember about you, their summaries included?"),
+                Triple("Delete their memory of you", DataWiper.MEMORY, "Delete everything they remember about you, their summaries included? Things you asked them to forget can be learned again."),
                 Triple("Reset their life", DataWiper.LIFE, "Delete their routine, people, storylines, diary, closeness and shared history? They set their life up again tonight."),
                 Triple("Delete the cost log", DataWiper.COSTS, "Delete the record of what every call cost? Today's cap starts again from zero."),
             ).forEach { (label, part, question) ->
@@ -198,10 +200,21 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
                     val question = "Replace details for ${card.name}, keep chat and life?" +
                         if (different) " (This is someone different from $current.) To start fresh instead, use Back up now, then Delete everything below." else ""
                     confirm = question to ("Replace details for ${card.name}" to {
-                        run { Backup.applyImportedCard(app, card) }
+                        if (app.engine.evolution.importAsksAboutLink(card)) samePersonCard = card
+                        else run { Backup.applyImportedCard(app, card) }
                     })
                 }
             })
+    }
+    samePersonCard?.let { card ->
+        fun load(same: Boolean) { samePersonCard = null; run { Backup.applyImportedCard(app, card, same) } }
+        AlertDialog(
+            onDismissRequest = { samePersonCard = null },
+            text = { Text("Is this the same ${card.name} you have now? If it's someone else with the same name, " +
+                "sharing with Companion 2 turns off and they're treated as new there.") },
+            confirmButton = { TextButton(onClick = { load(true) }) { Text("Same character") } },
+            dismissButton = { TextButton(onClick = { load(false) }) { Text("Someone else") } },
+        )
     }
     confirm?.let { (question, action) ->
         AlertDialog(

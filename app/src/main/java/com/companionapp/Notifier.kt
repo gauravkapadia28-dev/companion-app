@@ -33,12 +33,17 @@ object Notifier {
     fun pendingIds(): List<Long> = pending.map { it.id }
 
     @Synchronized
-    fun show(app: CompanionApp, m: Message) {
+    fun show(app: CompanionApp, message: Message) {
         if (!app.readiness().allowsWork) {
             clear(app)
             return
         }
         if (!canNotify(app)) return
+        val m = app.engine.notificationMessage(message) ?: return
+        // The earlier ones may have been deleted, or a word limit set, since they were shown.
+        val earlier = pending.mapNotNull { app.engine.notificationMessage(it) }
+        pending.clear()
+        pending += earlier.filter { it.id != m.id }
         pending += m
         if (pending.size > 8) pending.removeAt(0)
         val name = app.engine.name(app.engine.character())

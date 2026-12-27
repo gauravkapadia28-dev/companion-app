@@ -4,11 +4,7 @@
 **Checkout:** `E:\GitHub\companion-app`
 **Commit:** `31a40e518d80398f148187ee88e0375a24d3dffd0dada2e782a0d89507918012` (`main`, `origin/main`)
 **Working tree:** dirty before and after this audit. No tracked file was edited, no fix was made, no commit or external call was made. This report is the only file added by me.
-<<<<<<< HEAD
-**Environment:** Windows; JDK 17.0.21.1 (Temurin); `ANDROID_HOME=C:\Users\Chinmay\AppData\Local\Android\Sdk` (platforms/build-tools/platform-tools present; no `emulator` package, `adb devices` empty).
-=======
 **Environment:** Windows; JDK 17.0.21.1 (Temurin); `ANDROID_HOME=C:\Users\user\AppData\Local\Android\Sdk` (platforms/build-tools/platform-tools present; no `emulator` package, `adb devices` empty).
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 
 **Dirty paths present before the audit (retained):**
 
@@ -89,11 +85,7 @@ The one skipped test is `LiveProbeTest.probes()` (deliberately skipped; live pro
 
 ## Independent failure probes
 
-<<<<<<< HEAD
-The implementation was left untouched. Probes were added to a separate disposable copy of the current working sources at `C:\Users\Chinmay\AppData\Local\Temp\companion-audit-probe` (including the dirty/untracked changes), in `core/src/test/kotlin/com/companionapp/core/AuditProbeTest.kt`, and run with `gradlew.bat :core:test --tests "*AuditProbeTest" --offline --console=plain`. Assertions encode the expected behaviour from the local Round 4 briefs, so failures below are audit evidence, not edits to the implementation.
-=======
 The implementation was left untouched. Probes were added to a separate disposable copy of the current working sources at `C:\Users\user\AppData\Local\Temp\companion-audit-probe` (including the dirty/untracked changes), in `core/src/test/kotlin/com/companionapp/core/AuditProbeTest.kt`, and run with `gradlew.bat :core:test --tests "*AuditProbeTest" --offline --console=plain`. Assertions encode the expected behaviour from the local Round 4 briefs, so failures below are audit evidence, not edits to the implementation.
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 
 | Probe | Expected under the brief | Observed (JVM, temp copy) | Verdict |
 |---|---|---|---|

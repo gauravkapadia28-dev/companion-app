@@ -21,6 +21,8 @@ class DraftWriter<T>(
 ) : AutoCloseable {
     private val lock = Any()
     private var pending: T? = null
+    private var pendingSeq = 0L
+    private var submittedSeq = 0L
     private var firstPendingAt = 0L
     private var scheduled: ScheduledFuture<*>? = null
     private val counter = AtomicLong(0)
@@ -33,9 +35,9 @@ class DraftWriter<T>(
     fun submit(state: T, typing: Boolean) {
         synchronized(lock) {
             pending = state
+            pendingSeq = ++submittedSeq
             if (!typing) {
-                val captured = takePendingLocked()
-                if (captured != null) scheduleWriteLocked(captured, immediate = true)
+                takePendingLocked()?.let { scheduleWriteLocked(it) }
             } else {
                 val now = nowMs()
                 if (firstPendingAt == 0L) firstPendingAt = now
@@ -52,8 +54,7 @@ class DraftWriter<T>(
         val latch = CountDownLatch(1)
         try {
             synchronized(lock) {
-                val captured = takePendingLocked()
-                if (captured != null) scheduleWriteLocked(captured, immediate = true)
+                takePendingLocked()?.let { scheduleWriteLocked(it) }
                 // Single-thread executor: this no-op runs after every queued write.
                 scheduler.execute { latch.countDown() }
             }
@@ -75,8 +76,10 @@ class DraftWriter<T>(
 
     private fun nowMs(): Long = System.nanoTime() / 1_000_000
 
-    private fun takePendingLocked(): T? {
-        val s = pending ?: return null
+    private class Submission<T>(val state: T, val seq: Long)
+
+    private fun takePendingLocked(): Submission<T>? {
+        val s = Submission<T>(pending ?: return null, pendingSeq)
         pending = null
         firstPendingAt = 0
         scheduled?.cancel(false)
@@ -84,37 +87,26 @@ class DraftWriter<T>(
         return s
     }
 
-    private fun scheduleWriteLocked(state: T, immediate: Boolean, after: (() -> Unit)? = null) {
-        scheduler.execute {
-            try {
-                persist(state)
-                lastError = null
-            } catch (failure: Throwable) {
-                lastError = failure
-                // Keep the failed snapshot available for a later flush without requiring the caller
-                // to type or submit it again. A newer pending snapshot always wins.
-                synchronized(lock) { if (pending == null) pending = state }
-            } finally {
-                counter.incrementAndGet()
-                after?.invoke()
-            }
-        }
-    }
+    private fun scheduleWriteLocked(submission: Submission<T>) = scheduler.execute { write(submission) }
 
     private fun flushPending() {
-        val state = synchronized(lock) {
-            val s = pending ?: return
-            pending = null
-            firstPendingAt = 0
-            scheduled = null
-            s
-        }
+        write(synchronized(lock) { takePendingLocked() } ?: return)
+    }
+
+    private fun write(submission: Submission<T>) {
         try {
-            persist(state)
+            persist(submission.state)
             lastError = null
         } catch (failure: Throwable) {
             lastError = failure
-            synchronized(lock) { if (pending == null) pending = state }
+            // Keep the failed snapshot available for a later flush without requiring the caller
+            // to type or submit it again, unless a newer one was submitted, queued or already written.
+            synchronized(lock) {
+                if (submission.seq == submittedSeq) {
+                    pending = submission.state
+                    pendingSeq = submission.seq
+                }
+            }
         } finally {
             counter.incrementAndGet()
         }

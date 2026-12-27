@@ -1,6 +1,6 @@
 # How complex is the companion app, compared with what already exists?
 
-December 2026. Question from Gaurav: "How do we compare in complexity with what already exists to emulate a human
+December 2026. Question from the owner: "How do we compare in complexity with what already exists to emulate a human
 interaction / emulate a human?" Six research rounds, run by a cheap model panel. The method, every round's search
 terms and what changed between rounds are in [round-log.md](round-log.md). Total spend was **$0.23**:
 **$0.10** on OpenRouter and **$0.12** on DeepSeek's Search and Fetch API.

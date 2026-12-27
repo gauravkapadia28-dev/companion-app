@@ -30,7 +30,7 @@ import com.companionapp.core.Message
  * decided. Not quite offers Retry this reply, since that is usually what the person wants next.
  */
 @Composable
-fun WhyScreen(app: CompanionApp, messageId: Long, onBack: () -> Unit, onMemory: (String) -> Unit) {
+fun WhyScreen(app: CompanionApp, messageId: Long, onBack: () -> Unit, onMemory: (String) -> Unit, onPlans: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val m = remember(version) { app.store.message(messageId) }
     if (m == null) {
@@ -86,5 +86,5 @@ fun WhyScreen(app: CompanionApp, messageId: Long, onBack: () -> Unit, onMemory: 
             decided.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp)) }
         }
     }
-    retrying?.let { target -> RetrySheet(app, target, version, onDismiss = { retrying = null }) }
+    retrying?.let { target -> RetrySheet(app, target, version, onDismiss = { retrying = null }, onPlans = onPlans) }
 }

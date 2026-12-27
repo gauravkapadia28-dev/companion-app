@@ -1,4 +1,4 @@
-INTENT (from Gaurav; one PR; core logic with unit tests, plus the chat UI):
+INTENT (from the owner; one PR; core logic with unit tests, plus the chat UI):
 Let the user edit and delete messages, both their own and the companion's.
 
 1. Data. Add to Message: `editedAt: Long? = null`, `originalText: String? = null` (set on the first edit only, never overwritten),

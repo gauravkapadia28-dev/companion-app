@@ -11,6 +11,7 @@ import androidx.work.WorkerParameters
 import com.companionapp.core.CompanionEngine
 import com.companionapp.core.ExchangeOutcome
 import com.companionapp.core.Message
+import com.companionapp.core.NoteScope
 import com.companionapp.core.PictureMoments
 import com.companionapp.core.PictureSettings
 import com.companionapp.core.PictureTakes
@@ -74,6 +75,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
             // A held delete whose deadline has passed goes through before anything is read.
             app.engine.commitDueDeletes()
             val out = app.engine.runDueExchange()
+            // It may have agreed, moved or cancelled a reminder.
+            OutreachAlarm.schedule(app)
             // The conversation moved on, so the quiet-time capture moves with it.
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
             when (out) {
@@ -89,7 +92,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     if (out.byBehaviour) app.noteReply(false)
                     out.nextDueAt?.let { app.scheduler.schedule(it) }
                 }
-                ExchangeOutcome.Nothing -> Unit
+                is ExchangeOutcome.ReviewChanges, ExchangeOutcome.Nothing -> Unit
             }
             return out
         }
@@ -138,9 +141,12 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     val takes = PictureTakes.load(store, workingId)
                     if (picture.usable.isNotEmpty() && takes.isNotEmpty()) {
                         // An empty caption: the picture is its own message, right after the reply.
-                        val sent = engine.sendPicture("", exchangeId = reply?.exchangeId)
-                        PictureTakes.save(store, sent.id.toString(), takes)
-                        PictureTakes.clear(store, workingId)
+                        val sent = store.transaction {
+                            engine.sendPicture("", exchangeId = reply?.exchangeId).also {
+                                PictureTakes.save(store, it.id.toString(), takes)
+                                PictureTakes.clear(store, workingId)
+                            }
+                        }
                         deliver(app, listOf(sent))
                     } else {
                         engine.pictureMoments.failureNotice(picture)?.let { notice ->
@@ -174,8 +180,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
             app.engine.pictureMoments.sceneFor(now, runCatching { app.engine.life.liveState(now) }.getOrNull()?.activity)
 
         /**
-         * Tries the waiting exchange again: a failed retry keeps the engine's retry marker and note, so running
-         * the same exchange again answers once and counts nothing twice.
+         * Tries the waiting exchange again, after a failed reply.
          */
         suspend fun runAgain(app: CompanionApp): ExchangeOutcome {
             app.engine.store.put(CompanionEngine.KEY_DUE, app.clock.now().toString())
@@ -189,9 +194,12 @@ class ExchangeScheduler(private val app: CompanionApp) {
          * to answer again.
          */
         suspend fun runRetryAndDeliver(app: CompanionApp, messageId: Long, note: String = "",
-                                       teachVoice: Boolean = true): ExchangeOutcome? {
+                                       teachVoice: Boolean = true, reviewed: List<Message>? = null,
+                                       scope: NoteScope? = null): ExchangeOutcome? {
             if (!app.readiness().allowsWork) return ExchangeOutcome.Nothing
-            val out = app.engine.retry(messageId, note, teachVoice) ?: return null
+            val out = app.engine.retry(messageId, note, teachVoice, reviewed, scope) ?: return null
+            // It may have agreed, moved or cancelled a reminder.
+            OutreachAlarm.schedule(app)
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
             when (out) {
                 is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)
@@ -205,7 +213,7 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     if (out.byBehaviour) app.noteReply(false)
                     out.nextDueAt?.let { app.scheduler.schedule(it) }
                 }
-                ExchangeOutcome.Nothing -> Unit
+                is ExchangeOutcome.ReviewChanges, ExchangeOutcome.Nothing -> Unit
             }
             return out
         }

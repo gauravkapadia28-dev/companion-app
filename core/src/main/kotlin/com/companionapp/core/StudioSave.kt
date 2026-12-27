@@ -34,7 +34,7 @@ object StudioSave {
         "stage" -> c.stage; "userName" -> c.userName; "city" -> c.city; "work" -> c.work
         "home" -> c.home; "family" -> c.family; "friends" -> c.friends; "personality" -> c.personality
         "tags" -> c.tags; "values" -> c.values; "interests" -> c.interests; "biography" -> c.biography
-        "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
+        "samples" -> c.samples; "neverWords" -> c.neverWords; "neverCallMe" -> c.neverCallMe; "neverDo" -> c.neverDo
         "relationshipKind" -> c.relationshipKind; "appearance" -> c.appearance
         else -> ""
     }
@@ -58,6 +58,10 @@ object StudioSave {
         }
         for (line in structuralChanges) add("structural:$line", line)
         if (routineChanged) add("structural:routine", "Their routine changed")
+        if (before.profileFields != after.profileFields || before.profileEntries != after.profileEntries) {
+            add("structural:details", "Saved details changed")
+        }
+        if (before.homes != after.homes) add("structural:homes", "Their homes changed")
         if (provenanceChanged) add("structural:provenance", "Tag provenance changed")
         for (line in tagLines) add("tag:${Facts.normalize(line)}", line)
 

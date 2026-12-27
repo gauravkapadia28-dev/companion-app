@@ -17,9 +17,11 @@ class KeyPromotion(
     private val write: (String?) -> Boolean,
     /** Reads the currently working key, restored if a promotion write fails. */
     private val read: () -> String? = { null },
+    /** What the check would replace. If it changes during a check, that check no longer promotes. */
+    private val current: () -> Any? = { null },
 ) {
     /** One validation attempt. Deliberately not a data class: its default text never shows the candidate. */
-    class Attempt internal constructor(val id: Long, internal val candidate: String) {
+    class Attempt internal constructor(val id: Long, internal val candidate: String, internal val replaces: Any? = null) {
         override fun toString(): String = "KeyAttempt#$id"
         override fun equals(other: Any?): Boolean = other is Attempt && other.id == id
         override fun hashCode(): Int = id.hashCode()
@@ -46,7 +48,7 @@ class KeyPromotion(
     fun begin(candidate: String): Attempt {
         val trimmed = candidate.trim()
         val id = synchronized(lock) { ++latestId }
-        return Attempt(id, trimmed)
+        return Attempt(id, trimmed, current())
     }
 
     /** Marks [attempt] abandoned (the owner cancelled or left): a late completion promotes nothing. */
@@ -74,7 +76,7 @@ class KeyPromotion(
         }
         return synchronized(lock) {
             if (attempt.id in abandonedIds) return@synchronized Outcome.Abandoned(attempt)
-            if (attempt.id != latestId) return@synchronized Outcome.Stale(attempt, result)
+            if (attempt.id != latestId || attempt.replaces != current()) return@synchronized Outcome.Stale(attempt, result)
             if (result !is KeyCheck.KeyOk) return@synchronized Outcome.Refused(attempt, result)
             val previous = runCatching { read() }.getOrNull()
             val saved = try {

@@ -236,6 +236,8 @@ class TagAssist(private val engine: CompanionEngine) {
             out
         } catch (e: CancellationException) {
             throw e
+        } catch (e: NoProviderException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }

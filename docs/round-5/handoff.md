@@ -2,11 +2,11 @@
 
 ## Resume here
 
-**Branch** `work/round-5-integration`. **Writer** Local Codex. **Current state** Planning checkpoint based on PR 30. PR 29 is a source for integration, not yet incorporated. Neither PR should be merged into main. The owner has no Git tasks.
+**Branch** `work/round-5-integration`. **Writer** Local Codex. **Current state** Combined Android and core candidate based on PR 30 and PR 29. Never merge the source PRs separately into main. The owner has no Git tasks.
 
-**Next local task** Combine the sources in isolation, beginning with the shared data types, startup and draft compatibility tests. Preserve the verified Editor B journey. Validate each gate below and publish a checkpoint only when it is coherent. Do not use the first unchecked historical queue item as an instruction to repeat B04.1.
+**Next local task** Run the strengthened B04/B05 tests against the combined APK on an isolated emulator. Record the tested revision and the results before closing any queue items. Continue the remaining verification in gate order. Leave B04.1's performance and TalkBack checks open.
 
-**Claude Code Web** Read-only. The Opus Medium review of PR 30 is recorded below. Wait for the combined code checkpoint. No repeat review or parallel implementation. See [roles and review prompt](off-peak-plan.md).
+**Claude Code Web** Read-only. Wait for the combined device report. Review the published revision only. Do not repeat the source review. See [roles and review prompt](off-peak-plan.md).
 
 ## Frozen inputs and evidence
 
@@ -21,6 +21,13 @@
 2. **Reconnect Android callers.** Keep Editor B's creation and editing flow, offline search, guide and draft recovery. Bring across PR 29's additional screens, routes, provider controls, stable record IDs and privacy checks. Verify actual callers and destinations. Compile the real debug and release variants. Run the full core suite and repeat B05 on a fresh disposable emulator. Then complete B04.3 Settings, nested field, quote, unsent words and photo interruption tests.
 3. **Verify existing work before writing features.** Map each [queue](build-queue.md) item to code, tests and gaps. Check roles, fake provider boundaries, reservations and settlement (B06), linked records and behavior (B07–B09), corrections, Forget, late results and Helper acceptance (B10–B11), Retry, delivery and picture consent (B12–B15), then restore, sharing, switching and deletion (B16). Reproduce the outstanding PR 29 review findings. Mark only verified outcomes complete.
 4. **Review and release decision.** Fresh independent review on the published combined SHA. Check B17, real-device limitations and outstanding product choices. No release, merge to main, PR closure or branch deletion until explicitly authorized. An integration PR should supersede overlapping source PRs only after their changes are accounted for.
+
+## Integration decisions
+
+- Keep PR 30's Character, shared fields, picker, offline passage search and quick guide. PR 29 supplies the topic-based profile session, extended help, role controls and combined chat composer. Both search APIs are available. PR 29's separate user-named detail management UI remains unfinished.
+- Route search inside the same profile editing session. Preserve its saveable query, filters, passage and list position during a field visit. An unfinished detail belongs to the active creation or private editing draft, outside the published card.
+- Accept either source's topic encoding. Use the neutral bond path for a new card and keep explicit choices. Upgrade old quoted-message and photo pointers into the chat draft inside a store transaction. Keep the debug registration and adapt its credential guard to all roles.
+- Retain PR 29's removal of obsolete v1 sharing, its read-model token allowance of 450 and its restriction of signed publication to a manual main-only workflow. The integration branch does not trigger that workflow. No release, behaviour version bump or CI dispatch. Treat [PR 29's plan](../PLAN.md) as historical.
 
 ## Conflict map
 

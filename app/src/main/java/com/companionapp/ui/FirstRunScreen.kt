@@ -107,7 +107,15 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     var tagPreview by remember { mutableStateOf<List<String>>(emptyList()) }
     // Round 4, A2: one ordered writer off the UI thread; typing coalesces for at most 250 ms.
     val writer = remember { DraftWriter<FirstRun.State>({ s -> FirstRun.write(app.store, s) }) }
-    DisposableEffect(Unit) { onDispose { writer.flush() } }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) writer.flush()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(writer) { onDispose { writer.close() } }
 
     fun flushDraft(): Boolean {
         writer.flush()
@@ -146,7 +154,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
         tagPreview = emptyList()
         fieldFocus.expect("")
         state = state.copy(step = t?.legacyStep ?: FirstRun.STEP_BASICS, screen = to, topic = topicName,
-            returnTo = from, field = "")
+            returnTo = from, field = "", topicId = "", trail = emptyList())
         if (!draftReading.corrupt && (draftReading.present || FirstRun.hasContent(state))) {
             writer.submit(state, typing = false)
             flushDraft()
@@ -243,6 +251,11 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             wantName = true
             return
         }
+        com.companionapp.core.ProfileLimits.over(card)?.let { over ->
+            if (topic !in over.topics) go(FirstRun.SCREEN_TOPIC, over.topics.first(), FirstRun.SCREEN_TOPICS)
+            notice = over.message
+            return
+        }
         if (!flushDraft()) return
         finishing = true
         notice = null
@@ -310,7 +323,9 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     } else {
         // Each screen keeps its own scroll position while the others are open.
         screens.SaveableStateProvider("$screen:$topicName") {
-            CompositionLocalProvider(LocalFieldFocus provides fieldFocus, LocalStepHelp provides { guide = true }) {
+            CompositionLocalProvider(LocalFieldFocus provides fieldFocus,
+                LocalDetailHost provides DetailHost(state.detail) { update(state.copy(detail = it)) },
+                LocalStepHelp provides { guide = true }) {
                 when (screen) {
                     FirstRun.SCREEN_CHARACTER -> CompositionLocalProvider(
                         LocalStepNav provides StepNav(::skip, "Next \u00b7 Relationship") {
@@ -660,6 +675,8 @@ private fun RelationshipTopic(app: CompanionApp, scope: kotlinx.coroutines.Corou
         notice?.let { Note(it) }
         RelationshipChoice(card) { onCard(it) }
         SharedField(app, EditorFields.USER_NAME, card, { latest }, scope, onCard)
+        Field("How you met", card.meeting, { onCard(latest.copy(meeting = it)) }, minLines = 2)
+        WordCount("meeting", card.meeting)
     }
 }
 
@@ -677,8 +694,7 @@ private fun WeekTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         Note("What fills their week, in your words. No employer or explanation is assumed.")
-        SuggestField("What fills their week? (in their own words)", card.work, { set(latest.copy(work = it)) }, minLines = 2,
-            hint = "College, a job, caring, looking for work, or a mix", scope = scope, suggest = suggest("work"))
+        SharedField(app, EditorFields.WORK, card, { latest }, scope, onCard)
         if (app.behaviour.weekContent.isUsable) {
             // Round 4, A3: their week made of activities; prose above stays independent and is never rewritten.
             WeekSection(app = app, card = card, latest = { latest }, onCard = { set(it) })

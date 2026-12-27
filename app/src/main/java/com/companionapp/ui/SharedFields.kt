@@ -50,16 +50,7 @@ internal fun SharedField(
     conflicts: List<Facts.Contradiction>? = null,
 ) {
     val engine = app.engine
-    val focus = LocalFieldFocus.current
-    val requester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        if (focus?.take(spec.id) == true) {
-            withFrameNanos { }
-            runCatching { requester.requestFocus() }
-        }
-    }
-    Column(modifier.fillMaxWidth().focusRequester(requester)
-        .onFocusChanged { if (it.hasFocus) focus?.focused(spec.id) }) {
+    FocusField(spec.id, modifier) {
         SuggestField(label, SuggestFields.value(card, spec.id),
             { onCard(SuggestFields.apply(latest(), spec.id, it)) },
             minLines = spec.minLines, hint = hint, scope = scope,
@@ -73,5 +64,21 @@ internal fun SharedField(
                 engine.writeFromPicks(c, f)
             }
         }
+    }
+}
+
+@Composable
+internal fun FocusField(id: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val focus = LocalFieldFocus.current
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (focus?.take(id) == true) {
+            withFrameNanos { }
+            runCatching { requester.requestFocus() }
+        }
+    }
+    Column(modifier.fillMaxWidth().focusRequester(requester)
+        .onFocusChanged { if (it.hasFocus) focus?.focused(id) }) {
+        content()
     }
 }

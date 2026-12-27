@@ -1,6 +1,6 @@
 # Round 2 plan: items 2 to 13
 
-15 Dec 2026. Written by the orchestrator (Claude Opus) from the code on `main` at 4b632cb and Gaurav's brief.
+15 Dec 2026. Written by the orchestrator (Claude Opus) from the code on `main` at 4b632cb and the owner's brief.
 The panel (GLM 5.3 Flash and Claude Haiku 5.5, judged by DeepSeek V4 Pro) reviewed it adversarially; what changed
 because of that review is in "Review outcome" near the end. Item 1 is research only:
 [research/decision-algorithms.md](research/decision-algorithms.md).
@@ -61,7 +61,7 @@ quotes the JSON literals in `IntimacyBridgeTest.kt`, which had stopped compiling
   - If the companion is asleep or away, the reply is still written, but the prompt gets a line in words. Asleep:
     "your phone buzzing woke you". Away: "you glanced at your phone between things". This lets it be short or
     groggy. Nothing about the button reaches the model.
-  - This is a deliberate exception to A1, which says never an instant reply at 3 am. Gaurav asked for an
+  - This is a deliberate exception to A1, which says never an instant reply at 3 am. The owner asked for an
     explicit "answer now". The button is the only path to it, and it says "wakes them up" during its night
     block.
   - The flag is cleared after one exchange. Outreach and the next message use normal timing.
@@ -78,7 +78,7 @@ quotes the JSON literals in `IntimacyBridgeTest.kt`, which had stopped compiling
 - Reactions: record kind `reaction`, key = `"<messageId>:<role>"`, value =
   `{"messageId","role","emoji","at"}`. At most one reaction per side per message, and a new one replaces the old
   one. Removing a reaction deletes the record.
-- Existing `KIND_REACTION` bubbles stay valid. They are emoji *sent as a message*, which Gaurav wants kept separate.
+- Existing `KIND_REACTION` bubbles stay valid. They are emoji *sent as a message*, which the owner wants kept separate.
 
 **User side (UI)**
 - Long-press on any bubble opens a menu: Reply, React (six quick emojis plus "more"), and, on its bubbles only,
@@ -331,7 +331,7 @@ All three end in the same draft and confirm screen (A11, one undo).
 - The analysis, and the pattern's trade-offs (what to show in the diff, how to stop the AI rewriting untouched
   text, keeping proposals small) go in this plan and the research doc.
 - The build in this round is the shared "Suggest" component, used by items 2, 7 and 9. A fuller redesign of the
-  Studio screen waits for Gaurav to choose.
+  Studio screen waits for the owner to choose.
 
 ## Item 7: personality tag picker (medium)
 
@@ -380,7 +380,7 @@ holds until the next scheduled turn, then cycling resumes from the picked image.
 
 **Reading the images.** On add, the job `companion_image_read` describes the image: appearance, style, setting.
 - It is sent to an image-capable model with no content filter on OpenRouter (`is_moderated=false`), as
-  Gaurav asked.
+  the owner asked.
 - Default model: `deepseek/deepseek-v4.1-flash-1214`, fallback `z-ai/glm-5.3-flash`. Both take images, both are
   unmoderated.
 - The request carries only the image and a fixed prompt, with no chat or profile text, and like every call it
@@ -457,7 +457,7 @@ have to be cut, items 8 and then 7 go first.
 ## Review outcome
 
 GLM 5.3 Flash raised 19 points and Haiku 5.5 raised 20. The V4 Pro judge accepted 48 changes. The orchestrator
-applied them, except where they overrode Gaurav's explicit asks.
+applied them, except where they overrode the owner's explicit asks.
 
 Accepted, and now in the plan above:
 - ZDR on every call stated outright.
@@ -472,7 +472,7 @@ Accepted, and now in the plan above:
 - One version bump per PR.
 - Cut order named.
 
-Overruled (Gaurav asked for these):
+Overruled (the owner asked for these):
 - **Get Reply at night breaks A1.** Kept. He asked for an explicit "answer now". It is the only path, it is
   labelled, and the reply is written as woken up.
 - **Seen must wait.** It notices now, so seen is now.
@@ -492,7 +492,7 @@ Added after the panel finished. These are not in the brief. Each is small, and n
 1. **One "decision record" per exchange, whatever algorithm wins item 1.** Items 3, 4, 10 and 11 each add a
    code-decided input to the reply: a loop line, a friction line, force, react allowed. Collecting them into one
    `ExchangeDecision` object (stored with the exchange, like the recalled memories are now) gives three things:
-   - the decision algorithm Gaurav picks plugs into one place;
+   - the decision algorithm the owner picks plugs into one place;
    - the long-press "why did it say that" sheet can show every input, not only memories;
    - tests can assert decisions without parsing prompts.
    I suggest building it in the open-loops PR.

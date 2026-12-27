@@ -19,10 +19,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.companionapp.ui.RestoreBusyScreen
 import com.companionapp.ui.Root
 import com.companionapp.ui.EditorProbe
 import com.companionapp.ui.LocalEditorProbe
 import com.companionapp.ui.StartupRecoveryScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var probe: EditorProbe? = null
@@ -36,7 +39,8 @@ class MainActivity : ComponentActivity() {
             CompanionTheme {
                 // A restore that can't be verified stops before the store opens: only recovery and Retry show.
                 var ready by remember { mutableStateOf(app.initialized) }
-                if (ready) CompositionLocalProvider(LocalEditorProbe provides probe) { Root(app) }
+                if (app.restoreBusy) RestoreBusyScreen()
+                else if (ready) CompositionLocalProvider(LocalEditorProbe provides probe) { Root(app) }
                 else StartupRecoveryScreen(app) { ready = true }
             }
         }
@@ -46,6 +50,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         probe?.resume()
         Notifier.clear(this)
+        val app = CompanionApp.instance
+        if (app.initialized) app.scope.launch(Dispatchers.IO) {
+            if (app.readiness().allowsWork) runCatching { app.engine.evolution.catchUp() }
+        }
+        OutreachAlarm.opened(CompanionApp.instance)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

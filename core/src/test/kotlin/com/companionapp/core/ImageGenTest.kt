@@ -128,8 +128,8 @@ class ImageGenTest {
         assertIs<ImageSanitiser.Outcome.Refused>(ImageSanitiser.clean("A photo with her kids at the park", age = "34"))
         assertIs<ImageSanitiser.Outcome.Refused>(ImageSanitiser.clean("A nude photo", age = "34"))
         val ok = assertIs<ImageSanitiser.Outcome.Ok>(ImageSanitiser.clean(
-            "Asha at the beach in a bikini , holding a knife to cut fruit with Gaurav", age = "about 29", names = listOf("Asha", "Gaurav")))
-        assertFalse("Asha" in ok.prompt || "Gaurav" in ok.prompt || "knife" in ok.prompt || "bikini" in ok.prompt)
+            "Asha at the beach in a bikini , holding a knife to cut fruit with Rohan", age = "about 29", names = listOf("Asha", "Rohan")))
+        assertFalse("Asha" in ok.prompt || "Rohan" in ok.prompt || "knife" in ok.prompt || "bikini" in ok.prompt)
         assertTrue("swimwear" in ok.prompt)
         assertFalse(" ," in ok.prompt)
         val long = ImageSanitiser.clean((1..300).joinToString(" ") { "word" }, age = "30")

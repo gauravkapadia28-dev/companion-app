@@ -1,6 +1,9 @@
 package com.companionapp.core
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Pictures in the chat (round 2, step B8): what to do when one is asked for, and how one is made and recorded.
@@ -19,7 +22,13 @@ class PictureMoments(
     private val people: () -> List<String> = { emptyList() },
     /** Round 4, A-D3: false once a restore boundary replaced this engine's store (late image callback). */
     private val current: () -> Boolean = { true },
+    /** What is left of a prompt once forgotten things are out, so a preview is exactly what goes. */
+    private val allowed: (String) -> String? = { it },
 ) {
+    /** Takes already paid for that couldn't be written, so trying again only saves. */
+    private val unsaved = ConcurrentHashMap<String, List<ImageTake>>()
+    private val savingAgain = Mutex()
+
     sealed interface Decision { object Make : Decision; object AskFirst : Decision; object Nothing : Decision }
 
     enum class Answer { YES, NO, OTHER }
@@ -87,7 +96,7 @@ class PictureMoments(
 
     /** The app notice under the reply when no picture came out, or null when there is one. */
     fun failureNotice(picture: ImagePicture?): String? {
-        if (picture != null && picture.usable.isNotEmpty()) return null
+        if (picture != null && picture.usable.isNotEmpty() && picture.notTried == null) return null
         picture?.notTried?.let { return it }
         val problem = picture?.takes?.firstOrNull { it.problem != null }?.problem
         return if (problem != null) "Couldn't make that picture: $problem" else "Couldn't make that picture."
@@ -106,36 +115,100 @@ class PictureMoments(
         return "$part, $what".replace(Regex("\\s+"), " ")
     }
 
-    /** The scene + sanitised prompt for one picture, or why it was refused. Shared builder (repair F-04). */
-    fun promptFor(scene: String): ImageSanitiser.Outcome =
-        PicturePrompt.forCard(card(), options(), scene, people())
+    /**
+     * The request for one picture, or why it was refused. What a preview shows is this object, and [make] sends
+     * its prompt unchanged. Shared builder (repair F-04).
+     */
+    fun promptFor(scene: String, choices: PictureChoices = PictureChoices()): ImageSanitiser.Outcome {
+        val built = PicturePrompt.forCard(card(), options(), scene, people(), choices = choices)
+        if (built !is ImageSanitiser.Outcome.Ok) return built
+        return allowed(built.prompt)?.let { ImageSanitiser.Outcome.Ok(it) }
+            ?: ImageSanitiser.Outcome.Refused("Everything in that picture's description has been forgotten.")
+    }
 
     /** Makes one picture (asked or not), saves its takes and records them under [id]. Never throws. */
-    suspend fun make(id: String, scene: String, asked: Boolean): ImagePicture {
-        return try {
-            val prompt = when (val built = promptFor(scene)) {
-                is ImageSanitiser.Outcome.Refused -> return ImagePicture(emptyList(), notTried = built.reason)
-                is ImageSanitiser.Outcome.Ok -> built.prompt
-            }
-            val picture = maker.make(prompt, emptyList(), asked)
-            if (picture.notTried != null) return picture
-            // Round 4, A-D3: a provider result from before a restore boundary saves no take and writes
-            // no store record onto the new store.
-            if (!current()) return ImagePicture(emptyList(), notTried = "A restore replaced the store while this picture was being made.")
-            val takes = mutableListOf<StoredTake>()
-            for (t in picture.takes) {
-                val bytes = t.bytes ?: continue
-                val path = save(bytes) ?: continue
-                takes += StoredTake(t.model, path, t.costUsd, t.problem)
-            }
-            if (takes.isNotEmpty()) PictureTakes.save(store, id, takes)
-            picture
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ImagePicture(emptyList(), notTried = e.message ?: "it didn't make a picture")
+    suspend fun make(id: String, scene: String, asked: Boolean): ImagePicture = guarded {
+        if (awaitingSave(id)) return@guarded saveAgain(id, asked)
+        when (val built = promptFor(scene)) {
+            is ImageSanitiser.Outcome.Refused -> ImagePicture(emptyList(), notTried = built.reason)
+            is ImageSanitiser.Outcome.Ok -> send(id, built, asked)
         }
     }
+
+    /** The same for a request already previewed. */
+    suspend fun make(id: String, request: ImageSanitiser.Outcome.Ok, asked: Boolean): ImagePicture = guarded {
+        if (awaitingSave(id)) saveAgain(id, asked) else send(id, request, asked)
+    }
+
+    private suspend fun guarded(block: suspend () -> ImagePicture): ImagePicture = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ImagePicture(emptyList(), notTried = e.message ?: "it didn't make a picture")
+    }
+
+    private suspend fun send(id: String, request: ImageSanitiser.Outcome.Ok, asked: Boolean): ImagePicture {
+        val picture = maker.make(request.prompt, emptyList(), asked, counted = false)
+        if (picture.notTried != null) return picture
+        // Round 4, A-D3: a provider result from before a restore boundary saves no take and writes
+        // no store record onto the new store.
+        if (!current()) return ImagePicture(emptyList(), notTried = "A restore replaced the store while this picture was being made.")
+        val stored = saveTakes(id, picture.takes)
+        // A picture that never reached the phone doesn't use up one of the day's.
+        if (stored.isNotEmpty()) maker.count(asked, picture.takes)
+        return if (stored.isEmpty() && awaitingSave(id)) picture.copy(notTried = UNSAVED) else picture
+    }
+
+    private suspend fun saveAgain(id: String, asked: Boolean): ImagePicture {
+        val takes = unsaved[id].orEmpty()
+        if (retrySave(id).isEmpty()) return ImagePicture(takes, notTried = UNSAVED)
+        maker.count(asked, takes)
+        return ImagePicture(takes)
+    }
+
+    /**
+     * Writes [takes] to the phone and records them under [id], trying each file twice. When none can be written
+     * they are held for [retrySave]; nothing is generated again.
+     */
+    suspend fun saveTakes(id: String, takes: List<ImageTake>, write: suspend (ByteArray) -> String? = save): List<StoredTake> {
+        suspend fun once(bytes: ByteArray) = try {
+            write(bytes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val stored = takes.mapNotNull { t ->
+            val bytes = t.bytes ?: return@mapNotNull null
+            (once(bytes) ?: once(bytes))?.let { StoredTake(t.model, it, t.costUsd, t.problem) }
+        }
+        val recorded = stored.isNotEmpty() && runCatching { PictureTakes.save(store, id, stored) }.isSuccess
+        if (recorded) unsaved.remove(id)
+        else {
+            stored.forEach { runCatching { delete(it.path) } }
+            if (takes.any { it.bytes != null }) unsaved[id] = takes
+        }
+        return if (recorded) stored else emptyList()
+    }
+
+    /** Saves a picture that is still waiting. False when it can't be written or another tap has already saved it. */
+    suspend fun saveWaiting(id: String): Boolean = savingAgain.withLock {
+        val takes = unsaved[id] ?: return@withLock false
+        if (retrySave(id).isEmpty()) return@withLock false
+        maker.count(true, takes)
+        true
+    }
+
+    /** Whether a picture was made under [id] but still isn't on the phone. */
+    fun awaitingSave(id: String): Boolean = unsaved.containsKey(id)
+
+    /** The newest picture asked for in the chat that is still waiting to be saved. */
+    fun unsavedChat(): String? = unsaved.keys.filter { it.startsWith("chat_") }
+        .maxByOrNull { it.removePrefix("chat_").toLongOrNull() ?: 0L }
+
+    suspend fun retrySave(id: String, write: suspend (ByteArray) -> String? = save): List<StoredTake> =
+        unsaved[id]?.let { saveTakes(id, it, write) }.orEmpty()
 
     /**
      * Keeps [takeIndex] of the picture [id] into the ten-picture set through [add]; deletes the other takes'
@@ -185,6 +258,7 @@ class PictureMoments(
 
     companion object {
         const val FULL = "No room left in their ten pictures."
+        const val UNSAVED = "The picture was made but couldn't be saved to the phone."
         const val GONE = "The takes are gone; the picture wasn't kept."
         const val REMOVED = "That picture is no longer in their pictures."
 

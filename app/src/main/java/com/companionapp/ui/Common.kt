@@ -101,6 +101,9 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                         // Today's cap is reached: say so here instead of pretending there were no ideas.
                         problem = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
                         emptyList()
+                    } catch (e: com.companionapp.core.NoProviderException) {
+                        problem = e.message
+                        emptyList()
                     } catch (_: Exception) {
                         emptyList()
                     }
@@ -296,8 +299,16 @@ class Choices(val app: CompanionApp, val messages: BottomMessages) {
         val after = change(before)
         if (after == before) return false
         app.saveSettings(after)
-        messages.show("Saved", "Undo") { app.saveSettings(before) }
+        messages.show("Saved", "Undo") { app.saveSettings(app.settings().undoing(before, after)) }
         return true
+    }
+
+    /** For a box someone typed in: false, with a note, when [change] couldn't be written, so the words can stay. */
+    fun keepTyped(change: (CharacterCard) -> CharacterCard): Boolean {
+        val before = app.engine.character()
+        val saved = runCatching { saveCard(change) != null || change(before) == before }.getOrDefault(false)
+        if (!saved) messages.show("Couldn't save that. Please try again.")
+        return saved
     }
 
     fun saveCard(change: (CharacterCard) -> CharacterCard): String? {
@@ -344,13 +355,14 @@ fun FormScreen(
     saveEnabled: Boolean = true,
     saving: Boolean = false,
     onDiscard: (() -> Boolean)? = null,
+    askBeforeLeaving: Boolean = dirty,
     actions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var asking by remember { mutableStateOf(false) }
-    BackHandler(enabled = dirty && onBack != null) { asking = true }
+    BackHandler(enabled = askBeforeLeaving && onBack != null) { asking = true }
     Column(Modifier.fillMaxSize()) {
-        TopBar(title, onBack = onBack?.let { back -> { if (dirty) asking = true else back() } }) {
+        TopBar(title, onBack = onBack?.let { back -> { if (askBeforeLeaving) asking = true else back() } }) {
             actions()
             if (onSave != null) Button(enabled = dirty && saveEnabled && !saving, onClick = onSave) { Text("Save") }
         }

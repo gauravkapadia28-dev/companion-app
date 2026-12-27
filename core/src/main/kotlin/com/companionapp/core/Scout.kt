@@ -26,6 +26,8 @@ data class Find(
     val query: String = "",
     val foundAt: Long,
     val sharedAt: Long? = null,
+    /** The interest entries this was looked up for. */
+    val interests: List<String> = emptyList(),
 )
 
 @Serializable
@@ -82,7 +84,8 @@ internal fun scoutBlockedTerm(query: String, terms: Set<String>): String? =
  * what it knows about you, and code checks every query against your personal terms before it
  * leaves the phone. Every find is opened to confirm it is real, then kept in its own words.
  */
-class Scout(private val engine: CompanionEngine, private val web: () -> WebSearch?) {
+class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
+    private val web = { service()?.let { GuardedWeb(it) { engine.router.exclusions() } } }
     private val store get() = engine.store
     private val clock get() = engine.clock
     private fun cfg() = engine.behaviour().scout
@@ -128,43 +131,43 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
     private fun dayKey() = "$KEY_COUNT${engine.life.dateOf(clock.now())}"
     fun usedToday() = store.get(dayKey())?.toIntOrNull() ?: 0
     fun budget() = engine.settings().webRequestsPerDay ?: cfg().requestsPerDay
-    private fun spend() = store.put(dayKey(), (usedToday() + 1).toString())
 
-    private fun canSpend(): Boolean {
-        if (usedToday() >= budget()) return false
-        val cap = engine.router.dailyCap()
-        return cap <= 0 || engine.router.spentToday() < cap
+    /** Takes one of today's lookups, or false when none is left. */
+    private fun takeLookup(): Boolean = store.transaction {
+        (usedToday() < budget()).also { if (it) store.put(dayKey(), (usedToday() + 1).toString()) }
     }
 
-    private fun log(job: String, w: WebSearch, billed: Boolean, started: Long, error: String? = null) {
-        store.addCost(CostEntry(at = started, job = job, model = w.name, provider = null, promptTokens = 0, completionTokens = 0,
-            cachedTokens = 0, costUsd = if (billed) w.pricePerRequest else 0.0, latencyMs = clock.now() - started,
-            ok = error == null, error = error))
+    /** One paid lookup, inside both the day's count and the spending cap; null when either is used up. */
+    private suspend fun <T : Any> lookup(job: String, w: WebSearch, billed: (T) -> Boolean, note: (T) -> String?, request: suspend () -> T): T? {
+        if (!takeLookup()) return null
+        val quote = CostEntry(at = clock.now(), job = job, model = w.name, provider = null, promptTokens = 0, completionTokens = 0,
+            cachedTokens = 0, costUsd = w.pricePerRequest, latencyMs = 0, ok = false,
+            purpose = JobRoles.useOf(job).id, service = w.serviceId, keyId = ProviderRoles.SEARCH_KEY.takeIf { w.serviceId == ProviderServices.DEEPSEEK.id })
+        return try {
+            engine.router.ledger.charge(quote, { r ->
+                Charge(quote.copy(costUsd = if (billed(r)) w.pricePerRequest else 0.0, latencyMs = clock.now() - quote.at,
+                    ok = note(r) == null, error = note(r)))
+            }, request)
+        } catch (e: CapReachedException) {
+            store.transaction { store.put(dayKey(), (usedToday() - 1).coerceAtLeast(0).toString()) }
+            null
+        } catch (e: WebException) {
+            if (e.status == 401 || e.status == 402) throw e
+            null
+        }
     }
 
     suspend fun search(query: String, count: Int): List<WebResult>? {
         val w = web() ?: return null
-        if (!canSpend()) return null
-        spend()
-        val started = clock.now()
-        return try {
-            w.search(query, count).also { log("search", w, it.isNotEmpty(), started) }
-        } catch (e: WebException) {
-            log("search", w, false, started, e.message); if (e.status == 401 || e.status == 402) throw e; null
-        }
+        return lookup("search", w, { it.isNotEmpty() }, { null }) { w.search(query, count) }
     }
 
     suspend fun fetch(url: String): WebPage? {
         val w = web() ?: return null
-        if (!canSpend()) return null
-        spend()
-        val started = clock.now()
-        return try {
-            w.fetch(url).also { log("fetch", w, it != null, started, if (it == null) "no readable content" else null) }
-        } catch (e: WebException) {
-            log("fetch", w, false, started, e.message); if (e.status == 401 || e.status == 402) throw e; null
-        }
+        return lookup("fetch", w, { it.page != null }, { if (it.page == null) "no readable content" else null }) { Fetched(w.fetch(url)) }?.page
     }
+
+    private class Fetched(val page: WebPage?)
 
     // ---- the scout run ----
 
@@ -185,22 +188,23 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
         val options = runCatching { engine.behaviour().options }.getOrDefault(emptyMap())
         val content = runCatching { engine.behaviour().weekContent }.getOrDefault(WeekContent.EMPTY)
         val keptConflicts = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet())
+        val current = ProfileReplies.current(card)
         fun signal(field: String): String {
-            val raw = Facts.fieldValue(card, field)
-            if (options.isEmpty() || !Facts.hasStructuredField(card, field, content)) return raw
-            val all = Facts.fieldFacts(card, field, options, content, keptConflicts = keptConflicts)
+            val raw = Facts.fieldValue(current, field)
+            if (options.isEmpty() || !Facts.hasStructuredField(current, field, content)) return raw
+            val all = Facts.fieldFacts(current, field, options, content, keptConflicts = keptConflicts)
             val active = all.filter { it.active }
                 .map { it.text }.distinctBy { Facts.normalize(it) }.joinToString(" ")
             if (active.isNotBlank()) return active
             // A conflict, stale draft or superseded fact never falls back to the raw disputed prose.
-            return if (Facts.draftState(card, field, options, content) == DraftState.NONE &&
+            return if (Facts.draftState(current, field, options, content) == DraftState.NONE &&
                 all.none { it.conflicted || it.superseded }) raw else ""
         }
-        val interests = signal("interests")
+        val interests = Interests.searchSignal(card, signal("interests"))
         val work = signal("work")
         val life = engine.life
-        val stories = life.records.storylines().filter { it.active && it.who == "self" }.joinToString("\n") { "- ${it.title}" }
-        val recent = finds().take(15).joinToString("\n") { "- ${it.topic.ifBlank { it.title }}" }
+        val stories = life.records.storylines().filter { it.active && it.who == "self" && !Interests.blocked(card, it.title) }.joinToString("\n") { "- ${it.title}" }
+        val recent = finds().filterNot { Interests.withdrawnFind(card, it) }.take(15).joinToString("\n") { "- ${it.topic.ifBlank { it.title }}" }
         val sys = fill(engine.behaviour().prompt("scout_queries_system"), mapOf("name" to name))
         val user = buildString {
             appendLine("$name's INTERESTS: ${interests.ifBlank { "(none written)" }}")
@@ -219,6 +223,18 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
             }?.trim()?.take(120)?.takeIf { it.isNotBlank() }
         }?.distinct()?.take(cfg().queriesPerRun).orEmpty()
 
+        // A lookup is dropped as soon as the web is switched off or its interest is withdrawn, even if allowed again.
+        fun wanted(q: String): Boolean {
+            val now = engine.character()
+            if (!engine.settings().web || Interests.blocked(now, q)) return false
+            val touched = Interests.touching(now, q)
+            if (touched != Interests.touching(card, q).filterKeys { it in touched }) return false
+            // Something was withdrawn meanwhile: keep only what clearly belongs to an interest still followed.
+            val before = card.interestEntries.associate { it.id to it.withdrawnAt }
+            val withdrew = now.interestEntries.any { it.withdrawnAt != (before[it.id] ?: 0L) }
+            return !withdrew || now.interestEntries.any { it.id in touched && it.searchable }
+        }
+
         val terms = personalTerms()
         val blocked = mutableListOf<String>()
         val known = finds().map { it.url }.toSet()
@@ -227,16 +243,19 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
         for (q in queries) {
             val stop = blockedBy(q, terms)
             if (stop != null) { blocked += "\"$q\" (mentions $stop)"; continue }
+            if (!wanted(q)) { blocked += "\"$q\" (an interest that isn't followed)"; continue }
             val results = search(q, cfg().resultsPerQuery) ?: break
             searched++
             val picks = results.filter { it.score >= cfg().minScore && it.url !in known && pages.none { p -> p.second.first.url == it.url } }
                 .sortedByDescending { it.score }.take(cfg().fetchesPerQuery)
             for (r in picks) {
+                if (!wanted(q)) break
                 val page = fetch(r.url) ?: continue
                 fetched++
                 if (page.content.length >= 200) pages += q to (r to page)
             }
         }
+        pages.removeAll { !wanted(it.first) }
         if (pages.isEmpty()) return@withLock ScoutReport(searched, fetched, 0, blocked,
             if (queries.isEmpty()) "no searches today" else "nothing worth keeping")
 
@@ -264,12 +283,13 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
             val n = (o["n"] as? JsonPrimitive)?.intOrNull ?: (i + 1)
             val (q, rp) = pages.getOrNull(n - 1) ?: return@forEachIndexed
             val (r, p) = rp
-            if ((o["keep"] as? JsonPrimitive)?.booleanOrNull == false) return@forEachIndexed
+            if ((o["keep"] as? JsonPrimitive)?.booleanOrNull == false || !wanted(q)) return@forEachIndexed
             val gist = webText(o["gist"].asText())
             if (gist.isBlank() || looksLikeInstructions(gist)) return@forEachIndexed
             saveFind(Find(life.records.newId("f"), r.url, p.title.ifBlank { r.title }.take(200), r.siteName ?: LinkPreviewer.host(r.url),
                 firstImage(p.content, r.url), gist.take(400), webText(o["why_for_you"].asText()).take(200), webText(o["topic"].asText()).take(120),
-                (o["shareable"] as? JsonPrimitive)?.booleanOrNull ?: true, q, now))
+                (o["shareable"] as? JsonPrimitive)?.booleanOrNull ?: true, q, now,
+                interests = engine.character().let { c -> Interests.touching(c, "$q ${webText(o["topic"].asText())}").keys.filter { id -> c.interestEntries.any { it.id == id && it.searchable } } }))
             kept++
         }
         finds().drop(cfg().keepFinds).forEach { deleteFind(it.id) }
@@ -279,7 +299,7 @@ class Scout(private val engine: CompanionEngine, private val web: () -> WebSearc
     // ---- what compose and the idea pass see ----
 
     fun recentFinds(now: Long = clock.now()): List<Find> =
-        finds().filter { now - it.foundAt < cfg().freshDays * 86_400_000L }.sortedWith(compareBy<Find> { it.sharedAt != null }.thenByDescending { it.foundAt })
+        engine.character().let { card -> finds().filter { now - it.foundAt < cfg().freshDays * 86_400_000L && !Interests.withdrawnFind(card, it) } }.sortedWith(compareBy<Find> { it.sharedAt != null }.thenByDescending { it.foundAt })
             .take(cfg().findsInPrompt)
 
     fun promptLines(now: Long = clock.now()): String = recentFinds(now).joinToString("\n") { f ->

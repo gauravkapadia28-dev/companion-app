@@ -1,0 +1,241 @@
+package com.companionapp.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.companionapp.CompanionApp
+import com.companionapp.core.BondWords
+import com.companionapp.core.CharacterCard
+import com.companionapp.core.Entry
+import com.companionapp.core.Facts
+import com.companionapp.core.FieldValue
+import com.companionapp.core.PictureSettings
+import com.companionapp.core.ProfileLimits
+import com.companionapp.core.SimpleSchedule
+import com.companionapp.core.SuggestFields
+import com.companionapp.core.TagText
+import com.companionapp.core.VoiceProfile
+import com.companionapp.core.WorkHoursCopy
+import com.companionapp.core.optionSeeds
+import com.companionapp.core.suggestField
+import com.companionapp.core.writeFromPicks
+
+private const val BIO_LABEL = "Bio (their life so far)"
+
+/** Topics as rows that open one at a time, in the groups given. */
+@Composable
+internal fun TopicList(groups: List<Pair<String, List<Entry.Topic>>>, onOpen: (Entry.Topic) -> Unit) {
+    groups.forEach { (title, topics) ->
+        if (title.isNotBlank()) Section(title)
+        topics.forEach { t -> SummaryRow(t.title, t.example, onClick = { onOpen(t) }) }
+    }
+}
+
+/**
+ * The fields of one topic. The host owns the card, the way it saves and what a tag pick does; [conflicts]
+ * are worked out once by the host for the whole card.
+ */
+@Composable
+internal fun TopicContent(
+    app: CompanionApp, topic: Entry.Topic, card: CharacterCard, onCard: (CharacterCard) -> Unit,
+    onTags: ((String) -> String) -> Unit, conflicts: List<Facts.Contradiction>,
+    tagPreview: List<String> = emptyList(), history: Map<String, List<FieldValue>> = emptyMap(),
+    nameFocus: FocusRequester? = null, onShaping: (() -> Unit)? = null,
+) {
+    val engine = app.engine
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(card)
+    val save by rememberUpdatedState(onCard)
+
+    @Composable
+    fun earlier(field: String) = FieldHistory(history[field].orEmpty()) { save(SuggestFields.apply(latest, field, it)) }
+
+    @Composable
+    fun text(field: String, label: String, minLines: Int = 1, hint: String? = null, showEarlier: Boolean = true) {
+        val spec = checkNotNull(com.companionapp.core.EditorFields.byId(field))
+        SharedField(app, spec.copy(minLines = minLines), card, { latest }, scope, { save(it) },
+            label = label, hint = hint, choices = false)
+        if (field != "biography") WordCount(field, SuggestFields.value(card, field))
+        if (showEarlier) earlier(field)
+    }
+
+    /** The text, then its choices, then its earlier versions. */
+    @Composable
+    fun textWithChoices(field: String, label: String, minLines: Int = 2, hint: String? = null) {
+        text(field, label, minLines, hint, showEarlier = false)
+        PickedField(field, card, app.behaviour.options, { latest }, { save(it) }, conflicts) { c, f -> engine.writeFromPicks(c, f) }
+        earlier(field)
+    }
+
+    when (topic) {
+        Entry.Topic.BASICS -> {
+            Box(if (nameFocus == null) Modifier else Modifier.focusRequester(nameFocus)) { Column { text("name", "Name") } }
+            text("biography", BIO_LABEL, minLines = 4, hint = "Write or paste their story…")
+            text("age", "Age")
+            text("pronouns", "Pronouns")
+        }
+        Entry.Topic.RELATIONSHIP -> {
+            RelationshipChoice(card) { save(it) }
+            earlier("relationship")
+            text("userName", "What they call you")
+            Field("How you met", card.meeting, { save(latest.copy(meeting = it)) }, minLines = 2,
+                hint = "At a college film club six years ago…")
+            WordCount("meeting", card.meeting)
+        }
+        Entry.Topic.LOOKS -> {
+            Note("A line or two on how they look. It grounds their pictures later. Leaving it empty is fine.")
+            textWithChoices("appearance", "How they look")
+        }
+        Entry.Topic.LIFE_SO_FAR -> {
+            Note("A few lines of their story. This is the same Bio as on ${Entry.Topic.BASICS.title}.")
+            textWithChoices("biography", BIO_LABEL, minLines = 4)
+            if (onShaping != null && card.picks["biography"].orEmpty().isNotEmpty()) {
+                Note("A chosen life event can shape how they are now: who was involved, how it was processed, and how often it still shows.")
+                TextButton(onClick = onShaping) { Text("Open the shaping editor") }
+            }
+        }
+        Entry.Topic.HOME -> {
+            text("city", "City", hint = "Where they live")
+            textWithChoices("home", "Home", hint = "Where and how they live: flat, flatmates, plants, the noisy street")
+        }
+        Entry.Topic.PERSONALITY -> {
+            textWithChoices("personality", "Personality", minLines = 3)
+            PersonalityTags(app, card) { onTags(it) }
+            tagPreview.forEach { Note(it) }
+            TagText.pickedLines(card, app.behaviour.tags.tags).forEach { Note(it) }
+            Note("A tag with no setting only guides how they write.")
+        }
+        Entry.Topic.VALUES -> textWithChoices("values", "Values")
+        Entry.Topic.FRIENDS -> textWithChoices("friends", "Friends", hint = "Names and a line each")
+        Entry.Topic.FAMILY -> textWithChoices("family", "Family")
+        Entry.Topic.INTERESTS -> textWithChoices("interests", "Interests")
+        Entry.Topic.WEEK -> {
+            Note("What fills their week, in your words. No employer or explanation is assumed.")
+            val label = "What fills their week? (in their own words)"
+            val hint = "College, a job, caring, looking for work, or a mix"
+            if (app.behaviour.weekContent.isUsable) {
+                text("work", label, minLines = 2, hint = hint, showEarlier = false)
+                WeekSection(app = app, card = card, latest = { latest }, onCard = { save(it) })
+                AdditionalDetails("work", card, { save(it) })
+                earlier("work")
+            } else textWithChoices("work", label, hint = hint)
+        }
+        Entry.Topic.HOW_THEY_TEXT -> HowTheyTextFields(app, card) { save(it) }
+        Entry.Topic.ROUTINE -> HoursFields(card) { save(it) }
+    }
+}
+
+/** The words used and the limit beside a limited field, saying how many to cut once it is over. */
+@Composable
+internal fun WordCount(field: String, text: String) {
+    val line = remember(field, text) { ProfileLimits.line(field, text) } ?: return
+    if (ProfileLimits.excess(field, text) == 0) Note(line)
+    else Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+}
+
+/** What they are to the user in the user's words, and how that makes them talk. Nothing starts picked. */
+@Composable
+internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
+    val labels = mapOf("friend" to "Friend", "close friend" to "Close friend", "partner" to "Partner")
+    FocusField("relationship") {
+    Field("Who are they to you now?", card.relationship, { onChange(card.copy(relationship = it)) }, minLines = 2,
+        hint = "Best friend from college, flatmate of three years…")
+    }
+    WordCount("relationship", card.relationship)
+    Text("Talks to you like", style = MaterialTheme.typography.labelLarge)
+    ChipGroup {
+        BondWords.KINDS.forEach { kind ->
+            val label = labels[kind] ?: kind
+            FilterChip(selected = BondWords.kind(card).equals(kind, ignoreCase = true),
+                onClick = { onChange(BondWords.pick(card, kind)) }, label = { Text(label) },
+                modifier = Modifier.semantics { contentDescription = "Talks to you like: $label" })
+        }
+    }
+    Note("Optional. Picking one also fills in an empty answer; tap it again to clear it. With none picked they're warm without assuming what you are to each other.")
+}
+
+/** Time pickers for waking, sleeping and work, work days and the phone, seeding the routine. */
+@Composable
+private fun HoursFields(card: CharacterCard, onCard: (CharacterCard) -> Unit) {
+    val s = card.schedule
+    val copy = WorkHoursCopy.forCard(card)
+    fun setSchedule(updated: SimpleSchedule) = onCard(card.copy(schedule = updated))
+    Note("These seed their routine, which can be changed later in Routine and hours. A night owl or early bird tag has already moved them.")
+    TimeField("Wakes at", s.wake) { setSchedule(s.copy(wake = it)) }
+    TimeField("Sleeps at", s.sleep) { setSchedule(s.copy(sleep = it)) }
+    Field(copy.daysLabel, s.workDays, { setSchedule(s.copy(workDays = it)) }, hint = "Mon,Tue,Wed,Thu,Fri")
+    TimeField(copy.startLabel, s.workStart) { setSchedule(s.copy(workStart = it)) }
+    TimeField(copy.endLabel, s.workEnd) { setSchedule(s.copy(workEnd = it)) }
+    Text(copy.phoneLabel, style = MaterialTheme.typography.labelLarge)
+    ChipGroup {
+        listOf("nearby" to "Phone nearby", "away" to "Phone away").forEach { (p, label) ->
+            FilterChip(selected = s.workPhone == p, onClick = { setSchedule(s.copy(workPhone = p)) }, label = { Text(label) })
+        }
+    }
+    Note(copy.note)
+}
+
+/** How they text: the defaults already chosen, with Add more (optional) for samples and the two Never fields. */
+@Composable
+private fun HowTheyTextFields(app: CompanionApp, card: CharacterCard, onCard: (CharacterCard) -> Unit) {
+    val v = card.voice
+    fun setVoice(updated: VoiceProfile) = onCard(card.copy(voice = updated))
+    var more by remember { mutableStateOf(false) }
+    val version by app.store.changes.collectAsState()
+    val choices = rememberChoices(app)
+    val picturesOn = remember(version) { PictureSettings.config(app.settings(), app.behaviour.models.images).enabled }
+    var offerDismissed by remember { mutableStateOf(false) }
+    Note("Use these: everything has a sensible start picked. Change anything you like; it can all be changed later on How they text.")
+    if (card.appearance.isNotBlank() && !picturesOn && !offerDismissed) {
+        PicturesEnableOffer(
+            onEnable = { choices.saveSettings { it.copy(imagesEnabled = true) } },
+            onDismiss = { offerDismissed = true },
+        )
+    }
+    Text("Casing", style = MaterialTheme.typography.labelLarge)
+    ChipGroup {
+        listOf("normal", "mostly-lowercase", "lowercase").forEach { cs ->
+            FilterChip(selected = v.casing == cs, onClick = { setVoice(v.copy(casing = cs)) }, label = { Text(cs) })
+        }
+    }
+    Field("Usual words per message, fewest", v.usualWordsMin.toString(),
+        { t -> t.toIntOrNull()?.let { n -> setVoice(v.copy(usualWordsMin = n.coerceIn(1, 60))) } })
+    Field("Usual words per message, most", v.usualWordsMax.toString(),
+        { t -> t.toIntOrNull()?.let { n -> setVoice(v.copy(usualWordsMax = n.coerceIn(1, 120))) } })
+    Field("Emoji they use", v.emoji, { setVoice(v.copy(emoji = it)) }, hint = "\ud83d\ude2d \ud83d\ude44 \u2728")
+    Field("How they laugh", v.laugh, { setVoice(v.copy(laugh = it)) }, hint = "haha, lol, hahaha")
+    TextButton(onClick = { more = !more }) { Text(if (more) "Show less" else "Add more (optional)") }
+    if (more) {
+        Section("Sample messages (optional)")
+        Note("A dozen is a fine start, one per line. Add [banter], [comfort], [annoyed] and the like to show when each one fits.")
+        Field("Sample messages", card.samples, { onCard(card.copy(samples = it)) }, minLines = 6)
+        Section("Words they never use")
+        Note("Any sentence holding one of these words is dropped before it's sent. One per line.")
+        Field("Words they never use", card.neverWords, { onCard(card.copy(neverWords = it)) }, minLines = 2)
+        Section("Things they don't do")
+        Note("Guidance they follow, never a filter. One per line.")
+        Field("Things they don't do", card.neverDo, { onCard(card.copy(neverDo = it)) }, minLines = 3)
+    }
+}

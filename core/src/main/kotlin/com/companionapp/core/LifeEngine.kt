@@ -75,7 +75,7 @@ class LifeEngine(
 
     // ---- routine ----
 
-    fun routine(): Routine = records.routine()?.takeIf { it.blocks.isNotEmpty() } ?: defaultRoutine(character().schedule)
+    fun routine(): Routine = records.withUsedBlockIds(records.routine()?.takeIf { it.blocks.isNotEmpty() } ?: defaultRoutine(character().schedule))
     fun hasOwnRoutine() = records.routine()?.blocks?.isNotEmpty() == true
 
     /**
@@ -97,17 +97,29 @@ class LifeEngine(
             val st = minutesOf(b.start)
             val spec = b.days.trim()
             val ds = days(spec)
-            if (isSleepBlock(b) && st != null && st < 12 * 60 && spec.lowercase(Locale.ROOT) !in setOf("", "all") && ds.size < 7) {
+            // Only blocks from before persistent IDs used the old convention.
+            if (b.id.isBlank() && isSleepBlock(b) && st != null && st < 12 * 60 && spec.lowercase(Locale.ROOT) !in setOf("", "all") && ds.size < 7) {
                 changed = true
                 b.copy(days = dayLabel(ds.map { it.plus(1) }.toSet()))
             } else b
         }
-        if (changed) records.saveRoutine(Routine(blocks))
+        if (changed) records.saveRoutine(current.copy(blocks = blocks))
         store.put(KEY_SLEEP_TRANSLATED, "1")
         return changed
     }
 
     // ---- usual hours ----
+
+    /** The week, routine and one-off changes as saved. A week read from an older card keeps its old picks until it's saved. */
+    fun timetable(): Timetable {
+        val card = character()
+        val draft = RoutinePlanner.start(routine(), WeekLinks.read(store))
+        return Timetable(WeekLegacy.preview(card, behaviour().weekContent, behaviour().options), draft.routine, draft.links, records.occurrences())
+    }
+
+    /** True when an event could only have happened at work, so it goes when the shift does. */
+    internal fun onlyAtWork(e: LifeEvent): Boolean =
+        e.block == null && cfg().events.flatMap { it.items }.any { it.text == e.text && it.during == listOf("work") }
 
     /** Set by the engine: writes the routine (when there is one) and the schedule seed as one change you can undo. */
     var onWriteHours: (Routine?, SimpleSchedule, String) -> Unit = { _, _, _ -> }
@@ -152,8 +164,10 @@ class LifeEngine(
     private fun usualHoursIn(routine: Routine?, seed: SimpleSchedule): List<UsualHours> {
         val fallback = seedGroup(seed)
         if (routine == null) return listOf(fallback)
-        val sleeps = routine.blocks.filter { isSleepBlock(it) }
-        val works = routine.blocks.filter { it.kind == "work" }
+        // Shifts that ended, start later or stand for one date aren't their usual hours.
+        val usual = routine.blocks.filter { Occurrences.isUsual(it, dateOf(clock.now())) }
+        val sleeps = usual.filter { isSleepBlock(it) }
+        val works = usual.filter { it.kind == "work" && it.start.isNotBlank() }
         if (sleeps.isEmpty() && works.isEmpty()) return listOf(fallback)
         val groups = mutableListOf<UsualHours>()
         sleeps.groupBy { dayLabel(days(it.days)) }.forEach { (label, blocks) ->
@@ -176,8 +190,8 @@ class LifeEngine(
         return groups
     }
 
-    /** Where it is on a date: an active location period's place, or its home city. */
-    fun placeOn(d: LocalDate): String = awayOn(d)?.place ?: character().city.trim()
+    /** Where it is on a date: a stay's place, or the city of its home that day. Blank when that isn't settled. */
+    fun placeOn(d: LocalDate): String = awayOn(d)?.place ?: Homes.cityOn(character(), d)
     fun awayOn(d: LocalDate): LocationPeriod? = records.places().filter {
         runCatching { !d.isBefore(LocalDate.parse(it.start)) && !d.isAfter(LocalDate.parse(it.end)) }.getOrDefault(false)
     }.maxByOrNull { it.start }
@@ -259,19 +273,21 @@ class LifeEngine(
 
         val blocks = current.blocks.toMutableList()
         val changed = mutableSetOf<Int>()
+        val today = dateOf(clock.now())
+        fun usual(b: RoutineBlock) = Occurrences.isUsual(b, today)
 
         // Its sleep for those days: update it, or add one when the routine has no sleep block at all.
         var oldWake: Int? = null
         var sleepMatched = false
         for (i in blocks.indices) {
             val b = blocks[i]
-            if (!isSleepBlock(b) || days(b.days) != gDays) continue
+            if (!isSleepBlock(b) || !usual(b) || days(b.days) != gDays) continue
             sleepMatched = true
             if (oldWake == null) oldWake = minutesOf(b.end)
             blocks[i] = b.copy(start = clockTime(sleep), end = clockTime(wake), kind = "sleep", jitterMinutes = 0)
             changed += i
         }
-        if (!sleepMatched && blocks.none { isSleepBlock(it) }) {
+        if (!sleepMatched && blocks.none { isSleepBlock(it) && usual(it) }) {
             blocks += RoutineBlock(days = dayLabel(gDays), start = clockTime(sleep), end = clockTime(wake),
                 what = "asleep", where = "home", phone = "asleep", kind = "sleep", jitterMinutes = 0)
             changed += blocks.lastIndex
@@ -282,13 +298,13 @@ class LifeEngine(
             var workMatched = false
             for (i in blocks.indices) {
                 val b = blocks[i]
-                if (b.kind != "work" || days(b.days) != workDays) continue
+                if (b.kind != "work" || !usual(b) || days(b.days) != workDays) continue
                 workMatched = true
                 blocks[i] = b.copy(start = workStart?.let { clockTime(it) } ?: b.start,
                     end = workEnd?.let { clockTime(it) } ?: b.end, phone = workPhone ?: normPhone(b.phone), jitterMinutes = 0)
                 changed += i
             }
-            if (!workMatched && blocks.none { it.kind == "work" } && workStart != null && workEnd != null) {
+            if (!workMatched && blocks.none { it.kind == "work" && usual(it) } && workStart != null && workEnd != null) {
                 blocks += RoutineBlock(days = dayLabel(workDays), start = clockTime(workStart), end = clockTime(workEnd),
                     what = "at work", where = "work", phone = workPhone ?: "nearby", kind = "work", jitterMinutes = 0)
                 changed += blocks.lastIndex
@@ -300,10 +316,10 @@ class LifeEngine(
         val moved = mutableSetOf<Int>()
         for (i in blocks.indices) {
             val b = blocks[i]
-            if (b.kind != "morning" || minutesOf(b.start) != from || days(b.days).none { it in gDays }) continue
+            if (b.kind != "morning" || !usual(b) || minutesOf(b.start) != from || days(b.days).none { it in gDays }) continue
             val len = spanOf(b.start, b.end) ?: continue
             var end = wake + len
-            val next = blocks.indices.filter { j -> j != i && days(blocks[j].days).any { it in gDays } }
+            val next = blocks.indices.filter { j -> j != i && usual(blocks[j]) && days(blocks[j].days).any { it in gDays } }
                 .map { j -> j to minutesOf(blocks[j].start) }
                 .filter { (_, at) -> at != null && at >= wake }
                 .minByOrNull { it.second!! }
@@ -347,7 +363,7 @@ class LifeEngine(
             val a = interval(blocks[i]) ?: continue
             val aDays = days(blocks[i].days)
             for (j in blocks.indices) {
-                if (j == i || j in moved) continue
+                if (j == i || j in moved || Occurrences.isExtra(blocks[j]) || Occurrences.ended(blocks[j], today)) continue
                 val other = blocks[j]
                 val b = interval(other) ?: continue
                 val bDays = days(other.days)
@@ -358,7 +374,7 @@ class LifeEngine(
         }
 
         // Every saved block gets a persistent ID so an activity's hours link survives edits (A5b).
-        val routine = WeekRoutine.ensureIds(Routine(blocks))
+        val routine = WeekRoutine.ensureIds(records.withUsedBlockIds(current.copy(blocks = blocks)))
         val groups = usualHoursIn(routine, seed)
         val main = groups.firstOrNull { it.workDays.isNotBlank() } ?: groups.first()
         val newSeed = seed.copy(wake = main.wake, sleep = main.sleep,
@@ -409,8 +425,10 @@ class LifeEngine(
         if (away != null) {
             val before = routine
             if (before != null) {
-                val blocks = before.blocks.map { b -> if (awayBlock(b, away)) b.copy(phone = "away") else b }
-                val after = Routine(blocks)
+                val blocks = before.blocks.map { b ->
+                    if (Occurrences.isUsual(b, dateOf(clock.now())) && awayBlock(b, away)) b.copy(phone = "away") else b
+                }
+                val after = before.copy(blocks = blocks)
                 if (after != before) {
                     val n = blocks.indices.count { blocks[it] != before.blocks[it] }
                     routine = after
@@ -446,10 +464,12 @@ class LifeEngine(
      * explicit Saturday 03:00 sleep is Saturday 03:00 to 10:00, never advanced to Sunday. A block that runs
      * past midnight keeps its whole span here; [codePlan] splits its tail into the next local date.
      */
-    private fun blockOn(b: RoutineBlock, index: Int, startDay: LocalDate): PlanBlock? {
-        if (startDay.dayOfWeek !in days(b.days)) return null
-        val rnd = seeded("block", startDay, index, b.what, b.start)
-        if (rnd.nextDouble() >= b.chance) return null
+    private fun blockOn(o: Occurrence): PlanBlock? {
+        val b = o.block
+        val startDay = o.date
+        if (b.start.isBlank()) return null
+        val rnd = seeded("block", o.patternDate, o.index, o.usual.what, o.usual.start)
+        if (rnd.nextDouble() >= b.chance && !o.changed) return null
         val st = time(b.start)
         val en = time(b.end)
         // Round 4, A5b: saved persistent blocks (blk_n) are exact commitments: zero jitter.
@@ -459,11 +479,30 @@ class LifeEngine(
         var e = at(if (!en.isAfter(st)) startDay.plusDays(1) else startDay, en) + ((rnd.nextDouble() * 2 - 1) * j * 60_000).toLong()
         if (e - s < 60_000L) e = s + 60_000L
         s -= s % 60_000L; e -= e % 60_000L
+        if (o.open) return PlanBlock(s, e, Occurrences.openLabel(listOf(o)), phone = "nearby", kind = Occurrences.OPEN)
         return PlanBlock(s, e, b.what, b.where, b.with, normPhone(b.phone), b.kind, b.feel)
     }
 
-    /** Kept for callers that worked a block out on the date its label names. */
-    private fun expandBlock(b: RoutineBlock, index: Int, d: LocalDate): PlanBlock? = blockOn(b, index, d)
+    /** Visits nobody can place, with any that share time joined into one stretch. */
+    private fun openBlocks(visits: List<Occurrence>): List<PlanBlock> {
+        val out = mutableListOf<Pair<PlanBlock, List<Occurrence>>>()
+        for ((b, o) in visits.mapNotNull { o -> blockOn(o)?.let { it to o } }.sortedBy { it.first.start }) {
+            val last = out.lastOrNull()
+            if (last == null || last.first.end <= b.start) out += b to listOf(o)
+            else (last.second + o).let { all ->
+                out[out.lastIndex] = last.first.copy(end = max(last.first.end, b.end), what = Occurrences.openLabel(all)) to all
+            }
+        }
+        return out.map { it.first }
+    }
+
+    /** With only an end known, the time before it is open; whatever else they do that day is painted over it. */
+    private fun untilBlocks(visits: List<Occurrence>, from: Long): List<PlanBlock> = visits.mapNotNull { o ->
+        val en = Occurrences.time(o.block.end) ?: return@mapNotNull null
+        val end = at(if (en.hour < 5) o.date.plusDays(1) else o.date, en)
+        if (end - from < 60_000L) null
+        else PlanBlock(from, end, Occurrences.openLabel(listOf(o)), phone = "free", kind = Occurrences.OPEN)
+    }
 
     private fun normPhone(p: String) = p.trim().lowercase().let { if (it in PHONES) it else "nearby" }
 
@@ -483,8 +522,8 @@ class LifeEngine(
     /** Its bedtime block that starts on [d] (which ends the next morning). */
     fun sleepBlockOn(d: LocalDate, r: Routine = routine()): PlanBlock? {
         records.plan(d.toString())?.blocks?.lastOrNull { it.kind == "sleep" }?.let { return it }
-        return r.blocks.withIndex().filter { it.value.kind == "sleep" }
-            .firstNotNullOfOrNull { expandBlock(it.value, it.index, d) }
+        return Occurrences.startingOn(d, r, records.occurrences()).filter { it.block.kind == "sleep" }
+            .firstNotNullOfOrNull { blockOn(it) }
     }
 
     /**
@@ -501,17 +540,30 @@ class LifeEngine(
         val dayStart = at(d, LocalTime.of(0, 0))
         val nextStart = at(d.plusDays(1), LocalTime.of(0, 0))
         val yesterday = d.minusDays(1)
-        // Its routine pauses while it's away; only its sleep carries on.
-        val today = if (away == null) r.blocks.withIndex().mapNotNull { (i, b) -> blockOn(b, i, d)?.let { it to b.id.isNotBlank() } }
-        else r.blocks.withIndex().filter { isSleepBlock(it.value) }.mapNotNull { (i, b) -> blockOn(b, i, d)?.let { it to b.id.isNotBlank() } }
-        val tails = if (away != null) emptyList() else r.blocks.withIndex().filter { !isSleepBlock(it.value) }
-            .mapNotNull { (i, b) -> blockOn(b, i, yesterday)?.let { it to b.id.isNotBlank() } }
-            .filter { it.first.start < dayStart && it.first.end > dayStart }
-            .map { it.first.copy(start = dayStart) to it.second }
-        val morningSleepEnd = r.blocks.withIndex().filter { isSleepBlock(it.value) }
-            .mapNotNull { (i, b) -> blockOn(b, i, yesterday) }
+        val changes = records.occurrences()
+        val yesterdays = Occurrences.startingOn(yesterday, r, changes)
+        val awayBefore = awayOn(yesterday)
+        // Its routine pauses while it's away; its sleep and what it can do anywhere carry on.
+        val visits = Occurrences.startingOn(d, r, changes).filter { away == null || isSleepBlock(it.block) || it.block.anywhere }
+        // A visit missed because of a trip is missed whole: being back by midnight doesn't bring its tail back.
+        val late = yesterdays.filter { ((away == null && awayBefore == null) || it.block.anywhere) && !isSleepBlock(it.block) }
+        val morningSleepEnd = yesterdays.filter { isSleepBlock(it.block) && !it.open }.mapNotNull { blockOn(it) }
             .filter { it.start < dayStart && it.end > dayStart }.maxOfOrNull { it.end }
         val wake = morningSleepEnd ?: dayStart
+        // What paints over what: unknown starts, then drafted blocks, then hours nobody can rely on, then saved ones.
+        val anyOpen = (visits + late).any { it.open && !it.startUnknown }
+        fun rank(o: Occurrence) = when {
+            o.usual.id.isBlank() -> 1
+            anyOpen && isSleepBlock(o.block) -> 1
+            else -> 3
+        }
+        val today = visits.filter { !it.open }.mapNotNull { o -> blockOn(o)?.let { it to rank(o) } } +
+            openBlocks(visits.filter { it.open }).map { it to 2 } +
+            untilBlocks(visits.filter { it.startUnknown }, wake).map { it to 0 }
+        val tails = (late.filter { !it.open }.mapNotNull { o -> blockOn(o)?.let { it to rank(o) } } +
+            openBlocks(late.filter { it.open }).map { it to 2 })
+            .filter { it.first.start < dayStart && it.first.end > dayStart }
+            .map { it.first.copy(start = dayStart) to it.second }
         val awayBlocks = if (away == null) emptyList() else {
             val withPeople = Regex("family|wedding|friend|cousin|parents|home", RegexOption.IGNORE_CASE).containsMatchIn(away.reason)
             val noon = at(d, LocalTime.of(18, 0))
@@ -527,8 +579,8 @@ class LifeEngine(
         // Longer blocks first, so a lunch paints over the working day it sits inside. Round 4, A5b:
         // generated/legacy blocks paint first and blocks the owner set (persistent ids) paint last, so
         // auto-filled lunch, commute or jitter can never clip a session the owner set.
-        (today + tails + awayBlocks.map { it to false })
-            .sortedWith(compareBy<Pair<PlanBlock, Boolean>> { if (it.second) 1 else 0 }.thenByDescending { it.first.end - it.first.start })
+        (today + tails + awayBlocks.map { it to 1 })
+            .sortedWith(compareBy<Pair<PlanBlock, Int>> { it.second }.thenByDescending { it.first.end - it.first.start })
             .forEach { paint(tl, it.first) }
         // Tonight's sleep starts in the evening and closes the day whole (its morning tail is tomorrow's).
         val tonight = tl.filter { it.kind == "sleep" && it.start >= at(d, LocalTime.of(12, 0)) }.maxByOrNull { it.start }
@@ -606,12 +658,37 @@ class LifeEngine(
         val today = dateOf(clock.now())
         illnessDraws.prune(today)
         records.plan(d.toString())?.let { return it }
-        maybeStartIllness(d, today)
+        settleIllness(d, today)
         val base = codePlan(d)
         val events = records.events(d.toString()) ?: drawEvents(d, base).also { records.saveEvents(d.toString(), it) }
         val plan = withEvents(base, events)
         records.savePlan(plan)
         plan
+    }
+
+    /**
+     * The day as it can be told at [now]. A past day nobody has looked at is worked out here from the routine and the
+     * plans made for it, with no model, and stays that way. Looking ahead saves nothing.
+     */
+    fun account(d: LocalDate, now: Long = clock.now()): DayAccount = synchronized(this) {
+        val key = d.toString()
+        if (d > dateOf(now)) {
+            val plan = records.plan(key)?.takeIf { it.source == "you" } ?: codePlan(d)
+            return DayAccount(DayAccounts.visible(plan, records.events(key).orEmpty(), now), ahead = true)
+        }
+        val plan = ensureDay(d)
+        val events = records.events(key).orEmpty()
+        DayAccount(DayAccounts.visible(plan, events, now), events.filter { it.at <= now }, records.diary(key))
+    }
+
+    /** After a gap, the days in between come first, so a cold that began on one of them is there whichever day is read first. */
+    private fun settleIllness(d: LocalDate, today: LocalDate) {
+        if (records.plan(d.minusDays(1).toString()) == null) {
+            val last = store.records(LifeRecords.K_PLAN).mapNotNull { Occurrences.date(it.first) }.filter { it < d }.maxOrNull()
+            if (last != null) generateSequence(maxOf(last.plusDays(1), d.minusDays(MAX_GAP_DAYS))) { it.plusDays(1) }
+                .takeWhile { it < d }.forEach { maybeStartIllness(it, today) }
+        }
+        maybeStartIllness(d, today)
     }
 
     private fun maybeStartIllness(d: LocalDate, today: LocalDate) {
@@ -642,6 +719,7 @@ class LifeEngine(
     private fun matches(b: PlanBlock, during: List<String>): Boolean {
         if (b.kind == "sleep") return false
         if ("any" in during) return true
+        if (b.kind == Occurrences.OPEN) return false
         val evening = clock.zoned(b.start).hour >= 17
         return during.any { it == b.kind || (it == "evening" && evening && b.kind != "work") }
     }
@@ -651,7 +729,7 @@ class LifeEngine(
         val out = mutableListOf<LifeEvent>()
         val weekend = d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY
         val ill = illnessOn(d) != null
-        val cast = records.cast()
+        val cast = records.people()
         for (table in cfg().events) {
             if (table.weekendOnly && !weekend) continue
             val rnd = seeded("events", d, table.category)
@@ -665,7 +743,7 @@ class LifeEngine(
                     val s = at(d, LocalTime.of(19, 0)) + rnd.nextLong(0, 90) * 60_000L
                     val e = s + (120 + rnd.nextLong(0, 60)) * 60_000L
                     val sleepStart = plan.blocks.lastOrNull { it.kind == "sleep" }?.start ?: Long.MAX_VALUE
-                    if (e > sleepStart) return@repeat
+                    if (e > sleepStart || plan.blocks.any { it.kind == Occurrences.OPEN && it.start < e && it.end > s }) return@repeat
                     out += LifeEvent(records.newId("e"), d.toString(), s, table.category, text, item.effects, item.fadeHours, who,
                         PlanBlock(s - s % 60_000L, e - e % 60_000L, text, with = who, phone = "people", kind = "social"))
                 } else {
@@ -693,7 +771,7 @@ class LifeEngine(
         val tl = plan.blocks.toMutableList()
         for (e in events) {
             val b = e.block ?: continue
-            if (tl.none { it.phone == "people" && it.start < b.end && it.end > b.start }) paint(tl, b)
+            if (tl.none { (it.phone == "people" || it.kind == Occurrences.OPEN) && it.start < b.end && it.end > b.start }) paint(tl, b)
         }
         val notes = tl.map { b ->
             val inside = events.filter { it.block == null && it.at >= b.start && it.at < b.end }
@@ -705,12 +783,25 @@ class LifeEngine(
 
     // ---- live state ----
 
+    /** The visit a planned block shows, so the part after midnight opens the same one. Null for free time and drafted detail. */
+    fun visitOf(b: PlanBlock): Occurrence? {
+        val d = dateOf(b.start)
+        val from = clock.zoned(b.start).toLocalDateTime()
+        val r = routine()
+        val changes = records.occurrences()
+        return listOf(d, d.minusDays(1)).flatMap { Occurrences.startingOn(it, r, changes) }.firstOrNull { o ->
+            b.what in setOf(o.block.what, Occurrences.openLabel(listOf(o))) &&
+                (o.startUnknown || o.span()?.let { from >= it.first.minusMinutes(o.block.jitterMinutes.toLong()) && from < it.second } ?: false)
+        }
+    }
+
     private fun blockAt(now: Long): PlanBlock? {
         val d = dateOf(now)
-        for (p in listOf(ensureDay(d.minusDays(1)), ensureDay(d))) {
-            p.blocks.firstOrNull { now >= it.start && now < it.end }?.let { return it }
-        }
-        return null
+        fun DayPlan.at() = blocks.firstOrNull { now >= it.start && now < it.end }
+        val before = ensureDay(d.minusDays(1)).at()
+        val today = ensureDay(d).at()
+        // Past midnight today's plan has the rest of a shift too, along with anything that interrupts it.
+        return if (before != null && before.kind != "sleep" && today != null && visitOf(today) != null) today else before ?: today
     }
 
     fun liveState(now: Long): LiveState {
@@ -730,7 +821,7 @@ class LifeEngine(
             .filter { it.start >= b.end }.sortedBy { it.start }
         var until = b.end
         for (x in later) { if (x.start <= until && x.phone == b.phone) until = x.end else break }
-        return LiveState(avail, b.what, until)
+        return LiveState(avail, b.what, until, open = b.kind == Occurrences.OPEN)
     }
 
     /** The short line under its name in the chat. */
@@ -871,7 +962,7 @@ class LifeEngine(
             f.raisedAt != null -> f.raisedAt + ((c.healAfterRaisedHours - f.shortenedBy).coerceAtLeast(0.0) * 3_600_000.0).toLong()
             else -> f.since + ((c.maxHours - f.shortenedBy).coerceAtLeast(0.0) * 3_600_000.0).toLong()
         }
-        return min(levelEnd, cap)
+        return minOf(levelEnd, cap, f.endsBy ?: Long.MAX_VALUE)
     }
 
     fun frictionNow(now: Long): Friction? {
@@ -895,6 +986,13 @@ class LifeEngine(
         if (!cfg().friction.enabled || !settings().friction) return null
         val existing = frictionNow(now)
         if (existing != null) {
+            // The same words read again, after a failed reply, neither restart the hurt nor help a second time.
+            if (sourceIds.isNotEmpty() && existing.sourceIds.containsAll(sourceIds)) return null
+            if (repairQuality == "full" || repairQuality == "partial") {
+                val counted = records.apologies()
+                if (sourceIds.isNotEmpty() && counted.containsAll(sourceIds)) return null
+                records.saveApologies(counted + sourceIds)
+            }
             when (repairQuality) {
                 "full" -> {
                     if (existing.level <= 1) {
@@ -902,7 +1000,7 @@ class LifeEngine(
                         records.saveFrictionClearedAt(now)
                         return existing
                     }
-                    records.saveFriction(Friction(1, existing.cause, now, null, existing.sourceIds))
+                    records.saveFriction(Friction(1, existing.cause, now, null, existing.sourceIds, endsBy = endsAt(existing)))
                     return null
                 }
                 "partial" -> {
@@ -918,7 +1016,10 @@ class LifeEngine(
         if (level >= 1 && cause.isNotBlank()) {
             val lv = level.coerceAtMost(2)
             if (existing == null || lv >= existing.level) {
-                records.saveFriction(Friction(lv, cause.trim().trimEnd('.'), now, null, sourceIds))
+                val c = frictionCfg()
+                val hours = if (lv <= 1) c.mildHours else c.maxHours
+                records.saveFriction(Friction(lv, cause.trim().trimEnd('.'), now, null, sourceIds,
+                    endsBy = now + (hours * 3_600_000.0).toLong()))
             }
         }
         return null
@@ -936,8 +1037,9 @@ class LifeEngine(
     // ---- weather and festivals ----
 
     fun weather(d: LocalDate): Weather? {
-        records.weather(d.toString())?.let { return it }
         val place = placeOn(d)
+        // A changed home or stay leaves the old place's weather behind.
+        records.weather(d.toString())?.takeIf { it.place.equals(place, true) }?.let { return it }
         val climate = records.climate(place) ?: return null
         val m = climate.months.getOrNull(d.monthValue - 1) ?: return null
         val previousDay = d.minusDays(1)
@@ -963,10 +1065,13 @@ class LifeEngine(
 
     // ---- what the compose call is told ----
 
-    /** Its day so far and what's coming, the last few diary entries, and what's going on in its life. */
-    fun context(now: Long): String {
+    /**
+     * Its day so far and what's coming, the last few diary entries, and what's going on in its life. [asked] is what
+     * was just said, so an earlier day it asks about is told too.
+     */
+    fun context(now: Long, asked: String = ""): String {
         val d = dateOf(now)
-        val plan = ensureDay(d)
+        val plan = account(d, now).plan
         val yesterday = ensureDay(d.minusDays(1))
         val place = placeOn(d)
         val sb = StringBuilder()
@@ -979,6 +1084,8 @@ class LifeEngine(
         awayOn(d)?.let { sb.append(" You're away in ${it.place}" + (if (it.reason.isNotBlank()) " (${it.reason})" else "") + " until ${pretty(it.end)}.") }
         illnessOn(d)?.let { sb.append(" You've had ${it.what} since ${pretty(it.start)}.") }
         sb.appendLine()
+        Homes.context(character(), records.people(), d).forEach { sb.appendLine(it) }
+        Interests.context(character()).forEach { sb.appendLine(it) }
         val all = (yesterday.blocks.filter { it.kind == "sleep" } + plan.blocks).sortedBy { it.start }
         val wake = all.firstOrNull { it.kind == "sleep" && it.end <= now && it.end > now - 20 * 3_600_000L }?.end
             ?: plan.blocks.firstOrNull()?.start ?: now
@@ -991,22 +1098,60 @@ class LifeEngine(
         }
         if (current != null) sb.appendLine("Now: " + blockLine(current, now = true))
         if (later.isNotEmpty()) sb.appendLine("Later: " + later.joinToString("; ") { "${hm(it.start)} ${it.what}" })
+        if (all.any { it.kind == Occurrences.OPEN && it.end > now })
+            sb.appendLine("Where a time is undecided, to check or has an unknown start, don't say you're there, that you're free then, or when you'll reply.")
+        WeekLinks.read(store).modes.filterValues { it == WeekKindsHours.CHECK }.keys.mapNotNull { character().week?.activity(it) }.forEach {
+            sb.appendLine("Your hours at ${it.title} have changed and you haven't said what the new ones are.")
+        }
         val diary = (1..cfg().diaryDaysInPrompt).mapNotNull { records.diary(d.minusDays(it.toLong()).toString()) }
         if (diary.isNotEmpty()) {
             sb.appendLine("Recent days, from your diary:")
-            diary.forEach { sb.appendLine("- ${pretty(it.date)}: ${it.text.take(320)}") }
+            diary.forEach { sb.appendLine("- ${pretty(it.date)}: ${it.told(320)}") }
+        }
+        val days = askedDays(asked, d, now)
+        if (days.isNotEmpty()) {
+            sb.appendLine("Earlier days that may be meant, as they went:")
+            days.forEach { (day, line) -> sb.appendLine("- ${pretty(day)}: $line") }
+            sb.appendLine("Anything else about those days isn't recorded: say so rather than fill it in. A question about it doesn't make it true. " +
+                "What's undecided, to check or has an unknown start may not have happened.")
         }
         val stories = records.storylines().filter { it.active }.sortedBy { it.nextStepOn }.take(4)
         if (stories.isNotEmpty()) {
-            val cast = records.cast().associateBy { it.name.lowercase() }
+            val people = records.people()
             sb.appendLine("Going on in your life:")
             stories.forEach { s ->
-                val who = cast[s.who.lowercase()]?.let { "${it.name} (${it.relation})" } ?: if (s.who == "self") "you" else s.who
+                val who = People.inStory(people, s)?.let { "${it.name} (${it.relation})" } ?: if (s.who == "self") "you" else s.who
                 val last = s.steps.lastOrNull()?.text?.take(160) ?: ""
                 sb.appendLine("- ${s.title}, $who, ${Storyline.STAGES.getOrElse(s.stage) { "" }}: $last")
             }
         }
         return sb.toString().trim()
+    }
+
+    /** The past week's days that [asked] is about, by when it was or by what was in it, whether or not they wrote about them. */
+    private fun askedDays(asked: String, today: LocalDate, now: Long): List<Pair<String, String>> {
+        if (asked.isBlank()) return emptyList()
+        // Before the first day anyone saw there is nothing to tell.
+        val first = store.records(LifeRecords.K_PLAN).minOfOrNull { it.first } ?: return emptyList()
+        val words = Words.tokens(asked).filter { it.length > 2 && it !in Evolution.GENERIC && it !in PASSING }.toSet()
+        return (1L..7L).map { today.minusDays(it) }.filter { it.toString() >= first }.mapNotNull { day ->
+            val blocks = account(day, now).plan.blocks.filter { it.kind != "sleep" }
+            val whole = DayAccounts.asksAbout(asked, day, today)
+            val people = records.people().map { it.name.trim().split(' ').first() }.filter { it.length > 1 }
+            fun meant(text: String) = Words.tokens(text).any { it in words }
+            val lines = blocks.mapNotNull { b ->
+                when {
+                    whole -> b.takeIf { b.note.isNotBlank() || !b.what.startsWith("free time") }
+                    // What happened then belongs to it, but not who else they heard from meanwhile.
+                    meant("${b.what} ${b.where} ${b.with}") -> b.copy(note = b.note.split("; ").filter { part ->
+                        people.none { part.contains(it, true) && !asked.contains(it, true) && !"${b.what} ${b.with}".contains(it, true) }
+                    }.joinToString("; "))
+                    else -> b.note.split("; ").filter(::meant).takeIf { it.isNotEmpty() }?.let { b.copy(note = it.joinToString("; ")) }
+                }
+            }
+            if (!whole && lines.isEmpty()) null
+            else day.toString() to lines.joinToString("; ") { blockLine(it) }.take(480).ifBlank { "a quiet day" }
+        }.take(3)
     }
 
     private fun blockLine(b: PlanBlock, now: Boolean = false): String {
@@ -1048,11 +1193,11 @@ class LifeEngine(
     /** Asks a small model whether the draft contradicts its own day, diary or people. Null when it fits. */
     suspend fun continuityProblem(bubbles: List<String>, now: Long, memories: String): String? {
         val (name, user) = character().let { it.name.ifBlank { "Sam" } to it.userName.ifBlank { "your person" } }
-        val people = records.cast().joinToString("\n") { "- ${it.name}: ${it.relation}; ${it.traits}" }.ifBlank { "(none recorded)" }
+        val people = People.forReplies(records.people()).joinToString("\n") { "- ${it.name}: ${it.relation}; ${it.traits}" }.ifBlank { "(none recorded)" }
         val sys = fill(behaviour().prompt("continuity_system"), mapOf("name" to name, "user" to user))
         val msg = buildString {
             appendLine("ITS LIFE")
-            appendLine(context(now))
+            appendLine(context(now, bubbles.joinToString(" ")))
             appendLine()
             appendLine("ITS PEOPLE")
             appendLine(people)
@@ -1073,6 +1218,9 @@ class LifeEngine(
     // ---- the nightly life pass ----
 
     fun nightlyDone(now: Long) = store.get(KEY_DONE) == dateOf(now).toString()
+
+    /** Whether last night's pass still has to be made up. A failed one waits, because this is asked after every reply. */
+    fun catchUpDue(now: Long): Boolean = !nightlyDone(now) && now >= (store.get(KEY_RETRY_AT)?.toLongOrNull() ?: 0L)
 
     suspend fun nightly(): LifeReport = nightly(stopOnCap = false)
 
@@ -1110,6 +1258,7 @@ class LifeEngine(
             if (records.plan(today.toString())?.source != "nightly")
                 step("plan for $today", required = true) { planDay(today) }
             if (requiredSucceeded) store.put(KEY_DONE, today.toString())
+            store.put(KEY_RETRY_AT, if (requiredSucceeded) null else (clock.now() + RETRY_MS).toString())
         } catch (e: CapReachedException) {
             if (stopOnCap) throw e
             errors += "daily cap reached; today runs on its routine"
@@ -1120,7 +1269,7 @@ class LifeEngine(
 
     /** The one context block the life prompts read; the nightly jobs always see the saved card. */
     private fun cardBrief(): String = suggestContext(
-        character(), behaviour().tags.tags, records.cast(), ShapingEvents(store) { behaviour().shaping }.all())
+        character(), behaviour().tags.tags, records.people(), ShapingEvents(store) { behaviour().shaping }.all())
 
     private suspend fun ask(job: String, prompt: String, user: String): String {
         val c = character()
@@ -1141,7 +1290,7 @@ class LifeEngine(
                 chance = (b["chance"] as? JsonPrimitive)?.doubleOrNull?.coerceIn(0.05, 1.0) ?: 1.0)
         }.orEmpty()
         if (routine.size >= 4 && routine.any { it.kind == "sleep" }) {
-            records.saveRoutine(Routine(routine))
+            records.saveRoutine(Occurrences.carryOver(records.routine(), Routine(routine), dateOf(clock.now())))
             // Plans already worked out from the old routine are redone from the new one.
             replanFrom(dateOf(clock.now()))
         }
@@ -1158,15 +1307,16 @@ class LifeEngine(
     private fun addPeople(
         arr: JsonArray?, limit: Int, save: (CastMember) -> Unit = { records.saveCast(it) },
     ): List<CastMember> {
-        val existing = records.cast().map { it.name.lowercase() }.toMutableSet()
+        val existing = records.people().toMutableList()
         val added = mutableListOf<CastMember>()
         arr?.forEach { el ->
             val p = el as? JsonObject ?: return@forEach
             val name = (p["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
-            if (name.isBlank() || name.lowercase() in existing || added.size >= limit || existing.size >= 14) return@forEach
-            val c = CastMember(records.newId("c"), name, (p["relation"] as? JsonPrimitive)?.content?.trim().orEmpty(),
+            val relation = (p["relation"] as? JsonPrimitive)?.content?.trim().orEmpty()
+            if (name.isBlank() || existing.any { People.soundsLike(it, name, relation) } || added.size >= limit || existing.size >= 14) return@forEach
+            val c = CastMember(records.newId("c"), name, relation,
                 (p["traits"] as? JsonPrimitive)?.content?.trim().orEmpty())
-            save(c); existing += name.lowercase(); added += c
+            save(c); existing += c; added += c
         }
         return added
     }
@@ -1209,7 +1359,8 @@ class LifeEngine(
     }
 
     suspend fun writeDiary(d: LocalDate): Boolean {
-        val plan = ensureDay(d)
+        val account = account(d)
+        val plan = account.plan
         val steps = records.storylines().flatMap { s -> s.steps.filter { it.date == d.toString() }.map { "${s.title}: ${it.text}" } }
         val chat = store.summaries().firstOrNull { it.period == "day" && dateOf(it.start) == d }?.text
         val evening = plan.blocks.lastOrNull { it.kind != "sleep" }?.let { it.end - 60_000 } ?: clock.at(d, LocalTime.of(21, 0))
@@ -1229,7 +1380,8 @@ class LifeEngine(
             if (chat != null) appendLine("Your notes on texting with ${character().userName.ifBlank { "them" }} that day: $chat")
         }
         val text = ask("diary", "diary_system", user).trim().removeSurrounding("\"")
-        if (text.isBlank()) return false
+        // The day was corrected while this was being written.
+        if (text.isBlank() || account(d).let { it.plan != plan || it.happened != account.happened }) return false
         records.saveDiary(DiaryEntry(d.toString(), text))
         return true
     }
@@ -1238,6 +1390,8 @@ class LifeEngine(
     suspend fun planDay(d: LocalDate): Boolean {
         val code = ensureDay(d).takeIf { it.source != "nightly" } ?: return false
         val events = records.events(d.toString()).orEmpty()
+        // The writer hears about plans, not about what is still to happen.
+        val told = events.filter { it.block != null || it.at <= clock.now() }
         val c = cfg()
         val active = records.storylines().filter { it.active }
         val due = active.filter { it.nextStepOn <= d.toString() }.sortedBy { it.nextStepOn }.take(c.storyStepsPerNight)
@@ -1251,24 +1405,25 @@ class LifeEngine(
             festivalsNear(d).forEach { (f, diff) -> appendLine(if (diff == 0L) "Today is ${f.name}." else "${f.name} is in $diff days.") }
             awayOn(d)?.let { appendLine("Away in ${it.place} (${it.reason}) until ${it.end}.") }
             illnessOn(d)?.let { appendLine("Unwell with ${it.what} (${it.start} to ${it.end}).") }
-            records.diary(d.minusDays(1).toString())?.let { appendLine("Yesterday's diary: ${it.text}") }
+            records.diary(d.minusDays(1).toString())?.let { appendLine("Yesterday's diary: ${it.told()}") }
             appendLine()
             appendLine("TODAY'S PLAN FROM ITS ROUTINE (keep its shape; you may add detail and small changes):")
-            code.blocks.forEach { b ->
+            DayAccounts.visible(code, events, clock.now()).blocks.forEach { b ->
                 appendLine("- ${hm(b.start)}-${hm(b.end)} ${b.what} [kind ${b.kind.ifBlank { "other" }}, phone ${b.phone}]" +
                     (if (b.with.isNotBlank()) " with ${b.with}" else "") + (if (b.note.isNotBlank()) " ; note: ${b.note}" else ""))
             }
-            if (events.isNotEmpty()) {
+            if (told.isNotEmpty()) {
                 appendLine("WHAT HAPPENS TODAY (keep each one, as a note on the block it falls in):")
-                events.forEach { appendLine("- ${hm(it.at)} ${it.text}") }
+                told.forEach { appendLine("- ${hm(it.at)} ${it.text}") }
             }
             appendLine()
             appendLine("ITS PEOPLE:")
-            records.cast().forEach { appendLine("- ${it.name}: ${it.relation}; ${it.traits}") }
+            val people = records.people()
+            People.forReplies(people).forEach { appendLine("- ${it.name}: ${it.relation}; ${it.traits}") }
             if (active.isNotEmpty()) {
                 appendLine("STORYLINES GOING ON:")
                 active.forEach { s ->
-                    appendLine("- [${s.id}] ${s.title} (${s.who}, ${s.kind}), now at ${Storyline.STAGES.getOrElse(s.stage) { "?" }}. " +
+                    appendLine("- [${s.id}] ${s.title} (${People.inStory(people, s)?.name ?: s.who}, ${s.kind}), now at ${Storyline.STAGES.getOrElse(s.stage) { "?" }}. " +
                         "So far: " + s.steps.takeLast(3).joinToString(" / ") { it.text })
                 }
             }
@@ -1276,6 +1431,8 @@ class LifeEngine(
             appendLine(if (wantNew) "START ONE NEW SMALL STORYLINE." else "DON'T START A NEW STORYLINE.")
         }
         val text = ask("life_night", "life_night_system", user)
+        // Their routine, a trip or the day itself changed while this was being written.
+        if (records.plan(d.toString()) != code || records.events(d.toString()).orEmpty() != events) return false
         val o = extractJsonObject(text) ?: return false
 
         // The plan: painted over the routine's plan, inside its waking day, with its sleep kept.
@@ -1313,6 +1470,8 @@ class LifeEngine(
         val plan = if (modelBlocks.size >= 3 && covered >= (dayEnd - wake) * 0.5) {
             val tl = code.blocks.toMutableList()
             modelBlocks.sortedByDescending { it.end - it.start }.forEach { paint(tl, it) }
+            // The draft can't settle what nobody has settled.
+            code.blocks.filter { it.kind == Occurrences.OPEN }.forEach { paint(tl, it) }
             withEvents(code.copy(blocks = tl.sortedBy { it.start }, source = "nightly"), events)
         } else code.copy(source = "nightly")
 
@@ -1362,8 +1521,10 @@ class LifeEngine(
                 val big = isBigStory(about, self)
                 if (!big && s("title").isNotBlank() && s("text").isNotBlank()) {
                     val id = records.newId("s")
-                    saveStory(Storyline(id, s("title").take(80), s("who").ifBlank { "self" }, kind, 0,
-                        d.plusDays(pace(kind, d, id).toLong()).toString(), listOf(StoryStep(d.toString(), 0, s("text").take(300)))))
+                    val who = s("who").ifBlank { "self" }
+                    saveStory(Storyline(id, s("title").take(80), who, kind, 0,
+                        d.plusDays(pace(kind, d, id).toLong()).toString(), listOf(StoryStep(d.toString(), 0, s("text").take(300))),
+                        whoId = if (self) "" else People.onlyOneNamed(records.people(), who)?.id.orEmpty()))
                 }
             }
             remember(LifeRecords.K_PLAN, d.toString())
@@ -1406,7 +1567,12 @@ class LifeEngine(
             "girlfriend", "engaged", "propos", "wedding", "married", "pregnan", "baby", "visa", "abroad", "emigrat")
         val BIG_FOR_ANYONE = listOf("death", "died", "passed away", "funeral", "hospital", "icu", "serious illness",
             "cancer", "diagnos", "accident", "surgery")
+        private const val MAX_GAP_DAYS = 60L
+        /** Words for the part of a day, which on their own don't ask about an earlier one. */
+        private val PASSING = Words.tokens("today tonight now morning afternoon evening night day time good free").toSet()
         const val KEY_DONE = "life.nightly_done"
+        const val KEY_RETRY_AT = "life.nightly_retry_at"
+        private const val RETRY_MS = 60 * 60_000L
         const val KEY_DRAFTED = "life.drafted"
         const val KEY_LAST = "life.last_nightly"
  
@@ -1485,9 +1651,9 @@ internal class IllnessDrawMarkers(private val store: Store) {
         return !legacy && (recent || !hasEvents())
     }
 
-    private companion object {
+    companion object {
         const val K_DRAW = "life.illness_drawn"
-        const val KEY_MIGRATED = "life.illness_draws_migrated"
+        private const val KEY_MIGRATED = "life.illness_draws_migrated"
     }
 }
 

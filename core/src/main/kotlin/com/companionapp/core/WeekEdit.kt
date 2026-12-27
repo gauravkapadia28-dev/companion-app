@@ -17,6 +17,8 @@ data class WeekLinks(
     val modes: Map<String, String> = emptyMap(),
 ) {
     fun keysFor(activityId: String): List<String> = links.filter { it.activityId == activityId }.map { it.blockKey }
+    /** Every activity with a link or an hours choice. */
+    fun owners(): Set<String> = links.map { it.activityId }.toSet() + modes.keys
     fun ownerOf(blockKey: String): String? = links.firstOrNull { it.blockKey == blockKey }?.activityId
     fun withoutActivity(activityId: String): WeekLinks = WeekLinks(
         links.filterNot { it.activityId == activityId }, modes - activityId,
@@ -52,13 +54,31 @@ data class BlockRef(val index: Int, val key: String, val block: RoutineBlock) {
 object WeekRoutine {
     /** A persistent block ID when it has one; legacy blocks keep the content-derived key so old links still match. */
     fun key(b: RoutineBlock) = if (b.id.isNotBlank()) "id:${b.id}" else "${b.days}|${b.start}-${b.end}|${b.what}"
-    fun normTime(t: String): String = t.trim().padStart(5, '0')
-    fun label(b: RoutineBlock) = "${b.days.replace(",", " ")} ${b.start}\u2013${b.end} ${b.what}".trim()
+    fun normTime(t: String): String = if (t.isBlank()) "" else t.trim().padStart(5, '0')
+    fun label(b: RoutineBlock): String {
+        val days = if (Occurrences.isExtra(b)) "${b.days} ${b.firstDay}" else b.days.replace(",", " ")
+        val hours = if (b.start.isBlank()) "until ${b.end}" else "${b.start}\u2013${b.end}"
+        val dates = if (Occurrences.isExtra(b)) "" else
+            (if (b.firstDay.isBlank()) "" else ", from ${b.firstDay}") + (if (b.lastDay.isBlank()) "" else ", last day ${b.lastDay}")
+        return "$days $hours ${b.what}".trim() + dates + if (b.check) ", hours to check" else ""
+    }
+
+    private fun number(b: RoutineBlock) = b.id.removePrefix("blk_").toIntOrNull() ?: 0
+    fun highestBlock(r: Routine): Int = maxOf(r.retiredBlockNumber, r.blocks.maxOfOrNull(::number) ?: 0)
+
+    /** The routine without those blocks; their IDs stay used. */
+    fun without(r: Routine, drop: (RoutineBlock) -> Boolean): Routine {
+        val gone = r.blocks.filter(drop)
+        return if (gone.isEmpty()) r
+        else r.copy(blocks = r.blocks.filterNot(drop), retiredBlockNumber = maxOf(r.retiredBlockNumber, gone.maxOf(::number)))
+    }
+
+    fun nextBlockId(r: Routine): String = "blk_" + (highestBlock(r) + 1)
 
     /** Gives every block without an ID a persistent "blk_n" one, keeping existing IDs and order. */
     fun ensureIds(routine: Routine): Routine {
         if (routine.blocks.all { it.id.isNotBlank() }) return routine
-        var max = routine.blocks.mapNotNull { it.id.removePrefix("blk_").toIntOrNull() }.maxOrNull() ?: 0
+        var max = highestBlock(routine)
         return routine.copy(blocks = routine.blocks.map { b ->
             if (b.id.isNotBlank()) b else b.copy(id = "blk_" + (++max))
         })
@@ -83,7 +103,9 @@ object WeekRoutine {
     /** Confirmed removal: the attached blocks go with the activity. */
     fun removeBlocks(routine: Routine, refs: List<BlockRef>): Routine {
         val drop = refs.map { it.index }.toSet()
-        return routine.copy(blocks = routine.blocks.filterIndexed { i, _ -> i !in drop })
+        val gone = routine.blocks.filterIndexed { i, _ -> i in drop }
+        return routine.copy(blocks = routine.blocks.filterIndexed { i, _ -> i !in drop },
+            retiredBlockNumber = maxOf(routine.retiredBlockNumber, gone.maxOfOrNull(::number) ?: 0))
     }
 
     /** Confirmed removal, keeping the time: the block stays with an edited neutral label and no link. */
@@ -110,6 +132,34 @@ object WeekEdit {
         }
         return duplicates.toList()
     }
+
+    private const val KEY_LAST_ACTIVITY = "week.last_activity_number"
+    private const val KEY_LAST_SIDE = "week.last_side_number"
+
+    private fun highest(ids: Iterable<String>, prefix: String): Int =
+        ids.mapNotNull { it.removePrefix(prefix).toIntOrNull() }.filter { it >= 0 }.maxOrNull() ?: 0
+
+    /**
+     * Notes the highest activity and side numbers [card] has used outside the week, because Undo puts an older
+     * week back whole. The counters only move forward.
+     */
+    fun reserveIds(store: Store, card: CharacterCard) {
+        val week = card.week ?: return
+        fun raise(key: String, to: Int) {
+            if (to > (store.get(key)?.toIntOrNull() ?: 0)) store.put(key, to.toString())
+        }
+        store.transaction {
+            raise(KEY_LAST_ACTIVITY, maxOf(week.retiredActivityNumber, highest(week.activities.map { it.id }, "act_")))
+            raise(KEY_LAST_SIDE, maxOf(week.retiredSideNumber, highest(week.also.map { it.instanceId }, "side_")))
+        }
+    }
+
+    /** [plan] ready for new activities and sides: their IDs won't repeat one an undone week used or a link still names. */
+    fun withReservedIds(store: Store, plan: WeekPlan): WeekPlan = plan.copy(
+        retiredActivityNumber = maxOf(plan.retiredActivityNumber, store.get(KEY_LAST_ACTIVITY)?.toIntOrNull() ?: 0,
+            highest(WeekLinks.read(store).owners(), "act_")),
+        retiredSideNumber = maxOf(plan.retiredSideNumber, store.get(KEY_LAST_SIDE)?.toIntOrNull() ?: 0),
+    )
 
     /** A new persistent activity id, never reusing an existing one. */
     fun nextActivityId(plan: WeekPlan): String {
@@ -175,6 +225,11 @@ object WeekEdit {
      */
     fun choose(plan: WeekPlan, option: WeekOption, content: WeekContent): ChooseResult {
         matchingActivity(plan, option)?.let { return ChooseResult(plan, it.id, offerExisting = true) }
+        return chooseSeparate(plan, option, content)
+    }
+
+    /** "Add separate activity" for an option another activity already holds. */
+    fun chooseSeparate(plan: WeekPlan, option: WeekOption, content: WeekContent): ChooseResult {
         val id = nextActivityId(plan)
         val activity = WeekActivity(
             id = id, kind = option.kind, title = titleFor(option.kind, option),
@@ -516,7 +571,9 @@ object WeekKindsHours {
     const val REGULAR = "regular"
     const val VARIES = "varies"
     const val NO_FIXED = "no_fixed"
-    val ALL = listOf(REGULAR, VARIES, NO_FIXED)
+    /** The hours changed and nobody has said how; see [TimetableEdit.hold]. */
+    const val CHECK = "check"
+    val ALL = listOf(REGULAR, VARIES, NO_FIXED, CHECK)
 }
 
 /** Small shared helpers for the week editor. */

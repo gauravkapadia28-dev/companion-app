@@ -1,0 +1,241 @@
+package com.companionapp.core
+
+import kotlinx.coroutines.test.runTest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The private profile draft from reopening to Apply or Drop, using the same calls as the screens. */
+class ProfileEditSessionTest {
+    private val person = "person-1"
+    private val base = CharacterCard(name = "Mira", pronouns = "she/her", relationship = "close friend")
+    private val store = InMemoryStore()
+    private val engine = run {
+        val clock = FixedClock(0)
+        val b = repoBehaviour()
+        val settings = UserSettings(slipOneIn = 0.0, pacing = false, outreach = false, web = false)
+        val client = FakeClient { _, _ -> """{"effects":[]}""" }
+        CompanionEngine(store, Router(client, store, { b }, { settings }, clock), { b }, { settings }, clock, Random(5))
+            .also { it.saveCharacter(base) }
+    }
+    private val ev = engine.evolution
+
+    private fun open() = ProfileEditSession(store, person, engine.character(), { 0L }, ev::dropEditReviews)
+
+    private suspend fun review(session: ProfileEditSession): ShapingDraft {
+        assertTrue(session.persist())
+        val request = assertNotNull(session.beginSave())
+        val review = ev.draftFromEdits(emptyMap(), cardAfter = session.draft.card, editId = request.editId,
+            editRevision = request.editRevision, whileCurrent = { session.whileCurrent(request, it) })
+        assertTrue(session.finish(request))
+        return assertNotNull(review)
+    }
+
+    private fun apply(review: ShapingDraft) = ev.applyDraft(review.id) { WhoDraftStore.retireApplied(store, review) }
+
+    /** Leaves a private relationship edit on the phone, then saves [elsewhere] as if from another screen. */
+    private fun leaveDraftThenSave(elsewhere: CharacterCard) {
+        open().apply { edit(base.copy(relationship = "flatmates")); leave() }
+        engine.saveCharacter(elsewhere)
+    }
+
+    @Test fun restoredDraftCanBeReviewedAndAppliedWithOrWithoutAnotherEdit() = runTest {
+        for (editAgain in listOf(false, true)) {
+            engine.saveCharacter(base)
+            leaveDraftThenSave(base.copy(pronouns = "they/them"))
+            val session = open()
+            if (editAgain) session.edit(session.draft.card.copy(city = "Pune"))
+            val review = review(session)
+            session.leave()
+
+            assertNotNull(apply(review), "edited again: $editAgain")
+            assertEquals("flatmates", engine.character().relationship)
+            assertEquals("they/them", engine.character().pronouns)
+            assertEquals(if (editAgain) "Pune" else "", engine.character().city)
+            assertNull(WhoDraftStore.read(store, person))
+        }
+    }
+
+    @Test fun editingDuringACheckLeavesNoReviewAndFreesSave() = runTest {
+        val session = open()
+        session.edit(base.copy(relationship = "flatmates"))
+        assertTrue(session.persist())
+        val request = assertNotNull(session.beginSave())
+        assertNull(session.beginSave(), "one Save at a time")
+
+        session.edit(base.copy(relationship = "neighbours"))
+        assertNull(ev.draftFromEdits(emptyMap(), cardAfter = base, editId = request.editId,
+            editRevision = request.editRevision, whileCurrent = { session.whileCurrent(request, it) }))
+        assertFalse(session.finish(request))
+
+        assertTrue(ev.drafts().isEmpty())
+        assertNotNull(session.beginSave(), "Save works again after the outdated check ends")
+        session.leave()
+    }
+
+    @Test fun anEditCannotLandBetweenTheCurrentCheckAndTheReviewWrite() {
+        val session = open()
+        session.edit(base.copy(relationship = "flatmates"))
+        val request = assertNotNull(session.beginSave())
+        val edited = CountDownLatch(1)
+        lateinit var typing: Thread
+        assertTrue(session.whileCurrent(request) {
+            typing = thread { session.edit(base.copy(relationship = "neighbours")); edited.countDown() }
+            assertFalse(edited.await(100, TimeUnit.MILLISECONDS), "the edit waits for the review write")
+        })
+        typing.join(5_000)
+        assertEquals("neighbours", session.draft.card.relationship)
+        assertFalse(session.finish(request))
+        session.leave()
+    }
+
+    @Test fun conflictSurvivesOtherEditsAndReopeningUntilSettled() {
+        leaveDraftThenSave(base.copy(relationship = "neighbours"))
+        open().apply {
+            assertEquals(setOf("relationship"), draft.restoreConflicts)
+            edit(draft.card.copy(city = "Pune"))
+            assertNull(beginSave(), "nothing is saved over an undecided conflict")
+            leave()
+        }
+        engine.saveCharacter(engine.character().copy(pronouns = "they/them"))
+        val again = open()
+        assertEquals(setOf("relationship"), again.draft.restoreConflicts)
+        assertEquals("flatmates", again.draft.card.relationship)
+        assertEquals("they/them", again.draft.card.pronouns)
+
+        assertTrue(again.keepMine(setOf("relationship")))
+        assertFalse(again.keepMine(setOf("relationship")), "already settled")
+        again.leave()
+        val settled = open()
+        assertTrue(settled.draft.restoreConflicts.isEmpty(), "the choice is remembered")
+        assertEquals("flatmates", settled.draft.card.relationship)
+        assertEquals("Pune", settled.draft.card.city)
+        settled.leave()
+    }
+
+    @Test fun keptWordsApplyOverTheNewerSavedValue() = runTest {
+        leaveDraftThenSave(base.copy(relationship = "neighbours"))
+        val session = open()
+        assertTrue(session.keepMine(setOf("relationship")))
+        assertNotNull(apply(review(session)))
+        assertEquals("flatmates", engine.character().relationship)
+        session.leave()
+    }
+
+    @Test fun reopeningADraftWithNothingLeftInItStillSavesLaterEdits() {
+        open().apply {
+            edit(base.copy(relationship = "flatmates"))
+            edit(base)
+            leave()
+        }
+        engine.saveCharacter(base.copy(pronouns = "they/them"))
+        val session = open()
+        assertEquals(2, session.draft.revision, "the visit continues from the copy on the phone")
+        session.edit(session.draft.card.copy(city = "Pune"))
+        assertTrue(session.persist())
+        assertEquals("Pune", EditingDraft.decode(WhoDraftStore.read(store, person)!!.card)!!.city)
+        session.leave()
+    }
+
+    @Test fun refusedPrivateWriteIsAFailureAndDiscardIsNotReportedAsDone() {
+        val session = open()
+        session.edit(base.copy(relationship = "flatmates"))
+        assertTrue(session.persist())
+        val other = WhoDraft(person, "another-visit", 1, EditingDraft.cardJson(base), EditingDraft.cardJson(base))
+        store.put(WhoDraftStore.key(person), null)
+        assertTrue(WhoDraftStore.start(store, other))
+
+        assertFalse(session.persist())
+        assertNotNull(session.lastError)
+        assertFalse(session.retire(base))
+        assertEquals("flatmates", session.draft.card.relationship)
+        assertEquals(other, WhoDraftStore.read(store, person))
+        session.leave()
+    }
+
+    @Test fun applyingOneReviewDropsOnlyItsSiblings() = runTest {
+        val session = open()
+        session.edit(base.copy(relationship = "flatmates", city = "Pune"))
+        val removed = review(session)
+        session.edit(base.copy(relationship = "flatmates"))
+        val kept = review(session)
+        val unrelated = assertNotNull(ev.draftFromEdits(emptyMap(), cardAfter = base.copy(work = "baker"), editId = "other"))
+
+        assertTrue(runCatching { apply(removed) }.isFailure, "the older review no longer matches the draft")
+        assertNotNull(apply(kept))
+        assertEquals("dropped", ev.draft(removed.id)?.status)
+        assertEquals("open", ev.draft(unrelated.id)?.status)
+        assertNull(apply(removed))
+        assertEquals("", engine.character().city, "an edit the user removed is never published")
+        session.leave()
+    }
+
+    @Test fun droppingAnOldReviewKeepsWordsTypedSince() = runTest {
+        val session = open()
+        session.edit(base.copy(relationship = "flatmates"))
+        val old = review(session)
+        session.edit(base.copy(relationship = "neighbours"))
+        session.leave()
+        ev.dropDraft(old.id) { assertFalse(WhoDraftStore.retireDropped(store, old)) }
+        assertEquals("dropped", ev.draft(old.id)?.status)
+
+        val again = open()
+        assertEquals("neighbours", again.draft.card.relationship)
+        val latest = review(again)
+        ev.dropDraft(latest.id) { assertTrue(WhoDraftStore.retireDropped(store, latest)) }
+        assertNull(WhoDraftStore.read(store, person))
+        again.leave()
+    }
+
+    @Test fun discardAfterRestoreClosesTheVisitAndTheNextEditStartsANewOne() = runTest {
+        leaveDraftThenSave(base.copy(pronouns = "they/them"))
+        val session = open()
+        val review = review(session)
+        val visit = session.draft.visitId
+        assertTrue(session.retire(engine.character()))
+        assertEquals("dropped", ev.draft(review.id)?.status)
+        assertNull(WhoDraftStore.read(store, person))
+        assertFalse(session.draft.dirty)
+
+        session.edit(engine.character().copy(city = "Pune"))
+        assertTrue(session.persist())
+        assertNotEquals(visit, WhoDraftStore.read(store, person)?.visitId)
+        session.leave()
+    }
+
+    @Test fun olderFailedWriteNeverReplacesANewerOne() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val written = mutableListOf<String>()
+        val writer = DraftWriter<String>({ value ->
+            if (value == "older") {
+                started.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                if (written.isEmpty()) throw IllegalStateException("disk full")
+            }
+            written += value
+        })
+        writer.submit("older", typing = false)
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        writer.submit("newer", typing = false)
+        release.countDown()
+        writer.flush()
+        writer.flush()
+        assertEquals(listOf("newer"), written)
+        assertNull(writer.lastError)
+        writer.close()
+    }
+
+    @Test fun draftsStoredBeforeConflictsWereKeptStillLoad() {
+        store.put(WhoDraftStore.key(person), """{"personKey":"$person","visitId":"v","revision":3,"card":"{}","base":"{}"}""")
+        assertEquals(emptySet(), WhoDraftStore.read(store, person)?.conflicts)
+    }
+}

@@ -24,8 +24,16 @@ import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.LinkV2
 import com.companionapp.core.ProfileSearch
-import com.companionapp.core.SupplementalDetail
+import com.companionapp.core.DetailEdit
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import com.companionapp.core.SupplementalDetails
+
+internal class DetailHost(val edit: DetailEdit?, val change: (DetailEdit?) -> Unit)
+internal val LocalDetailHost = compositionLocalOf<DetailHost?> { null }
 
 /**
  * Round 4, A8: "Additional details" under a topic. Each returned or locally added detail is a
@@ -35,13 +43,15 @@ import com.companionapp.core.SupplementalDetails
 fun AdditionalDetails(topic: String, card: CharacterCard, onChange: (CharacterCard) -> Unit) {
     val app = LocalContext.current.applicationContext as? CompanionApp
     val list = SupplementalDetails.all(card, topic)
-    var editing by remember { mutableStateOf<SupplementalDetail?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    var tags by remember { mutableStateOf("") }
+    val host = LocalDetailHost.current
+    var local by remember(topic) { mutableStateOf<DetailEdit?>(null) }
+    val edit = (if (host == null) local else host.edit)?.takeIf { it.topic == topic }
+    fun change(value: DetailEdit?) {
+        if (host == null) local = value else host.change(value)
+    }
     var moving by remember { mutableStateOf<String?>(null) }
-    if (list.isEmpty() && !adding) {
-        TextButton(onClick = { adding = true; text = ""; tags = "" }) { Text("Add a detail") }
+    if (list.isEmpty() && edit == null) {
+        TextButton(onClick = { change(DetailEdit(topic)) }) { Text("Add a detail") }
         return
     }
     Text("Additional details", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
@@ -50,7 +60,7 @@ fun AdditionalDetails(topic: String, card: CharacterCard, onChange: (CharacterCa
             Text("• ${detail.text}")
             if (detail.tags.isNotEmpty()) Note("Tags: " + detail.tags.joinToString(", "))
             Row {
-                TextButton(onClick = { editing = detail; text = detail.text; tags = detail.tags.joinToString(", ") }) {
+                TextButton(onClick = { change(DetailEdit(topic, detail.id, detail.text, detail.tags.joinToString(", "))) }) {
                     Text("Edit")
                 }
                 Box {
@@ -68,27 +78,45 @@ fun AdditionalDetails(topic: String, card: CharacterCard, onChange: (CharacterCa
             }
         }
     }
-    TextButton(onClick = { adding = true; text = ""; tags = "" }) { Text("Add a detail") }
+    TextButton(onClick = { change(DetailEdit(topic)) }) { Text("Add a detail") }
 
-    if (adding || editing != null) {
+    if (edit != null) {
+        val editing = list.firstOrNull { it.id == edit.id }
+        val missing = edit.id != null && editing == null
+        val text = edit.text
+        val tags = edit.tags
+        val wordsFocus = remember { FocusRequester() }
+        val tagFocus = remember { FocusRequester() }
+        val latest by androidx.compose.runtime.rememberUpdatedState(edit)
         AlertDialog(
-            onDismissRequest = { adding = false; editing = null },
+            onDismissRequest = { change(null) },
             title = { Text(if (editing != null) "Edit detail" else "Add a detail") },
             text = {
                 Column {
                     OutlinedTextField(
-                        value = text, onValueChange = { if (it.length <= 240) text = it },
-                        modifier = Modifier.fillMaxWidth(), label = { Text("The detail") },
+                        value = text, onValueChange = { change(latest.copy(text = it)) },
+                        modifier = Modifier.fillMaxWidth().focusRequester(wordsFocus).onFocusChanged {
+                            if (it.isFocused && latest.tagFocus) change(latest.copy(tagFocus = false))
+                        }, label = { Text("The detail") }, isError = text.length > 240,
                     )
                     OutlinedTextField(
-                        value = tags, onValueChange = { if (it.length <= 120) tags = it },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        label = { Text("Tags, separated by commas") },
+                        value = tags, onValueChange = { change(latest.copy(tags = it)) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                            .focusRequester(tagFocus).onFocusChanged {
+                                if (it.isFocused && !latest.tagFocus) change(latest.copy(tagFocus = true))
+                            },
+                        label = { Text("Tags, separated by commas") }, isError = tags.length > 120,
                     )
+                    LaunchedEffect(Unit) {
+                        if (edit.tagFocus) tagFocus.requestFocus() else wordsFocus.requestFocus()
+                    }
+                    if (text.length > 240) Note("The detail is ${text.length - 240} characters over the 240 character limit.")
+                    if (tags.length > 120) Note("Tags are ${tags.length - 120} characters over the 120 character limit.")
+                    if (missing) Note("This detail was removed or moved. Copy your words before closing.")
                 }
             },
             confirmButton = {
-                TextButton(enabled = text.isNotBlank(), onClick = {
+                TextButton(enabled = edit.valid && !missing, onClick = {
                     val trimmed = text.trim()
                     val current = editing
                     if (current != null) {
@@ -104,11 +132,10 @@ fun AdditionalDetails(topic: String, card: CharacterCard, onChange: (CharacterCa
                             app?.clock?.now() ?: System.currentTimeMillis())
                         onChange(SupplementalDetails.tag(added, topic, id, tags))
                     }
-                    adding = false
-                    editing = null
+                    change(null)
                 }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { adding = false; editing = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { change(null) }) { Text("Cancel") } },
         )
     }
 }

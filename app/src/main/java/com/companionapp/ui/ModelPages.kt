@@ -36,12 +36,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
-import com.companionapp.core.CapReachedException
-import com.companionapp.core.KeyCheckText
-import com.companionapp.core.KeyPromotion
 import com.companionapp.core.ModelNames
 import com.companionapp.core.ReplayRun
 import com.companionapp.core.ReplayRunner
+import com.companionapp.core.ProviderRole
+import com.companionapp.core.RoleText
 import com.companionapp.core.SettingsText
 import com.companionapp.core.Wellbeing
 import com.companionapp.core.wakeAfterCapRaise
@@ -49,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,7 +57,7 @@ private val callFmt = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 
 /**
  * Models and spending (step 24, flows F24 to F26), Choices: the warning line when needed, today's spend
- * bar and the week's cost, the daily cap, Recent calls, the reply model chooser, Try models on a message,
+ * bar with charges still being checked, today by purpose, the week's cost, the daily cap, Recent calls, the reply model chooser, Try models on a message,
  * Keys, and under Advanced the Model pool row (round 2) and the model that reads your messages.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -74,6 +74,10 @@ fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: ()
     val week = remember(version) { runCatching { Wellbeing.week(app.store, app.clock) }.getOrNull() }
     val warnings = remember(version) { runCatching { app.router.privacyWarnings() }.getOrDefault(emptyList()) }
     val recent = remember(version) { app.store.recentCosts(40) }
+    val held = remember(version) { runCatching { app.router.ledger.beingChecked() }.getOrDefault(emptyList()) }
+    val byUse = remember(version, held) { RoleText.spendByUse(app.store.recentCosts(5_000), held, app.clock.startOfToday()) }
+    var checkingCharges by remember { mutableStateOf(false) }
+    var chargeStatus by remember { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
     val capFocus = remember { FocusRequester() }
     val capView = remember { BringIntoViewRequester() }
@@ -105,6 +109,33 @@ fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: ()
             Text(SettingsText.dailySpend(spent, cap), style = MaterialTheme.typography.titleMedium)
             LinearProgressIndicator(progress = { (spent / cap).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+            RoleText.pending(held)?.let { waiting ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Note("$waiting. Counted in today's total until they're confirmed.") }
+                    TextButton(enabled = !checkingCharges, onClick = {
+                        checkingCharges = true
+                        chargeStatus = null
+                        app.scope.launch(Dispatchers.Main) {
+                            chargeStatus = try {
+                                withContext(Dispatchers.IO) { app.router.checkHeldCharges() }
+                                val left = app.router.ledger.beingChecked().size
+                                if (left == 0) "Every charge is confirmed." else "Some charges can't be confirmed yet."
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                "Couldn't check the charges. Try again."
+                            } finally {
+                                checkingCharges = false
+                            }
+                        }
+                    }) { Text(if (checkingCharges) "Checking\u2026" else "Check again") }
+                }
+            }
+            chargeStatus?.let { Note(it) }
+            byUse.forEach { u ->
+                Note("${RoleText.useLabel(u.use)}: ${u.calls} ${if (u.calls == 1) "call" else "calls"}, $" + "%.2f".format(u.usd) +
+                    if (u.pendingUsd > 0) " (up to $" + "%.2f".format(u.pendingUsd) + " still being checked)" else "")
+            }
             Note("This week: $" + "%.2f".format(week?.costUsd ?: 0.0))
             Column(Modifier.bringIntoViewRequester(capView)) {
                 OutlinedTextField(
@@ -122,7 +153,8 @@ fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: ()
             Section("Reply model")
             SummaryRow("Reply model", ModelNames.friendly(reply), onClick = onReplyModel)
             SummaryRow("Try models on a message", "See how each trial model answers, without sending", onClick = onTryMessage)
-            OutlinedButton(onClick = onKeys) { Text("Keys") }
+            ProviderRole.entries.joinToString("\n") { "${it.title}: ${RoleText.summary(app.roles, it)}" }
+                .let { SummaryRow("Keys", it, onClick = onKeys) }
 
             Section("Advanced")
             val poolChecked = remember(version) { app.router.poolKeeper.lastRun() }
@@ -224,10 +256,8 @@ private fun TestBeforeSwitching(
                         onStatus("The test is done.")
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: CapReachedException) {
-                        onStatus("Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight.")
-                    } catch (_: Exception) {
-                        onStatus("Couldn't run the test. Try again.")
+                    } catch (e: Exception) {
+                        onStatus(RoleText.callProblem(e) ?: "Couldn't run the test. Try again.")
                     } finally {
                         onBusy(false)
                     }
@@ -266,112 +296,31 @@ private fun TestBeforeSwitching(
     }
 }
 
-/** Keys (step 24, flow F26): the OpenRouter key and the DeepSeek key, each Saved with its last four, or Add, Replace and Remove. */
-@Composable
-fun KeysScreen(app: CompanionApp, onBack: () -> Unit) {
-    val version by app.store.changes.collectAsState()
-    val messages = LocalBottomMessages.current
-    var orKey by remember { mutableStateOf("") }
-    var orReplacing by remember { mutableStateOf(false) }
-    var orBusy by remember { mutableStateOf(false) }
-    var orStatus by remember { mutableStateOf<String?>(null) }
-    var dsKey by remember { mutableStateOf("") }
-    var dsReplacing by remember { mutableStateOf(false) }
-    var savedTick by remember { mutableStateOf(0) }
-    val hasOr = remember(version, savedTick) { app.vault.hasKey() }
-    val hasDs = remember(version) { app.webVault.hasKey() }
-    fun saveOrCheck() {
-        val key = orKey.trim()
-        if (key.length <= 10 || orBusy) return
-        orBusy = true
-        orStatus = "Checking the key\u2026"
-        val hadKey = hasOr
-        app.scope.launch {
-            // Round 4, A-D3 (D7): check the candidate without touching the saved key; only a verified,
-            // durably saved latest attempt replaces it. A failure keeps the old key and the typed text.
-            val outcome = app.keyPromotion.attempt(key)
-            orBusy = false
-            when (outcome) {
-                is KeyPromotion.Outcome.Promoted -> {
-                    orStatus = KeyCheckText.summary(outcome.check)
-                    orKey = ""
-                    orReplacing = false
-                    savedTick++
-                }
-                is KeyPromotion.Outcome.Refused -> {
-                    orStatus = KeyCheckText.summary(outcome.check) + (if (hadKey) " Your saved key is still in use." else "")
-                }
-                is KeyPromotion.Outcome.Stale -> orStatus = "A newer key check replaced this one."
-                is KeyPromotion.Outcome.SaveFailed -> orStatus =
-                    "OpenRouter accepted the key, but it couldn't be saved. " +
-                        (if (hadKey) "Your saved key is still in use." else "No key was saved.")
-                is KeyPromotion.Outcome.Abandoned -> orStatus = null
-            }
-        }
-    }
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Keys", onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Section("OpenRouter key")
-            Note("Used for every call: replies, memory, their life and pictures. It stays on this phone, locked by Android.")
-            if (hasOr && !orReplacing) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Saved, ends in \u2026" + (app.vault.get()?.takeLast(4) ?: ""), modifier = Modifier.weight(1f))
-                    TextButton(onClick = { orReplacing = true; orStatus = null }) { Text("Replace") }
-                }
-            } else {
-                Field("OpenRouter key", orKey, { orKey = it.trim() }, hint = "sk-or-\u2026")
-                Row {
-                    OutlinedButton(enabled = orKey.trim().length > 10 && !orBusy, onClick = { saveOrCheck() }) {
-                        Text(if (orBusy) "Checking\u2026" else "Save and check")
-                    }
-                    if (orReplacing) TextButton(enabled = !orBusy, onClick = { orReplacing = false; orKey = "" }) { Text("Cancel") }
-                }
-            }
-            orStatus?.let { Note(it) }
-
-            Section("DeepSeek key")
-            Note("For Looking things up only: searches about their own interests. It is never used for anything else.")
-            if (hasDs && !dsReplacing) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Saved, ends in \u2026" + (app.webVault.get()?.takeLast(4) ?: ""), modifier = Modifier.weight(1f))
-                    TextButton(onClick = { dsReplacing = true }) { Text("Replace") }
-                    TextButton(onClick = {
-                        app.webVault.set(null)
-                        messages.show("Key removed")
-                    }) { Text("Remove") }
-                }
-            } else {
-                Field("DeepSeek key", dsKey, { dsKey = it.trim() }, hint = "sk-\u2026")
-                Row {
-                    OutlinedButton(enabled = dsKey.trim().length > 10, onClick = {
-                        app.webVault.set(dsKey.trim())
-                        dsKey = ""
-                        dsReplacing = false
-                        messages.show("Key saved")
-                    }) { Text("Add") }
-                    if (dsReplacing) TextButton(onClick = { dsReplacing = false; dsKey = "" }) { Text("Cancel") }
-                }
-            }
-        }
-    }
-}
-
-/** Recent calls (step 24, flow F25): the last 40 calls in plain columns; tap one for provider and token counts. */
+/** Recent calls (step 24, flow F25): the last 40 calls with what each was for; tap one for provider and token counts. */
 @Composable
 fun RecentCallsScreen(app: CompanionApp, onBack: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val costs = remember(version) { app.store.recentCosts(40) }
+    val held = remember(version) { runCatching { app.router.ledger.beingChecked() }.getOrDefault(emptyList()) }
     var open by remember { mutableStateOf<Long?>(null) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Recent calls", onBack = onBack)
-        if (costs.isEmpty()) Note("No model calls yet today.")
+        if (costs.isEmpty() && held.isEmpty()) Note("No model calls yet today.")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            items(held, key = { "held-${it.id}" }) { h ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(callFmt.format(Date(h.entry.at)) + "  " + RoleText.useLabel(RoleText.useOf(h.entry)) + "  " + ModelNames.friendly(h.entry.model))
+                        Note("Charge still being checked, up to $" + "%.4f".format(h.entry.costUsd))
+                    }
+                }
+            }
             items(costs, key = { it.id }) { c ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { open = if (open == c.id) null else c.id }) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(callFmt.format(Date(c.at)) + "  " + c.job + "  " + ModelNames.friendly(c.model) + "  $" + "%.4f".format(c.costUsd))
+                        Text(callFmt.format(Date(c.at)) + "  " + RoleText.useLabel(RoleText.useOf(c)) + "  " + ModelNames.friendly(c.model) + "  $" + "%.4f".format(c.costUsd))
                         if (open == c.id) {
+                            Note("Job: ${c.job}")
                             Note("Provider: ${c.provider ?: "unknown"}")
                             Note("Tokens: ${c.promptTokens} in, ${c.completionTokens} out")
                             Note("Took ${c.latencyMs} ms" + if (!c.ok) " \u00b7 failed: ${c.error}" else "")
@@ -403,23 +352,23 @@ fun PoolStatusScreen(app: CompanionApp, onBack: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note("This page only shows what the nightly check found. Nothing here changes which models are used; they rotate on their own. To pin one model, use Reply model.")
             var checking by remember { mutableStateOf(false) }
-            var checkFailed by remember { mutableStateOf(false) }
+            var checkFailed by remember { mutableStateOf<String?>(null) }
             Button(enabled = !checking, onClick = {
                 checking = true
-                checkFailed = false
+                checkFailed = null
                 app.scope.launch(Dispatchers.Main) {
                     try {
                         keeper.refresh(force = true)
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
-                        checkFailed = true
+                    } catch (e: Exception) {
+                        checkFailed = RoleText.callProblem(e) ?: "Couldn't check just now. The nightly check will try again."
                     } finally {
                         checking = false
                     }
                 }
             }, modifier = Modifier.padding(vertical = 4.dp)) { Text(if (checking) "Checking…" else "Check now") }
-            if (checkFailed) Note("Couldn't check just now. The nightly check will try again.")
+            checkFailed?.let { Note(it) }
             if (!pool.enabled || pool.models.isEmpty()) {
                 Note("The model pool isn't on in this behaviour release.")
             } else {

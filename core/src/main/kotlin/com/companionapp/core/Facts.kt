@@ -135,6 +135,7 @@ object Facts {
                 add(a.id, "week:${a.id}:past-note", "This describes an earlier period and does not set current availability.",
                     FactOrigin.NOTE)
             }
+            WeekFacts.lastDayLine(a)?.let { add(a.id, "week:${a.id}:last-day", it, FactOrigin.WEEK) }
         }
         week.also.forEach { s ->
             add(s.instanceId, "week:side:${s.instanceId}", s.meaning.ifBlank { s.label }, FactOrigin.WEEK)

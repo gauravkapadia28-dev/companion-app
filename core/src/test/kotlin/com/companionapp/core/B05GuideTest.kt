@@ -8,32 +8,32 @@ import kotlin.test.assertTrue
 /** B05: the bundled guide. Offline, and reading it changes nothing. */
 class B05GuideTest {
     @Test fun everyLinkOpensAnInstalledScreen() {
-        Guide.topics.flatMap { it.links }.forEach { assertEquals(it.to, Guide.resolve(it.to)?.id) }
-        assertEquals(Guide.topics.size, Guide.topics.map { it.id }.toSet().size)
+        EditorGuide.topics.flatMap { it.links }.forEach { assertEquals(it.to, EditorGuide.resolve(it.to)?.id) }
+        assertEquals(EditorGuide.topics.size, EditorGuide.topics.map { it.id }.toSet().size)
     }
 
     @Test fun renamedLinksStillArriveAndUnknownOnesOpenNothing() {
-        assertEquals(Guide.Destination.ROUTINE, Guide.resolve(" Routines "))
-        assertEquals(Guide.Destination.TEXTING, Guide.resolve("reply_pace"))
-        assertNull(Guide.resolve("delete_everything"))
-        assertNull(Guide.resolve("https://example.test/settings"))
-        assertNull(Guide.resolve(""))
+        assertEquals(EditorGuide.Destination.ROUTINE, EditorGuide.resolve(" Routines "))
+        assertEquals(EditorGuide.Destination.TEXTING, EditorGuide.resolve("reply_pace"))
+        assertNull(EditorGuide.resolve("delete_everything"))
+        assertNull(EditorGuide.resolve("https://example.test/settings"))
+        assertNull(EditorGuide.resolve(""))
     }
 
     @Test fun replyLaterOffersBothAndChangesNeither() {
-        val topic = Guide.search("How do I make her reply later?").first()
+        val topic = EditorGuide.search("How do I make her reply later?").first()
         assertEquals("reply_later", topic.id)
-        assertEquals(listOf(Guide.Destination.ROUTINE, Guide.Destination.TEXTING),
-            topic.links.map { Guide.resolve(it.to) })
+        assertEquals(listOf(EditorGuide.Destination.ROUTINE, EditorGuide.Destination.TEXTING),
+            topic.links.map { EditorGuide.resolve(it.to) })
         assertTrue(topic.links.all { it.why.isNotBlank() })
     }
 
     @Test fun herHoursLeadToRoutine() {
-        assertEquals("hours", Guide.search("Where do I change her hours?").first().id)
+        assertEquals("hours", EditorGuide.search("Where do I change her hours?").first().id)
     }
 
     @Test fun anUncoveredQuestionMatchesNothing() {
-        assertTrue(Guide.search("teleportation").isEmpty())
-        assertEquals(Guide.topics, Guide.search("  "))
+        assertTrue(EditorGuide.search("teleportation").isEmpty())
+        assertEquals(EditorGuide.topics, EditorGuide.search("  "))
     }
 }

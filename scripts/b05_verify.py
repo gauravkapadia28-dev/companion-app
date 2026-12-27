@@ -204,6 +204,17 @@ def unfinished_detail_survives_restart(j):
             "Lost the unconfirmed detail, tags or tag focus")
 
 
+def overlong_detail_stays_visible(j):
+    # Start with the restored dialog, and exercise the limit without changing
+    # the user's clipboard. adb input text sends keystrokes, not a paste.
+    j.type(0, "x" * (241 - len("Sea_glass")))
+    j.hide_keyboard()
+    j.wait("240 character limit", exact=False)
+    words = fields(j.screen())[0].get("text", "")
+    require(len(words) == 241 and words.replace("x", "") == "Sea_glass",
+            "The editor discarded characters past the limit")
+
+
 def walk(j):
     """Each step is (name, action). A later step needs the earlier ones, so the first failure stops."""
 
@@ -267,7 +278,7 @@ def walk(j):
         j.tap(BIO)
         j.wait("Passage")
         j.tap("Go to this field")
-        j.wait("Who they are")
+        j.wait("Life story")
         require(any(n.get("text") == BIO and n.get("focused") == "true" for n in fields(j.screen())),
                 "Search did not focus the Bio field")
         j.hide_keyboard()
@@ -290,7 +301,8 @@ def walk(j):
 def cases(j):
     def isolated(step):
         return [(step.__name__, lambda: step(j))]
-    return [walk(j), isolated(name_only_without_bond_or_greeting), isolated(unfinished_detail_survives_restart)]
+    return [walk(j), isolated(name_only_without_bond_or_greeting),
+            isolated(unfinished_detail_survives_restart) + isolated(overlong_detail_stays_visible)]
 
 
 def verification_passed(report):
@@ -308,6 +320,29 @@ def stage(command, **options):
     except OSError as error:
         print(trace.clean(error))
         return False
+
+
+def run_cases(journey, report, save):
+    """Run the independent journeys after verifying the disposable device and installing the APK."""
+    report["android_api"] = journey.shell("getprop ro.build.version.sdk")
+    journeys = cases(journey)
+    report["not_run"] = [name for case in journeys for name, _ in case]
+    for case in journeys:
+        require(journey.shell(f"pm clear {APP}") == "Success", "Reset failed")
+        for name, step in case:
+            try:
+                step()
+                result = {"step": name, "passed": True}
+                print(f"passed  {name}", flush=True)
+            except Exception as error:
+                result = {"step": name, "passed": False, "why": trace.clean(error)}
+                print(f"FAILED  {name}: {trace.clean(error)}", flush=True)
+            report["steps"].append(result)
+            report["not_run"].remove(name)
+            save()
+            if not result["passed"]:
+                break
+    save()
 
 
 def main():
@@ -348,25 +383,7 @@ def main():
         save()
         sys.exit(f"Build or install failed. Send the error lines above and {RESULT.name}.")
 
-    report["android_api"] = journey.shell("getprop ro.build.version.sdk")
-    journeys = cases(journey)
-    report["not_run"] = [name for case in journeys for name, _ in case]
-    for case in journeys:
-        require(journey.shell(f"pm clear {APP}") == "Success", "Reset failed")
-        for name, step in case:
-            try:
-                step()
-                result = {"step": name, "passed": True}
-                print(f"passed  {name}", flush=True)
-            except Exception as error:
-                result = {"step": name, "passed": False, "why": trace.clean(error)}
-                print(f"FAILED  {name}: {trace.clean(error)}", flush=True)
-            report["steps"].append(result)
-            report["not_run"].remove(name)
-            save()
-            if not result["passed"]:
-                break
-    save()
+    run_cases(journey, report, save)
     print(f"\nCore tests passed: {report['core_tests_passed']}. Send back: docs/round-5/{RESULT.name}")
     if not verification_passed(report):
         sys.exit(1)
