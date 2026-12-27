@@ -371,7 +371,7 @@ object People {
             val before = joins.lastOrNull { it.members.toSet() == part.toSet() }
             joins = if (before != null) joins.map { if (it.id == before.id) it.copy(active = true) else it } else {
                 val names = out.cast.filter { it.id in part }.map { it.name }
-                joins + PersonJoin(ids.record("j"), part, own = CastMember("", if (shown in names) shown else names.first()))
+                joins + PersonJoin(ids.record("j"), part, own = CastMember("", if (shown in names) shown else names.firstOrNull() ?: shown))
             }
         }
         return out.copy(joins = joins, apart = (out.apart + crossing(plan.parts[0], plan.parts[1])).distinct())

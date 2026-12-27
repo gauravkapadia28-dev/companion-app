@@ -1,6 +1,8 @@
 package com.companionapp.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /** What the phone's settings screen changes. Null means "use the behaviour layer's default". */
 @Serializable
@@ -87,7 +89,18 @@ data class UserSettings(
     val pressureUserPatterns: List<String> = emptyList(),
     /** Behaviour-layer pressure patterns the user turned off. The compiled floor can never be disabled. */
     val pressureDisabledPatterns: List<String> = emptyList(),
-)
+) {
+    /** These settings with the change from [before] to [after] taken back, and anything set since left alone. */
+    fun undoing(before: UserSettings, after: UserSettings): UserSettings {
+        fun fields(s: UserSettings) = lenientJson.encodeToJsonElement(serializer(), s).jsonObject
+        val was = fields(before); val made = fields(after)
+        val out = fields(this).toMutableMap()
+        for (key in was.keys + made.keys) if (was[key] != made[key] && out[key] == made[key]) {
+            was[key]?.let { out[key] = it } ?: out.remove(key)
+        }
+        return lenientJson.decodeFromJsonElement(serializer(), JsonObject(out))
+    }
+}
 
 @Serializable
 enum class EditStyle(val label: String, val markWeight: Double) {

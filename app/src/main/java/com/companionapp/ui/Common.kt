@@ -296,8 +296,16 @@ class Choices(val app: CompanionApp, val messages: BottomMessages) {
         val after = change(before)
         if (after == before) return false
         app.saveSettings(after)
-        messages.show("Saved", "Undo") { app.saveSettings(before) }
+        messages.show("Saved", "Undo") { app.saveSettings(app.settings().undoing(before, after)) }
         return true
+    }
+
+    /** For a box someone typed in: false, with a note, when [change] couldn't be written, so the words can stay. */
+    fun keepTyped(change: (CharacterCard) -> CharacterCard): Boolean {
+        val before = app.engine.character()
+        val saved = runCatching { saveCard(change) != null || change(before) == before }.getOrDefault(false)
+        if (!saved) messages.show("Couldn't save that. Please try again.")
+        return saved
     }
 
     fun saveCard(change: (CharacterCard) -> CharacterCard): String? {

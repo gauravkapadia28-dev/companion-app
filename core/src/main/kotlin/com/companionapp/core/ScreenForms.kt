@@ -1,10 +1,12 @@
 package com.companionapp.core
 
+import kotlinx.serialization.Serializable
 import java.time.LocalDate
 
 /** What the screens for people, visits and stays do with what was typed. Nothing here saves. */
 
 /** The fields typed for one person. For a joined person they are what was added to the two of them together. */
+@Serializable
 data class PersonForm(
     val name: String = "",
     /** The old name was a typo, so it shouldn't go on finding them. */
@@ -14,11 +16,15 @@ data class PersonForm(
     val nickname: String = "",
     val nicknameForThem: String = "",
 ) {
-    fun apply(book: PeopleBook, id: String): PeopleBook {
+    /** Writes only what differs from [opened], so a change made elsewhere while the page was open stays. */
+    fun apply(book: PeopleBook, id: String, opened: PersonForm = of(book, id)): PeopleBook {
         val target = target(book, id)
-        val renamed = if (name.trim() == record(book, id).name) book else People.rename(book, target, name, typo)
+        val renamed = if (name.trim() == opened.name || name.trim() == record(book, id).name) book else People.rename(book, target, name, typo)
         return People.edit(renamed, target) {
-            it.copy(traits = traits.trim(), notes = notes.trim(), nickname = nickname.trim(), nicknameForThem = nicknameForThem.trim())
+            fun pick(typed: String, was: String, now: String) = if (typed == was) now else typed.trim()
+            it.copy(traits = pick(traits, opened.traits, it.traits), notes = pick(notes, opened.notes, it.notes),
+                nickname = pick(nickname, opened.nickname, it.nickname),
+                nicknameForThem = pick(nicknameForThem, opened.nicknameForThem, it.nicknameForThem))
         }
     }
 

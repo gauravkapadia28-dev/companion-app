@@ -24,6 +24,8 @@ import com.companionapp.core.People
 import com.companionapp.core.PeopleBook
 import com.companionapp.core.PersonForm
 import com.companionapp.core.PersonRole
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 
 private fun called(m: CastMember) = m.name + if (m.relation.isBlank()) "" else ", ${m.relation}"
 
@@ -80,7 +82,10 @@ internal fun PersonScreen(
     if (!isNew && person == null) return
     val id = person?.id.orEmpty()
     val joined = !isNew && PersonForm.join(book, id) != null
-    val start = if (isNew) PersonForm() else PersonForm.of(book, id)
+    // As it was when opened, so Save can leave alone what changed elsewhere since.
+    val start = rememberSaveable(personId, saver = jsonSaver(PersonForm.serializer())) {
+        if (isNew) PersonForm() else PersonForm.of(book, id)
+    }
     var name by rememberSaveable(personId) { mutableStateOf(start.name) }
     var typo by rememberSaveable(personId) { mutableStateOf(false) }
     var relation by rememberSaveable(personId) { mutableStateOf("") }
@@ -125,7 +130,7 @@ internal fun PersonScreen(
                     People.add(it, CastMember(newId, name.trim(), relation.trim(), traits.trim(), notes.trim(),
                         nickname = nickname.trim(), nicknameForThem = forThem.trim()))
                 }
-            } else savePeopleChange(app, messages, "People", "Saved") { withTypedRoles(form.apply(it, id)) }
+            } else savePeopleChange(app, messages, "People", "Saved") { withTypedRoles(form.apply(it, id, start)) }
             if (saved) onDismiss()
         },
     ) {
@@ -303,7 +308,9 @@ internal fun SeparateDialog(
     val book = app.engine.evolution.peopleBook()
     if (PersonForm.join(book, personId) == null) return
     val plan = People.separation(book, personId)
-    var assign by remember { mutableStateOf(emptyMap<String, String>()) }
+    var assign by rememberSaveable(personId, stateSaver = jsonSaver(MapSerializer(String.serializer(), String.serializer()))) {
+        mutableStateOf(emptyMap<String, String>())
+    }
     val labels = plan.parts.map { part ->
         book.cast.filter { it.id in part }.joinToString(" and ") { called(it) }
     }

@@ -232,4 +232,21 @@ class PeopleTest {
         DataWiper.wipe(e.store, DataWiper.LIFE)
         assertFalse(first == e.life.records.newId("c"))
     }
+
+    @Test fun separatingStillWorksWhenJoinedRecordsHaveGone() {
+        val three = twoLeelas().let { it.copy(cast = it.cast + CastMember("c3", "Lee", "neighbour")) }
+        val pair = joined(three, "c1", "c2", "Lila")
+        val all = joined(People.edit(pair.book, pair.id) { it.copy(traits = "early") }, pair.id, "c3", "Lila")
+        // Undoing how they were first added takes the records but not the join.
+        val left = all.book.copy(cast = all.book.cast.filter { it.id == "c3" })
+        val apart = People.separate(left, all.id, ids)
+        assertEquals(listOf("Lee"), People.everyone(apart).map { it.name })
+        // The two who stay together were never joined on their own.
+        val first = joined(three, "c1", "c3", "Lila")
+        val both = joined(first.book, first.id, "c2", "Lila")
+        val c3Only = both.book.copy(cast = both.book.cast.filter { it.id == "c3" })
+        assertEquals(1, People.everyone(People.separate(c3Only, both.id, ids, leaving = setOf("c3"))).size)
+        val one = all.book.copy(cast = all.book.cast.filter { it.id != "c2" })
+        assertEquals(2, People.everyone(People.separate(one, all.id, ids)).size)
+    }
 }
