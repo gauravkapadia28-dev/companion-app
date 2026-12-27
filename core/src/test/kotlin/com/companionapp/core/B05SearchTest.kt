@@ -91,6 +91,52 @@ class B05SearchTest {
         assertNull(ProfileSearch.Ref.decode("nonsense"))
     }
 
+    @Test fun aPassageIsNotOpenedInsideAnEarlierLongerSentence() {
+        val card = CharacterCard(home = "The Cat. Cat.")
+        val hits = ProfileSearch.search(card, emptyList(), "cat")
+        val ref = hits.last().ref
+        assertEquals("Cat.", ref.passage)
+        val opened = assertNotNull(ProfileSearch.open(card, emptyList(), ref))
+        assertEquals("Cat.", opened.full.substring(opened.start, opened.end))
+        assertEquals(card.home.lastIndexOf("Cat."), opened.start)
+    }
+
+    @Test fun aDeletedPassageThatLivesOnInsideALongerSentenceIsGone() {
+        val before = CharacterCard(home = "The Cat. Cat.")
+        val ref = ProfileSearch.search(before, emptyList(), "cat").last().ref
+        val after = before.copy(home = "The Cat.")
+        assertNull(ProfileSearch.open(after, emptyList(), ref))
+    }
+
+    @Test fun duplicateSentencesKeepTheirOwnNthAfterTextMoves() {
+        val before = CharacterCard(home = "The Cat. Cat.\nCat.")
+        val cats = ProfileSearch.search(before, emptyList(), "cat").filter { it.ref.passage == "Cat." }
+        assertEquals(listOf(0, 1), cats.map { it.ref.nth })
+        val third = cats.last().ref
+        val moved = before.copy(home = "A note first.\n" + before.home)
+        val opened = assertNotNull(ProfileSearch.open(moved, emptyList(), third))
+        assertEquals(third.passage, opened.full.substring(opened.start, opened.end))
+        assertEquals(moved.home.lastIndexOf("Cat."), opened.start)
+        val fewer = before.copy(home = "The Cat. Cat.")
+        assertEquals(fewer.home.lastIndexOf("Cat."), assertNotNull(ProfileSearch.open(fewer, emptyList(), third)).start)
+    }
+
+    @Test fun aNegativeNthIsNotAPassage() {
+        val card = CharacterCard(home = "Plants. A cat.")
+        val ref = ProfileSearch.Ref(ProfileSearch.Kind.FIELD, "home", "Plants.", -1)
+        assertNull(ProfileSearch.open(card, emptyList(), ref))
+    }
+
+    @Test fun tagAndPersonFiltersMustBothMatch() {
+        var c = CharacterCard(name = "Mina", biography = "Leela keeps a ticket.")
+        c = SupplementalDetails.add(c, "family", "ad1", "Leela keeps a ticket", 0)
+        c = SupplementalDetails.tag(c, "family", "ad1", "rail trips")
+        c = SupplementalDetails.add(c, "friends", "ad2", "A ticket for Max", 0)
+        c = SupplementalDetails.tag(c, "friends", "ad2", "rail trips")
+        val hits = ProfileSearch.search(c, cast, "", tag = "rail trips", person = "c1")
+        assertEquals(listOf("ad1"), hits.map { it.ref.key })
+    }
+
     @Test fun taggingChangesNoWordingOrSetting() {
         val before = card()
         val after = SupplementalDetails.tag(before, "friends", "ad2", "quiet texter")

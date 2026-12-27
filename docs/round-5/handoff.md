@@ -6,7 +6,7 @@
 
 **Claude Code Web** The read-only review of `fa30f25` is complete. Both search findings are fixed and checked on API 37. No repeat review needed. See [build evidence](build-log.md). The 12-step report above describes the earlier combined build.
 
-**Next local task** Continue B05's search, access and field inventory. Keep the same-name card import concern tracked for B16. Check B06–B16 against the existing code before adding features. Keep B17 and the outstanding physical-device, performance and TalkBack checks open.
+**Next local task** B05 exact sentence return and combined filters passed in core. Check the new underline, scrolled return, filters, moves and deletions on device, then finish the access and field inventory. Keep the same-name card import concern tracked for B16. Check B06–B16 against the existing code before adding features. Keep B17 and the outstanding physical-device, performance and TalkBack checks open.
 
 ## Frozen inputs and evidence
 

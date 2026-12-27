@@ -435,6 +435,12 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
 - Astra reviewed and integrated one crew.py draft. One blind check passed and one was inconclusive. The integrated test uses the resume result directly and compares the full saved draft. Only ChatDraft.kt, ChatDraftTest.kt and the fictional task went to deepseek-flash. Three off-peak requests at 15:55 UTC, no retries. A locked ledger reserved $0.17 per dispatch before sending, up to three, with output limited to 8,192 tokens per call and transport retries disabled. Reported usage of 128 cached, 13,163 uncached and 11,116 output tokens gives $0.008644434 at [published rates](https://api-docs.deepseek.com/quick_start/pricing/).
 - All device steps above passed. With the app stopped, move its private JPEG aside and restart. Choose photo and Remove were both available with caption and quote intact. Picking the fixture again restored the preview with a new path and the same quoted ID. Successful send and a person switch remain core-only checks.
 
+## B05 · Exact sentence return · 27 December 2026
+
+- Starting at `237129d`, opening the standalone “Cat.” in “The Cat. Cat.” could highlight part of the first sentence. Removing the standalone copy left a false match. ProfileSearch now walks the same sentences the index uses, counts exact copies and falls back to the last surviving exact copy. ProfileSearchScreen adds an underline to the existing colour highlight.
+- B05SearchTest covers earlier substrings, deletion, duplicate positions after a move and removal, negative occurrence numbers and combined tag/person filters with single-filter distractors. Offline debug assembly and core tests passed (1,346 passed, one live probe skipped). No device or TalkBack claim for this change.
+- Astra integrated three deepseek-flash contributions and simplified the underline, tightened the filter test and added fallback coverage. Both blind checks returned inconclusive verdicts. Local review and tests determined acceptance. Five off-peak calls using only search sources, the sentence splitter and fictional examples. Usage was 384 cached input, 39,106 uncached input and 28,718 output tokens ($0.023097852). A locked ledger reserved $0.17 per attempt before dispatch with a five-attempt ceiling and no transport retries.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

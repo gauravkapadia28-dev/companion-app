@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.companionapp.core.CastMember
 import com.companionapp.core.CharacterCard
@@ -115,6 +116,7 @@ private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSea
         Text(opened.full.substring(opened.start, opened.end),
             modifier = Modifier.padding(top = 8.dp).bringIntoViewRequester(show)
                 .background(MaterialTheme.colorScheme.primaryContainer).padding(4.dp),
+            textDecoration = TextDecoration.Underline,
             color = MaterialTheme.colorScheme.onPrimaryContainer)
         if (after.isNotEmpty()) Text(after, modifier = Modifier.padding(top = 8.dp))
         val field = opened.field

@@ -101,17 +101,25 @@ object ProfileSearch {
     /** Finds [ref] again in the current character, or null when its source is gone. */
     fun open(card: CharacterCard, cast: List<CastMember>, ref: Ref): Opened? = when (ref.kind) {
         Kind.FIELD -> {
-            val full = written(card, ref.key)
-            var at = -1
-            var from = 0
-            // The nth copy of the sentence; when one of two copies has gone, the remaining one.
-            for (i in 0..ref.nth) {
-                val next = if (ref.passage.isEmpty()) -1 else full.indexOf(ref.passage, from)
-                if (next < 0) break
-                at = next
-                from = next + ref.passage.length
+            if (ref.nth < 0 || ref.passage.isEmpty()) null else {
+                val full = written(card, ref.key)
+                var at = -1
+                var from = 0
+                var occurrence = 0
+                // Exact sentence matches only; fall back to the last surviving copy up to the nth.
+                for (sentence in Facts.sentences(full)) {
+                    val start = full.indexOf(sentence, from)
+                    if (start < 0) break
+                    val end = start + sentence.length
+                    if (sentence == ref.passage) {
+                        at = start
+                        if (occurrence == ref.nth) break
+                        occurrence++
+                    }
+                    from = end
+                }
+                if (at < 0) null else Opened(label(ref.key), full, at, at + ref.passage.length, ref.key)
             }
-            if (at < 0) null else Opened(label(ref.key), full, at, at + ref.passage.length, ref.key)
         }
         Kind.DETAIL -> SupplementalDetails.find(card, ref.key)?.let { (topic, detail) ->
             Opened("${label(topic)} \u00b7 detail", detail.text, 0, detail.text.length, topic)
