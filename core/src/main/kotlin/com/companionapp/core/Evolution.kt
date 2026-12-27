@@ -14,6 +14,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlin.math.max
 import kotlin.math.min
 
@@ -604,7 +605,7 @@ class Evolution(private val engine: CompanionEngine) {
             appendLine("HOW CLOSE THE TWO OF YOU ARE: ${stage()}")
             appendLine()
             appendLine("THE PAST WEEK'S DIARY")
-            appendLine(diaries.joinToString("\n") { "${it.date}: ${it.text}" }.ifBlank { "(no diary yet)" })
+            appendLine(diaries.joinToString("\n") { "${it.date}: ${it.told()}" }.ifBlank { "(no diary yet)" })
             appendLine()
             appendLine("ITS STORYLINES")
             appendLine(stories.joinToString("\n") { "- ${it.title} (${it.who}, ${Storyline.STAGES.getOrElse(it.stage) { "?" }})" }.ifBlank { "(none)" })
@@ -1136,7 +1137,7 @@ class Evolution(private val engine: CompanionEngine) {
                 "replace" -> when (e.target) {
                     "memory" -> e.targetId.toLongOrNull()?.let { tx.updateMemory(it, opt.newText) }
                     "diary" -> tx.putRecord(LifeRecords.K_DIARY, e.targetId,
-                        lenientJson.encodeToString(DiaryEntry.serializer(), DiaryEntry(e.targetId, opt.newText)))
+                        lenientJson.encodeToString(DiaryEntry.serializer(), (life.records.diary(e.targetId) ?: DiaryEntry(e.targetId, "")).copy(text = opt.newText)))
                     "story" -> life.records.storylines().firstOrNull { it.id == e.targetId }?.let {
                         tx.putStory(it.copy(title = opt.newText.ifBlank { it.title }))
                     }
@@ -1856,17 +1857,20 @@ class Evolution(private val engine: CompanionEngine) {
                 tx.putRecord(LifeRecords.K_OCCURRENCE, it.key, lenientJson.encodeToString(OccurrenceChange.serializer(), it))
             }
             for (d in changedDays(before, after)) {
+                val gone = before.startingOn(d) + before.startingOn(d.minusDays(1))
                 val lost = (before.startingOn(d) + before.startingOn(d.minusDays(1))).filter { o ->
                     (after.startingOn(o.date)).none { it.key == o.key && it.block == o.block }
                 }.mapNotNull { it.span() }
                 val events = life.records.events(d.toString()).orEmpty()
                 val kept = events.filterNot { e ->
                     val t = clock.zoned(e.at).toLocalDateTime()
-                    life.onlyAtWork(e) && lost.any { t >= it.first && t < it.second }
+                    (life.onlyAtWork(e) && lost.any { t >= it.first && t < it.second }) || gone.any { sharedOnly(e, t, it, after) }
                 }
                 if (kept != events) tx.putRecord(LifeRecords.K_EVENTS, d.toString(),
                     lenientJson.encodeToString(ListSerializer(LifeEvent.serializer()), kept))
                 store.putRecord(LifeRecords.K_PLAN, d.toString(), null)
+                if (d <= today()) markDiary(tx, d, visitCorrections(before, after, d) +
+                    events.filter { it !in kept && it.at <= clock.now() }.map { DiaryCorrection(d.toString(), it.text) })
             }
             stay?.let { tx.putPlace(it); tx.line("${it.place}, ${it.start} to ${it.end}") }
             dropUnsentAbout(before, after)
@@ -1875,6 +1879,68 @@ class Evolution(private val engine: CompanionEngine) {
         }
         if (cs != null) life.replanFrom(today())
         return cs
+    }
+
+    /** Something that happened during a visit with someone, when that visit is no longer there or no longer with them. */
+    private fun sharedOnly(e: LifeEvent, t: LocalDateTime, o: Occurrence, after: Timetable): Boolean {
+        if (e.block != null || e.with.isBlank() || !o.block.with.contains(e.with, true)) return false
+        fun covers(x: Occurrence) = x.span()?.let { t >= it.first && t < it.second } ?: false
+        return covers(o) && after.startingOn(o.date).none { it.key == o.key && it.block.with.contains(e.with, true) && covers(it) }
+    }
+
+    /** What an entry about [d] may say about visits that have since been corrected. */
+    private fun visitCorrections(before: Timetable, after: Timetable, d: LocalDate): List<DiaryCorrection> {
+        fun told(o: Occurrence) = listOf(o.block.what, o.block.with.takeIf { it.isNotBlank() && !o.block.what.contains(it, true) }?.let { "with $it" },
+            o.block.where.takeIf { it.isNotBlank() && !o.block.what.contains(it, true) }?.let { "at $it" }).filterNotNull().joinToString(" ") +
+            (if (o.block.start.isBlank()) " until ${o.block.end}" else ", ${o.block.start} to ${o.block.end}") + (if (o.open) ", not settled" else "")
+        val near = listOf(d) + (1L..7L).flatMap { listOf(d.minusDays(it), d.plusDays(it)) }
+        return before.startingOn(d).filter { it.block.kind != "sleep" }.mapNotNull { o ->
+            val now = near.firstNotNullOfOrNull { day -> after.startingOn(day).firstOrNull { it.key == o.key && it.key.isNotBlank() } }
+            if (now != null && now.block == o.block && now.date == o.date && now.open == o.open) null
+            else DiaryCorrection(d.toString(), told(o), now?.let { told(it) + if (it.date == o.date) "" else " on ${it.date}" }.orEmpty())
+        }
+    }
+
+    private fun markDiary(tx: Tx, d: LocalDate, corrections: List<DiaryCorrection>) {
+        val entry = life.records.diary(d.toString()) ?: return
+        val marked = DayAccounts.mark(entry, corrections)
+        if (marked != entry) tx.putRecord(LifeRecords.K_DIARY, entry.date, lenientJson.encodeToString(DiaryEntry.serializer(), marked))
+    }
+
+    /**
+     * Corrects one thing that happened on [date]: [text] is what really happened, blank when it didn't. The rest of the
+     * day stays. What depended on it follows: the saved plan, how it felt, what they remember of it and unsent messages.
+     * Entries that told it keep their words and are marked. Null when it isn't there or hasn't happened yet.
+     */
+    fun correctEvent(date: LocalDate, eventId: String, text: String = ""): ChangeSet? = store.transaction {
+        val key = date.toString()
+        val events = life.records.events(key).orEmpty()
+        val e = events.firstOrNull { it.id == eventId && it.at <= clock.now() } ?: return@transaction null
+        val now = text.trim().take(200)
+        if (now == e.text) return@transaction null
+        val after = DayAccounts.correct(events, e, now)
+        val gone = if (now.isBlank()) DayAccounts.goneWith(events, e) else listOf(e)
+        val corrections = gone.filter { it.at <= clock.now() }.map { DiaryCorrection(key, it.text, if (it.id == e.id) now else "") }
+        val tx = Tx("Something that happened", "studio")
+        tx.putRecord(LifeRecords.K_EVENTS, key, lenientJson.encodeToString(ListSerializer(LifeEvent.serializer()), after))
+        life.records.plan(key)?.let { p ->
+            tx.putRecord(LifeRecords.K_PLAN, key, lenientJson.encodeToString(DayPlan.serializer(), DayAccounts.correct(p, events, after)))
+        }
+        fun told(words: String) = corrections.filter { DayAccounts.mentions(words, it.was) }
+        // The entry for that day was written from it; later ones only when they come back to it.
+        markDiary(tx, date, corrections)
+        life.records.diaryAll().filter { it.date > key }.forEach { d ->
+            Occurrences.date(d.date)?.let { on -> told(d.text).takeIf { it.isNotEmpty() }?.let { markDiary(tx, on, it) } }
+        }
+        val theirs = (listOf(engine.character().name) + gone.map { it.with }).filter { it.isNotBlank() }
+        store.memories().filter { m -> !m.pinned && !m.neverForget && m.source != Memory.SOURCE_YOU && m.createdAt >= e.at &&
+            theirs.any { it.equals(m.about, true) } }.forEach { m ->
+            told(m.text).firstOrNull()?.let { if (it.now.isBlank()) tx.deleteMemory(m.id) else tx.updateMemory(m.id, it.now) }
+        }
+        engine.outreach.pending().filter { o -> told("${o.topic} ${o.why} ${o.bubbles.joinToString(" ")}").isNotEmpty() }
+            .forEach { engine.outreach.saveOpening(it.copy(status = "dropped", note = "that part of the day was corrected")) }
+        corrections.forEach { tx.line(if (it.now.isBlank()) "${it.was}: didn't happen" else "${it.was}: ${it.now}") }
+        tx.commit()
     }
 
     /** Saves a reviewed change to their homes. Null when the card has changed since [before], or nothing did. */

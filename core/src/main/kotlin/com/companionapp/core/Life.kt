@@ -246,7 +246,16 @@ data class Storyline(
 data class LocationPeriod(val id: String, val place: String, val start: String, val end: String, val reason: String = "")
 
 @Serializable
-data class DiaryEntry(val date: String, val text: String)
+data class DiaryEntry(
+    val date: String,
+    val text: String,
+    /** What has been corrected since it was written. The wording stays as it was. */
+    val corrections: List<DiaryCorrection> = emptyList(),
+) {
+    /** The entry for anyone relying on it, with what no longer holds. */
+    fun told(limit: Int = Int.MAX_VALUE): String = text.take(limit) + if (corrections.isEmpty()) "" else
+        corrections.joinToString("; ", " (Corrected since: ", ")") { "\"${it.was}\" " + if (it.now.isBlank()) "didn't happen" else "was really \"${it.now}\"" }
+}
 
 @Serializable
 data class MonthClimate(
