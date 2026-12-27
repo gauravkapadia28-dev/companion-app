@@ -239,9 +239,10 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
     val messages = LocalBottomMessages.current
     val list = remember(version) { ev.history() }
     var asking by remember { mutableStateOf<Pair<ChangeSet, List<ChangeSet>>?>(null) }
+    var separating by remember { mutableStateOf<ChangeSet?>(null) }
 
-    fun doUndo(cs: ChangeSet) {
-        val r = ev.undoWithResult(cs.id)
+    fun doUndo(cs: ChangeSet, assign: Map<String, String> = emptyMap()) {
+        val r = ev.undoWithResult(cs.id, assign)
         val notes = listOfNotNull(HistoryText.skippedNote(r.skippedFields), HistoryText.skippedItemsNote(r.skippedItems))
             .joinToString(" ")
         when {
@@ -252,6 +253,8 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
     }
 
     fun undo(cs: ChangeSet) {
+        // Undoing a join separates two people, so it asks the same questions first.
+        if (ev.separationForUndo(cs.id) != null) { separating = cs; return }
         val also = ev.undoAlsoUndoes(cs.id)
         if (also.isNotEmpty()) asking = cs to also else doUndo(cs)
     }
@@ -273,6 +276,13 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+    separating?.let { cs ->
+        val joined = ev.separationForUndo(cs.id)?.parts?.firstOrNull()?.firstOrNull()
+        if (joined != null) SeparateDialog(app, joined, "Undo this join?", onDismiss = { separating = null }) { assign ->
+            separating = null
+            doUndo(cs, assign)
         }
     }
     asking?.let { (cs, also) ->

@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +40,7 @@ import com.companionapp.core.DiaryEntry
 import com.companionapp.core.Festival
 import com.companionapp.core.HoursResult
 import com.companionapp.core.LifeEngine
-import com.companionapp.core.LocationPeriod
+import com.companionapp.core.People
 import com.companionapp.core.MonthClimate
 import com.companionapp.core.OpenLoop
 import com.companionapp.core.NoFixedPreview
@@ -53,6 +54,7 @@ import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.StoryStep
 import com.companionapp.core.Storyline
 import com.companionapp.core.TheirPage
+import com.companionapp.core.TimetableEdit
 import com.companionapp.core.UsualHours
 import com.companionapp.core.WeekKinds
 import com.companionapp.core.WeekKindsHours
@@ -204,13 +206,14 @@ fun TodayScreen(app: CompanionApp, onBack: () -> Unit) {
  * draft on this screen until the reviewed Save writes routine and links together and replans.
  */
 @Composable
-fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit) {
+fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit, onVisits: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val life = app.engine.life
     val messages = LocalBottomMessages.current
     val typedWeek = remember(version) { app.engine.character().week }
     val plan = remember(version) { typedWeek ?: WeekPlan() }
     val saved = remember(version) { RoutinePlanner.start(life.routine(), WeekLinks.read(app.store)) }
+    val table = remember(version) { life.timetable() }
     var draft by remember(version) { mutableStateOf(saved) }
     val dirty = RoutinePlanner.changed(saved, draft)
     var drafting by remember { mutableStateOf(false) }
@@ -237,6 +240,8 @@ fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit) {
             } else {
                 Note("Sleep followed by each activity. Every question here is optional; nothing is written until you review and save.")
             }
+            SummaryRow("Jobs and visits", if (dirty) "Save or discard your changes first" else "A job ended, or one date is different",
+                onClick = onVisits, enabled = !dirty)
             RoutinePlanner.groups(plan, draft).forEach { group ->
                 when {
                     group.isSleep -> {
@@ -249,7 +254,7 @@ fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit) {
                         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(group.title, style = MaterialTheme.typography.titleSmall)
-                                Note(WeekKinds.path(plan.activity(group.activityId)?.kind ?: "") + if (group.past) " · past period" else "")
+                                Note(WeekKinds.path(plan.activity(group.activityId)?.kind ?: "") + if (group.past || TimetableEdit.isPastAt(table, group.activityId, app.clock.zoned(app.clock.now()).toLocalDateTime())) " · past period" else "")
                                 ChipGroup {
                                     FilterChip(selected = group.mode == WeekKindsHours.REGULAR || group.blocks.isNotEmpty(),
                                         onClick = { blockEdit = null to group.activityId }, label = { Text("Add hours") })
@@ -443,8 +448,10 @@ fun PeopleScreen(app: CompanionApp, onBack: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val life = app.engine.life
     val messages = LocalBottomMessages.current
-    val cast = remember(version) { life.records.cast().sortedBy { it.name } }
-    var editing by remember { mutableStateOf<CastMember?>(null) }
+    val cast = remember(version) { life.records.people().sortedBy { it.name } }
+    // The person open ("new" for Add someone), or the pair being compared.
+    var editing by rememberSaveable { mutableStateOf("") }
+    var comparing by rememberSaveable { mutableStateOf("") }
     var proposals by remember { mutableStateOf<List<CastMember>>(emptyList()) }
     var suggesting by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -489,7 +496,8 @@ fun PeopleScreen(app: CompanionApp, onBack: () -> Unit) {
                             if (p.notes.isNotBlank()) Note(p.notes)
                             Row {
                                 TextButton(onClick = {
-                                    life.records.saveCast(p.copy(id = life.records.newId("c")))
+                                    val added = p.copy(id = life.records.newId("c"))
+                                    savePeopleChange(app, messages, "People", "Added") { People.add(it, added) }
                                     proposals = proposals.filterNot { it === p }
                                 }) { Text("Keep") }
                                 TextButton(onClick = { proposals = proposals.filterNot { it === p } }) { Text("Skip") }
@@ -498,10 +506,11 @@ fun PeopleScreen(app: CompanionApp, onBack: () -> Unit) {
                     }
                 }
             }
-            OutlinedButton(onClick = { editing = CastMember("", "") }) { Text("Add someone") }
+            SameNameCards(app) { x, y -> comparing = "$x $y" }
+            OutlinedButton(onClick = { editing = "new" }) { Text("Add someone") }
             if (cast.isEmpty()) Note("No one yet. Add someone they know, or tap Suggest people.")
             cast.forEach { c ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = c }) {
+                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = c.id }) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(c.name + if (c.relation.isNotBlank()) ", ${c.relation}" else "")
@@ -514,123 +523,12 @@ fun PeopleScreen(app: CompanionApp, onBack: () -> Unit) {
             }
         }
     }
-    editing?.let { c -> PersonSheet(app, c, messages) { editing = null } }
-}
-
-@Composable
-private fun PersonSheet(app: CompanionApp, c: CastMember, messages: BottomMessages, onDismiss: () -> Unit) {
-    val life = app.engine.life
-    var name by remember(c) { mutableStateOf(c.name) }
-    var relation by remember(c) { mutableStateOf(c.relation) }
-    var traits by remember(c) { mutableStateOf(c.traits) }
-    var notes by remember(c) { mutableStateOf(c.notes) }
-    val dirty = listOf(name, relation, traits, notes) != listOf(c.name, c.relation, c.traits, c.notes)
-    EditSheet(
-        title = if (c.id.isBlank()) "Add someone" else c.name.ifBlank { "Person" },
-        onDismiss = onDismiss, dirty = dirty, saveEnabled = name.isNotBlank(),
-        onDelete = if (c.id.isNotBlank()) ({
-            life.records.deleteCast(c.id)
-            onDismiss()
-            messages.show("Deleted", "Undo") { life.records.saveCast(c) }
-        }) else null,
-        onSave = {
-            life.records.saveCast(c.copy(id = c.id.ifBlank { life.records.newId("c") }, name = name.trim(),
-                relation = relation.trim(), traits = traits.trim(), notes = notes.trim()))
-            onDismiss()
-        },
-    ) {
-        Field("Name", name, { name = it })
-        Field("Who they are to them", relation, { relation = it }, hint = "sister, oldest friend, flatmate")
-        Field("What they're like", traits, { traits = it }, minLines = 2)
-        Field("Notes", notes, { notes = it }, minLines = 2)
+    if (editing.isNotEmpty()) {
+        PersonScreen(app, if (editing == "new") "" else editing, messages, onOpen = { editing = it },
+            onCompare = { x, y -> editing = ""; comparing = "$x $y" }) { editing = "" }
     }
-}
-
-/** Places and trips (step 21): home city (opens Who they are) and the trips and stays, + Add a trip. */
-@Composable
-fun PlacesScreen(app: CompanionApp, onBack: () -> Unit, onWho: () -> Unit) {
-    val version by app.store.changes.collectAsState()
-    val life = app.engine.life
-    val messages = LocalBottomMessages.current
-    val places = remember(version) { life.records.places().sortedByDescending { it.start } }
-    val city = remember(version) { app.engine.character().city.trim() }
-    var editing by remember { mutableStateOf<LocationPeriod?>(null) }
-    val today = life.dateOf(app.clock.now())
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Places and trips", onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Section("Home")
-            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable(onClick = onWho)) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(city.ifBlank { "No city yet" })
-                        Note("Their home city is part of who they are; tap to change it.")
-                    }
-                    CardChevron()
-                }
-            }
-            Section("Trips and stays")
-            Note("A stretch somewhere else, like a work trip or a month at their parents'. Their routine pauses while they're away.")
-            OutlinedButton(onClick = {
-                editing = LocationPeriod("", "", today.plusDays(7).toString(), today.plusDays(10).toString())
-            }) { Text("Add a trip") }
-            if (places.isEmpty()) Note("No trips planned. Add one and their days follow it.")
-            places.forEach { p ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = p }) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${p.place}, ${p.start} to ${p.end}")
-                            if (p.reason.isNotBlank()) Note(p.reason)
-                        }
-                        CardChevron()
-                    }
-                }
-            }
-        }
-    }
-    editing?.let { p -> PlaceSheet(app, p, today, messages) { editing = null } }
-}
-
-@Composable
-private fun PlaceSheet(app: CompanionApp, p: LocationPeriod, today: LocalDate, messages: BottomMessages, onDismiss: () -> Unit) {
-    val life = app.engine.life
-    var place by remember(p) { mutableStateOf(p.place) }
-    var from by remember(p) { mutableStateOf(p.start) }
-    var until by remember(p) { mutableStateOf(p.end) }
-    var reason by remember(p) { mutableStateOf(p.reason) }
-    var error by remember(p) { mutableStateOf<String?>(null) }
-    val dirty = listOf(place, from, until, reason) != listOf(p.place, p.start, p.end, p.reason)
-    EditSheet(
-        title = if (p.id.isBlank()) "Add a trip" else "Trip to ${p.place}",
-        onDismiss = onDismiss, dirty = dirty,
-        onDelete = if (p.id.isNotBlank()) ({
-            life.records.deletePlace(p.id)
-            life.replanFrom(today)
-            onDismiss()
-            messages.show("Deleted", "Undo") {
-                life.records.savePlace(p)
-                life.replanFrom(life.dateOf(app.clock.now()))
-            }
-        }) else null,
-        onSave = {
-            when {
-                place.isBlank() -> error = "Where are they going?"
-                !okDate(from) || !okDate(until) -> error = "Dates look like 2026-12-20."
-                LocalDate.parse(until).isBefore(LocalDate.parse(from)) -> error = "It ends before it starts."
-                else -> {
-                    life.records.savePlace(p.copy(id = p.id.ifBlank { life.records.newId("p") }, place = place.trim(),
-                        start = from.trim(), end = until.trim(), reason = reason.trim()))
-                    life.replanFrom(today)
-                    onDismiss()
-                }
-            }
-        },
-    ) {
-        Field("Place", place, { place = it })
-        Field("From", from, { from = it }, hint = "2026-12-20")
-        Field("Until (that day too)", until, { until = it }, hint = "2026-12-23")
-        Field("Why", reason, { reason = it })
-        error?.let { Note(it) }
+    if (comparing.isNotEmpty()) {
+        CompareScreen(app, comparing.substringBefore(' '), comparing.substringAfter(' '), messages) { comparing = "" }
     }
 }
 
@@ -912,9 +810,9 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
         title = if (ev.id.isBlank()) "Add an event" else "Their past",
         onDismiss = onDismiss, dirty = dirty,
         onDelete = if (ev.id.isNotBlank()) ({
-            engine.evolution.deleteShapingEvent(ev.id)
+            val change = engine.evolution.deleteShapingEvent(ev.id)
             onDismiss()
-            messages.show("Deleted", "Undo") { engine.evolution.saveShapingEvent(ev) }
+            messages.show("Deleted", "Undo") { engine.evolution.undoWithResult(change) }
         }) else null,
         onSave = {
             if (title.isBlank() && whatHappened.isBlank()) {
