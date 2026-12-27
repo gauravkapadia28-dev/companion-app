@@ -10,7 +10,7 @@ tests derived from it (`core/src/test/kotlin/com/companionapp/core/AcceptanceTes
 
 A native Android app that texts like a close friend or partner with a real-time life of its own. All data
 stays on the phone in one SQLite file, with backup and export. Behaviour (prompts as text, dials as JSON)
-syncs by release tag from Gaurav's private repo, with rollback; it never carries code. Every model call
+syncs by release tag from the owner's private repo, with rollback; it never carries code. Every model call
 goes through one router to OpenRouter with zero-retention providers only and a daily spend cap; cheap
 models (DeepSeek V4.1 Flash, GLM 5.3 Flash, Hy4 Flash). No voice, calls or generated media. Everything
 about the character is editable in the studio, and each edit lists its knock-on effects for confirmation

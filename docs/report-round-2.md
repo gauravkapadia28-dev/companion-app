@@ -25,9 +25,9 @@ the list of exclusions.
 with simple explanations of each method. Its log is
 [research/decision-algorithms-log.md](research/decision-algorithms-log.md).
 
-## Second batch (approved by Gaurav after the first report)
+## Second batch (approved by the owner after the first report)
 
-Gaurav approved all five orchestrator suggestions, option B from the item 1 report, and the full Studio redesign.
+The owner approved all five orchestrator suggestions, option B from the item 1 report, and the full Studio redesign.
 
 | PR | What | Behaviour |
 |----|------|-----------|

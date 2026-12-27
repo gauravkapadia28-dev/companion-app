@@ -816,7 +816,7 @@ On Android, compare the app's plan with actual Chat visibility and notification 
 
 ### Section by section checks
 
-Each row pairs a guide question with its destination, the implementation tasks and an observable result. Start a topic both from creation and after activation when applicable. Exercise the [shared save rules](#save-delivery-and-undo), [outgoing data limits](#what-each-request-may-contain) and [guide contract](#guide-contract-now-content-at-the-end) on every row. Preserve the [owner's open-ended customisation](../round-3/Companion%20app%20%E2%80%94%20my%20intent.md#depth-on-the-users-terms). A written answer must work without suggested options or paid help.
+Each row pairs a guide question with its destination, the implementation tasks and an observable result. Start a topic both from creation and after activation when applicable. Exercise the [shared save rules](#save-delivery-and-undo), [outgoing data limits](#what-each-request-may-contain) and [guide contract](#guide-contract-now-content-at-the-end) on every row. Preserve the [owner's open-ended customisation](../requirements.md). A written answer must work without suggested options or paid help.
 
 | PRD | Build | Guide question and destination | Check before closing |
 | --- | --- | --- | --- |

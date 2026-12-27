@@ -1,6 +1,6 @@
 # Companion · Which decisions need research?
 
-[Intent](../round-3/Companion%20app%20%E2%80%94%20my%20intent.md) · [Working PRD](prd.md) · [Depth priorities](technical-planning.md#where-we-need-more-depth) · [Tracker](tracker.md)
+[Intent](../requirements.md) · [Working PRD](prd.md) · [Depth priorities](technical-planning.md#where-we-need-more-depth) · [Tracker](tracker.md)
 
 **Planning assessment, 22 December 2026.** The PRD has enough detail to ask precise questions. The next refinement passes are for a later session. This is a targeted review of methods, earlier work and failure cases. No architecture, library or model has been selected.
 

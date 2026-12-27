@@ -40,7 +40,7 @@ The task is to compare two editor approaches:
 Candidate B is hosted in `B041HarnessActivity` (separate Activity), while Candidate A uses `MainActivity` → `Root` → `FirstRunScreen`/`WhoTheyAreScreen`. The cold/warm open measurements are not comparable because they exercise different startup paths.
 
 **Reproduction:**
-1. Build debug APK: `ANDROID_HOME=/c/Users/Chinmay/AppData/Local/Android/Sdk ./gradlew --offline -PwithApp=true :app:assembleDebug`
+1. Build debug APK: `ANDROID_HOME=/c/Users/user/AppData/Local/Android/Sdk ./gradlew --offline -PwithApp=true :app:assembleDebug`
 2. Install on emulator-5554
 3. Launch `B041HarnessActivity` for Candidate B, `MainActivity` for Candidate A
 4. Measure cold open (force-stop + start) and warm open (home + foreground)
@@ -90,7 +90,7 @@ Editor composition/tap latency requires UI automation not yet implemented.
 
 ### Build:
 ```
-ANDROID_HOME=/c/Users/Chinmay/AppData/Local/Android/Sdk ./gradlew --offline -PwithApp=true :app:assembleDebug
+ANDROID_HOME=/c/Users/user/AppData/Local/Android/Sdk ./gradlew --offline -PwithApp=true :app:assembleDebug
 # BUILD SUCCESSFUL
 ```
 

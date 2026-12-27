@@ -1,12 +1,12 @@
 # Round 2 handoff (15 Dec 2026)
 
-This note is for a new session that continues round 2. It records the state of the work, the rules from Gaurav's
+This note is for a new session that continues round 2. It records the state of the work, the rules from the owner's
 brief, and how to drive the tooling. The plan is `docs/plan-round-2.md`; read its sections for the item you work on.
 
 ## Rules from the brief (still in force)
 
 - **Role.** The orchestrator (Opus) drives the work and rarely builds. Models on OpenRouter (`OPENROUTER_API_KEY`) do
-  the work. Gaurav's weekly Opus limit is nearly used up (88%, it resets Sunday morning), so keep the orchestrator's
+  the work. The owner's weekly Opus limit is nearly used up (88%, it resets Sunday morning), so keep the orchestrator's
   own reading and editing small. Let `scripts/review/autopilot.py` run the build, test, fix and review loop, and
   read its `summary.md`.
 - **Budget.** $13 hard stop for the round: $10 plus up to $3 for the consultant models. Spend so far is in the
@@ -24,7 +24,7 @@ brief, and how to drive the tooling. The plan is `docs/plan-round-2.md`; read it
   green: `gh api -X PUT repos/gauravkapadia28-dev/companion-app/pulls/N/merge -f merge_method=merge`.
 - **Excluded.** No world-fact guards, no book or film web checks, no moon phases or lunar festivals in code.
   Realism comes from behaviour, not world events. Any guilt-trip filter stays optional and user-changeable.
-- **Asking.** Ask Gaurav only about major conflicts. Report at the end: what was built, what waits on him, where
+- **Asking.** Ask the owner only about major conflicts. Report at the end: what was built, what waits on him, where
   the decision report is, total spend, and any changes to the brief with the reasons.
 
 ## Done (merged to main)
@@ -63,9 +63,9 @@ Next steps:
    job `companion_image_read` (flash-1214, fallback glm-5.3-flash, zero retention kept on), and job
    `image_prompt` for the combined prompt. If the budget runs short, cut item 8 first.
 3. **Second loops PR.** The companion's own loops, created from LifeEngine storylines (plan, Item 3).
-4. **Final report** to Gaurav, covering:
+4. **Final report** to the owner, covering:
    - Changes to the brief, with reasons:
-     - Flash was switched to -1214 (Gaurav asked).
+     - Flash was switched to -1214 (the owner asked).
      - Zero retention is kept on for image calls, which is stricter than the brief allowed.
      - Get Reply overrides the night rule.
      - Shaping-event saves skip the knock-on check (see the plan).

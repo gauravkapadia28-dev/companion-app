@@ -1,7 +1,7 @@
 # Prompt for DeepSeek Flash in Cline
 
 Implement the approved improvements in companion-app only. Read docs/round-3/plan.md,
-docs/round-3/deepseek-spec.md and docs/round-3/Companion app — my intent.md first. The intent document is
+docs/round-3/deepseek-spec.md and docs/requirements.md first. The intent document is
 the authoritative product intent, including its answered questions at the end; where it and the plan
 differ, the intent document wins. Use the detailed spec for build order and acceptance checks. Use the
 high-level plan to resolve intent. If the spec is missing, report that dependency before editing. Ignore

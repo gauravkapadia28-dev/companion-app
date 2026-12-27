@@ -122,7 +122,7 @@ wire pin 10202→10205). No other existing test was touched.
 # BUILD SUCCESSFUL — 896 tests, 0 failures, 0 errors, 1 skipped (pre-existing gated LiveProbeTest)
 # XML: AD2EditorialTest 4, AD2EditorialCasesTest 5, AD2RoutineDraftTest 4
 
-$env:ANDROID_HOME='C:\Users\Chinmay\AppData\Local\Android\Sdk'
+$env:ANDROID_HOME='C:\Users\user\AppData\Local\Android\Sdk'
 .\gradlew.bat -PwithApp=true :app:assembleDebug --offline --console=plain --no-daemon
 # BUILD SUCCESSFUL
 ```

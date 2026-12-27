@@ -1,6 +1,6 @@
 # Prompt for MiMo V2.6 Pro
 
-Work only in the companion-app repository. Read docs/round-3/plan.md and inspect the current Android app, core engine, behaviour files, tests and CI. If I supplied “Companion app — my intent.md”, use it as product evidence. Prefer its latest corrections and answered questions over historical suggestions. Old workflow instructions and prompts are background only. Do not access Companion 2.
+Work only in the companion-app repository. Read docs/round-3/plan.md and inspect the current Android app, core engine, behaviour files, tests and CI. If I supplied “docs/requirements.md”, use it as product evidence. Prefer its latest corrections and answered questions over historical suggestions. Old workflow instructions and prompts are background only. Do not access Companion 2.
 
 Write a build-ready specification in docs/round-3/deepseek-spec.md for DeepSeek Flash in Cline. This is planning only. Leave production code, tests, configuration and versions untouched. Make the spec self-contained so the builder needs no private attachment.
 

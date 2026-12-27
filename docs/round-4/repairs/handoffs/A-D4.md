@@ -106,7 +106,7 @@ version bump, commit/push/sign/publish, live service, real key or personal data.
 #   ReadinessProbeTest 4, LinkCasesTest 9, LinkConsistencyTest 11, LinkForwardTest 11, LinkReturnTest 17,
 #   LinkSnapshotTest 7, LinkWireTest 5, Round4GapClosureTest 11, SimulationHarnessTest 10, AcceptanceTest 9
 
-$env:ANDROID_HOME='C:\Users\Chinmay\AppData\Local\Android\Sdk'
+$env:ANDROID_HOME='C:\Users\user\AppData\Local\Android\Sdk'
 .\gradlew.bat -PwithApp=true :app:assembleDebug --offline --console=plain --no-daemon
 # BUILD SUCCESSFUL in 45s (debug APK; no APK delivery)
 ```

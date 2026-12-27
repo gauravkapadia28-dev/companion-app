@@ -1,4 +1,4 @@
-INTENT (from Gaurav; you, the engineer, design the details and build it, in one PR). Today the companion's inner state is
+INTENT (from the owner; you, the engineer, design the details and build it, in one PR). Today the companion's inner state is
 mood, energy, stress and social battery (Life.kt / LifeEngine.kt), reaching the reply model as one plain line. Add three layers,
 all deterministic code (no new model calls), driven ONLY by things that actually happened, never by guessing the user's feelings:
 

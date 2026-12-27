@@ -6,7 +6,7 @@ Planning document only. Nothing here is implemented. The builder works from this
 steps against the working tree before resuming).
 
 **Sources, in precedence order:**
-1. `docs/round-3/Companion app — my intent.md` — the authoritative product intent (19 Dec 2026), including
+1. `docs/requirements.md` — the authoritative product intent (19 Dec 2026), including
    the answered questions at the end. Where it and the plan differ, the intent document wins.
 2. `docs/round-3/plan.md` — the round-3 proposal this spec operationalises.
 3. Code at commit `3a16204a899733d1b0f5d8bc4d84327173c0cb7ed6837ac9d5c2decc2ab3af9d`, behaviour 24

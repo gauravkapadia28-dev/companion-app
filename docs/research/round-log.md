@@ -1,6 +1,6 @@
 # Research round log: complexity comparison
 
-Question (Gaurav): how does the companion app compare in complexity with what already exists to emulate a
+Question (the owner): how does the companion app compare in complexity with what already exists to emulate a
 human or a human interaction? Panel: DeepSeek V4.1 Flash (L0), GLM 5.3 Flash (L0b), Mistral Small 2603 (P3),
 all through OpenRouter, zero-retention providers only, priced at or under $0.15/M in and $0.60/M out.
 Ledger cap $2.
@@ -9,7 +9,7 @@ Status: **finished after round 6.** The report is [complexity-comparison.md](com
 
 Roles: the panel proposed every round's search terms, read the results and wrote the findings. A second model
 checked each finding against the raw material, and a third was the blind critic. Claude (orchestrator) ran the
-searches only in round 1. From round 2 on, at Gaurav's request, every search and page fetch was run by a script on
+searches only in round 1. From round 2 on, at the owner's request, every search and page fetch was run by a script on
 the panel's own queries through DeepSeek's Search and Fetch API. Claude wrote the briefs, judged disagreements and
 checked the claims the report rests on against the fetched text.
 
@@ -51,12 +51,12 @@ AttentionEngine; missing categories: Sims-style needs models, affective computin
 models in games/visual novels, longitudinal companion user studies (CHI/CSCW), AI-mediated "digital twin" /
 deceased-person bots.
 
-**Process change for round 2 (from Gaurav):** searches run by the panel, not by Claude.
+**Process change for round 2 (from the owner):** searches run by the panel, not by Claude.
 
 ## Round 2: panel searches start
 
 **Change from round 1:** searches move from Claude to the panel. DeepSeek Search ($0.75 per 1,000 requests) runs
-on a key Gaurav added as a network secret; this has no zero retention, as agreed. Pipeline per round
+on a key the owner added as a network secret; this has no zero retention, as agreed. Pipeline per round
 (`round.py`): DeepSeek V4.1 Flash and GLM 5.3 Flash each propose 10–14 queries (deduplicated, up to 26) → DeepSeek
 Search, 6 results each → DeepSeek Flash picks up to 8 pages → DeepSeek Fetch → DeepSeek Flash extracts findings with
 URLs, marked primary or secondary → GLM marks each SUPPORTED, WEAK or UNSUPPORTED against the raw text and lists what
@@ -346,4 +346,4 @@ For each of these I read the fetched page text:
 
 Panel models: DeepSeek V4.1 Flash $0.054, GLM 5.3 Flash $0.044, Mistral Small 2603 $0.007. OpenRouter calls went
 only to zero-retention providers priced at or under $0.15/M in and $0.60/M out. DeepSeek Search and Fetch has no
-zero retention (agreed by Gaurav); only generic research queries and public URLs were sent to it.
+zero retention (agreed by the owner); only generic research queries and public URLs were sent to it.

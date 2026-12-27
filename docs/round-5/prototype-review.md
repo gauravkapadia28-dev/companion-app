@@ -76,7 +76,7 @@ Repeat the [late suggestion case](prd.md#while-help-is-running-and-on-return) wi
 
 ## Record decisions and close the review
 
-**Owner feedback received** · “The prototype was much nicer than the earlier actual build.” Keep the prototype as the reference for the new character editor. The build ID, installed mode, specific visual differences and outcomes for A and B have not been recorded here. No need to repeat completed steps if evidence is available.
+**Owner feedback received** · The owner preferred the prototype to the earlier build. Keep the prototype as the reference for the new character editor. The build ID, installed mode, specific visual differences and outcomes for A and B have not been recorded here. No need to repeat completed steps if evidence is available.
 
 The owner requested **Suggest** beside every character text field, context-aware written and AI choices, memory in edits, whole-screen help and an in-app guide. See [S13](prd.md#s13--helper-and-suggestions). Check the following additions separately from the original prototype results.
 

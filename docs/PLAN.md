@@ -1,6 +1,6 @@
 # Companion · Build plan
 
-This is the working plan. It replaces the build order, model roles and stop rules in `docs/round-5/build-process.md`, `build-queue.md`, `implementation-briefs.md` and `claude-handoff.md`. What the app should do still comes from [the PRD](round-5/prd.md); how it must behave under failure comes from [the technical plan](round-5/technical-planning.md).
+This is the working plan. It replaces the build order, model roles and stop rules in `docs/round-5/build-process.md`, `build-queue.md`, `implementation-briefs.md` and `claude-handoff.md`. What the owner wants is in [requirements.md](requirements.md). What each screen does comes from [the PRD](round-5/prd.md); how it must behave under failure comes from [the technical plan](round-5/technical-planning.md).
 
 ## Take a card
 
@@ -58,20 +58,20 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 | 1.6 Guide | done in code, not checked on a phone |
 | 2.1 Provider roles | done in code, not checked on a phone |
 | 2.2 Spending ledger | done in code, not checked on a phone |
-| 2.3 Role and spending screens | todo |
-| 3.1 People: same name, join, separate | todo |
-| 3.2 Homes, stays and moves | todo |
-| 3.3 Bond history and corrections | todo |
-| 3.4 Jobs that end, open hours, one-off changes | todo |
+| 2.3 Role and spending screens | done in code, not checked on a phone |
+| 3.1 People: same name, join, separate | done in code, not checked on a phone |
+| 3.2 Homes, stays and moves | done in code, not checked on a phone |
+| 3.3 Bond history and corrections | done in code, not checked on a phone |
+| 3.4 Jobs that end, open hours, one-off changes | done in code, not checked on a phone |
 | 3.5 Interests | todo |
 | 3.6 Screens for 3.1–3.5 | todo |
 | 4.1 Staged Retry | done in code, not checked on a phone |
 | 4.2 Scoped feedback and word limits | todo |
 | 4.3 Hurt, apology and tag settings | todo |
-| 4.4 Forget one detail | todo |
-| 4.5 Memory corrections and guesses | todo |
+| 4.4 Forget one detail | done in code, not checked on a phone |
+| 4.5 Memory corrections and guesses | done in code, not checked on a phone |
 | 4.6 Chat and memory screens | todo |
-| 5.1 Helper requests and review | todo |
+| 5.1 Helper requests and review | done in code, not checked on a phone |
 | 5.2 Helper screens | todo |
 | 6.1 One account of a day | todo |
 | 6.2 Reminders | todo |
@@ -81,6 +81,9 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 | 7.1 Data round trips | todo |
 | 7.2 Android checks | todo |
 | 7.3 Final audit | todo |
+| 8.1 Sharing with Companion 2 | todo |
+| 8.2 Old module: findings for Companion 2 | written down, belongs to the other app |
+| 8.3 Old releases | ask |
 
 ## 1 · Creating and editing
 
@@ -172,6 +175,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 
 ### 3.6 Screens for 3.1–3.5
 - **Needs** 1.2. **Do** Compare, join and separate; homes and stays; changed or wrong; this visit or all future visits; interests.
+- **Use** `Evolution.editPeople` and `separationForUndo` (not `deleteCast`), `BondHistory`, `TimetableEdit` with `Evolution.saveTimetable`, `Occurrences.overlaps` to offer Undecided, `TimetableEdit.isPastAt` instead of `WeekActivity.past`, `Homes` with `saveHomes` and `saveStay`. Undo of a deleted shaping event also restores its guests.
 
 ## 4 · Conversation and memory
 
@@ -204,6 +208,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 
 ### 4.6 Chat and memory screens
 - **Needs** 1.5, 4.1–4.5. **Do** Retry preview with the exact range and reminder status, feedback scope, forget preview, confirm or correct, unread position and New messages.
+- **Use** `memory.details` (preview, forget, undo, let it learn again), `memory.claims` (wrong or changed, confirm, sources), `router.exclusions().states(draft)`. A request to forget typed in Chat opens the same preview. Clear memory says that forgotten details can be learned again.
 
 ## 5 · Helper
 
@@ -216,6 +221,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 
 ### 5.2 Helper screens
 - **Needs** 1.2, 5.1. **Do** Ready-made ideas offline first, Ask AI as its own action, What will be shared, review sheet, Close and Cancel request, one floating helper.
+- **Use** `HelperReviews` and pass `helper` to `ProfileEditSession`. Creation must call `edited`, `moveTo` and `discard`. Missing service roles say which one is missing here too.
 
 ## 6 · Their life
 
@@ -237,6 +243,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 ### 6.4 Pictures and discovery
 - **Read** PRD “Choosing details for one picture”, “Pictures in Chat”, “When something is worth sharing”.
 - **Do** One-picture choices never touch the saved look. Preview and request are the same object. A failed save retries the save, not the generation. Each take has its own reservation.
+- **Also** Picture prompts must block every name from `life.records.personNames()`, including former names and nicknames (`PicturesScreen.kt` uses current names only).
 
 ### 6.5 Screens for 6.1–6.4
 - **Do** Browse another day, reminder rows and actions, Needs review, picture choices, What they found.
@@ -246,6 +253,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 ### 7.1 Data round trips
 - **Do** List every stored record and whether backup, card export, chat export, deletion and Companion 2 sharing include it, then test each. Damaged and interrupted restores keep one complete version.
 - **Also** Test opening a schema 4 database after the upgrade to 5.
+- **Also** Restoring an older backup must not bring back details forgotten since.
 
 ### 7.2 Android checks
 - **Do** GitHub builds the app and runs it on an emulator: clean install, name to Chat offline, restart in the middle of an edit, large text, spoken labels, timings with 0 and 150 picks. Pictures of each main screen are kept with the run.
@@ -255,3 +263,14 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 - **Do** Fresh reviewers try to break data safety, privacy, spending and unwanted sends. Every S00–S17 row of the technical plan gets a test name, a picture or *unverified*.
 - **Also** Pictures, the scout and shared text still read the unchanged Bio, so a sentence marked *corrected* must not reach them. Check retention wording against each service's current policy.
 
+## 8 · Old code and releases
+
+The review behind these is in [review/private-chat-and-releases.md](review/private-chat-and-releases.md).
+
+### 8.1 Sharing with Companion 2
+- **Files** `core/LinkSnapshot.kt`, `core/LinkCapabilities.kt`, `core/LinkReturn.kt`, `core/Evolution.kt` (import).
+- **Do** Filter the shared name and profile fields through the same exclusions as memories. Rows left out because the user forgot them don't count as skipped. Importing a different character with the same name asks before it reuses the link. A returned relationship kind updates or clears the old label. Remove the unused v1 sharing classes if nothing calls them.
+- **Test** Forget a train time that is also in the Bio, then share. A full share after forgetting still counts as complete.
+
+### 8.3 Old releases
+- **Do** With the owner's yes: mark builds before the newest as superseded in their notes, and the six builds with the old private module as not for use. Nothing is deleted without asking.
