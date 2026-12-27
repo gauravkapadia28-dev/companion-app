@@ -39,7 +39,7 @@ import kotlinx.coroutines.delay
 enum class PageTarget {
     TODAY, ROUTINE_HOURS, PEOPLE, PLACES, STORYLINES, THEIR_PAST, DIARY, SEASONS,
     MEMORY, FOLLOW_UPS, CLOSENESS, YOURS_TOGETHER, BIG_CHANGES,
-    WHO, DESCRIBE_CHANGE, CHECK, PICTURES, PROFILE, HOW_THEY_TEXT, FEELINGS, TRY_MESSAGE, HISTORY,
+    INTERESTS, BOND, WHO, DESCRIBE_CHANGE, CHECK, PICTURES, PROFILE, HOW_THEY_TEXT, FEELINGS, TRY_MESSAGE, HISTORY,
 }
 
 /**
@@ -73,6 +73,8 @@ fun TheirPageScreen(app: CompanionApp, onBack: () -> Unit, onOpen: (PageTarget) 
             "routine" to TheirPage.routineAndHours(engine),
             "people" to TheirPage.people(engine),
             "places" to TheirPage.places(engine, now),
+            "interests" to TheirPage.interests(engine),
+            "bond" to TheirPage.bond(engine),
             "storylines" to TheirPage.storylines(engine),
             "past" to TheirPage.theirPast(engine),
             "diary" to TheirPage.diary(engine, now),
@@ -178,6 +180,7 @@ private fun Rows(row: (String) -> String, onOpen: (PageTarget) -> Unit) {
         SummaryRow("Routine and hours", row("routine"), onClick = { onOpen(PageTarget.ROUTINE_HOURS) })
         SummaryRow("People", row("people"), onClick = { onOpen(PageTarget.PEOPLE) })
         SummaryRow("Places and trips", row("places"), onClick = { onOpen(PageTarget.PLACES) })
+        SummaryRow("Interests", row("interests"), onClick = { onOpen(PageTarget.INTERESTS) })
         SummaryRow("Storylines", row("storylines"), onClick = { onOpen(PageTarget.STORYLINES) })
         SummaryRow("Their past", row("past"), onClick = { onOpen(PageTarget.THEIR_PAST) })
         SummaryRow("Diary", row("diary"), onClick = { onOpen(PageTarget.DIARY) })
@@ -186,6 +189,7 @@ private fun Rows(row: (String) -> String, onOpen: (PageTarget) -> Unit) {
         Section("You two")
         SummaryRow("What they remember", row("memories"), onClick = { onOpen(PageTarget.MEMORY) })
         SummaryRow("Things to follow up", row("followups"), onClick = { onOpen(PageTarget.FOLLOW_UPS) })
+        SummaryRow("You two over time", row("bond"), onClick = { onOpen(PageTarget.BOND) })
         SummaryRow("Closeness", row("closeness"), onClick = { onOpen(PageTarget.CLOSENESS) })
         SummaryRow("Yours together", row("together"), onClick = { onOpen(PageTarget.YOURS_TOGETHER) })
         SummaryRow("Big changes", row("big"), onClick = { onOpen(PageTarget.BIG_CHANGES) })

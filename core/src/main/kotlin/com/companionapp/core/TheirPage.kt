@@ -73,6 +73,18 @@ object TheirPage {
         return if (n == 0) "Nothing going on" else "$n going on"
     }
 
+    fun interests(e: CompanionEngine): String {
+        val card = e.character()
+        val now = Interests.of(card)
+        return when {
+            now.isNotEmpty() -> now.joinToString(", ") { it.text }
+            card.interests.isNotBlank() -> "Written about them"
+            else -> "Nothing yet"
+        }
+    }
+
+    fun bond(e: CompanionEngine): String = e.character().relationship.trim().ifBlank { "Not said yet" }
+
     fun theirPast(e: CompanionEngine): String {
         val n = runCatching { e.shaping.all().size }.getOrDefault(0)
         return if (n == 0) "Nothing yet" else plural(n, "event")

@@ -315,6 +315,7 @@ object SelectiveContext {
         val shapingFacts = shapingAll.mapIndexed { i, line ->
             ContextFact("shaping:$i", "shaping", "Shaped", line.removePrefix("- "), Words.tokens(line).toSet())
         }
+        allFacts.removeAll { it.field == "interests" && Interests.blocked(card, it.sentence) }
         val scored = allFacts.map { f ->
             val s = f.tokens.count { it in expanded } * 2 + f.tokens.count { it in expandedUser } +
                 f.tokens.count { it in loopTokens } * 2 + f.tokens.count { it in recencyTokens } +

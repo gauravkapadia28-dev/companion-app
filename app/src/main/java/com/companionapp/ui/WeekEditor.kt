@@ -26,6 +26,7 @@ import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.OptionFile
 import com.companionapp.core.Routine
+import com.companionapp.core.TimetableEdit
 import com.companionapp.core.WeekActivity
 import com.companionapp.core.WeekContent
 import com.companionapp.core.WeekEdit
@@ -72,6 +73,10 @@ fun WeekSection(
     val legacyPreview = current.week == null && current.picks["work"].orEmpty().isNotEmpty()
     val routine = remember(version) { runCatching { app.engine.life.records.routine() }.getOrNull() }
     val links = remember(version) { WeekLinks.read(app.store) }
+    val saved = remember(version) { app.engine.life.timetable() }
+    // A last day that has gone by makes it past, even when it was saved ahead of time.
+    fun isPast(a: WeekActivity) = a.past || a.lastDay.isNotBlank() &&
+        TimetableEdit.isPastAt(saved, a.id, app.clock.zoned(app.clock.now()).toLocalDateTime())
 
     var undoPlan by remember { mutableStateOf<WeekPlan?>(null) }
     var editingId by remember { mutableStateOf<String?>(null) }
@@ -205,7 +210,7 @@ fun WeekSection(
         if (editingId == null) {
             plan.activities.forEachIndexed { index, activity ->
                 ActivityCard(
-                    content = content, activity = activity, index = index, routine = routine, links = links,
+                    content = content, activity = activity, past = isPast(activity), index = index, routine = routine, links = links,
                     onEdit = { editingId = activity.id },
                     onMoveUp = { setPlan(WeekEdit.moveUp(plan, activity.id)) },
                     onRemove = { removal = WeekEdit.removalPreview(plan, activity.id, links, routine) },
@@ -224,7 +229,7 @@ fun WeekSection(
             val activity = plan.activity(id)
             if (activity == null) editingId = null
             else WeekActivityEditor(
-                content = content, options = options, plan = plan, activity = activity, links = links, routine = routine,
+                content = content, options = options, plan = plan, activity = activity, past = isPast(activity), links = links, routine = routine,
                 onPlan = { setPlan(it) },
                 onDone = { editingId = null },
                 onChangeType = { newKind -> typeChange = WeekEdit.changeType(plan, id, newKind, content, links, routine, latest().work) },
@@ -389,7 +394,7 @@ fun WeekSection(
 /** One collapsed activity card: title, one line of chosen details, optional Routine link, Edit, Move up. */
 @Composable
 private fun ActivityCard(
-    content: WeekContent, activity: WeekActivity, index: Int, routine: Routine?, links: WeekLinks,
+    content: WeekContent, activity: WeekActivity, past: Boolean, index: Int, routine: Routine?, links: WeekLinks,
     onEdit: () -> Unit, onMoveUp: () -> Unit, onRemove: () -> Unit,
 ) {
     val blocks = WeekRoutine.refs(activity.id, routine, links)
@@ -400,14 +405,14 @@ private fun ActivityCard(
                     style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (index > 0) TextButton(onClick = onMoveUp) { Text("Move up") }
             }
-            Note(WeekKinds.path(activity.kind) + (if (activity.past) " \u00b7 past period" else ""))
+            Note(WeekKinds.path(activity.kind) + (if (past) " \u00b7 past period" else ""))
             Text(WeekEdit.activityLine(activity))
             when (links.modeFor(activity.id)) {
                 WeekKindsHours.VARIES -> Note("Hours vary; no fixed timetable.")
                 WeekKindsHours.NO_FIXED -> Note("No fixed hours.")
             }
             if (blocks.isNotEmpty()) Note("Routine link: " + blocks.joinToString(", ") { it.label })
-            if (activity.past) Note(activity.pastNote.ifBlank { "An earlier period." } + " It does not set current availability.")
+            if (past) Note(activity.pastNote.ifBlank { "An earlier period." } + " It does not set current availability.")
             Row {
                 TextButton(onClick = onEdit) { Text("Edit") }
                 TextButton(onClick = onRemove) { Text("Remove") }
@@ -459,7 +464,7 @@ private fun AnythingElse(content: WeekContent, plan: WeekPlan, onPlan: (WeekPlan
  */
 @Composable
 private fun WeekActivityEditor(
-    content: WeekContent, options: Map<String, OptionFile>, plan: WeekPlan, activity: WeekActivity,
+    content: WeekContent, options: Map<String, OptionFile>, plan: WeekPlan, activity: WeekActivity, past: Boolean,
     links: WeekLinks, routine: Routine?,
     onPlan: (WeekPlan) -> Unit, onDone: () -> Unit,
     onChangeType: (String) -> Unit, onRemove: () -> Unit,
@@ -495,7 +500,7 @@ private fun WeekActivityEditor(
             }
             if (blocks.isNotEmpty()) Note("Routine link: " + blocks.joinToString(", ") { it.label })
             Note("Hours are edited on Routine and hours; this card only shows what is linked.")
-            if (activity.past) Note("Past period: " + activity.pastNote.ifBlank { "an earlier period" } + ". It does not set current availability.")
+            if (past) Note("Past period: " + activity.pastNote.ifBlank { "an earlier period" } + ". It does not set current availability.")
 
             val questions = content.questionsFor(activity.kind)
             if (questions.isEmpty()) {

@@ -51,6 +51,9 @@ object Screens {
     const val ROUTINE_HOURS = "routine_hours"
     const val PEOPLE = "people"
     const val PLACES = "places"
+    const val INTERESTS = "interests"
+    const val BOND = "bond"
+    const val VISITS = "visits"
     const val STORYLINES = "storylines"
     const val THEIR_PAST = "their_past"
     const val DIARY = "diary"
@@ -93,6 +96,8 @@ private fun pageRoute(target: PageTarget): Route = when (target) {
     PageTarget.ROUTINE_HOURS -> Route(Screens.ROUTINE_HOURS)
     PageTarget.PEOPLE -> Route(Screens.PEOPLE)
     PageTarget.PLACES -> Route(Screens.PLACES)
+    PageTarget.INTERESTS -> Route(Screens.INTERESTS)
+    PageTarget.BOND -> Route(Screens.BOND)
     PageTarget.STORYLINES -> Route(Screens.STORYLINES)
     PageTarget.THEIR_PAST -> Route(Screens.THEIR_PAST)
     PageTarget.DIARY -> Route(Screens.DIARY)
@@ -324,7 +329,10 @@ fun Root(app: CompanionApp) {
                     Screens.MEMORY_FORGOTTEN -> MemoryForgottenScreen(app, onBack = { pop() })
                     Screens.MEMORY_HOW -> HowTheyRememberScreen(app, onBack = { pop() })
                     Screens.TODAY -> TodayScreen(app, onBack = { pop() })
-                    Screens.ROUTINE_HOURS -> RoutineHoursScreen(app, onBack = { pop() })
+                    Screens.ROUTINE_HOURS -> RoutineHoursScreen(app, onBack = { pop() }, onVisits = { push(Route(Screens.VISITS)) })
+                    Screens.VISITS -> VisitsScreen(app, onBack = { pop() })
+                    Screens.INTERESTS -> InterestsScreen(app, onBack = { pop() })
+                    Screens.BOND -> BondScreen(app, onBack = { pop() })
                     Screens.PEOPLE -> PeopleScreen(app, onBack = { pop() })
                     Screens.PLACES -> PlacesScreen(app, onBack = { pop() }, onWho = { push(Route(Screens.WHO_ARE)) })
                     Screens.STORYLINES -> StorylinesScreen(app, onBack = { pop() })
