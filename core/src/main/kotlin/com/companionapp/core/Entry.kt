@@ -14,6 +14,7 @@ object Entry {
     /** The editable topics, each mapped to a legacy saved step so old drafts keep resuming in place. */
     enum class Topic(val legacyStep: Int, val title: String, val example: String) {
         BASICS(FirstRun.STEP_BASICS, "Basics", "Name, pronouns, what they call you and what they are to you"),
+        RELATIONSHIP(FirstRun.STEP_BASICS, "Relationship", "What they are to you and what they call you"),
         WEEK(FirstRun.STEP_BASICS, "Their week", "What fills their week: work, study, caring, looking for work"),
         LOOKS(FirstRun.STEP_LOOKS, "Looks", "A line or two for their pictures; can be left empty"),
         PERSONALITY(FirstRun.STEP_PERSONALITY, "Personality and tags", "How they come across and the tags that shape their voice"),
@@ -64,7 +65,8 @@ object Entry {
         draft.corrupt -> Destination.Welcome(null, null, corrupt = true, hasKey = hasKey)
         !draft.present || !draft.real -> Destination.Welcome(null, null, corrupt = false, hasKey = hasKey)
         else -> {
-            val topic = Topic.entries.firstOrNull { it.legacyStep == draft.state.step }
+            val topic = Topic.entries.firstOrNull { it.name == draft.state.topic }
+                ?: Topic.entries.firstOrNull { it.legacyStep == draft.state.step }
             if (topic != null) Destination.Draft(draft.state, topic)
             else Destination.Welcome(draft.state, Topic.BASICS, corrupt = false, hasKey = hasKey)
         }

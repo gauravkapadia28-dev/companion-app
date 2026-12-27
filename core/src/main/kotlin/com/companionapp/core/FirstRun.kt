@@ -18,6 +18,10 @@ object FirstRun {
     const val STEP_PHONE = 8
     const val CHARACTER_STEPS = 5
     const val KEY = "firstrun.state"
+    /** The creation screens a draft can reopen on (B04). */
+    const val SCREEN_CHARACTER = "character"
+    const val SCREEN_TOPICS = "topics"
+    const val SCREEN_TOPIC = "topic"
 
     /** Where first run is: its step and the card being built (typed in so far, nothing saved yet). */
     @Serializable
@@ -26,7 +30,36 @@ object FirstRun {
         val card: CharacterCard = CharacterCard(relationship = "", relationshipKind = "close friend"),
         /** Tag effect provenance for this draft, kept beside the card (Round 4, A2.2). */
         val tagLedger: TagLedger = TagLedger(),
+        /** The open creation screen; blank in drafts written before B04. */
+        val screen: String = "",
+        /** The open [Entry.Topic] by name, because several topics share one legacy step. */
+        val topic: String = "",
+        /** The screen that opened the topic, so Back returns there after a restart too. */
+        val returnTo: String = "",
     )
+
+    /**
+     * Where a draft reopens. On [SCREEN_TOPIC], [topic] is the open one. On [SCREEN_CHARACTER] it is set only
+     * when a topic sent the person there for the missing name, so Back and Skip can return to it.
+     */
+    data class Place(val screen: String, val topic: Entry.Topic?, val returnTo: String)
+
+    fun place(state: State): Place {
+        val topic = Entry.Topic.entries.firstOrNull { it.name == state.topic }
+            ?: Entry.Topic.entries.firstOrNull { it.legacyStep == state.step }
+        val screen = when {
+            state.screen == SCREEN_CHARACTER || state.screen == SCREEN_TOPICS -> state.screen
+            state.screen == SCREEN_TOPIC && topic != null -> SCREEN_TOPIC
+            // Older drafts: the basics step was the first screen; a later step was one of its topics.
+            state.step == STEP_BASICS || topic == null -> SCREEN_CHARACTER
+            else -> SCREEN_TOPIC
+        }
+        val pending = screen == SCREEN_CHARACTER && state.screen == SCREEN_CHARACTER && state.topic == topic?.name
+        return Place(screen, topic.takeIf { screen == SCREEN_TOPIC || pending }, state.returnTo)
+    }
+
+    /** Something was written. Only visiting a screen leaves nothing to resume. */
+    fun hasContent(state: State): Boolean = state.card != State().card
 
     fun read(store: Store): State = store.get(KEY)
         ?.let { runCatching { lenientJson.decodeFromString(State.serializer(), it) }.getOrNull() } ?: State()
@@ -110,8 +143,11 @@ object FirstRun {
         if (card.name.trim().isEmpty()) return false
         return try {
             store.transaction {
-                if (!save(card)) throw SaveRefused()
-                store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
+                // A second tap after a successful save must not publish a second time.
+                if (store.get(CompanionEngine.KEY_CHARACTER) == null) {
+                    if (!save(card)) throw SaveRefused()
+                    store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
+                }
                 clear(store)
             }
             true

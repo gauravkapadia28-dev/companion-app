@@ -36,6 +36,7 @@ import com.companionapp.CompanionApp
 import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.DraftWriter
+import com.companionapp.core.EditorFields
 import com.companionapp.core.EditingDraft
 import com.companionapp.core.FieldValue
 import com.companionapp.core.LinkState
@@ -467,18 +468,22 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     }
     fun suggest(field: String): suspend (List<String>) -> List<String> =
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
+    // B05: the same field, choices and custom details that creation shows.
+    @Composable
+    fun shared(spec: EditorFields.Spec) =
+        SharedField(app, spec, card, { latest }, scope, { set(it) }, conflicts = conflicts)
 
     Section("Basics")
-    SuggestField("Name", card.name, { set(latest.copy(name = it)) }, scope = scope, suggest = suggest("name"))
+    shared(EditorFields.NAME)
     FieldHistory(history["name"].orEmpty()) { set(latest.copy(name = it)) }
-    SuggestField("Age", card.age, { set(latest.copy(age = it)) }, scope = scope, suggest = suggest("age"))
+    shared(EditorFields.AGE)
     FieldHistory(history["age"].orEmpty()) { set(latest.copy(age = it)) }
-    SuggestField("Pronouns", card.pronouns, { set(latest.copy(pronouns = it)) }, scope = scope, suggest = suggest("pronouns"))
+    shared(EditorFields.PRONOUNS)
     FieldHistory(history["pronouns"].orEmpty()) { set(latest.copy(pronouns = it)) }
     RelationshipChoice(card) { set(it) }
     FieldHistory(history["relationship"].orEmpty()) { set(latest.copy(relationship = it)) }
-    SuggestField("What they call you", card.userName, { set(latest.copy(userName = it)) }, scope = scope, suggest = suggest("userName"))
-    SuggestField("City", card.city, { set(latest.copy(city = it)) }, hint = "Where they live", scope = scope, suggest = suggest("city"))
+    shared(EditorFields.USER_NAME)
+    shared(EditorFields.CITY)
     FieldHistory(history["city"].orEmpty()) { set(latest.copy(city = it)) }
     SuggestField("What fills their week? (in their own words)", card.work, { set(latest.copy(work = it)) }, minLines = 2,
         hint = "College, a job, caring, looking for work, or a mix", scope = scope, suggest = suggest("work"))
@@ -492,15 +497,11 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     FieldHistory(history["work"].orEmpty()) { set(latest.copy(work = it)) }
 
     Section("How they look")
-    SuggestField("How they look", card.appearance, { set(latest.copy(appearance = it)) }, minLines = 2, scope = scope,
-        suggest = suggest("appearance"))
-    picked("appearance")
+    shared(EditorFields.APPEARANCE)
     FieldHistory(history["appearance"].orEmpty()) { set(latest.copy(appearance = it)) }
 
     Section("Personality")
-    SuggestField("Personality", card.personality, { set(latest.copy(personality = it)) }, minLines = 3, scope = scope,
-        suggest = suggest("personality"))
-    picked("personality")
+    shared(EditorFields.PERSONALITY)
     FieldHistory(history["personality"].orEmpty()) { set(latest.copy(personality = it)) }
     PersonalityTags(app, card) { update -> set(latest.copy(tags = update(latest.tags))) }
     // Same concrete preview as first run (A2 Â§6): what adding or removing the picked tags will change.
@@ -518,33 +519,23 @@ private fun Fields(app: CompanionApp, card: CharacterCard, history: Map<String, 
     // A tag that sets a value says what it sets, under the picker.
     TagText.pickedLines(card, app.engine.behaviour().tags.tags).forEach { Note(it) }
     Note("A tag with no setting only guides how they write.")
-    SuggestField("Values", card.values, { set(latest.copy(values = it)) }, minLines = 2, scope = scope, suggest = suggest("values"))
-    picked("values")
+    shared(EditorFields.VALUES)
     FieldHistory(history["values"].orEmpty()) { set(latest.copy(values = it)) }
-    SuggestField("Interests", card.interests, { set(latest.copy(interests = it)) }, minLines = 2, scope = scope,
-        suggest = suggest("interests"))
-    picked("interests")
+    shared(EditorFields.INTERESTS)
     FieldHistory(history["interests"].orEmpty()) { set(latest.copy(interests = it)) }
 
     Section("Their story")
-    SuggestField("Life so far", card.biography, { set(latest.copy(biography = it)) }, minLines = 4, scope = scope,
-        suggest = suggest("biography"))
-    picked("biography")
+    shared(EditorFields.BIO)
     if (onShaping != null && card.picks["biography"].orEmpty().isNotEmpty()) {
         Note("A chosen life event can shape how they are now: who was involved, how it was processed, and how often it still shows.")
         TextButton(onClick = onShaping) { Text("Open the shaping editor") }
     }
     FieldHistory(history["biography"].orEmpty()) { set(latest.copy(biography = it)) }
-    SuggestField("Home", card.home, { set(latest.copy(home = it)) }, minLines = 2, scope = scope, suggest = suggest("home"),
-        hint = "Where and how they live: flat, flatmates, plants, the noisy street")
-    picked("home")
+    shared(EditorFields.HOME)
     FieldHistory(history["home"].orEmpty()) { set(latest.copy(home = it)) }
-    SuggestField("Family", card.family, { set(latest.copy(family = it)) }, minLines = 2, scope = scope, suggest = suggest("family"))
-    picked("family")
+    shared(EditorFields.FAMILY)
     FieldHistory(history["family"].orEmpty()) { set(latest.copy(family = it)) }
-    SuggestField("Friends", card.friends, { set(latest.copy(friends = it)) }, minLines = 2, scope = scope, suggest = suggest("friends"),
-        hint = "Names and a line each. Their people grow on People too.")
-    picked("friends")
+    shared(EditorFields.FRIENDS)
     FieldHistory(history["friends"].orEmpty()) { set(latest.copy(friends = it)) }
     Note("Their usual hours live on Routine and hours.")
 }

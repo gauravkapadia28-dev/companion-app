@@ -63,12 +63,12 @@ fun RestoreConfirmDialog(staged: Backup.StagedRestore, onCancel: () -> Unit, onC
 fun NewCompanionConfirmDialog(draftName: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Start someone new?") },
+        title = { Text("Start over?") },
         text = {
-            Text("Your unfinished draft" + (if (draftName.isBlank()) "" else " for $draftName") +
-                " stays until you add a name and press Start chatting. Nothing is discarded yet.")
+            Text("This discards the unfinished draft" + (if (draftName.isBlank()) "" else " for $draftName") +
+                " on this phone. It can't be undone.")
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Start someone new") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Start over") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
     )
 }

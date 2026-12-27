@@ -270,6 +270,19 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
 - **Choice** Not made. Neither editor meets every timing target. The owner decision is under
   [Resume here](handoff.md#resume-here). No further repair was attempted.
 
+## B04.2 · 27 December 2026 · code written, app not compiled
+
+- **Decision** Owner approved editor B and B04.2 through B05 with the three B04.1 items open
+  (see [Resume here](handoff.md#resume-here)).
+- **Changed** S00/S01: Welcome Skip and Continue setup, Start over confirms. Character screen
+  with Name, Bio with a word count, More about them, Next and Skip along the guided path,
+  Edit details. Drafts record screen, topic and field and reopen there. A second Start
+  chatting tap does not save again. One field list and renderer serve creation and Who they are.
+- **Checked** `:core:test` offline, 0 failures, 1 skipped (live probe).
+- **Unchecked** App compile, device behaviour, focus, keyboard, Back, TalkBack.
+- **Not built from S01** Gender has no card field. No picture on Character. No separate Retry
+  button for a failed draft write. An overlong Bio is counted and kept, without paste undo.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

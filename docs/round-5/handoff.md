@@ -7,17 +7,16 @@ Only the owner integrates and pushes. Keep one Duet model active at a time.
 
 ## Resume here
 
-- **Current** B04.1, device check done, waiting for one owner decision.
-  [Results and comparison](build-log.md#b041--27-december-2026--repair-checked-on-device-editor-choice-pending)
-  for code `97d97d4`, returned at `714a135`. Ignore the older Claude handoff for current status.
-- **Result** Core tests and quote return passed. 29 of 32 benchmark rows meet the targets.
-  Shared editor B misses one: toggle P95 in creation with 0 picks, 150 ms against 100.
-  A misses two warm P95 rows, 222 and 273 ms against 200.
-- **Owner decision** Choose B and start B04.2 with B's toggle miss recorded as open and
-  rechecked before release? Targets do not change. Without that, B04.1 stays open and no
-  editor is chosen. The authorised repair cycle is used, so another repair needs a new one.
-- **Not checked** TalkBack and other accessibility behaviour, and a physical phone.
-- **Device return** None pending.
+- **Current** B04.2 written, on a branch towards B05. The app module has not been compiled for it.
+- **Owner decision, 27 December** Shared editor B is the architecture. B04.2 through B05 proceed
+  as an explicit exception to the B04.1 sequencing gate, not a waiver. B04.1 stays unticked.
+- **Outstanding, revisit in B05 integration and before release** Against the unchanged targets:
+  B's toggle P95 in creation with 0 picks was 150 ms against 100. The full option list is
+  drawn after the first choices (deferred rendering). TalkBack is unchecked. No physical phone.
+  No standalone performance repair cycles for now.
+- **Device results for B04.1** [build log](build-log.md#b041--27-december-2026--repair-checked-on-device-editor-choice-pending),
+  code `97d97d4`, returned at `714a135`.
+- **Next** B04.3, then B05. Device check for B04 and B05 comes as one command at the end.
 
 ## Diagnosis already agreed
 
