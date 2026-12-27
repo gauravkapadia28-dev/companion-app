@@ -384,6 +384,28 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
   Unsigned release SHA-256 `d49e37d08f67bf2499b6f14bd0b35039ccc321b2edcaea172cc7f983b95b5e03`.
   No paid calls. Remaining device and product checks stay open.
 
+## Combined device verification · 27 December 2026 · 7525b12
+
+- Both source tips are ancestors. Installed the debug APK from the successful combined
+  build above on a new disposable API 37 emulator, with a 720×1600, 280 dpi override.
+  Ran `scripts/b05_verify.py`'s `run_cases` after checking the clean SHA, APK hash, successful
+  Gradle log and XML counts. Used separate fictional fixtures and preserved the earlier report.
+  [12 of 12 passed](b05-integration-verify.json). No live keys or paid calls.
+- Name only and resumed Bio both produced Mina, the expected Bio, no greeting, no creation
+  draft and no imposed relationship. BondWordsTest also verified the local prompt for an
+  unspecified and an explicitly chosen close friend. B04.2 closes.
+- From a saved profile, search for sea → passage → focused Bio → Back → passage → Back
+  returned to the same query and result. This one-result run does not establish scroll
+  position with many results or filters.
+- The unconfirmed Interests detail, tag and tag focus survived a force-stop and reopen.
+  At 241 characters the text stayed visible with a limit notice. Additional checks on
+  the same APK confirmed all characters and the tag after landscape and portrait rotation.
+  In the saved editor, force-stop → chat → Edit details reopened the unconfirmed dialog
+  with its tag focused. Cancel stayed cancelled after the next restart.
+- Long input used adb keystrokes, not the clipboard. Remaining coverage includes literal
+  paste, B04.3's Settings interruption with quote and photo, B05's broader inventory,
+  accessibility and later batches. See the [next assignment](handoff.md).
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

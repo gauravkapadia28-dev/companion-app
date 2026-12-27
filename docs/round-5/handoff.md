@@ -2,11 +2,11 @@
 
 ## Resume here
 
-**Branch** `work/round-5-integration`. **Writer** Local Codex. **Current state** Combined Android and core candidate based on PR 30 and PR 29. Never merge the source PRs separately into main. The owner has no Git tasks.
+**Branch** `work/round-5-integration`. **Writer** Local Codex. **Tested code** `7525b124cb1f10417aa0ee03817c84cbedc5e689dbad358538351da336650f3e`, containing both source tips. Debug and unsigned release builds, release lint, 1,339 core passes with one live test skipped, 34 Python passes and [12/12 API 37 steps](b05-integration-verify.json). The source PRs should stay separate from main. The owner has no Git tasks.
 
-**Next local task** Run the strengthened B04/B05 tests against the combined APK on an isolated emulator. Record the tested revision and the results before closing any queue items. Continue the remaining verification in gate order. Leave B04.1's performance and TalkBack checks open.
+**Claude Code Web** Sonnet High, one read-only review of the published integration checkpoint. Compare the merge with both parents for material regressions in draft ownership, old-format upgrades, restore and same-name person switches. Look for a stale callback or unintended provider call. Prioritize actual callers. Skip rechecking the three demonstrated fixes unless new evidence contradicts them. Report at most three actionable findings, with exact symbol, reproduction and smallest regression test. No edits, pushes, downloads or paid calls. See [roles](off-peak-plan.md).
 
-**Claude Code Web** Read-only. Wait for the combined device report. Review the published revision only. Do not repeat the source review. See [roles and review prompt](off-peak-plan.md).
+**Next local task** Triage review findings, finish B04.3's combined unsent text, quote and photo through Settings and restart, then B05's remaining search, access and field inventory. Check B06–B16 against the existing code before adding features. Keep B17 and the outstanding physical-device, performance and TalkBack checks open.
 
 ## Frozen inputs and evidence
 
@@ -45,12 +45,12 @@ Review model defaults, removed modules, deleted tests and CI changes separately.
 
 ## Outstanding acceptance
 
-Claude Code Web reviewed PR 30 statically at `4fb3029` through `ae2ebce`. Local [device checks](build-log.md#integration-baseline--27-december-2026--ae2ebce-and-826aab3) reproduced the assumed bond, lost unfinished dialog and incorrect Back destination. Keep these checks open until verified on combined code. The old eight-step report only covers the earlier script.
+Claude Code Web reviewed PR 30 statically at `4fb3029` through `ae2ebce`. Local [device checks](build-log.md#integration-baseline--27-december-2026--ae2ebce-and-826aab3) reproduced the assumed bond, lost unfinished dialog and incorrect Back destination. All three reproductions passed on the combined APK. The [new report](b05-integration-verify.json) lists the exact checks. The table includes broader acceptance still to verify.
 
 | Gate | Regression check | Integration decision |
 |---|---|---|
-| B04.2 · S02 | Start with only Mina. After restart require zero messages, no remaining draft, empty Bio and unspecified bond. Repeat with Bio. Inspect the local prompt, then select close friend explicitly and verify it survives. | Reopen the bond check. Use PR 29's neutral FirstRun and BondWords paths as candidates. Check both prompt builders and migration defaults. Do not erase existing choices. |
-| B04.3 · S01, S14 | In creation and editing, open Interests → Add a detail. Enter text and tags without confirming. Rotate, then force-stop and restart separately. Require the same dialog, values and focus. Paste 241 characters and require the whole text with a notice. Check Back, resume, cancel and no duplicate save. | Both branches need a check of the actual caller. Persist the unfinished edit with its parent draft, including edits to an existing item. |
+| B04.2 · S02 | Start with only Mina. After restart require zero messages, no remaining draft, empty Bio and unspecified bond. Repeat with Bio. Inspect the local prompt, then select close friend explicitly and verify it survives. | B04.2 verified for new activation. Preserve explicit choices on older cards. No retroactive guesses about a previously stored bond. |
+| B04.3 · S01, S14 | In creation and editing, open Interests → Add a detail. Enter text and tags without confirming. Rotate, then force-stop and restart separately. Require the same dialog, values and focus. Paste 241 characters and require the whole text with a notice. Check Back, resume, cancel and no duplicate save. | Creation and saved-editor restart, tag focus and cancellation verified. Creation also passed rotation and 241 typed characters. Clipboard paste and editing an existing item remain separate checks. |
 | B05 · S14 | Search for sea, open the Bio passage, go to the field, verify focus, then Back twice to passage and results with the query. Repeat with scrolled results, tag and person filters, duplicate labels, moved and deleted items. Check Their week and relationship focus. | Retain saved-editor history as well as creation history. The scripted one-result case cannot establish scroll restoration. Include voice notes, samples and never lists in the inventory. |
 | B04.3 · S15 | With text, quote and photo selected, visit Settings, restart and return. Verify the sent photo references the quoted message. Remove the file before sending and require reattach or remove. Switch person and confirm draft isolation. | Evaluate PR 29's ChatDraft, quotedId and PhotoMissing handling while retaining PR 30's scope and stale-write checks. |
 | B05 · access and fields | Check spoken labels for both remove buttons, non-colour identification of a passage, Back retaining unfinished changes, gender, Character picture, user-named fields and Unfiled. | Record missing features separately from unverified behavior. |
