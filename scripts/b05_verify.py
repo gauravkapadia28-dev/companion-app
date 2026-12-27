@@ -3,7 +3,8 @@
     python -X utf8 scripts/b05_verify.py --serial emulator-5554 --disposable
 
 Runs the core tests, builds and installs the debug APK, then walks creation, resume, the first
-chat, Help and profile search by tapping the real screens with fictional words. Writes
+chat, Help and profile search by tapping the real screens with fictional words. Uses
+clean starts for independent cases and checks the debug database in memory (Python 3.11+). Writes
 docs/round-5/b05-verify.json. Uses no key and makes no model call. Clears all Companion data.
 """
 
@@ -13,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -83,6 +85,33 @@ class Journey:
     def tap(self, label, exact=True):
         self.tap_node(self.wait(label, exact))
 
+    def tap_below(self, label, exact=True):
+        for _ in range(5):
+            root = self.screen()
+            node = find(root, label, exact)
+            if node is not None:
+                self.tap_node(node)
+                return
+            x, y = centre(root.find("node"))
+            self.shell(f"input swipe {x} {y * 3 // 2} {x} {y // 2} 400")
+        self.tap(label, exact)
+
+    def open_supplemental_detail(self):
+        # The picker has a separate "Add a detail" above Refresh ideas.
+        for _ in range(5):
+            root = self.screen()
+            refresh = find(root, "Refresh ideas")
+            if refresh is not None:
+                for node in root.iter("node"):
+                    if node.get("text") == "Add a detail" and centre(node)[1] > centre(refresh)[1]:
+                        self.tap_node(node)
+                        self.wait("The detail")
+                        return
+            x, y = centre(root.find("node"))
+            self.shell(f"input swipe {x} {y * 3 // 2} {x} {y // 3} 110")
+            time.sleep(1.8)
+        raise RuntimeError("Did not find the supplemental detail button below Refresh ideas")
+
     def type(self, index, words):
         boxes = fields(self.screen())
         require(len(boxes) > index, f"No text box {index}")
@@ -108,6 +137,71 @@ class Journey:
         output = self.shell(f"am start -W -n {MAIN}")
         require("Error:" not in output, output)
         time.sleep(1.5)
+
+    def stopped_database(self):
+        self.shell(f"am force-stop {APP}")
+        # Do not silently verify a stale database if the storage configuration changes.
+        path = "databases/companion.db"
+        for suffix in ("-wal", "-journal"):
+            self.shell(f"run-as {APP} test ! -s {path}{suffix}")
+        return subprocess.check_output(self.command[:-1] + [
+            "exec-out", "run-as", APP, "cat", path], timeout=30)
+
+
+def check_activation(snapshot, expected_bio):
+    db = sqlite3.connect(":memory:")
+    try:
+        db.deserialize(snapshot)
+        row = db.execute("SELECT value FROM kv WHERE key='character'").fetchone()
+        require(row is not None, "Missing saved card")
+        card = json.loads(row[0])
+        require(card.get("name") == "Mina" and card.get("biography", "") == expected_bio,
+                "Unexpected saved name or Bio")
+        require(not db.execute("SELECT 1 FROM kv WHERE key='firstrun.state'").fetchone(),
+                "Creation draft still present")
+        require(not db.execute("SELECT 1 FROM messages").fetchone(), "Unexpected greeting")
+        # A missing relationship currently decodes as close friend in CharacterCard.
+        require(card.get("relationship") == "" and card.get("relationshipKind", "") == "",
+                "The saved card assumes a relationship")
+    finally:
+        db.close()
+
+
+def name_only_without_bond_or_greeting(j):
+    j.start()
+    j.tap(SKIP)
+    j.wait("Character")
+    j.type(0, "Mina")
+    j.hide_keyboard()
+    j.tap("Start chatting")
+    j.wait("Settings")
+    j.restart()
+    j.wait("Settings")
+    j.wait("Mina")
+    check_activation(j.stopped_database(), "")
+
+
+def unfinished_detail_survives_restart(j):
+    j.start()
+    j.tap(SKIP)
+    j.wait("Character")
+    j.type(0, "Mina")
+    j.hide_keyboard()
+    j.tap_below("Edit details", exact=False)
+    j.wait("Details for Mina")
+    j.tap_below("Interests")
+    j.wait("Interests")
+    j.open_supplemental_detail()
+    j.type(0, "Sea_glass")
+    j.type(1, "coast")
+    j.wait("Sea_glass")
+    j.wait("coast")
+    j.restart()
+    # A modal may hide the topic title from the accessibility tree.
+    j.wait("The detail")
+    values = {n.get("text"): n.get("focused") for n in fields(j.screen())}
+    require("Sea_glass" in values and values.get("coast") == "true",
+            "Lost the unconfirmed detail, tags or tag focus")
 
 
 def walk(j):
@@ -140,7 +234,7 @@ def walk(j):
         j.tap("Start chatting")
         j.wait("Add a name to start chatting.")
 
-    def a_name_is_enough_and_no_greeting():
+    def activate_with_saved_bio():
         j.shell("input text Mina")
         time.sleep(1)
         j.hide_keyboard()
@@ -172,14 +266,39 @@ def walk(j):
         j.hide_keyboard()
         j.tap(BIO)
         j.wait("Passage")
+        j.tap("Go to this field")
+        j.wait("Who they are")
+        require(any(n.get("text") == BIO and n.get("focused") == "true" for n in fields(j.screen())),
+                "Search did not focus the Bio field")
+        j.hide_keyboard()
+        j.back()
+        j.wait("Passage")
         j.tap("Back")
         j.wait("Search profile")
+        require(any(n.get("text") == "sea" for n in fields(j.screen())), "Lost the search query")
         j.wait(BIO)
+
+    def saved_bio_without_bond_or_greeting():
+        check_activation(j.stopped_database(), BIO)
 
     return [(step.__name__, step) for step in (
         skip_then_back_leaves_no_work, unnamed_bio_offers_continue, restart_reopens_the_bio,
-        start_chatting_asks_for_the_name, a_name_is_enough_and_no_greeting, unsent_words_survive_a_restart,
-        help_keeps_the_unsent_words, search_opens_the_passage_and_returns)]
+        start_chatting_asks_for_the_name, activate_with_saved_bio, unsent_words_survive_a_restart,
+        help_keeps_the_unsent_words, search_opens_the_passage_and_returns, saved_bio_without_bond_or_greeting)]
+
+
+def cases(j):
+    def isolated(step):
+        return [(step.__name__, lambda: step(j))]
+    return [walk(j), isolated(name_only_without_bond_or_greeting), isolated(unfinished_detail_survives_restart)]
+
+
+def verification_passed(report):
+    return (report.get("core_tests_passed") is True and "build_error" not in report
+            and bool(report.get("apk_sha256") and report.get("android_api"))
+            and report.get("not_run") == []
+            and [(s["step"], s["passed"] is True) for s in report["steps"]] ==
+            [(name, True) for case in cases(None) for name, _ in case])
 
 
 def stage(command, **options):
@@ -229,21 +348,28 @@ def main():
         save()
         sys.exit(f"Build or install failed. Send the error lines above and {RESULT.name}.")
 
-    require(journey.shell(f"pm clear {APP}") == "Success", "Reset failed")
     report["android_api"] = journey.shell("getprop ro.build.version.sdk")
-    for name, step in walk(journey):
-        try:
-            step()
-            report["steps"].append({"step": name, "passed": True})
-            print(f"passed  {name}", flush=True)
-        except Exception as error:
-            report["steps"].append({"step": name, "passed": False, "why": trace.clean(error)})
-            print(f"FAILED  {name}: {trace.clean(error)}", flush=True)
-            break
-        save()
-    report["not_run"] = [name for name, _ in walk(journey)][len(report["steps"]):]
+    journeys = cases(journey)
+    report["not_run"] = [name for case in journeys for name, _ in case]
+    for case in journeys:
+        require(journey.shell(f"pm clear {APP}") == "Success", "Reset failed")
+        for name, step in case:
+            try:
+                step()
+                result = {"step": name, "passed": True}
+                print(f"passed  {name}", flush=True)
+            except Exception as error:
+                result = {"step": name, "passed": False, "why": trace.clean(error)}
+                print(f"FAILED  {name}: {trace.clean(error)}", flush=True)
+            report["steps"].append(result)
+            report["not_run"].remove(name)
+            save()
+            if not result["passed"]:
+                break
     save()
     print(f"\nCore tests passed: {report['core_tests_passed']}. Send back: docs/round-5/{RESULT.name}")
+    if not verification_passed(report):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

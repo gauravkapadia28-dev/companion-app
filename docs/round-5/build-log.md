@@ -329,6 +329,45 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
   routes, accessibility and the existing timing issues. The previously listed missing features
   remain unimplemented. No paid calls, publishing or production data.
 
+## Integration baseline · 27 December 2026 · ae2ebce and 826aab3
+
+- Local Codex is the only writer on `work/round-5-integration`. Start at the
+  [integration checkpoint](handoff.md). No app changes or merge in this checkpoint.
+  The common base is `e833cbe`. A merge simulation identified 17 conflicts and a separate
+  loss of the debug harness manifest. Both PRs remain separate.
+- Built PR 29 at `826aab3` in a clean detached checkout with SDK 35 using
+  `.\gradlew.bat --offline --no-daemon --max-workers=2 "-Pkotlin.compiler.execution.strategy=in-process" -PwithApp=true :app:assembleDebug --console=plain`.
+  Passed in 3m 47s with 39 tasks executed. No PR 29 release, core rerun or device check here.
+- Claude Code Web Opus Medium reviewed PR 30 statically. The earlier B04.2 check established
+  activation and zero messages. It missed the assumed bond, so that gate is open again.
+  The old eight-step report remains evidence only for the original checks.
+- The revised runner checks the fictional database after activation, separates the name-only
+  case from Bio, follows the field link and both Back operations and checks nested draft recovery.
+  A failed core suite, a failed device step or an incomplete run cannot give a passing result.
+  Offline Python discovery passed 34 tests. Simulated CLI runs returned 0 on success and
+  1 on either a failed suite or failed journey. No paid API calls.
+- Device setup note for Windows. The installed older avdmanager warned about SDK XML v4
+  and generated `target=android-0` for `system-images;android-37.0;google_apis_playstore;x86_64`.
+  On that invalid configuration Android's display and snapshot services crashed with
+  `hasReadColorBufferDma`. Disregard those interrupted runs. For a new disposable AVD
+  check its own .ini target is `android-37`, PlayStore.enabled is yes, and use 720×1600,
+  280 dpi, 4096 MB and software graphics. Never change a personal AVD for these checks.
+- **PR 30 negative controls** on the corrected disposable API 37 emulator. Reused the
+  [previously built debug APK](b05-verify.json) after matching its SHA-256. Ran focused
+  Python journeys against the installed APK, without rebuilding or overwriting that report.
+  The seven steps through Help passed. All three review findings reproduced.
+  1. After Skip → Mina → Start chatting → restart, the card failed the unspecified bond
+     assertion. Empty Bio, zero messages and no remaining creation draft passed.
+  2. From a saved profile, search for sea and go to the Bio field. Focus passed.
+     After hiding the keyboard, Back opened Mina's page instead of the passage.
+     Query, filter and scroll restoration remain unverified.
+  3. Creation → Interests has two buttons labelled Add a detail. The one below Refresh
+     ideas opens the supplemental dialog. Verified Sea_glass and coast in the two inputs
+     before Home → force-stop → launch. Interests returned without the dialog or values.
+     Rotation, paste, the saved editor and the local reply prompt remain unverified.
+- Next, reconcile the shared state and test these failures again on the combined candidate.
+  Keep B04.2, B04.3 and B05 open. No production data, paid work or changes to main.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

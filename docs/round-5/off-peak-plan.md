@@ -1,42 +1,25 @@
-# Companion · Round 5 resource plan
+# Round 5 · one writer, one published checkpoint
 
-**27 December · [current checkpoint](handoff.md)**. Use the two subscriptions first.
-Local Codex integrates and verifies on Windows. Claude Code Web handles independent
-review and bounded implementation batches. Use one writer and at most one independent
-checker. No Duet or Mistral assignments. Leave OpenRouter unused. A new explicit decision
-would be needed to spend emergency credits. No remote paid API calls.
+Start with the [integration checkpoint](handoff.md). The source branches are frozen for this plan. The owner does not need to switch branches, copy local files or push. GitHub shows only committed, pushed changes. Neither service automatically sees the other's chat.
 
-## Claude Code Web · start now
-
-Use Sonnet High, one session. Review while the local writer handles the compile failure.
-No Opus or extra agents for this pass.
-
-> Review companion-app on work/round-5 at code revision 4fb3029, read-only. Verify the revision first. Read AGENTS.md, docs/round-5/handoff.md on the current branch and the B04/B05 briefs. Compare the implementation and scripts/b05_verify.py with the relevant PRD sections. The missing FirstRun.State.field build fix is already assigned locally. Respect the editor B decision and skip performance retuning. Check for false passes and untested requirements, especially no greeting, navigation and photo recovery, stable search return, accessibility, gender, creation pictures and user-named fields. Return at most three prioritized actionable defects with file, symbol, reproduction, expected result and smallest regression test, plus a short coverage-gap list. Separate static findings from executed tests. No edits, push, downloads or paid calls. Stop before B06.
-
-If the review would duplicate completed checks, skip it. One short review per batch is
-enough. Pass findings to the integrator once. Keep routine failures and retries within
-the owning session. Never assume a remote checkout includes uncommitted changes.
-
-## Subsequent batches
-
-| Gate | Writer | Independent check |
+| Who | Assignment | When to stop |
 |---|---|---|
-| B04/B05 now | Local Codex fixes compilation, runs the device journey and closes verified gaps. | Claude Sonnet High audits the frozen code as above. |
-| After B04/B05 device check and required prerequisites | Claude Sonnet High handles B06 fake adapters, role isolation and spending tests. | Local Codex checks cancellation, shared keys, races and Android integration. |
-| B05 verified | Claude Sonnet Medium for B07, High for B08 then B09. Switch once if needed. | Local Codex verifies shared identities, dated changes and overrides on-device. |
-| B06–B09 verified | Local Codex High owns B10 memory, correction and Forget. | Claude Opus High tests one focused privacy boundary including late results. |
-| B10 verified | Claude Sonnet High handles B11. Local Codex handles B12. Parallel only with disjoint files on separate snapshots. | Integrate sequentially. Fresh review covers partial acceptance, Retry and stale replies. |
-| B12 verified | Claude Sonnet handles B13 → B14 → B15, using High for delivery or permission logic. | Local Codex verifies restarts, scheduling, revocation and spend. |
-| B11–B15 verified | Local Codex High owns B16 import, restore, switching and rollback. | Claude Opus High independently checks destructive paths and identity isolation. |
-| B16 verified | Claude Sonnet Medium prepares B17 guide coverage and evidence gaps. | Local device checks, owner journeys and one fresh ChatGPT audit. |
+| Codex desktop · GPT-6.3 Astra High | Own integration, draft compatibility, data safety and conflict decisions. Use Medium for routine builds and evidence if switching is convenient. | Push a coherent checkpoint to `work/round-5-integration`, verify the remote SHA and report what is ready for review. |
+| Claude Code Web · Sonnet High | One independent reviewer of a pinned commit. No implementation, new branches, PRs, merges or pushes. | Return only material findings, or state what was not verified. No repeated checks of unchanged code. |
+| Claude Code Web · Opus High | Substitute for Sonnet for one specific unresolved privacy, restore or migration question. | One review of the reproducer. Skip if already resolved. |
+| DeepSeek Flash or Pro | Optional, local only. Use on one isolated test or difficult counterexample under the limits below. | Stop when local checks answer the question. |
 
-These are assignments for planning. The [checkpoint](handoff.md) controls current scope.
-For later batches, give the writer only the gate, file ownership, exact SHA, acceptance
-cases and stop condition. Use a single Sonnet session by default. Use a second agent
-only for a clearly separate test or review. Reserve Opus for high-impact uncertainty.
-When one subscription is constrained, transfer one complete batch at a checkpoint.
-Do not use a model for unattended build polling or a second full review of unchanged work.
-Avoid branches matching release workflows. Review the diff locally before integration.
+No Duet or Mistral assignments. Keep OpenRouter unused. One writer and at most one independent reviewer. No unattended automation, live provider calls from the app, or paid calls from remote sessions.
+
+## Claude Code Web · reusable prompt
+
+> Read-only review of companion-app. Fetch work/round-5-integration and report its exact SHA. Read AGENTS.md and docs/round-5/handoff.md. Follow only the current reviewer assignment. Compare the pinned source revisions if available. Stop if you cannot access the specified checkpoint. Return at most three reproducible material defects or missing controls, each with source symbol, consequence and smallest regression test. Distinguish executed checks from static analysis. No code changes, commits, branch creation, pushes, PR changes, downloads of dependencies or paid calls.
+
+## How a review reaches the writer
+
+Codex checks a clean index, exact stage contents and the remote tip before a normal fast-forward push. If the remote has advanced unexpectedly, stop and reconcile without overwriting. Each checkpoint records tested code SHA, scope, evidence, open risks and next action. The first planning checkpoint is not a combined app build. A report on an older SHA stays tied to that SHA.
+
+Claude can read the published revision. For a finding that changes the plan, give Codex the single consolidated review with its SHA. If there are no actionable findings, no relay is needed. No need to paste routine updates or intermediate diagnoses. Do not switch the active checkout during a build. Use detached worktrees for comparisons.
 
 ## DeepSeek lane
 
@@ -57,12 +40,6 @@ python -X utf8 scripts/round5_codex.py picker-review-01 scripts/b041.py docs/rou
 - The launcher copies listed files into `.round5/codex/JOB/files`. Use only reviewed source or synthetic data, never real keys, signing material, conversations, account logs or private documents. The CLI can send the prompt, file excerpts and tool output to DeepSeek. Scratch copies limit edits. They do not constitute a confidential read sandbox. The provider key stays in the relay process. Logs, reports and patches stay local. The CLI uses fallback model metadata for these model IDs. Both routes were exercised.
 - Read `report.md`, inspect `changes.patch` and verify paths. Run `git apply --check .round5/codex/JOB/changes.patch` on the intended checkout. Only integrate a reviewed patch on a matching base. Run focused local tests, the required negative control and relevant device journey. Build and run Gradle outside the model session with live flags and keys removed as in [Local commands](build-process.md#local-commands). One local integrator updates evidence and the queue.
 - The ledger `.round5/codex/usage.sqlite` charges estimated USD from provider token counts, rounded up per response. Preserve it across sessions and days. Missing usage retains the full per-request reserve. The default cumulative pilot ceiling is **$2**. Assess actual accepted work per dollar before using `--after-pilot` on individual calls. This raises the cumulative ceiling to **$8.50 including the pilot**. Each Flash job is capped at $0.25 and Pro at $0.90. Conservative reservations of $0.18/$0.77 before each call can stop a job early. Do not delete the ledger, use a second checkout for billing, or bypass a stop with direct calls. This is local accounting, not a provider account limit. Old helpers, other clients and paid tests are outside it. Keep those off.
-- Suggested cumulative checkpoints are $2 after setup and early B04–B06 work, $4 after B10, $6 after B15, $7.50 after B17 with $1 held for regressions. At a checkpoint use either subscription for remaining work. Leave the remaining $1.50 of the $10 outside the launcher. No API spend target.
-
-## Handoff between sessions
-
-Copy only the current task, matching brief and latest evidence, the few affected files or diff including new files, and one failure with its valid control. Use the shared Git revision. If branch access fails, transfer a current snapshot and ask for a patch against those exact bytes. Never assume Claude Web can see an uncommitted local revision. Do not spend a model turn polling a build.
-
-> Task and prerequisite evidence … | Current revision plus local changes … | Files owned and files off limits … | One observable outcome and one counterexample … | Commands run and observed results … | Remaining uncertainty … | Return a small patch or up to three reproducible findings, with tests and the next action. Stop at the assignment boundary.
+- Keep the $2 pilot ceiling for integration. Use the subscriptions for routine work. Leave the remaining $1.50 of the $10 outside the launcher. No API spend target.
 
 **Pilot result.** Flash used five requests ($0.003686) to compute the eight warm values and produce a scratch patch. Pro used three ($0.007341) for read-only review. Both called the 29th of 30 the third highest. Pro used the wrong rank despite counting 59/240 samples above target correctly. Local tests independently verify the table. No pilot patch was applied. Use executable checks for timing, identity, money and state transitions. These two short runs do not predict the cost of 56 assignments.

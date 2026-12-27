@@ -1,5 +1,7 @@
 """Offline checks for the B04/B05 device runner. No device or network."""
 
+import json
+import sqlite3
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -22,9 +24,46 @@ class Runner(unittest.TestCase):
         self.assertEqual(len(v.fields(SCREEN)), 1)
 
     def test_steps_are_named_and_distinct(self):
-        names = [name for name, _ in v.walk(None)]
+        names = [name for case in v.cases(None) for name, _ in case]
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(names[0], "skip_then_back_leaves_no_work")
+
+    def test_success_requires_core_and_every_current_step(self):
+        steps = [{"step": name, "passed": True} for case in v.cases(None) for name, _ in case]
+        report = dict(core_tests_passed=True, apk_sha256="abc", android_api="37", steps=steps, not_run=[])
+        self.assertTrue(v.verification_passed(report))
+        for override in [dict(core_tests_passed=False), dict(steps=[]), dict(steps=steps[:-1]),
+                         dict(build_error="install failed"), dict(not_run=["missed"])]:
+            with self.subTest(override=override):
+                self.assertFalse(v.verification_passed({**report, **override}))
+        steps[-1]["passed"] = False
+        self.assertFalse(v.verification_passed(report))
+
+    def snapshot(self, *, greeting=False, draft=False, **changes):
+        db = sqlite3.connect(":memory:")
+        try:
+            db.executescript("CREATE TABLE kv(key TEXT, value TEXT); CREATE TABLE messages(text TEXT);")
+            card = dict(name="Mina", relationship="", **changes)
+            db.execute("INSERT INTO kv VALUES ('character', ?)", (json.dumps(card),))
+            if greeting:
+                db.execute("INSERT INTO messages VALUES ('Hi')")
+            if draft:
+                db.execute("INSERT INTO kv VALUES ('firstrun.state', '{}')")
+            db.commit()
+            return db.serialize()
+        finally:
+            db.close()
+
+    def test_name_only_is_separate_from_resumed_bio(self):
+        v.check_activation(self.snapshot(), "")
+        v.check_activation(self.snapshot(biography=v.BIO), v.BIO)
+        with self.assertRaisesRegex(RuntimeError, "Bio"):
+            v.check_activation(self.snapshot(biography=v.BIO), "")
+
+    def test_rejects_greeting_draft_and_assumed_bond(self):
+        for issue in [dict(greeting=True), dict(draft=True), dict(relationshipKind="close friend")]:
+            with self.subTest(issue=issue), self.assertRaises(RuntimeError):
+                v.check_activation(self.snapshot(**issue), "")
 
 
 if __name__ == "__main__":
