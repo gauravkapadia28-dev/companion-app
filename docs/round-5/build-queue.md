@@ -25,7 +25,7 @@ Use one unchecked line as the next assignment. Follow the full brief and PRD for
 ## B04 · Start locally
 
 - [ ] Compare both [editor options](technical-planning.md#which-android-parts-to-reuse) on device with the same name, unnamed Bio, 150 picks, custom entry and unsent quote. Record focus, latency, lost state, effort and choice before extending.
-- [ ] Wire First visit through Character to Chat. Skip keys, start with just a name or resume an unnamed Bio. Activate once without a greeting.
+- [x] Wire First visit through Character to Chat. Skip keys, start with just a name or resume an unnamed Bio. Activate once without a greeting.
 - [ ] Interrupt a nested edit and a Settings detour. Reopen the exact topic, field or unsent text, quoted message and photo. Verify Back, restart and one authoritative draft.
 
 ## B05 · Common editor and search

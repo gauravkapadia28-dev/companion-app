@@ -1,0 +1,42 @@
+{
+ "revision": "1ee12c8d514fa43b89a36be5df76b4763ff91fcb726c527058c30672d1cf8f9a",
+ "uncommitted_changes": false,
+ "steps": [
+  {
+   "step": "skip_then_back_leaves_no_work",
+   "passed": true
+  },
+  {
+   "step": "unnamed_bio_offers_continue",
+   "passed": true
+  },
+  {
+   "step": "restart_reopens_the_bio",
+   "passed": true
+  },
+  {
+   "step": "start_chatting_asks_for_the_name",
+   "passed": true
+  },
+  {
+   "step": "a_name_is_enough_and_no_greeting",
+   "passed": true
+  },
+  {
+   "step": "unsent_words_survive_a_restart",
+   "passed": true
+  },
+  {
+   "step": "help_keeps_the_unsent_words",
+   "passed": true
+  },
+  {
+   "step": "search_opens_the_passage_and_returns",
+   "passed": true
+  }
+ ],
+ "core_tests_passed": true,
+ "apk_sha256": "dadc54fd1b9ef2f4c9ccce9f17f81c833261ecd1703e14ebae8607fc9478a8d8",
+ "android_api": "37",
+ "not_run": []
+}

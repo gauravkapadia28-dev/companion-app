@@ -305,6 +305,30 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
   to B07. Tags exist on custom details and personality tags, not on field passages. Custom field
   names (S14) are not built. The guide has no AI answers, which need B06 providers.
 
+## B04.2 verified and B04.3–B05 partial · 27 December 2026 · 1ee12c8
+
+- Android compilation at 4fb3029 failed at five references to the missing FirstRun.State.field.
+  Added a default empty field ID, preserved the first focus event in memory until content
+  exists and checked that Bio receives focus after process restart. Old drafts without the
+  field decode unchanged. Tests cover switching and clearing focus and focus alone on a blank card.
+- Offline debug build passed. B04StartTest passed 13/13 including one publication on a double
+  tap. The full core run reported 987 tests, 986 passed, one skipped, no failures or errors.
+  All three offline verifier tests passed.
+- [Device report](b05-verify.json) from a clean checkout, Android 17 API 37 disposable emulator,
+  720×1600. Ran `python -X utf8 scripts/b05_verify.py --serial emulator-5554 --disposable`.
+  All eight steps passed. Verified Back after Skip, resume of an unnamed Bio with focus,
+  missing-name handling, activation, unsent text through restart and Help, and search → passage
+  → results. Checked the fictional database in memory after force-stop. The saved card held
+  the Bio and name, the creation draft was gone, the composer still held the unsent text and
+  there were zero messages.
+- Additional device control after resetting the fixture app only. Skip connection, type only
+  Mina, start chatting, restart and confirm Chat. Database had Mina, empty Bio, zero messages
+  and no creation draft. This separate control covers the name-only case beyond the script.
+- Only B04.2's queue line closes. Still open are nested edit and Settings interruption with
+  photo and quote, full field coverage, tag and person search, moved/deleted results, all Help
+  routes, accessibility and the existing timing issues. The previously listed missing features
+  remain unimplemented. No paid calls, publishing or production data.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.
