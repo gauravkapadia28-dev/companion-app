@@ -51,11 +51,11 @@ object RoutinePlanner {
             val b = blocks[i]
             if (b.id.isNotBlank()) continue
             val oldKey = WeekRoutine.key(b)
-            val nb = b.copy(id = WeekRoutine.nextBlockId(blocks))
+            val nb = b.copy(id = WeekRoutine.nextBlockId(base.copy(blocks = blocks)))
             out = out.remapKey(oldKey, WeekRoutine.key(nb))
             blocks[i] = nb
         }
-        return RoutineDraft(Routine(blocks), out)
+        return RoutineDraft(base.copy(blocks = blocks), out)
     }
 
     /** The same draft with any missing persistent block ids filled in (used right before Save). */
@@ -112,7 +112,7 @@ object RoutinePlanner {
         RoutineCheck.timeProblem(start, end)?.let { return RoutineEditResult(problem = it) }
         if (days.isBlank()) return RoutineEditResult(problem = "Choose at least one day.")
         val name = what.trim().ifBlank { activity.title.ifBlank { "Regular commitment" } }
-        val id = WeekRoutine.nextBlockId(draft.routine.blocks)
+        val id = WeekRoutine.nextBlockId(draft.routine)
         val block = RoutineBlock(
             days = days.trim(), start = WeekRoutine.normTime(start), end = WeekRoutine.normTime(end), what = name,
             where = where.trim(), phone = if (phone.trim().lowercase() in LifeEngine.PHONES) phone.trim().lowercase() else "nearby",
@@ -135,7 +135,12 @@ object RoutinePlanner {
         if (updated.what.isBlank()) return RoutineEditResult(problem = "Say what they're doing.")
         if (updated.days.isBlank()) return RoutineEditResult(problem = "Choose at least one day.")
         val clean = updated.copy(
-            id = old.id.ifBlank { WeekRoutine.nextBlockId(draft.routine.blocks) },
+            id = old.id.ifBlank { WeekRoutine.nextBlockId(draft.routine) },
+            firstDay = updated.firstDay.ifBlank { old.firstDay }, lastDay = updated.lastDay.ifBlank { old.lastDay },
+            // New days or times answer the question; anything else leaves it open.
+            check = old.check && RoutineCheck.daysOf(updated.days) == RoutineCheck.daysOf(old.days) &&
+                WeekRoutine.normTime(updated.start) == WeekRoutine.normTime(old.start) &&
+                WeekRoutine.normTime(updated.end) == WeekRoutine.normTime(old.end),
             what = updated.what.trim(), days = updated.days.trim(),
             start = WeekRoutine.normTime(updated.start), end = WeekRoutine.normTime(updated.end),
             phone = if (updated.phone.trim().lowercase() in LifeEngine.PHONES) updated.phone.trim().lowercase() else "nearby",
@@ -149,13 +154,13 @@ object RoutinePlanner {
         var links = draft.links
         val oldKey = WeekRoutine.key(old); val newKey = WeekRoutine.key(clean)
         if (oldKey != newKey) links = links.remapKey(oldKey, newKey)
-        return RoutineEditResult(RoutineDraft(Routine(blocks), links))
+        val routine = draft.routine.copy(blocks = blocks)
+        return RoutineEditResult(RoutineDraft(routine, TimetableEdit.settled(links, routine, clean.id)))
     }
 
     /** Explicitly removes one block and any link pointing at it. */
     fun removeBlock(draft: RoutineDraft, blockKey: String): RoutineDraft {
-        val blocks = draft.routine.blocks.filterNot { WeekRoutine.key(it) == blockKey }
-        return RoutineDraft(Routine(blocks), draft.links.withoutBlock(blockKey))
+        return RoutineDraft(WeekRoutine.without(draft.routine) { WeekRoutine.key(it) == blockKey }, draft.links.withoutBlock(blockKey))
     }
 
     /** Assigns a block to an activity (Regular commitment). The block moves, never duplicates. */
@@ -215,6 +220,7 @@ object RoutinePlanner {
                 g.isSleep -> "Sleep"
                 g.mode == WeekKindsHours.VARIES -> "${g.title} · Varies"
                 g.mode == WeekKindsHours.NO_FIXED -> "${g.title} · No fixed hours"
+                g.mode == WeekKindsHours.CHECK -> "${g.title} · Hours to check"
                 else -> g.title
             }
             if (g.blocks.isEmpty()) head else head + ": " + g.blocks.joinToString(", ") { it.label }

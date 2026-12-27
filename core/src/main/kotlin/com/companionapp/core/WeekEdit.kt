@@ -54,13 +54,31 @@ data class BlockRef(val index: Int, val key: String, val block: RoutineBlock) {
 object WeekRoutine {
     /** A persistent block ID when it has one; legacy blocks keep the content-derived key so old links still match. */
     fun key(b: RoutineBlock) = if (b.id.isNotBlank()) "id:${b.id}" else "${b.days}|${b.start}-${b.end}|${b.what}"
-    fun normTime(t: String): String = t.trim().padStart(5, '0')
-    fun label(b: RoutineBlock) = "${b.days.replace(",", " ")} ${b.start}\u2013${b.end} ${b.what}".trim()
+    fun normTime(t: String): String = if (t.isBlank()) "" else t.trim().padStart(5, '0')
+    fun label(b: RoutineBlock): String {
+        val days = if (Occurrences.isExtra(b)) "${b.days} ${b.firstDay}" else b.days.replace(",", " ")
+        val hours = if (b.start.isBlank()) "until ${b.end}" else "${b.start}\u2013${b.end}"
+        val dates = if (Occurrences.isExtra(b)) "" else
+            (if (b.firstDay.isBlank()) "" else ", from ${b.firstDay}") + (if (b.lastDay.isBlank()) "" else ", last day ${b.lastDay}")
+        return "$days $hours ${b.what}".trim() + dates + if (b.check) ", hours to check" else ""
+    }
+
+    private fun number(b: RoutineBlock) = b.id.removePrefix("blk_").toIntOrNull() ?: 0
+    fun highestBlock(r: Routine): Int = maxOf(r.retiredBlockNumber, r.blocks.maxOfOrNull(::number) ?: 0)
+
+    /** The routine without those blocks; their IDs stay used. */
+    fun without(r: Routine, drop: (RoutineBlock) -> Boolean): Routine {
+        val gone = r.blocks.filter(drop)
+        return if (gone.isEmpty()) r
+        else r.copy(blocks = r.blocks.filterNot(drop), retiredBlockNumber = maxOf(r.retiredBlockNumber, gone.maxOf(::number)))
+    }
+
+    fun nextBlockId(r: Routine): String = "blk_" + (highestBlock(r) + 1)
 
     /** Gives every block without an ID a persistent "blk_n" one, keeping existing IDs and order. */
     fun ensureIds(routine: Routine): Routine {
         if (routine.blocks.all { it.id.isNotBlank() }) return routine
-        var max = routine.blocks.mapNotNull { it.id.removePrefix("blk_").toIntOrNull() }.maxOrNull() ?: 0
+        var max = highestBlock(routine)
         return routine.copy(blocks = routine.blocks.map { b ->
             if (b.id.isNotBlank()) b else b.copy(id = "blk_" + (++max))
         })
@@ -85,7 +103,9 @@ object WeekRoutine {
     /** Confirmed removal: the attached blocks go with the activity. */
     fun removeBlocks(routine: Routine, refs: List<BlockRef>): Routine {
         val drop = refs.map { it.index }.toSet()
-        return routine.copy(blocks = routine.blocks.filterIndexed { i, _ -> i !in drop })
+        val gone = routine.blocks.filterIndexed { i, _ -> i in drop }
+        return routine.copy(blocks = routine.blocks.filterIndexed { i, _ -> i !in drop },
+            retiredBlockNumber = maxOf(routine.retiredBlockNumber, gone.maxOfOrNull(::number) ?: 0))
     }
 
     /** Confirmed removal, keeping the time: the block stays with an edited neutral label and no link. */
@@ -205,6 +225,11 @@ object WeekEdit {
      */
     fun choose(plan: WeekPlan, option: WeekOption, content: WeekContent): ChooseResult {
         matchingActivity(plan, option)?.let { return ChooseResult(plan, it.id, offerExisting = true) }
+        return chooseSeparate(plan, option, content)
+    }
+
+    /** "Add separate activity" for an option another activity already holds. */
+    fun chooseSeparate(plan: WeekPlan, option: WeekOption, content: WeekContent): ChooseResult {
         val id = nextActivityId(plan)
         val activity = WeekActivity(
             id = id, kind = option.kind, title = titleFor(option.kind, option),
@@ -546,7 +571,9 @@ object WeekKindsHours {
     const val REGULAR = "regular"
     const val VARIES = "varies"
     const val NO_FIXED = "no_fixed"
-    val ALL = listOf(REGULAR, VARIES, NO_FIXED)
+    /** The hours changed and nobody has said how; see [TimetableEdit.hold]. */
+    const val CHECK = "check"
+    val ALL = listOf(REGULAR, VARIES, NO_FIXED, CHECK)
 }
 
 /** Small shared helpers for the week editor. */

@@ -85,6 +85,8 @@ data class WeekActivity(
     /** An older period moved here on confirmation: it stays editable and no longer controls availability. */
     val past: Boolean = false,
     val pastNote: String = "",
+    /** The day its last shift or class starts, when it ended or will end; see [TimetableEdit.isPastAt]. */
+    val lastDay: String = "",
     /** Legacy pick ids this activity was projected from, for edit history and rollback. Not a derived fact. */
     val legacyFrom: List<String> = emptyList(),
     /** Revision of this activity and high-water mark for its custom-entry IDs. */

@@ -42,6 +42,7 @@ object WeekFacts {
                         if (a.pastNote.isNotBlank()) add("Past: ${a.pastNote}")
                         add("This describes an earlier period and does not set current availability.")
                     }
+                    lastDayLine(a)?.let { add(it) }
                 },
             )
         }
@@ -53,8 +54,15 @@ object WeekFacts {
     fun lines(card: CharacterCard, content: WeekContent, all: Map<String, OptionFile> = emptyMap()): List<String> =
         facts(card, content, all).flatMap { it.lines }
 
-    /** Activities that may shape current availability: a past job no longer controls it. */
-    fun available(week: WeekPlan): List<WeekActivity> = week.activities.filterNot { it.past }
+    /** Worded so it stays true whichever side of the day it is read on. */
+    fun lastDayLine(a: WeekActivity): String? = a.lastDay.takeIf { it.isNotBlank() }
+        ?.let { "The last day of ${a.title} is $it. Up to then it is current; after that it is in the past." }
+
+    /** Activities that may shape availability on [day]: a past job no longer controls it. */
+    fun available(week: WeekPlan, day: java.time.LocalDate? = null): List<WeekActivity> = week.activities.filterNot { a ->
+        val last = Occurrences.date(a.lastDay)
+        if (day == null || last == null) a.past else day > last
+    }
 
     /** One line per activity, lead first: e.g. "Architecture · Rebuilding models before reviews". */
     fun summaryLines(card: CharacterCard, content: WeekContent, all: Map<String, OptionFile> = emptyMap()): List<String> {

@@ -329,7 +329,7 @@ class CompanionEngine(
             // so a failed live read never reports the seed's phantom weekday job. The seed is the last resort.
             val name = runCatching { name(character()) }.getOrElse { "Sam" }
             val routine = runCatching { life.routine() }.getOrNull()
-            val fallback = routine?.let { runCatching { routineState(it, clock.zoned(now), name) }.getOrNull() }
+            val fallback = routine?.let { runCatching { routineState(it, clock.zoned(now), name, life.records.occurrences()) }.getOrNull() }
             fallback ?: Schedule.baseState(runCatching { character().schedule }.getOrElse { SimpleSchedule() }, clock.zoned(now))
         }
         val idleMs = behaviour().timing.conversationIdleMinutes * 60_000L
@@ -338,7 +338,7 @@ class CompanionEngine(
         val lastUser = recent.lastOrNull { it.role == Role.USER }
         val engaged = lastCompanion != null && now - lastCompanion.deliverAt < idleMs &&
             lastUser != null && now - lastUser.createdAt < idleMs * 2
-        return if (engaged) LiveState(Availability.IN_CONVERSATION, base.activity, null) else base
+        return if (engaged) base.copy(availability = Availability.IN_CONVERSATION, until = null) else base
     }
 
     fun dueAt(): Long? = store.get(KEY_DUE)?.toLongOrNull()
@@ -1909,11 +1909,12 @@ class CompanionEngine(
 
     private fun stateLine(s: LiveState): String = when (s.availability) {
         Availability.IN_CONVERSATION -> "in the middle of texting with them (${s.activity})"
-        Availability.BUSY_NEARBY -> "${s.activity}, phone nearby, glancing between things"
+        Availability.BUSY_NEARBY -> if (s.open) "${s.activity} (so don't say you're there or that you're free)"
+        else "${s.activity}, phone nearby, glancing between things"
         Availability.BUSY_AWAY -> "${s.activity}, phone mostly away"
         Availability.WITH_PEOPLE -> "${s.activity}, with people"
         Availability.ASLEEP -> "just waking up"
-        Availability.FREE -> s.activity
+        Availability.FREE -> s.activity + if (s.open) " (so don't say you're there or that you're free before then)" else ""
     }
 
     private fun isLate(at: Long): Boolean {

@@ -282,7 +282,7 @@ fun WeekSection(
                         val res = when (o) {
                             is Offer.FromStarter -> WeekEdit.addStarterSeparate(planForNew(), o.starter, content)
                                 .let { WeekEdit.ChooseResult(it.plan, it.activityId, created = it.created) }
-                            is Offer.FromOption -> WeekEdit.choose(planForNew(), o.option, content)
+                            is Offer.FromOption -> WeekEdit.chooseSeparate(planForNew(), o.option, content)
                         }
                         setPlan(res.plan)
                         editingId = res.activityId

@@ -26,7 +26,8 @@ object HistoryText {
 
     /** What Undo can leave alone besides card fields, by record kind. */
     private val keptLabels = mapOf(
-        LifeRecords.K_ROUTINE to "Routine and hours", LifeRecords.K_CAST to "People in their life",
+        LifeRecords.K_ROUTINE to "Routine and hours", LifeRecords.K_OCCURRENCE to "One-off changes",
+        LifeRecords.K_EVENTS to "Their days", LifeRecords.K_CAST to "People in their life",
         LifeRecords.K_STORY to "Storylines", LifeRecords.K_PLACE to "Trips and stays", LifeRecords.K_DIARY to "Their diary",
         Loops.KIND to "Things to follow up", ShapingEvents.KIND to "What shaped them",
         MEMORY to "Memories", TAG_LEDGER to "What their tags set", WEEK_LINKS to "Activity hours links", "week" to "Their week",
