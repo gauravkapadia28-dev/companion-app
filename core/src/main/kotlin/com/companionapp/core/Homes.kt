@@ -210,13 +210,13 @@ object Homes {
     /** What a reply may know about their homes on [d], without guessing where anyone or anything went. */
     fun context(card: CharacterCard, cast: List<CastMember>, d: LocalDate): List<String> {
         if (card.homes.isEmpty()) return emptyList()
-        fun who(p: HomePerson) = cast.firstOrNull { it.id == p.personId && p.personId.isNotBlank() }?.name ?: p.name
+        fun who(p: HomePerson) = cast.firstOrNull { p.personId.isNotBlank() && p.personId in it.allIds }?.name ?: p.name
         fun here(p: HomePerson) = !p.left && (Occurrences.date(p.from)?.let { d >= it } ?: true) && (Occurrences.date(p.until)?.let { d <= it } ?: true)
         fun place(h: Home) = listOf(h.label, h.city).filter { it.isNotBlank() }.distinct().joinToString(", ").ifBlank { "a place you haven't named" }
         val now = on(card, d)
         val out = mutableListOf<String>()
         for (h in now) {
-            val people = h.people.filter(::here).map(::who).filter { it.isNotBlank() }
+            val people = h.people.filter(::here).map(::who).filter { it.isNotBlank() }.distinct()
             val details = h.details.filter { it.movedTo.isBlank() && !it.unsure }.map { it.text }
             out += "Home: ${place(h)}" + (if (h.whenText.isBlank()) "" else " (${h.whenText})") +
                 (if (people.isEmpty()) "" else ", shared with ${people.joinToString(", ")}") + (if (details.isEmpty()) "." else ". " + details.joinToString(" "))
@@ -224,7 +224,7 @@ object Homes {
         if (now.map { it.city.trim().lowercase() }.distinct().size > 1) out += "Which of these homes you're at today isn't settled, so don't say."
         val past = card.homes.filter { it.former || (Occurrences.date(it.end)?.let { e -> d > e } ?: false) }
         for (h in past.sortedByDescending { it.end }.take(2)) {
-            val people = h.people.filter { !it.left }.map(::who).filter { it.isNotBlank() }
+            val people = h.people.filter { !it.left }.map(::who).filter { it.isNotBlank() }.distinct()
             out += "Former home: ${place(h)}" + (Occurrences.date(h.end)?.let { ", until ${pretty(it)}" } ?: "") + "." +
                 (if (people.isEmpty()) "" else " You shared it with ${people.joinToString(", ")}. Where they live now isn't known.") +
                 h.details.filter { it.unsure }.takeIf { it.isNotEmpty() }?.let { x -> " Whether these came with you isn't known: ${x.joinToString("; ") { it.text }}" }.orEmpty()

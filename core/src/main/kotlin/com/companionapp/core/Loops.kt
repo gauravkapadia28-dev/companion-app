@@ -289,7 +289,9 @@ class Loops(
         now: Long = clock.now(),
     ): OpenLoop {
         val trimmed = what.trim()
-        val existing = open(owner).firstOrNull { it.storyId.isBlank() && it.what.trim().equals(trimmed, ignoreCase = true) }
+        // One they muted stays muted when it comes up again.
+        val existing = all().filter { it.owner == owner && it.state in setOf("open", "muted") && !it.needsReread }
+            .firstOrNull { it.storyId.isBlank() && it.what.trim().equals(trimmed, ignoreCase = true) }
         if (existing != null) return existing
 
         val (dueAt, certainty) = DueParser.parse(dueText, now, clock)

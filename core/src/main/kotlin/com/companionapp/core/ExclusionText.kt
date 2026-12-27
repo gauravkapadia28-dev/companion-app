@@ -245,18 +245,23 @@ class ExclusionGuard internal constructor(
     private class Passage(val line: Int, val prefix: String, val text: String)
 
     /** [text] without anything forgotten, or the same string when there was nothing to take out. */
-    fun clean(text: String): String {
+    fun clean(text: String): String = clean(text, "", "")
+
+    /** [before] and [after] are what was said around [text]: they can show what a bare answer is about. */
+    private fun clean(text: String, before: String, after: String): String {
         if (rules.isEmpty() || text.isBlank()) return text
         val passages = text.split('\n').flatMapIndexed { n, line ->
             val prefix = LEAD.find(line)?.value.orEmpty().takeIf { p -> rules.none { it.concerns(p) } }.orEmpty()
             line.substring(prefix.length).split(SENTENCES).mapIndexed { i, s -> Passage(n, if (i == 0) prefix else "", s) }
         }
+        val first = before.split('\n').last().split(SENTENCES).last().takeIf { it.isNotBlank() }
+        val last = after.split('\n').first().split(SENTENCES).first().takeIf { it.isNotBlank() }
         var changed = false
         val kept = passages.mapIndexed { i, p ->
             var now = p.text
             for (rule in rules) {
                 if (now.isBlank()) break
-                val near = listOfNotNull(passages.getOrNull(i - 1)?.text, passages.getOrNull(i + 1)?.text)
+                val near = listOfNotNull(if (i == 0) first else passages[i - 1].text, if (i == passages.lastIndex) last else passages[i + 1].text)
                 val allowed = rule.allowed(CLOCK_STAMP.replace(now) { " ".repeat(it.value.length) }, near) ?: continue
                 if (isShipped(now)) break
                 now = allowed
@@ -292,6 +297,10 @@ class ExclusionGuard internal constructor(
 
     /** What is left of a quote or a stored line, or null when none of it may be used. */
     fun usable(text: String): String? = clean(text).takeIf { it != LEFT_OUT && it.isNotBlank() }
+
+    /** The same for one message of a chat, with the ones either side of it. */
+    fun usable(text: String, before: String, after: String): String? =
+        clean(text, before, after).takeIf { it != LEFT_OUT && it.isNotBlank() }
 
     fun messages(messages: List<ChatMessage>): List<ChatMessage> =
         if (rules.isEmpty()) messages else messages.map { m -> clean(m.content).let { if (it == m.content) m else m.copy(content = it) } }

@@ -277,7 +277,7 @@ fun CompanionEngine.helpCatalogue(): HelpCatalogue = HelpCatalogue(
     runCatching { behaviour().options }.getOrDefault(emptyMap()),
     runCatching { behaviour().weekContent }.getOrDefault(WeekContent.EMPTY),
     behaviour().tags.tags,
-    runCatching { life.records.cast().associate { it.id to it.name } }.getOrDefault(emptyMap()),
+    runCatching { life.records.people().flatMap { p -> p.allIds.map { it to p.name } }.toMap() }.getOrDefault(emptyMap()),
     runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet()),
 )
 

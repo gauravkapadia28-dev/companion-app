@@ -134,14 +134,18 @@ object LinkSnapshot {
         // The other app sends what it is given to a service of its own, so forgotten things stay out of this too.
         val guard = Exclusions.guard(store)
         fun forgotten(text: String) = text.isNotBlank() && guard.usable(text) == null
+        // Newest first, so the one before it in the chat comes next in the list.
+        val left = messages.mapIndexed { i, m ->
+            guard.usable(m.text, before = messages.getOrNull(i + 1)?.text.orEmpty(), after = messages.getOrNull(i - 1)?.text.orEmpty())
+        }
         val versions = LinkCapabilities.TRACKED_FIELDS.associateWith { LinkState.fieldVersion(store, it) }
         return View(
             memories = memories.mapNotNull { m -> guard.usable(m.text)?.let { if (it == m.text) m else m.copy(text = it) } },
-            messages = messages.mapNotNull { m -> guard.usable(m.text)?.let { if (it == m.text) m else m.copy(text = it) } },
+            messages = messages.zip(left).mapNotNull { (m, text) -> text?.let { if (it == m.text) m else m.copy(text = it) } },
             totalMem = memories.count { !forgotten(it.text) },
-            totalMsg = store.countSharedMessages(now) - messages.count { forgotten(it.text) },
+            totalMsg = store.countSharedMessages(now) - messages.zip(left).count { (m, text) -> m.text.isNotBlank() && text == null },
             guard = guard,
-            facts = collectFacts(card, store, options, weekContent)
+            facts = collectFacts(ProfileReplies.current(card), store, options, weekContent)
                 .filterNot { it.field == "interests" && Interests.blocked(card, it.text) }.mapNotNull { f -> guard.usable(f.text)?.let { if (it == f.text) f else f.copy(text = it) } },
             fieldVersions = versions,
         )
@@ -216,10 +220,11 @@ object LinkSnapshot {
             d.str("$field.fingerprint", fingerprint)
             d.num("$field.version", view.fieldVersions[field] ?: 0L)
         }
+        val current = LinkCapabilities.forwardFields(ProfileReplies.current(card))
         for ((k, v) in LinkCapabilities.forwardFields(card)) {
             d.str("field:$k", v)
-            // Forgetting can change what is sent without changing the card.
-            val left = view.guard.usable(v)
+            // Forgetting or correcting something can change what is sent without changing the field.
+            val left = current[k]?.let(view.guard::usable)
             if (left != v) d.str("left:$k", left)
         }
         view.guard.usable(card.name).let { if (it != card.name && card.name.isNotBlank()) d.str("left:name", it) }
@@ -294,9 +299,9 @@ object LinkSnapshot {
         card: CharacterCard, caps: LinkCapabilities.Current, view: View,
         person: String, grant: String, transfer: String, seq: Long, now: Long,
     ): String {
-        val shared = caps.fields.mapNotNull { (k, v) ->
-            val followed = if (k == "interests") Interests.unwithdrawn(card, v) else v
-            view.guard.usable(followed)?.let { k to it }
+        val current = LinkCapabilities.forwardFields(ProfileReplies.current(card))
+        val shared = caps.fields.keys.mapNotNull { k ->
+            current[k]?.let(view.guard::usable)?.let { k to it }
         }.toMap(LinkedHashMap())
         // A field sent only in part gets no token: a replacement would overwrite what Companion 2 never saw.
         val partial = caps.fields.keys.filter { shared[it] != caps.fields[it] }.toSet()

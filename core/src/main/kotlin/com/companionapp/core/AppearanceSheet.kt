@@ -14,8 +14,9 @@ object AppearanceSheet {
      * Round 4, A5a: resolved through the same fact reader as every other consumer, so a picked-only look
      * reaches pictures, a stale generated draft is left out, and only appearance facts are ever read.
      */
-    fun line(card: CharacterCard, options: Map<String, OptionFile> = emptyMap(),
+    fun line(saved: CharacterCard, options: Map<String, OptionFile> = emptyMap(),
              keptConflicts: Set<String> = emptySet()): String {
+        val card = ProfileReplies.current(saved)
         val hasCatalogue = options.isNotEmpty()
         val state = if (hasCatalogue) Facts.draftState(card, "appearance", options) else DraftState.NONE
         val typed = if (state == DraftState.NONE) card.appearance.trim().replace(Regex("\\s+"), " ") else ""

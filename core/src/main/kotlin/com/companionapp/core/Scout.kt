@@ -188,15 +188,16 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
         val options = runCatching { engine.behaviour().options }.getOrDefault(emptyMap())
         val content = runCatching { engine.behaviour().weekContent }.getOrDefault(WeekContent.EMPTY)
         val keptConflicts = runCatching { ConflictLedger.read(store) }.getOrDefault(emptySet())
+        val current = ProfileReplies.current(card)
         fun signal(field: String): String {
-            val raw = Facts.fieldValue(card, field)
-            if (options.isEmpty() || !Facts.hasStructuredField(card, field, content)) return raw
-            val all = Facts.fieldFacts(card, field, options, content, keptConflicts = keptConflicts)
+            val raw = Facts.fieldValue(current, field)
+            if (options.isEmpty() || !Facts.hasStructuredField(current, field, content)) return raw
+            val all = Facts.fieldFacts(current, field, options, content, keptConflicts = keptConflicts)
             val active = all.filter { it.active }
                 .map { it.text }.distinctBy { Facts.normalize(it) }.joinToString(" ")
             if (active.isNotBlank()) return active
             // A conflict, stale draft or superseded fact never falls back to the raw disputed prose.
-            return if (Facts.draftState(card, field, options, content) == DraftState.NONE &&
+            return if (Facts.draftState(current, field, options, content) == DraftState.NONE &&
                 all.none { it.conflicted || it.superseded }) raw else ""
         }
         val interests = Interests.searchSignal(card, signal("interests"))

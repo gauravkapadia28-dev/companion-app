@@ -377,7 +377,7 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
         if (reminders.couldNotSaveCancel(r.id)) return Wait(minutes(5), ReminderWhy.YOU_CANCELLED)
         // A message nobody has read yet may be calling it off.
         if (unread.any { ReminderWords.touches(it.text) }) return Wait(minutes(2), ReminderWhy.LIVE_CHAT)
-        if (engine.outreach.inQuietHours(now)) return Wait(r.usefulUntil, ReminderWhy.QUIET_HOURS)
+        if (engine.outreach.inQuietHours(now)) return Wait(engine.outreach.quietEndsAfter(now), ReminderWhy.QUIET_HOURS)
         if (engine.outreach.sentFirstOn(engine.life.dateOf(now)) >= engine.outreach.dailyLimit()) return Wait(r.usefulUntil, ReminderWhy.DAILY_LIMIT)
         if (engine.outreach.paused()) return Wait(minutes(10), ReminderWhy.NO_REPLY_YET)
         if (!canText(now)) return Wait(minutes(10), ReminderWhy.BUSY)
