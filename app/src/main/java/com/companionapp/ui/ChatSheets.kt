@@ -246,6 +246,8 @@ internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss:
                     "The chat changed before the new reply was in, so nothing was replaced. Check what this would remove, then retry."
                 ExchangeOutcome.Changed.CHAT_SERVICE ->
                     "Your Chat provider changed while the new reply was being written, so nothing was replaced. Retry to ask the new one."
+                ExchangeOutcome.Changed.FORGOTTEN ->
+                    "You asked them to forget something while the new reply was being written, so nothing was replaced. Retry to write it without that."
             }
             else -> onDismiss()
         }

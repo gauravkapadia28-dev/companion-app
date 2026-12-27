@@ -258,7 +258,7 @@ object SelectiveContext {
         val loopTokens = loops.flatMap { Words.tokens(it.what + " " + it.dueText) }.toSet()
         val castTokens = cast.flatMap { Words.tokens(it.name) }.toSet()
         val personTokens = castTokens.filter { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }.toSet()
-        val corrections = memories.filter { it.source == Memory.SOURCE_YOU || it.pinned || it.neverForget }
+        val corrections = memories.filter { it.source == Memory.SOURCE_YOU || (it.pinned || it.neverForget) && !it.isGuess }
             .map { it.text.trim() }.filter { it.isNotEmpty() }
         val relevantCorrections = corrections.filter { c ->
             val ct = Words.tokens(c).toSet(); ct.any { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }

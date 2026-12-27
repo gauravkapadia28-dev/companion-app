@@ -14,7 +14,7 @@ internal data class RetryRange(
 /** A written answer that isn't in the chat yet. [publish] saves it, inside the caller's transaction. */
 internal class PreparedRetry(
     val messageId: Long, val note: String, val serviceVersion: Long, val waiting: List<String?>,
-    val discardIds: Set<Long>, val conversation: List<Any?>, val staged: StagedStore,
+    val discardIds: Set<Long>, val conversation: List<Any?>, val forgotten: Long, val staged: StagedStore,
     val publish: () -> ExchangeOutcome,
 )
 

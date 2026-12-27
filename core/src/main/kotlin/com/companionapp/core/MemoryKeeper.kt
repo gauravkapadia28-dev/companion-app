@@ -44,6 +44,10 @@ class MemoryKeeper(
     private val cfg = { behaviour().memory }
     val forgetting = Forgetting(cfg, settings)
     val recall = Recall(store, cfg, forgetting, clock)
+    /** Forgetting one part of a memory, and taking that back. */
+    val details = DetailForgetting(store, clock)
+    /** Guesses, corrections and what used to be so. */
+    val claims = MemoryClaims(store, clock) { m, at -> forgetting.grow(m, cfg().correctionGrowth, at) }
     private val mutex = Mutex()
 
     private val revisions = CaptureRevisions(store)
@@ -52,6 +56,7 @@ class MemoryKeeper(
 
     internal fun messageChanged(before: Message, deleted: Boolean) {
         revisions.invalidate(before, deleted)
+        claims.messageChanged(before.id)
         val at = time(before)
         // A month can also contain a weekly summary whose first or last days fall outside that month.
         val thursday = clock.zoned(at).toLocalDate()
@@ -145,18 +150,12 @@ class MemoryKeeper(
         val replayIds = replay.map { it.id }.toSet()
         val context = capturable(store.recentMessages(400).filter { it.id <= since && it.id !in replayIds }, now).takeLast(6)
         val existing = relatedMemories(window.joinToString(" ") { it.text })
-        val tombs = relevantTombstones(window.joinToString(" ") { it.text } + " " + context.joinToString(" ") { it.text })
 
         val prompt = buildString {
             appendLine("Today is ${dateTime(now)}.")
             appendLine()
             appendLine("WHAT $name ALREADY REMEMBERS (#id [kind; about] text)")
-            appendLine(existing.joinToString("\n") { "#${it.id} [${it.kind}; ${it.about}] ${it.text}" }.ifBlank { "(nothing yet)" })
-            if (tombs.isNotEmpty()) {
-                appendLine()
-                appendLine("$user DELETED THESE; NEVER STORE THEM OR ANYTHING LIKE THEM AGAIN")
-                tombs.forEach { appendLine("- ${it.text}") }
-            }
+            appendLine(existing.joinToString("\n") { "#${it.id} [${it.kind}; ${it.about}${guessMark(it)}] ${it.text}" }.ifBlank { "(nothing yet)" })
             if (context.isNotEmpty()) {
                 appendLine()
                 appendLine("EARLIER, FOR CONTEXT ONLY (don't cite these)")
@@ -194,6 +193,7 @@ class MemoryKeeper(
         val c = cfg()
         val byId = window.filter { it.deletedAt == null }.associateBy { it.id }
         val tombs = store.tombstones()
+        val guard = router.exclusions()
         var added = 0; var updated = 0; var strengthened = 0; var dropped = 0
         for (item in items) {
             val op = item.str("op").lowercase()
@@ -205,14 +205,13 @@ class MemoryKeeper(
                     val txt = item.str("text").trim().take(280)
                     // Evidence: a fact about them must come from something they said. Its own promises may come from its messages.
                     val evidenced = sources.isNotEmpty() && (fromUser || kind == Memory.KIND_PROMISE)
-                    if (txt.isBlank() || !evidenced || Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) { dropped++; continue }
+                    if (txt.isBlank() || !evidenced || forgotten(txt, tombs, guard)) { dropped++; continue }
                     val about = item.str("about").trim().take(60)
                     val dupe = store.memories().firstOrNull { it.isDuplicate(kind, txt, c.duplicateOverlap) }
                     if (dupe != null) {
                         if (protectUserMemories && dupe.source == Memory.SOURCE_YOU) continue
-                        store.updateMemory(forgetting.grow(dupe, c.mentionGrowth, now).copy(
-                            mentions = dupe.mentions + 1, sourceIds = (dupe.sourceIds + sources).distinct()))
-                        strengthened++; continue
+                        if (strengthen(dupe, sources, byId, now)) strengthened++
+                        continue
                     }
                     val importance = (item.int("importance") ?: 3).coerceIn(1, 10)
                     val extracted = Memory(
@@ -231,9 +230,7 @@ class MemoryKeeper(
                 "mention" -> {
                     val m = item.long("id")?.let { store.memory(it) } ?: run { dropped++; null } ?: continue
                     if (sources.isEmpty() || (protectUserMemories && m.source == Memory.SOURCE_YOU)) { dropped++; continue }
-                    store.updateMemory(forgetting.grow(m, c.mentionGrowth, now).copy(
-                        mentions = m.mentions + 1, sourceIds = (m.sourceIds + sources).distinct()))
-                    strengthened++
+                    if (strengthen(m, sources, byId, now)) strengthened++
                 }
                 "update", "correct" -> {
                     val m = item.long("id")?.let { store.memory(it) } ?: run { dropped++; null } ?: continue
@@ -241,14 +238,24 @@ class MemoryKeeper(
                     if (txt.isBlank() || !fromUser || (m.source == Memory.SOURCE_YOU && (protectUserMemories || op == "update"))) {
                         dropped++; continue
                     }
-                    if (Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) { dropped++; continue }
-                    val growth = if (op == "correct") c.correctionGrowth else c.mentionGrowth
+                    if (forgotten(txt, tombs, guard)) { dropped++; continue }
+                    val told = sources.mapNotNull { byId[it] }.filter { it.role == Role.USER }
+                    val standing = m.kind == Memory.KIND_FACT || m.kind == Memory.KIND_PREFERENCE
+                    if (op == "update" && standing && MemoryClaims.tentative(told)) { dropped++; continue }
+                    val news = sources.any { it !in m.sourceIds }
+                    if (txt != m.text) {
+                        if (op == "correct") claims.retract(m, txt, told.map { it.id })
+                        else if (standing && WrongRule(m.text, txt) { false }.differs)
+                            claims.keepPast(m, told.maxOf { it.createdAt }, false, told.map { it.id })
+                    }
+                    val growth = if (!news) 1.0 else if (op == "correct") c.correctionGrowth else c.mentionGrowth
                     val importance = item.int("importance")?.coerceIn(1, 10)
                         ?: if (op == "correct") (m.importance + 1).coerceAtMost(10) else m.importance
                     store.updateMemory(forgetting.grow(m, growth, now).copy(
-                        text = txt, importance = importance, mentions = m.mentions + 1,
+                        text = txt, importance = importance, mentions = m.mentions + if (news) 1 else 0,
                         eventAt = item.date("event_date") ?: m.eventAt,
                         sourceIds = (m.sourceIds + sources).distinct(),
+                        source = if (m.isGuess) Memory.SOURCE_CHAT else m.source,
                         protected = m.protected || item.bool("protect") || isProtected(txt),
                         embedding = null, embedModel = null,
                     ))
@@ -259,6 +266,24 @@ class MemoryKeeper(
         }
         return CaptureReport(added, updated, strengthened, dropped)
     }
+
+    private fun guessMark(m: Memory) = if (m.isGuess) "; a guess" else ""
+
+    /**
+     * Counts a fresh mention. The same message read again, or the companion repeating it, supports nothing new;
+     * the person saying it settles a guess.
+     */
+    private fun strengthen(m: Memory, sources: List<Long>, window: Map<Long, Message>, now: Long): Boolean {
+        val fresh = sources.filter { it !in m.sourceIds && (m.kind == Memory.KIND_PROMISE || window[it]?.role == Role.USER) }
+        if (fresh.isEmpty()) return false
+        store.updateMemory(forgetting.grow(m, cfg().mentionGrowth, now).copy(mentions = m.mentions + 1,
+            sourceIds = (m.sourceIds + fresh).distinct(), source = if (m.isGuess) Memory.SOURCE_CHAT else m.source))
+        return true
+    }
+
+    /** Whether a model's line says something forgotten, however it came by it. */
+    private fun forgotten(text: String, tombs: List<Tombstone>, guard: ExclusionGuard) =
+        Recall.matchesTombstone(text, null, null, tombs, cfg().tombstoneOverlap) || guard.states(text)
 
     private fun isProtected(text: String) =
         cfg().protectedPatterns.any { runCatching { Regex(it, RegexOption.IGNORE_CASE).containsMatchIn(text) }.getOrDefault(false) }
@@ -280,9 +305,10 @@ class MemoryKeeper(
         if (store.memories().isEmpty() && store.summaries().isEmpty()) return emptyList()
         var vec: FloatArray? = null
         var model: String? = null
-        if (embed && query.isNotBlank()) {
+        val asked = if (embed) router.exclusions().usable(query) else null
+        if (asked != null) {
             try {
-                val r = router.embed(listOf(query.take(1000)))
+                val r = router.embed(listOf(asked.take(1000)))
                 vec = r.vectors.first(); model = r.model
             } catch (e: CapReachedException) {
                 throw e
@@ -300,7 +326,9 @@ class MemoryKeeper(
         val now = clock.now()
         for (r in recalled) {
             val m = r.memory ?: continue
-            if (r.recollection == Recollection.ASK_AGAIN) continue
+            if (r.recollection == Recollection.ASK_AGAIN || m.isGuess) continue
+            // The reply was written from a copy; what was edited or forgotten meanwhile must not come back with it.
+            if (store.memory(m.id)?.text != m.text) continue
             if (Words.overlap(m.text, text) >= 0.3) store.updateMemory(forgetting.grow(m, cfg().useGrowth, now).copy(updatedAt = m.updatedAt))
         }
     }
@@ -366,11 +394,13 @@ class MemoryKeeper(
         }
 
         var made = 0
-        suspend fun build(period: String, start: Long, end: Long, label: String, material: () -> String?) {
+        suspend fun build(period: String, start: Long, end: Long) {
             if (!has(period, start)) {
-                val input = material()
+                val input = material(period, start, end, now)
                 if (input != null) {
-                    val text = summaryCall(period, label, input)
+                    val text = summaryCall(period, periodLabel(period, start), input)
+                    // It was kept out of the question, so an account that says it anyway isn't kept. Tried again next time.
+                    check(!router.exclusions().states(text)) { "The $period summary said something forgotten" }
                     store.addSummary(Summary(period = period, start = start, end = end, text = text, createdAt = now))
                     made++
                 }
@@ -379,84 +409,75 @@ class MemoryKeeper(
             if (store.get(key) != null) store.put(key, null)
         }
 
-        val days = ranges("day", (7 downTo 1).map { today.minusDays(it.toLong()) }) { it.plusDays(1) }
-        for ((start, end) in days) {
-            build("day", start, end, dayLabel(start)) {
-                val msgs = capturable(store.messagesBetween(start, end), now)
-                if (msgs.size < 2) null else {
-                    val (name, user) = names()
-                    lines(msgs, name, user, ids = false)
-                }
-            }
-        }
-
+        ranges("day", (7 downTo 1).map { today.minusDays(it.toLong()) }) { it.plusDays(1) }
+            .forEach { (start, end) -> build("day", start, end) }
         val thisWeek = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val weeks = ranges("week", (4 downTo 1).map { thisWeek.minusWeeks(it.toLong()) }) { it.plusWeeks(1) }
-        for ((start, end) in weeks) {
-            build("week", start, end, "the week of ${dayLabel(start)}") {
-                store.summaries().filter { it.period == "day" && it.start in start until end && !it.needsRewrite }
-                    .sortedBy { it.start }.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" }.ifBlank { null }
-            }
-        }
-
+        ranges("week", (4 downTo 1).map { thisWeek.minusWeeks(it.toLong()) }) { it.plusWeeks(1) }
+            .forEach { (start, end) -> build("week", start, end) }
         val thisMonth = today.withDayOfMonth(1)
-        val months = ranges("month", (3 downTo 1).map { thisMonth.minusMonths(it.toLong()) }) { it.plusMonths(1) }
-        for ((start, end) in months) {
-            build("month", start, end, clock.zoned(start).format(MONTH)) {
-                val summaries = store.summaries().filter { !it.needsRewrite }
-                // A week belongs to the month its Thursday falls in.
-                val parts = summaries.filter {
-                    it.period == "week" && ms(clock.zoned(it.start).toLocalDate().plusDays(3)) in start until end
-                }.ifEmpty { summaries.filter { it.period == "day" && it.start in start until end } }
-                parts.sortedBy { it.start }.joinToString("\n") { "${dayLabel(it.start)}: ${it.text}" }.ifBlank { null }
-            }
-        }
+        ranges("month", (3 downTo 1).map { thisMonth.minusMonths(it.toLong()) }) { it.plusMonths(1) }
+            .forEach { (start, end) -> build("month", start, end) }
         return made
     }
 
-    private suspend fun summaryCall(period: String, label: String, material: String, extra: String = ""): String {
+    private suspend fun summaryCall(period: String, label: String, material: String): String {
         val (name, user) = names()
-        val tombs = relevantTombstones(material + " " + extra)
         val system = fill(behaviour().prompt("summary_system"), mapOf("name" to name, "user" to user, "period" to period))
         val prompt = buildString {
             appendLine("Summarise $label.")
-            if (tombs.isNotEmpty()) {
-                appendLine("$user deleted these from your memory. Leave them, and anything that reveals them, out entirely:")
-                tombs.forEach { appendLine("- ${it.text}") }
-            }
-            if (extra.isNotBlank()) appendLine(extra)
             appendLine()
             appendLine(material)
         }
         val r = router.call("summary", listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
         val text = r.text.trim().removeSurrounding("\"").trim().take(1200)
-        // Rewrites explicitly allow an empty result when nothing remains after deletion.
-        check(extra.isNotBlank() || text.isNotBlank()) { "Blank $period summary" }
+        check(text.isNotBlank()) { "Blank $period summary" }
         return text
     }
 
-    /**
-     * Deleted memories the model needs to be told about for this call: only those the material itself touches.
-     * The rest stay on the phone, so something you deleted isn't sent out again with every unrelated call.
-     * Whatever slips through is still caught on the way back by [Recall.matchesTombstone].
-     */
-    private fun relevantTombstones(material: String): List<Tombstone> =
-        store.tombstones().sortedByDescending { it.deletedAt }
-            .filter { Words.overlap(it.text, material) >= TOMBSTONE_RELEVANCE }.take(30)
+    /** What a period's account is written from: its messages for a day, the shorter accounts for the rest. */
+    private fun material(period: String, start: Long, end: Long, now: Long): String? {
+        val guard = router.exclusions()
+        fun parts(l: List<Summary>) = l.sortedBy { it.start }
+            .mapNotNull { s -> guard.usable(s.text)?.takeIf { s.text.isNotBlank() }?.let { "${dayLabel(s.start)}: $it" } }
+            .joinToString("\n").ifBlank { null }
+        return when (period) {
+            "day" -> {
+                val msgs = capturable(store.messagesBetween(start, end), now)
+                val (name, user) = names()
+                if (msgs.size < 2) null else guard.usable(lines(msgs, name, user, ids = false))
+            }
+            "week" -> parts(store.summaries().filter { it.period == "day" && it.start in start until end && !it.needsRewrite })
+            else -> {
+                val summaries = store.summaries().filter { !it.needsRewrite }
+                // A week belongs to the month its Thursday falls in.
+                parts(summaries.filter { it.period == "week" && thursdayOf(it.start) in start until end }
+                    .ifEmpty { summaries.filter { it.period == "day" && it.start in start until end } })
+            }
+        }
+    }
 
-    /** Rewrites summaries that mentioned something since deleted. */
+    private fun thursdayOf(weekStart: Long): Long =
+        clock.zoned(weekStart).toLocalDate().plusDays(3).atStartOfDay(clock.zone()).toInstant().toEpochMilli()
+
+    private fun periodLabel(period: String, start: Long) = when (period) {
+        "day" -> dayLabel(start)
+        "week" -> "the week of ${dayLabel(start)}"
+        else -> clock.zoned(start).format(MONTH)
+    }
+
+    /**
+     * Writes accounts that mentioned something since forgotten again, from what they were first written from. The old
+     * account never leaves the phone. Days go first, because weeks and months are written from them.
+     */
     suspend fun rewriteFlagged(): Int {
         var n = 0
-        for (s in store.summaries().filter { it.needsRewrite }) {
-            val text = summaryCall(s.period, "this ${s.period} again, from the summary below", s.text,
-                "Rewrite the summary below without the deleted items. If nothing is left, reply with an empty line.")
-            val tombs = store.tombstones()
-            // Nothing left, or a rewrite that still carries what was deleted: the summary goes, rather than
-            // keeping the deleted words and asking again every night.
-            if (text.isBlank() || Recall.matchesTombstone(text, null, null, tombs, 0.85)) {
-                store.updateSummary(s.copy(text = "", needsRewrite = false, embedding = null, embedModel = null)); n++; continue
-            }
-            store.updateSummary(s.copy(text = text, needsRewrite = false, embedding = null, embedModel = null)); n++
+        val now = clock.now()
+        for (s in store.summaries().filter { it.needsRewrite }.sortedBy { listOf("day", "week", "month").indexOf(it.period) }) {
+            val text = material(s.period, s.start, s.end, now)?.let { summaryCall(s.period, periodLabel(s.period, s.start), it) }.orEmpty()
+            val current = store.summaries().firstOrNull { it.id == s.id && it.needsRewrite && it.text == s.text } ?: continue
+            // With nothing left to write from, or an account that still says it, the words go.
+            val said = Recall.matchesTombstone(text, null, null, store.tombstones(), 0.85) || router.exclusions().states(text)
+            store.updateSummary(current.copy(text = if (said) "" else text, needsRewrite = false, embedding = null, embedModel = null)); n++
         }
         return n
     }
@@ -477,7 +498,7 @@ class MemoryKeeper(
             appendLine("Today is ${dateTime(now)}.")
             appendLine()
             appendLine("MEMORIES (#id [kind; about; importance] text). Ones marked * changed today.")
-            related.forEach { m -> appendLine("#${m.id}${if (m in changed) "*" else ""} [${m.kind}; ${m.about}; ${m.importance}] ${m.text}") }
+            related.forEach { m -> appendLine("#${m.id}${if (m in changed) "*" else ""} [${m.kind}; ${m.about}; ${m.importance}${guessMark(m)}] ${m.text}") }
             appendLine()
             appendLine("TODAY'S MESSAGES")
             appendLine(lines(msgs, name, user).ifBlank { "(none)" })
@@ -502,6 +523,7 @@ class MemoryKeeper(
         }
         val byId = msgs.associateBy { it.id }
         val tombs = store.tombstones()
+        val guard = router.exclusions()
         val c = cfg()
         var n = 0
         for (op in ops) {
@@ -510,12 +532,19 @@ class MemoryKeeper(
                 "merge" -> {
                     val keep = op.long("keep")?.let { store.memory(it) } ?: continue
                     val drops = op.longs("drop").mapNotNull { store.memory(it) }
-                        .filter { it.id != keep.id && !it.pinned && (Words.overlap(it.text, keep.text) >= 0.5 || (it.about.isNotBlank() && it.about.equals(keep.about, true))) }
+                        .filter { it.id != keep.id && !it.pinned && it.isGuess == keep.isGuess && (Words.overlap(it.text, keep.text) >= 0.5 || (it.about.isNotBlank() && it.about.equals(keep.about, true))) }
                     if (drops.isEmpty()) continue
-                    val txt = op.str("text").trim().takeIf { it.isNotBlank() }?.take(280) ?: keep.text
+                    val txt = op.str("text").trim().takeIf { it.isNotBlank() }?.take(280)?.takeIf { !guard.states(it) } ?: keep.text
+                    // Two memories of the same messages were still only said once.
+                    val counted = keep.sourceIds.toMutableSet()
+                    val mentions = keep.mentions + drops.sumOf { d ->
+                        val news = d.sourceIds.isEmpty() || d.sourceIds.any { it !in counted }
+                        counted += d.sourceIds
+                        if (news) d.mentions else 0
+                    }
                     store.updateMemory(keep.copy(
                         text = txt, importance = (drops.map { it.importance } + keep.importance).max(),
-                        strength = (drops.map { it.strength } + keep.strength).max(), mentions = keep.mentions + drops.sumOf { it.mentions },
+                        strength = (drops.map { it.strength } + keep.strength).max(), mentions = mentions,
                         sourceIds = (keep.sourceIds + drops.flatMap { it.sourceIds }).distinct(),
                         derivedFrom = (keep.derivedFrom + drops.flatMap { it.derivedFrom }).distinct(),
                         pinned = keep.pinned || drops.any { it.pinned }, neverForget = keep.neverForget || drops.any { it.neverForget },
@@ -534,8 +563,14 @@ class MemoryKeeper(
                     val m = op.long("id")?.let { store.memory(it) } ?: continue
                     val txt = op.str("text").trim().take(280)
                     if (txt.isBlank() || sources.isEmpty() || m.source == Memory.SOURCE_YOU) continue
-                    if (Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) continue
+                    if (forgotten(txt, tombs, guard)) continue
+                    if (m.kind == Memory.KIND_FACT || m.kind == Memory.KIND_PREFERENCE) {
+                        val told = sources.mapNotNull { byId[it] }
+                        if (MemoryClaims.tentative(told)) continue
+                        if (WrongRule(m.text, txt) { false }.differs) claims.keepPast(m, told.maxOf { it.createdAt }, false, sources)
+                    }
                     store.updateMemory(m.copy(text = txt, updatedAt = now, sourceIds = (m.sourceIds + sources).distinct(),
+                        source = if (m.isGuess) Memory.SOURCE_CHAT else m.source,
                         eventAt = op.date("event_date") ?: m.eventAt, embedding = null, embedModel = null))
                     n++
                 }
@@ -543,7 +578,7 @@ class MemoryKeeper(
                     val txt = op.str("text").trim().take(280)
                     val from = op.longs("from").filter { store.memory(it) != null }
                     if (txt.isBlank() || (sources.isEmpty() && from.isEmpty())) continue
-                    if (Recall.matchesTombstone(txt, null, null, tombs, c.tombstoneOverlap)) continue
+                    if (forgotten(txt, tombs, guard)) continue
                     val kind = op.str("kind").lowercase().takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT
                     if (store.memories().any { it.isDuplicate(kind, txt, c.duplicateOverlap) }) continue
                     val importance = (op.int("importance") ?: 3).coerceIn(1, 10)
@@ -578,14 +613,25 @@ class MemoryKeeper(
     /** Embeds memories and summaries that have no vector from the current embedding model. */
     suspend fun embedMissing(limit: Int = 64): Int {
         val model = runCatching { router.jobConfig("embed").model }.getOrNull() ?: return 0
-        val mems = store.memories().filter { it.embedding == null || it.embedModel != model }.take(limit)
-        val sums = store.summaries().filter { !it.needsRewrite && it.text.isNotBlank() && (it.embedding == null || it.embedModel != model) }
+        val guard = router.exclusions()
+        val mems = store.memories().filter { (it.embedding == null || it.embedModel != model) && !guard.states("${it.about}: ${it.text}") }.take(limit)
+        val sums = store.summaries().filter { !it.needsRewrite && it.text.isNotBlank() && (it.embedding == null || it.embedModel != model) && !guard.states(it.text) }
             .take((limit - mems.size).coerceAtLeast(0))
         if (mems.isEmpty() && sums.isEmpty()) return 0
         val r = router.embed(mems.map { "${it.about}: ${it.text}" } + sums.map { it.text })
         check(r.vectors.size == mems.size + sums.size) { "Unexpected embedding count" }
-        mems.forEachIndexed { i, m -> store.memory(m.id)?.let { store.updateMemory(it.copy(embedding = r.vectors[i], embedModel = r.model)) } }
-        sums.forEachIndexed { i, s -> store.updateSummary(s.copy(embedding = r.vectors[mems.size + i], embedModel = r.model)) }
+        // A vector belongs to the words it was made from, so one that comes back after they changed is dropped.
+        store.transaction {
+            mems.forEachIndexed { i, m ->
+                store.memory(m.id)?.takeIf { it.text == m.text && it.about == m.about }
+                    ?.let { store.updateMemory(it.copy(embedding = r.vectors[i], embedModel = r.model)) }
+            }
+            val now = store.summaries().associateBy { it.id }
+            sums.forEachIndexed { i, s ->
+                now[s.id]?.takeIf { it.text == s.text && !it.needsRewrite }
+                    ?.let { store.updateSummary(it.copy(embedding = r.vectors[mems.size + i], embedModel = r.model)) }
+            }
+        }
         return mems.size + sums.size
     }
 
@@ -614,11 +660,13 @@ class MemoryKeeper(
      * what went so the same forget can be put back with [undoForget] while the Undo message is up.
      */
     @Synchronized
-    fun holdForget(id: Long): Forgotten? {
+    fun holdForget(id: Long): Forgotten? = store.transaction {
         val gone = withDerived(id)
-        if (gone.isEmpty()) return null
+        if (gone.isEmpty()) return@transaction null
         val now = clock.now()
-        val tombstoneIds = gone.map { store.addTombstone(Tombstone(text = it.text, about = it.about, deletedAt = now, embedding = it.embedding, embedModel = it.embedModel)) }
+        val past = gone.flatMap { m -> claims.stored(m.id).map { Tombstone(text = it.text, about = m.about, deletedAt = now) } }
+            .distinctBy { it.text }.map { store.addTombstone(it) }
+        val tombstoneIds = past + gone.map { store.addTombstone(Tombstone(text = it.text, about = it.about, deletedAt = now, embedding = it.embedding, embedModel = it.embedModel)) }
         store.deleteMemories(gone.map { it.id })
         val flagged = mutableListOf<Long>()
         for (s in store.summaries()) {
@@ -632,23 +680,21 @@ class MemoryKeeper(
                 flagged += s.id
             }
         }
-        return Forgotten(gone, tombstoneIds, flagged)
+        Exclusions.bump(store)
+        Forgotten(gone, tombstoneIds, flagged)
     }
 
     /** Puts back everything [holdForget] removed, exactly as it was; false once it is already back. */
     @Synchronized
-    fun undoForget(forgotten: Forgotten): Boolean {
+    fun undoForget(forgotten: Forgotten): Boolean = store.transaction {
         val present = store.memoriesIncludingPending().map { it.id }.toSet()
         val absent = forgotten.memories.filter { it.id !in present }
-        if (absent.isEmpty()) return false
+        if (absent.isEmpty()) return@transaction false
         absent.forEach { store.restoreMemory(it) }
         forgotten.tombstoneIds.forEach { store.deleteTombstone(it) }
-        val flagged = forgotten.summariesFlagged.toSet()
-        if (flagged.isNotEmpty()) {
-            store.summaries().filter { it.id in flagged && it.needsRewrite }
-                .forEach { store.updateSummary(it.copy(needsRewrite = false)) }
-        }
-        return true
+        Exclusions.bump(store)
+        DetailForgetting.clearFlags(store, forgotten.summariesFlagged)
+        true
     }
 
     private fun summaryMentions(summary: String, fact: String): Boolean {
@@ -666,7 +712,10 @@ class MemoryKeeper(
     }
 
     /** Lets it learn something you once deleted. */
-    fun allowAgain(tombstoneId: Long) = store.deleteTombstone(tombstoneId)
+    fun allowAgain(tombstoneId: Long) = store.transaction {
+        store.deleteTombstone(tombstoneId)
+        Exclusions.bump(store)
+    }
 
     /** Your correction always wins: it replaces the text and makes the memory strong. */
     fun edit(id: Long, text: String, importance: Int, pinned: Boolean, neverForget: Boolean): Memory? {
@@ -725,7 +774,6 @@ class MemoryKeeper(
     }
 
     companion object {
-        const val TOMBSTONE_RELEVANCE = 0.5
         const val KEY_CAPTURED = "memory.captured_through"
         const val KEY_CAPTURE_NOW = "memory.capture_now"
         const val KEY_NIGHTLY_DONE = "memory.nightly_done"

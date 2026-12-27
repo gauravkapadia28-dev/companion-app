@@ -677,6 +677,16 @@ class Router private constructor(
         promptTokens = promptTokens, completionTokens = completionTokens, cachedTokens = cachedTokens,
         costUsd = if (costKnown) costUsd else quote.costUsd, latencyMs = latencyMs, ok = true), costKnown)
 
+    /** What may leave the phone now. Every request below goes through this, whoever asked for it. */
+    fun exclusions(): ExclusionGuard = Exclusions.guard(store, behaviour().prompts.values)
+
+    /** Refuses an answer when something forgotten since it was asked for was in the question or is in the answer. */
+    private fun recheckForgotten(before: ExclusionGuard, sent: List<String>, answer: String = "") {
+        if (Exclusions.revision(store) == before.revision) return
+        val now = exclusions()
+        if (sent.any(now::states) || now.states(answer)) throw ForgottenSinceException()
+    }
+
     suspend fun call(
         job: String,
         messages: List<ChatMessage>,
@@ -729,9 +739,11 @@ class Router private constructor(
         val quote = quote("decide_non_zdr", fallback, chatEstimate(messages, cfg.maxTokens), line.credential?.keyId)
         // A failed fallback attempt is logged like any other attempt, with no payload stored.
         return withTimeoutOrNull(remaining) {
+            val guard = exclusions()
+            val allowed = guard.messages(messages)
             ledger.charge<LlmResult>(quote, { it.chargedTo(quote) }) {
-                line.client.chatNonZdr(fallback, messages, cfg.maxTokens, cfg.temperature)
-            }
+                line.client.chatNonZdr(fallback, allowed, cfg.maxTokens, cfg.temperature)
+            }.also { r -> recheckForgotten(guard, allowed.map { it.content }, r.text) }
         } ?: throw LlmException("The decision fallback timed out")
     }
 
@@ -746,13 +758,18 @@ class Router private constructor(
             val model = t.model
             recheck(line, role)
             try {
-                return attempt(logJob, model, messages, maxTokens, cfg, t.fromPool, line).also {
+                return try {
+                    attempt(logJob, model, messages, maxTokens, cfg, t.fromPool, line)
+                } catch (e: ForgottenSinceException) {
+                    // Asked once more, now without what was forgotten.
+                    attempt(logJob, model, messages, maxTokens, cfg, t.fromPool, line)
+                }.also {
                     store.put(KEY_NO_PRIVATE + model, null)
                     if (t.fromPool) store.put(KEY_OVER_PRICE + model, null)
                 }
             } catch (e: LlmException) {
                 last = e
-                if (e.status == 401 || e.status == 402) throw e
+                if (e.status == 401 || e.status == 402 || e is ForgottenSinceException) throw e
                 if (t.fromPool && overPrice(e)) store.put(KEY_OVER_PRICE + model, clock.now().toString())
                 else if (noPrivateProvider(e)) store.put(KEY_NO_PRIVATE + model, clock.now().toString())
             }
@@ -766,9 +783,12 @@ class Router private constructor(
         val policy = if (underCeiling) base.copy(maxPrice = behaviour().models.pool.maxPrice()) else base
         suspend fun send(allowance: Int, reasoning: JsonObject?): LlmResult {
             val quote = quote(job, model, chatEstimate(messages, maxTokens + allowance, policy.maxPrice), line.credential?.keyId)
+            // Read for each attempt: something can be forgotten between one and the next.
+            val guard = exclusions()
+            val allowed = guard.messages(messages)
             return ledger.charge<LlmResult>(quote, { it.chargedTo(quote) }) {
-                line.client.chat(model, messages, maxTokens + allowance, cfg.temperature, policy, reasoning)
-            }
+                line.client.chat(model, allowed, maxTokens + allowance, cfg.temperature, policy, reasoning)
+            }.also { r -> recheckForgotten(guard, allowed.map { it.content }, r.text) }
         }
         if (store.get(KEY_REASONING_MANDATORY + model) != null) return send(REASONING_ALLOWANCE, LOW_REASONING)
         return try {
@@ -794,16 +814,18 @@ class Router private constructor(
         for (model in listOfNotNull(cfg.model, cfg.fallback).distinct()) {
             recheck(line, ProviderRole.CHAT)
             val quote = quote("embed", model, estimate, line.credential?.keyId)
+            val guard = exclusions()
+            val allowed = texts.map(guard::clean)
             try {
                 return ledger.charge<EmbedResult>(quote, { r ->
                     Charge(quote.copy(provider = r.provider, promptTokens = r.promptTokens,
                         costUsd = if (r.costKnown) r.costUsd else quote.costUsd, latencyMs = r.latencyMs, ok = true), r.costKnown)
                 }) {
-                    line.client.embed(model, texts, behaviour().models.provider)
-                }
+                    line.client.embed(model, allowed, behaviour().models.provider)
+                }.also { recheckForgotten(guard, allowed) }
             } catch (e: LlmException) {
                 last = e
-                if (e.status == 401 || e.status == 402) throw e
+                if (e.status == 401 || e.status == 402 || e is ForgottenSinceException) throw e
             }
         }
         throw last ?: LlmException("No embedding model configured")
@@ -822,7 +844,7 @@ class Router private constructor(
             Charge(quote.copy(model = r.model, provider = r.provider, costUsd = r.costUsd ?: quote.costUsd,
                 latencyMs = r.latencyMs, ok = true), r.costUsd != null, r.generationId)
         }) {
-            line.client.generateImage(model, prompt, references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
+            line.client.generateImage(model, exclusions().clean(prompt), references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
         }
     }
 

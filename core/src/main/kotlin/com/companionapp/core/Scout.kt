@@ -82,7 +82,8 @@ internal fun scoutBlockedTerm(query: String, terms: Set<String>): String? =
  * what it knows about you, and code checks every query against your personal terms before it
  * leaves the phone. Every find is opened to confirm it is real, then kept in its own words.
  */
-class Scout(private val engine: CompanionEngine, private val web: () -> WebSearch?) {
+class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
+    private val web = { service()?.let { GuardedWeb(it) { engine.router.exclusions() } } }
     private val store get() = engine.store
     private val clock get() = engine.clock
     private fun cfg() = engine.behaviour().scout

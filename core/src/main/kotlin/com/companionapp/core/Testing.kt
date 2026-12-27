@@ -272,6 +272,7 @@ class Simulation(private val real: CompanionEngine, private val client: OpenRout
             LifeRecords.K_FESTIVALS, LifeRecords.K_ILLNESS, LifeRecords.K_DIARY, Evolution.K_SHARED, Evolution.K_STATE)
             .forEach { k -> from.records(k).forEach { (key, json) -> to.putRecord(k, key, json) } }
         from.memories().forEach { to.addMemory(it.copy(id = 0)) }
+        Exclusions.copy(from, to)
     }
 
     private suspend fun deliverUntil(e: CompanionEngine, clock: FixedClock, until: Long) {
