@@ -29,6 +29,7 @@ import com.companionapp.core.ChangeSet
 import com.companionapp.core.HistoryText
 import com.companionapp.core.ModelNames
 import com.companionapp.core.Proposal
+import com.companionapp.core.ProposalCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -102,16 +103,21 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
     val all = remember(version) { ev.proposals() }
     val pending = all.filter { it.status == "pending" }
     val approved = all.filter { it.status == "approved" }
+    val held = all.filter { it.status == ProposalCheck.REVIEW }
     var reviewing by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
     fun decide(p: Proposal, yes: Boolean) {
-        if (yes) ev.approve(p.id) else ev.decline(p.id)
+        if (!yes) ev.decline(p.id)
+        else if (!ev.approve(p.id, ev.offeredStart(p))) {
+            messages.show(ev.needingReview().firstOrNull { it.id == p.id }?.reviewReason ?: "Couldn't approve that one.")
+            return
+        }
         val now = ev.proposals().firstOrNull { it.id == p.id }
         val outcome = when {
             !yes -> "No: ${p.title}"
             now?.changeId != null -> "Yes, and it's done: ${p.title}"
-            else -> "Yes: ${p.title}" + (p.startsOn?.let { " starts on $it" } ?: "")
+            else -> "Yes: ${p.title}" + (now?.startsOn?.let { " starts on $it" } ?: "")
         }
         messages.show(outcome, "Undo") { ev.undoDecision(p.id) }
     }
@@ -130,12 +136,20 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
                         p.edits.forEach { (k, v) -> Note(HistoryText.fieldLabel(k) + " becomes: $v") }
                         p.place?.let { Note("Stays in ${it.place} from ${it.start} to ${it.end}") }
                         p.story?.let { Note("Lead-up: $it") }
+                        ev.offeredStart(p)?.let { Note("That date has passed. Yes starts it on $it instead.") }
                         Row(Modifier.padding(top = 4.dp)) {
                             Button(onClick = { decide(p, true) }) { Text("Yes") }
                             TextButton(onClick = { decide(p, false) }) { Text("No") }
                         }
                     }
                 }
+            }
+
+            if (held.isNotEmpty()) Section("Needs review")
+            held.forEach { p ->
+                Text(p.title, style = MaterialTheme.typography.titleSmall)
+                Note(p.reviewReason)
+                TextButton(onClick = { decide(p, false) }) { Text("No") }
             }
 
             Section("Coming up")

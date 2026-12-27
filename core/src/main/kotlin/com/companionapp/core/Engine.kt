@@ -1712,7 +1712,7 @@ class CompanionEngine(
             "city_line" to if (card.city.isNotBlank()) " in ${card.city}" else "",
             "state" to stateLine(state),
             "mood" to moodLine(card, now),
-            "life" to runCatching { life.context(now) }.getOrDefault("(no plan for today yet)"),
+            "life" to runCatching { life.context(now, (incoming.map { it.text } + read.query).joinToString(" ")) }.getOrDefault("(no plan for today yet)"),
             "samples" to pickSamples(card, read.situation),
             "memories" to memories,
             "transcript" to transcript(card, shown, numbered = true).ifBlank { "(this is the start of your chat)" },

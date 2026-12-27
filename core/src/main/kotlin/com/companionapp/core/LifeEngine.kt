@@ -658,12 +658,37 @@ class LifeEngine(
         val today = dateOf(clock.now())
         illnessDraws.prune(today)
         records.plan(d.toString())?.let { return it }
-        maybeStartIllness(d, today)
+        settleIllness(d, today)
         val base = codePlan(d)
         val events = records.events(d.toString()) ?: drawEvents(d, base).also { records.saveEvents(d.toString(), it) }
         val plan = withEvents(base, events)
         records.savePlan(plan)
         plan
+    }
+
+    /**
+     * The day as it can be told at [now]. A past day nobody has looked at is worked out here from the routine and the
+     * plans made for it, with no model, and stays that way. Looking ahead saves nothing.
+     */
+    fun account(d: LocalDate, now: Long = clock.now()): DayAccount = synchronized(this) {
+        val key = d.toString()
+        if (d > dateOf(now)) {
+            val plan = records.plan(key)?.takeIf { it.source == "you" } ?: codePlan(d)
+            return DayAccount(DayAccounts.visible(plan, records.events(key).orEmpty(), now), ahead = true)
+        }
+        val plan = ensureDay(d)
+        val events = records.events(key).orEmpty()
+        DayAccount(DayAccounts.visible(plan, events, now), events.filter { it.at <= now }, records.diary(key))
+    }
+
+    /** After a gap, the days in between come first, so a cold that began on one of them is there whichever day is read first. */
+    private fun settleIllness(d: LocalDate, today: LocalDate) {
+        if (records.plan(d.minusDays(1).toString()) == null) {
+            val last = store.records(LifeRecords.K_PLAN).mapNotNull { Occurrences.date(it.first) }.filter { it < d }.maxOrNull()
+            if (last != null) generateSequence(maxOf(last.plusDays(1), d.minusDays(MAX_GAP_DAYS))) { it.plusDays(1) }
+                .takeWhile { it < d }.forEach { maybeStartIllness(it, today) }
+        }
+        maybeStartIllness(d, today)
     }
 
     private fun maybeStartIllness(d: LocalDate, today: LocalDate) {
@@ -1040,10 +1065,13 @@ class LifeEngine(
 
     // ---- what the compose call is told ----
 
-    /** Its day so far and what's coming, the last few diary entries, and what's going on in its life. */
-    fun context(now: Long): String {
+    /**
+     * Its day so far and what's coming, the last few diary entries, and what's going on in its life. [asked] is what
+     * was just said, so an earlier day it asks about is told too.
+     */
+    fun context(now: Long, asked: String = ""): String {
         val d = dateOf(now)
-        val plan = ensureDay(d)
+        val plan = account(d, now).plan
         val yesterday = ensureDay(d.minusDays(1))
         val place = placeOn(d)
         val sb = StringBuilder()
@@ -1078,7 +1106,14 @@ class LifeEngine(
         val diary = (1..cfg().diaryDaysInPrompt).mapNotNull { records.diary(d.minusDays(it.toLong()).toString()) }
         if (diary.isNotEmpty()) {
             sb.appendLine("Recent days, from your diary:")
-            diary.forEach { sb.appendLine("- ${pretty(it.date)}: ${it.text.take(320)}") }
+            diary.forEach { sb.appendLine("- ${pretty(it.date)}: ${it.told(320)}") }
+        }
+        val days = askedDays(asked, d, now)
+        if (days.isNotEmpty()) {
+            sb.appendLine("Earlier days that may be meant, as they went:")
+            days.forEach { (day, line) -> sb.appendLine("- ${pretty(day)}: $line") }
+            sb.appendLine("Anything else about those days isn't recorded: say so rather than fill it in. A question about it doesn't make it true. " +
+                "What's undecided, to check or has an unknown start may not have happened.")
         }
         val stories = records.storylines().filter { it.active }.sortedBy { it.nextStepOn }.take(4)
         if (stories.isNotEmpty()) {
@@ -1091,6 +1126,32 @@ class LifeEngine(
             }
         }
         return sb.toString().trim()
+    }
+
+    /** The past week's days that [asked] is about, by when it was or by what was in it, whether or not they wrote about them. */
+    private fun askedDays(asked: String, today: LocalDate, now: Long): List<Pair<String, String>> {
+        if (asked.isBlank()) return emptyList()
+        // Before the first day anyone saw there is nothing to tell.
+        val first = store.records(LifeRecords.K_PLAN).minOfOrNull { it.first } ?: return emptyList()
+        val words = Words.tokens(asked).filter { it.length > 2 && it !in Evolution.GENERIC && it !in PASSING }.toSet()
+        return (1L..7L).map { today.minusDays(it) }.filter { it.toString() >= first }.mapNotNull { day ->
+            val blocks = account(day, now).plan.blocks.filter { it.kind != "sleep" }
+            val whole = DayAccounts.asksAbout(asked, day, today)
+            val people = records.people().map { it.name.trim().split(' ').first() }.filter { it.length > 1 }
+            fun meant(text: String) = Words.tokens(text).any { it in words }
+            val lines = blocks.mapNotNull { b ->
+                when {
+                    whole -> b.takeIf { b.note.isNotBlank() || !b.what.startsWith("free time") }
+                    // What happened then belongs to it, but not who else they heard from meanwhile.
+                    meant("${b.what} ${b.where} ${b.with}") -> b.copy(note = b.note.split("; ").filter { part ->
+                        people.none { part.contains(it, true) && !asked.contains(it, true) && !"${b.what} ${b.with}".contains(it, true) }
+                    }.joinToString("; "))
+                    else -> b.note.split("; ").filter(::meant).takeIf { it.isNotEmpty() }?.let { b.copy(note = it.joinToString("; ")) }
+                }
+            }
+            if (!whole && lines.isEmpty()) null
+            else day.toString() to lines.joinToString("; ") { blockLine(it) }.take(480).ifBlank { "a quiet day" }
+        }.take(3)
     }
 
     private fun blockLine(b: PlanBlock, now: Boolean = false): String {
@@ -1136,7 +1197,7 @@ class LifeEngine(
         val sys = fill(behaviour().prompt("continuity_system"), mapOf("name" to name, "user" to user))
         val msg = buildString {
             appendLine("ITS LIFE")
-            appendLine(context(now))
+            appendLine(context(now, bubbles.joinToString(" ")))
             appendLine()
             appendLine("ITS PEOPLE")
             appendLine(people)
@@ -1294,7 +1355,8 @@ class LifeEngine(
     }
 
     suspend fun writeDiary(d: LocalDate): Boolean {
-        val plan = ensureDay(d)
+        val account = account(d)
+        val plan = account.plan
         val steps = records.storylines().flatMap { s -> s.steps.filter { it.date == d.toString() }.map { "${s.title}: ${it.text}" } }
         val chat = store.summaries().firstOrNull { it.period == "day" && dateOf(it.start) == d }?.text
         val evening = plan.blocks.lastOrNull { it.kind != "sleep" }?.let { it.end - 60_000 } ?: clock.at(d, LocalTime.of(21, 0))
@@ -1314,7 +1376,8 @@ class LifeEngine(
             if (chat != null) appendLine("Your notes on texting with ${character().userName.ifBlank { "them" }} that day: $chat")
         }
         val text = ask("diary", "diary_system", user).trim().removeSurrounding("\"")
-        if (text.isBlank()) return false
+        // The day was corrected while this was being written.
+        if (text.isBlank() || account(d).let { it.plan != plan || it.happened != account.happened }) return false
         records.saveDiary(DiaryEntry(d.toString(), text))
         return true
     }
@@ -1323,6 +1386,8 @@ class LifeEngine(
     suspend fun planDay(d: LocalDate): Boolean {
         val code = ensureDay(d).takeIf { it.source != "nightly" } ?: return false
         val events = records.events(d.toString()).orEmpty()
+        // The writer hears about plans, not about what is still to happen.
+        val told = events.filter { it.block != null || it.at <= clock.now() }
         val c = cfg()
         val active = records.storylines().filter { it.active }
         val due = active.filter { it.nextStepOn <= d.toString() }.sortedBy { it.nextStepOn }.take(c.storyStepsPerNight)
@@ -1336,16 +1401,16 @@ class LifeEngine(
             festivalsNear(d).forEach { (f, diff) -> appendLine(if (diff == 0L) "Today is ${f.name}." else "${f.name} is in $diff days.") }
             awayOn(d)?.let { appendLine("Away in ${it.place} (${it.reason}) until ${it.end}.") }
             illnessOn(d)?.let { appendLine("Unwell with ${it.what} (${it.start} to ${it.end}).") }
-            records.diary(d.minusDays(1).toString())?.let { appendLine("Yesterday's diary: ${it.text}") }
+            records.diary(d.minusDays(1).toString())?.let { appendLine("Yesterday's diary: ${it.told()}") }
             appendLine()
             appendLine("TODAY'S PLAN FROM ITS ROUTINE (keep its shape; you may add detail and small changes):")
-            code.blocks.forEach { b ->
+            DayAccounts.visible(code, events, clock.now()).blocks.forEach { b ->
                 appendLine("- ${hm(b.start)}-${hm(b.end)} ${b.what} [kind ${b.kind.ifBlank { "other" }}, phone ${b.phone}]" +
                     (if (b.with.isNotBlank()) " with ${b.with}" else "") + (if (b.note.isNotBlank()) " ; note: ${b.note}" else ""))
             }
-            if (events.isNotEmpty()) {
+            if (told.isNotEmpty()) {
                 appendLine("WHAT HAPPENS TODAY (keep each one, as a note on the block it falls in):")
-                events.forEach { appendLine("- ${hm(it.at)} ${it.text}") }
+                told.forEach { appendLine("- ${hm(it.at)} ${it.text}") }
             }
             appendLine()
             appendLine("ITS PEOPLE:")
@@ -1362,6 +1427,8 @@ class LifeEngine(
             appendLine(if (wantNew) "START ONE NEW SMALL STORYLINE." else "DON'T START A NEW STORYLINE.")
         }
         val text = ask("life_night", "life_night_system", user)
+        // Their routine, a trip or the day itself changed while this was being written.
+        if (records.plan(d.toString()) != code || records.events(d.toString()).orEmpty() != events) return false
         val o = extractJsonObject(text) ?: return false
 
         // The plan: painted over the routine's plan, inside its waking day, with its sleep kept.
@@ -1496,6 +1563,9 @@ class LifeEngine(
             "girlfriend", "engaged", "propos", "wedding", "married", "pregnan", "baby", "visa", "abroad", "emigrat")
         val BIG_FOR_ANYONE = listOf("death", "died", "passed away", "funeral", "hospital", "icu", "serious illness",
             "cancer", "diagnos", "accident", "surgery")
+        private const val MAX_GAP_DAYS = 60L
+        /** Words for the part of a day, which on their own don't ask about an earlier one. */
+        private val PASSING = Words.tokens("today tonight now morning afternoon evening night day time good free").toSet()
         const val KEY_DONE = "life.nightly_done"
         const val KEY_DRAFTED = "life.drafted"
         const val KEY_LAST = "life.last_nightly"

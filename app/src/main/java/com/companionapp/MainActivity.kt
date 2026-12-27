@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.companionapp.ui.RestoreBusyScreen
 import com.companionapp.ui.Root
 import com.companionapp.ui.StartupRecoveryScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +41,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Notifier.clear(this)
+        val app = CompanionApp.instance
+        if (app.initialized) app.scope.launch(Dispatchers.IO) {
+            if (app.readiness().allowsWork) runCatching { app.engine.evolution.catchUp() }
+        }
     }
 }
 

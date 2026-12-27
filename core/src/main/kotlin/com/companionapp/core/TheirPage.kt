@@ -139,7 +139,9 @@ object TheirPage {
 
     fun bigChanges(e: CompanionEngine): String {
         val n = bigChangesWaiting(e)
-        return if (n == 0) "Nothing waiting" else "$n waiting for you"
+        val held = runCatching { e.evolution.needingReview().size }.getOrDefault(0)
+        return listOfNotNull(if (n > 0) "$n waiting for you" else null,
+            if (held > 0) plural(held, "needs review", "need review") else null).joinToString(", ").ifBlank { "Nothing waiting" }
     }
 
     /** "Riya, 29 \u00b7 Pune": their name, age and city. */
