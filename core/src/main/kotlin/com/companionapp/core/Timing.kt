@@ -18,7 +18,13 @@ enum class Availability(val line: String) {
 }
 
 /** What it is doing at a moment, and until when. Phase 3 replaces the schedule with the day plan. */
-data class LiveState(val availability: Availability, val activity: String, val until: Long?)
+data class LiveState(
+    val availability: Availability,
+    val activity: String,
+    val until: Long?,
+    /** Hours unknown, to check or undecided: say neither that they're there nor that they're free. */
+    val open: Boolean = false,
+)
 
 object Schedule {
     private fun parse(t: String, fallback: LocalTime): LocalTime = runCatching { LocalTime.parse(t.trim()) }.getOrDefault(fallback)
@@ -61,16 +67,16 @@ object Schedule {
  * back to the plain seed's phantom weekday job. Blocks are expanded on the day their weekday label names;
  * yesterday's block is checked for an overnight tail.
  */
-fun routineState(routine: Routine, at: ZonedDateTime, seedName: String): LiveState? {
+fun routineState(routine: Routine, at: ZonedDateTime, seedName: String, changes: List<OccurrenceChange> = emptyList()): LiveState? {
     val zone = at.zone
     val now = at.toInstant().toEpochMilli()
     val date = at.toLocalDate()
     fun parse(t: String): LocalTime? = runCatching { LocalTime.parse(t.trim().padStart(5, '0')) }.getOrNull()
-    fun expansion(b: RoutineBlock, index: Int, startDay: java.time.LocalDate): PlanBlock? {
-        if (startDay.dayOfWeek !in RoutineCheck.daysOf(b.days)) return null
-        val seed = listOf("block", startDay, index, b.what, b.start).joinToString("|") + "|" + seedName
+    fun expansion(o: Occurrence, startDay: java.time.LocalDate): PlanBlock? {
+        val b = o.block
+        val seed = listOf("block", o.patternDate, o.index, o.usual.what, o.usual.start).joinToString("|") + "|" + seedName
         val rnd = Random(seed.hashCode().toLong() * 2654435761L)
-        if (rnd.nextDouble() >= b.chance) return null
+        if (rnd.nextDouble() >= b.chance && !o.changed) return null
         val st = parse(b.start) ?: return null
         val en = parse(b.end) ?: return null
         val j = b.jitterMinutes.coerceAtLeast(0)
@@ -81,10 +87,11 @@ fun routineState(routine: Routine, at: ZonedDateTime, seedName: String): LiveSta
         if (e - s < 60_000L) e = s + 60_000L
         s -= s % 60_000L; e -= e % 60_000L
         val phone = b.phone.trim().lowercase().let { if (it in LifeEngine.PHONES) it else "nearby" }
+        if (o.open) return PlanBlock(s, e, Occurrences.openLabel(listOf(o)), phone = "nearby", kind = Occurrences.OPEN)
         return PlanBlock(s, e, b.what, b.where, b.with, phone, b.kind, b.feel)
     }
     val all = listOf(date.minusDays(1), date, date.plusDays(1)).flatMap { day ->
-        routine.blocks.withIndex().mapNotNull { (i, b) -> expansion(b, i, day) }
+        Occurrences.startingOn(day, routine, changes).mapNotNull { expansion(it, day) }
     }
     val cur = all.filter { now >= it.start && now < it.end }.minByOrNull { it.end }
     val nextMidnight = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -92,6 +99,11 @@ fun routineState(routine: Routine, at: ZonedDateTime, seedName: String): LiveSta
         // No block covers this moment: the plan fills it with free time at home, until the next block
         // that changes the phone situation today, or today's midnight (the end of the planned local day).
         val nextNonFree = all.filter { it.start >= now && it.phone != "free" && it.start < nextMidnight }.minOfOrNull { it.start }
+        val unplaced = Occurrences.startingOn(date, routine, changes).filter { o ->
+            o.startUnknown && parse(o.block.end)?.let { at.toLocalTime() < it } ?: false
+        }
+        if (unplaced.isNotEmpty()) return LiveState(Availability.FREE, Occurrences.openLabel(unplaced),
+            minOf(nextNonFree ?: nextMidnight, date.atTime(unplaced.minOf { checkNotNull(parse(it.block.end)) }).atZone(zone).toInstant().toEpochMilli()), open = true)
         return LiveState(Availability.FREE, "free time at home", nextNonFree ?: nextMidnight)
     }
     val avail = when (cur.phone) {
@@ -112,7 +124,7 @@ fun routineState(routine: Routine, at: ZonedDateTime, seedName: String): LiveSta
             if (x.start <= until && x.phone == cur.phone) until = x.end else break
         }
     }
-    return LiveState(avail, cur.what, until)
+    return LiveState(avail, cur.what, until, open = cur.kind == Occurrences.OPEN)
 }
 
 /** When it notices a message and how long each bubble takes to type. All results in epoch ms. */

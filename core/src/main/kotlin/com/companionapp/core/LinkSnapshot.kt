@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonObject
  */
 object LinkSnapshot {
     /** Card fields that never go to Companion 2. */
-    private val UNSHARED_CARD_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved", "bondPeriods", "userNicknames")
+    private val UNSHARED_CARD_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved", "bondPeriods", "userNicknames", "homes")
 
     data class Built(
         val bytes: ByteArray,
@@ -361,7 +361,11 @@ object LinkSnapshot {
                 val phone = if (b.phone.isBlank()) "" else " (phone ${b.phone})"
                 val tail = if (place.isBlank()) "" else " at $place"
                 add("routine", "routine:${b.id.ifBlank { "b$i" }}",
-                    "${b.days} ${b.start}-${b.end}: ${b.what.ifBlank { "regular commitment" }}$tail$phone.")
+                    (if (Occurrences.isExtra(b)) b.firstDay else b.days) + (if (b.start.isBlank()) " until ${b.end}" else " ${b.start}-${b.end}") +
+                        ": ${b.what.ifBlank { "regular commitment" }}$tail$phone." +
+                        (if (b.check) " These hours have changed and the new ones aren't known yet." else "") +
+                        (if (Occurrences.isExtra(b)) "" else
+                            (if (b.firstDay.isBlank()) "" else " First day ${b.firstDay}.") + (if (b.lastDay.isBlank()) "" else " Last day ${b.lastDay}.")))
             }
         } else {
             val s = card.schedule

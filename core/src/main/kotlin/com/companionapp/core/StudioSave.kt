@@ -61,6 +61,7 @@ object StudioSave {
         if (before.profileFields != after.profileFields || before.profileEntries != after.profileEntries) {
             add("structural:details", "Saved details changed")
         }
+        if (before.homes != after.homes) add("structural:homes", "Their homes changed")
         if (provenanceChanged) add("structural:provenance", "Tag provenance changed")
         for (line in tagLines) add("tag:${Facts.normalize(line)}", line)
 

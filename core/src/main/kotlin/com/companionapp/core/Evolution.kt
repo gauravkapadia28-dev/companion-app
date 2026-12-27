@@ -244,6 +244,8 @@ data class ChangeSet(
     /** Changed, deleted (blank signature) and added memories. */
     val memoriesAfter: List<LinkUndoMemory> = emptyList(),
     val tagLedgerAfter: String? = null,
+    /** Activities, hours and one-off changes saved together, so Undo puts them back together or leaves them all. */
+    val timetable: Boolean = false,
 )
 
 data class FieldValue(val value: String, val at: Long, val source: String)
@@ -1268,12 +1270,12 @@ class Evolution(private val engine: CompanionEngine) {
             val b = el as? JsonObject ?: return@mapNotNull null
             fun s(k: String) = (b[k] as? JsonPrimitive)?.content?.trim().orEmpty()
             val start = s("start"); val end = s("end"); val what = s("what")
-            if (start.isBlank() || end.isBlank() || what.isBlank()) return@mapNotNull null
+            if (end.isBlank() || what.isBlank()) return@mapNotNull null
             RoutineBlock(days = s("days").ifBlank { "Mon,Tue,Wed,Thu,Fri,Sat,Sun" }, start = start, end = end, what = what,
                 where = s("where"), with = s("with"), phone = s("phone").ifBlank { "nearby" }, kind = s("kind"),
                 chance = ((b["chance"] as? JsonPrimitive)?.doubleOrNull ?: 1.0).coerceIn(0.05, 1.0))
         }
-        return if (blocks.isEmpty()) null else Routine(blocks)
+        return if (blocks.isEmpty()) null else Occurrences.carryOver(life.records.routine(), Routine(blocks), today())
     }
 
     /** The character as it would be with [edits], without saving it: what the sandbox writes as. */
@@ -1481,14 +1483,26 @@ class Evolution(private val engine: CompanionEngine) {
                 WeekEdit.reserveIds(store, currentCard)
                 ProfileDetails.reserveIds(store, currentCard)
                 BondHistory.reserveIds(store, currentCard)
-                store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
-                val restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
+                Homes.reserveIds(store, currentCard)
+                var restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
+                // Without saved homes the city is the first home's again, even if a move has taken effect since.
+                if (restoredCard.homes.isEmpty() && currentCard.homes.isNotEmpty() && "city" !in patch.fields)
+                    restoredCard = restoredCard.copy(city = currentCard.homes.first().city)
+                store.put(CompanionEngine.KEY_CHARACTER, if (restoredCard.city == restored["city"].asText()) restored.toString()
+                    else JsonObject(restored + ("city" to JsonPrimitive(restoredCard.city))).toString())
                 LinkState.onCardSaved(store, currentCard, restoredCard, engine.behaviour().tags.tags)
             }
         }
         val kept = mutableSetOf<String>()
+        val timetable = if (cs.timetable) life.timetable() else null
+        val planned = if (cs.records.none { it.kind == LifeRecords.K_PLACE }) emptyList()
+            else store.records(LifeRecords.K_PLAN).mapNotNull { Occurrences.date(it.first) }.map { it to life.awayOn(it) }
+        // Hours without their activity would make no sense, so a week changed since keeps the rest as well.
+        val leaveTimetable = cs.timetable && "week" in skipped
         cs.records.reversed().filterNot { it.kind == LifeRecords.K_JOIN && it.key in madeJoins }.forEach {
-            if (stillAsLeft(cs, it)) restoreRecord(it)
+            if (leaveTimetable) kept += it.kind
+            else if (stillAsLeft(cs, it)) restoreRecord(it)
+            else if (cs.timetable && it.kind == LifeRecords.K_ROUTINE) { if (!mergeRoutine(cs, it)) kept += it.kind }
             else if (!sameRecord(it.kind, store.record(it.kind, it.key), it.json)) kept += it.kind
         }
         if (cs.tagLedgerChanged) {
@@ -1499,15 +1513,45 @@ class Evolution(private val engine: CompanionEngine) {
         if (cs.linksBefore != null && "week" !in skipped) {
             val links = WeekLinks.read(store)
             if (links == cs.linksAfter) WeekLinks.write(store, cs.linksBefore)
+            else if (cs.timetable && cs.linksAfter != null) WeekLinks.write(store, mergeLinks(cs.linksBefore, cs.linksAfter, links))
             else if (links != cs.linksBefore) kept += HistoryText.WEEK_LINKS
         }
         val (removable, changedSince) = cs.memoriesAdded.partition { memoryStillAsLeft(cs, it) }
         store.deleteMemories(removable)
         if (changedSince.any { store.memory(it) != null }) kept += HistoryText.MEMORY
         cs.memoriesBefore.forEach { if (memoryStillAsLeft(cs, it.id)) restoreMemory(it) else kept += HistoryText.MEMORY }
+        planned.filter { (d, was) -> life.awayOn(d) != was }.forEach { store.putRecord(LifeRecords.K_PLAN, it.first.toString(), null) }
+        if (timetable != null) changedDays(timetable, life.timetable()).forEach { store.putRecord(LifeRecords.K_PLAN, it.toString(), null) }
         put(K_CHANGE, cs.id, ChangeSet.serializer(), cs.copy(undone = true))
         linkedProposals.forEach { saveProposal(it.copy(status = "undone")) }
         return UndoResult(true, skipped + kept)
+    }
+
+    /** Puts back only the blocks this change touched. False when one of them has changed again since. */
+    private fun mergeRoutine(cs: ChangeSet, snap: RecordSnap): Boolean {
+        fun read(json: String?) = json?.let { runCatching { lenientJson.decodeFromString(Routine.serializer(), it) }.getOrNull() }
+        // A routine saved without IDs was given them, in order, when the change was made.
+        val before = read(snap.json)?.let { WeekRoutine.ensureIds(it) } ?: return false
+        val after = read(cs.recordsAfter.firstOrNull { it.kind == snap.kind && it.key == snap.key }?.json) ?: return false
+        val now = life.records.routine() ?: return false
+        fun Routine.by() = blocks.associateBy { it.id }
+        val was = before.by(); val left = after.by(); val current = now.by()
+        val touched = (was.keys + left.keys).filter { was[it] != left[it] }
+        val mine = touched.filter { current[it] == left[it] }.toSet()
+        val blocks = now.blocks.mapNotNull { if (it.id in mine) was[it.id] else it } +
+            mine.filter { it !in current }.mapNotNull { was[it] }
+        life.records.saveRoutine(now.copy(blocks = blocks))
+        return mine.size == touched.size
+    }
+
+    private fun mergeLinks(before: WeekLinks, after: WeekLinks, now: WeekLinks): WeekLinks {
+        val added = after.links - before.links.toSet()
+        val removed = before.links - after.links.toSet()
+        val links = now.links - added.toSet()
+        val modes = now.modes.toMutableMap()
+        (before.modes.keys + after.modes.keys).filter { before.modes[it] != after.modes[it] && now.modes[it] == after.modes[it] }
+            .forEach { id -> before.modes[id]?.let { modes[id] = it } ?: modes.remove(id) }
+        return WeekLinks(links + removed.filter { r -> links.none { it.blockKey == r.blockKey } }, modes)
     }
 
     /**
@@ -1722,7 +1766,7 @@ class Evolution(private val engine: CompanionEngine) {
 
     /** Records a studio edit as one History entry and returns its id for Undo, or null when nothing changed. */
     fun recordStudioEdit(before: CharacterCard, after: CharacterCard, linksBefore: WeekLinks? = null): String? {
-        val patch = CardPatch.between(undoCardJson(before), undoCardJson(after)).captureAfterVersions(store)
+        val patch = CardPatch.between(undoCardJson(before), undoCardJson(Homes.followCity(before, after, today()))).captureAfterVersions(store)
         if (patch.fields.isEmpty() && linksBefore == null) return null
         val id = life.records.newId("cs")
         val unlinked = if (linksBefore == null) emptyList() else listOf(UNLINKED_LINE)
@@ -1783,6 +1827,109 @@ class Evolution(private val engine: CompanionEngine) {
             tx.line(line)
             tx.commit()
         }
+    }
+
+    /**
+     * Saves a reviewed timetable: activities, hours, links and one-off changes together, as one History entry.
+     * [before] is the timetable the change was made from; null when that is no longer what's saved, or nothing
+     * changed. Days whose visits changed are worked out again, past ones included.
+     */
+    fun saveTimetable(before: Timetable, after: Timetable, title: String = "Routine and hours", lines: List<String> = emptyList(),
+                      stay: LocationPeriod? = null): ChangeSet? {
+        if (before == after) return null
+        val cs = store.transaction {
+            if (engine.storedCardUnreadable() || life.timetable() != before) return@transaction null
+            val card = engine.character()
+            val tx = Tx(title, "studio")
+            val old = before.routine.blocks.associateBy { it.id }
+            val gone = old.values.filter { b -> after.block(b.id).let { it == null || Occurrences.ended(it, today()) } && !Occurrences.ended(b, today()) }
+            // The simple hours stand in when there is no routine, so an old job mustn't live on there.
+            val seed = card.schedule
+            val stale = gone.any { it.kind == "work" && it.start == seed.workStart && it.end == seed.workEnd }
+            tx.setCard(card.copy(week = if (after.week == before.week) card.week else after.week,
+                schedule = if (stale) seed.copy(workDays = "", workStart = "", workEnd = "") else seed))
+            tx.putRoutine(after.routine)
+            tx.putLinks(after.links)
+            val now = after.changes.associateBy { it.key }
+            before.changes.filter { it.key !in now }.forEach { tx.putRecord(LifeRecords.K_OCCURRENCE, it.key, null) }
+            after.changes.filter { it !in before.changes }.forEach {
+                tx.putRecord(LifeRecords.K_OCCURRENCE, it.key, lenientJson.encodeToString(OccurrenceChange.serializer(), it))
+            }
+            for (d in changedDays(before, after)) {
+                val lost = (before.startingOn(d) + before.startingOn(d.minusDays(1))).filter { o ->
+                    (after.startingOn(o.date)).none { it.key == o.key && it.block == o.block }
+                }.mapNotNull { it.span() }
+                val events = life.records.events(d.toString()).orEmpty()
+                val kept = events.filterNot { e ->
+                    val t = clock.zoned(e.at).toLocalDateTime()
+                    life.onlyAtWork(e) && lost.any { t >= it.first && t < it.second }
+                }
+                if (kept != events) tx.putRecord(LifeRecords.K_EVENTS, d.toString(),
+                    lenientJson.encodeToString(ListSerializer(LifeEvent.serializer()), kept))
+                store.putRecord(LifeRecords.K_PLAN, d.toString(), null)
+            }
+            stay?.let { tx.putPlace(it); tx.line("${it.place}, ${it.start} to ${it.end}") }
+            dropUnsentAbout(before, after)
+            lines.forEach { tx.line(it) }
+            tx.commit(timetable = true)
+        }
+        if (cs != null) life.replanFrom(today())
+        return cs
+    }
+
+    /** Saves a reviewed change to their homes. Null when the card has changed since [before], or nothing did. */
+    fun saveHomes(before: CharacterCard, result: HomesResult): ChangeSet? {
+        val after = result.after ?: return null
+        return store.transaction {
+            if (engine.storedCardUnreadable() || engine.character() != before) null
+            else saveCardAndRoutine(after, null, result.lines.joinToString(" "), title = "Homes")
+        }
+    }
+
+    /**
+     * Saves a stay, together with any commitments adjusted for it. Null with nothing written when the dates don't
+     * work ([Homes.stayProblem] says why) or the timetable has changed since [before].
+     */
+    fun saveStay(stay: LocationPeriod, before: Timetable? = null, after: Timetable? = null): ChangeSet? {
+        if (Homes.stayProblem(stay) != null) return null
+        val p = stay.copy(id = stay.id.ifBlank { life.records.newId("p") }, place = stay.place.trim(), start = stay.start.trim(), end = stay.end.trim())
+        val old = life.records.places().firstOrNull { it.id == p.id }
+        val adjusted = before != null && after != null && before != after
+        if (old == p && !adjusted) return null
+        fun on(x: LocationPeriod?, d: LocalDate) = x != null && Occurrences.date(x.start)?.let { d >= it } == true && Occurrences.date(x.end)?.let { d <= it } == true
+        val cs = if (adjusted) saveTimetable(checkNotNull(before), checkNotNull(after), "Places and trips", stay = p) else store.transaction {
+            Tx("Places and trips", "studio").also { it.putPlace(p); it.line("${p.place}, ${p.start} to ${p.end}") }.commit()
+        }
+        if (cs != null) {
+            store.records(LifeRecords.K_PLAN).mapNotNull { Occurrences.date(it.first) }.filter { on(old, it) != on(p, it) }
+                .forEach { store.putRecord(LifeRecords.K_PLAN, it.toString(), null) }
+            life.replanFrom(today())
+        }
+        return cs
+    }
+
+    /** Days with a saved plan whose visits, or the end of a visit from the night before, differ between the two. */
+    private fun changedDays(a: Timetable, b: Timetable): List<LocalDate> {
+        fun visits(t: Timetable, d: LocalDate) = t.startingOn(d).map { Triple(it.key, it.block, it.undecided) }.toSet()
+        return store.records(LifeRecords.K_PLAN).mapNotNull { Occurrences.date(it.first) }
+            .filter { d -> visits(a, d) != visits(b, d) || visits(a, d.minusDays(1)) != visits(b, d.minusDays(1)) }
+    }
+
+    /** Unsent messages that name a job or a visit that has gone, or that nobody is sure of any more. */
+    private fun dropUnsentAbout(before: Timetable, after: Timetable) {
+        val pending = engine.outreach.pending()
+        if (pending.isEmpty()) return
+        val first = today()
+        val days = (0L..7L).map { first.plusDays(it) }
+        fun visits(t: Timetable) = days.flatMap { t.startingOn(it) }.associateBy { it.key }
+        val now = visits(after)
+        val names = visits(before).values.filter { o -> now[o.key].let { it == null || it.date != o.date || it.block != o.block || (it.open && !o.open) } }
+            .flatMap { listOf(it.block.what, it.block.where) } +
+            before.week.activities.filter { a -> after.week.activity(a.id).let { it == null || (it.past && !a.past) } }.map { it.title }
+        val words = names.flatMap { Words.tokens(it) }.filter { it.length > 2 && it !in GENERIC }.toSet()
+        if (words.isEmpty()) return
+        pending.filter { o -> Words.tokens("${o.topic} ${o.why} ${o.bubbles.joinToString(" ")}").any { it in words } }
+            .forEach { engine.outreach.saveOpening(it.copy(status = "dropped", note = "the plan changed")) }
     }
 
     /**
@@ -1861,8 +2008,17 @@ class Evolution(private val engine: CompanionEngine) {
 
         fun putStory(s: Storyline) = putRecord(LifeRecords.K_STORY, s.id, lenientJson.encodeToString(Storyline.serializer(), s))
         fun putPlace(p: LocationPeriod) = putRecord(LifeRecords.K_PLACE, p.id, lenientJson.encodeToString(LocationPeriod.serializer(), p))
-        fun putRoutine(r: Routine?) =
+        fun putRoutine(r: Routine?) {
+            life.records.reserveBlockIds(r)
             putRecord(LifeRecords.K_ROUTINE, "routine", r?.let { lenientJson.encodeToString(Routine.serializer(), it) })
+        }
+
+        fun putLinks(next: WeekLinks) {
+            val old = WeekLinks.read(store)
+            if (old == next) return
+            if (linksBefore == null) linksBefore = old
+            WeekLinks.write(store, next)
+        }
 
         /** The usual hours seed lives on the card, so it is patched like a card edit. */
         fun editSchedule(s: SimpleSchedule) {
@@ -1947,7 +2103,7 @@ class Evolution(private val engine: CompanionEngine) {
 
         fun addMemory(m: Memory) { memAdded += store.addMemory(m) }
 
-        fun commit(): ChangeSet {
+        fun commit(timetable: Boolean = false): ChangeSet {
             val patch = cardBefore?.let {
                 CardPatch.between(it, undoCardJson(engine.character())).captureAfterVersions(store)
             }
@@ -1957,7 +2113,7 @@ class Evolution(private val engine: CompanionEngine) {
                 linksBefore = linksBefore, linksAfter = linksBefore?.let { WeekLinks.read(store) },
                 recordsAfter = snaps.map { it.copy(json = store.record(it.kind, it.key)) },
                 memoriesAfter = (memBefore.map { it.id } + memAdded).map { memoryState(it) },
-                tagLedgerAfter = if (ledgerTouched) store.get(TagEffects.KEY_LEDGER) else null)
+                tagLedgerAfter = if (ledgerTouched) store.get(TagEffects.KEY_LEDGER) else null, timetable = timetable)
             put(K_CHANGE, cs.id, ChangeSet.serializer(), cs)
             return cs
         }

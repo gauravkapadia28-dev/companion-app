@@ -42,10 +42,21 @@ data class RoutineBlock(
      * the old content-derived key; new blocks get "blk_n" once saved.
      */
     val id: String = "",
+    /** The dates it applies to, both included; blank leaves that end open. A visit past midnight belongs to the day it starts. */
+    val firstDay: String = "",
+    val lastDay: String = "",
+    /** These hours changed and nobody has said how. A blank [start] is simply unknown. */
+    val check: Boolean = false,
+    /** They can do this wherever they are, such as an online class, so a trip doesn't pause it. */
+    val anywhere: Boolean = false,
 )
 
 @Serializable
-data class Routine(val blocks: List<RoutineBlock> = emptyList())
+data class Routine(
+    val blocks: List<RoutineBlock> = emptyList(),
+    /** The highest number a removed block used, so its ID is never given to another. */
+    val retiredBlockNumber: Int = 0,
+)
 
 /**
  * The usual hours read from the routine itself: wake and sleep from its sleep blocks, work hours from its
@@ -98,8 +109,9 @@ object RoutineCheck {
         if (k == "all" || k == "dai") null else DayOfWeek.entries.firstOrNull { it.name.take(3).lowercase(java.util.Locale.ROOT) == k }
     }.toSet().ifEmpty { DayOfWeek.entries.toSet() }
 
-    /** Null when the times are readable and different; otherwise a plain reason. */
+    /** Null when the times are readable and different, or only the end is known; otherwise a plain reason. */
     fun timeProblem(start: String, end: String): String? {
+        if (start.isBlank()) return if (minutes(end) == null) "End time should look like 07:30." else null
         val s = minutes(start) ?: return "Start time should look like 07:30."
         val e = minutes(end) ?: return "End time should look like 07:30."
         if (s == e) return "Start and end can't be the same time."
@@ -119,21 +131,15 @@ object RoutineCheck {
      */
     fun clash(blocks: List<RoutineBlock>, candidate: RoutineBlock, ignoredIndex: Int = -1): String? {
         timeProblem(candidate.start, candidate.end)?.let { return it }
-        val a = span(candidate) ?: return "Start time should look like 07:30."
-        val aDays = daysOf(candidate.days)
-        fun shifted(d: DayOfWeek, by: Int): DayOfWeek = DayOfWeek.of(((d.value - 1 + by) % 7 + 7) % 7 + 1)
+        // With only an end time there is nothing to compare.
+        val a = span(candidate) ?: return null
         for ((i, other) in blocks.withIndex()) {
-            if (i == ignoredIndex || other === candidate) continue
+            if (i == ignoredIndex || other === candidate || Occurrences.isExtra(other)) continue
             val b = span(other) ?: continue
-            val bDays = daysOf(other.days)
             // An overnight block runs into the next morning's blocks too: compare each shift with the day
             // labels aligned (0 = same day, +1440 = the other block on the next day, -1440 = the day before).
             for (shift in listOf(0, 1440, -1440)) {
-                val aligned = when (shift) {
-                    0 -> aDays.any { it in bDays }
-                    1440 -> aDays.any { shifted(it, 1) in bDays }
-                    else -> aDays.any { shifted(it, -1) in bDays }
-                }
+                val aligned = Occurrences.datesMeet(candidate, other, shift / 1440L)
                 if (aligned && a.first < b.second + shift && b.first + shift < a.second) return other.what
             }
         }
@@ -378,7 +384,21 @@ class LifeRecords(private val store: Store) {
     fun newId(prefix: String): String = "$prefix${store.nextId(KEY_NEXT_ID)}"
 
     fun routine(): Routine? = get(K_ROUTINE, "routine", Routine.serializer())
-    fun saveRoutine(r: Routine?) = put(K_ROUTINE, "routine", Routine.serializer(), r)
+    /** [r] ready for new blocks. Undo can put back a routine from before a number was used. */
+    fun withUsedBlockIds(r: Routine): Routine {
+        val used = store.get(KEY_LAST_BLOCK)?.toIntOrNull() ?: 0
+        return if (used > WeekRoutine.highestBlock(r)) r.copy(retiredBlockNumber = used) else r
+    }
+    fun saveRoutine(r: Routine?) = store.transaction {
+        reserveBlockIds(r)
+        put(K_ROUTINE, "routine", Routine.serializer(), r)
+    }
+    fun reserveBlockIds(r: Routine?) {
+        val high = r?.let { WeekRoutine.highestBlock(it) } ?: return
+        if (high > (store.get(KEY_LAST_BLOCK)?.toIntOrNull() ?: 0)) store.put(KEY_LAST_BLOCK, high.toString())
+    }
+
+    fun occurrences(): List<OccurrenceChange> = all(K_OCCURRENCE, OccurrenceChange.serializer())
 
     fun plan(date: String): DayPlan? = get(K_PLAN, date, DayPlan.serializer())
     fun savePlan(p: DayPlan) = put(K_PLAN, p.date, DayPlan.serializer(), p)
@@ -458,6 +478,8 @@ class LifeRecords(private val store: Store) {
     companion object {
         const val KEY_NEXT_ID = "life.next_id"
         const val K_ROUTINE = "routine"
+        const val K_OCCURRENCE = "occurrence"
+        const val KEY_LAST_BLOCK = "life.last_block_number"
         const val K_PLAN = "plan"
         const val K_EVENTS = "events"
         const val K_ILLNESS = "illness"

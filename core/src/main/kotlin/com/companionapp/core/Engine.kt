@@ -168,7 +168,9 @@ class CompanionEngine(
 
     // ---- character ----
 
-    fun character(): CharacterCard = store.get(KEY_CHARACTER)?.let { decodeCard(it) } ?: CharacterCard()
+    fun character(): CharacterCard = store.get(KEY_CHARACTER)?.let { decodeCard(it) }?.let { Homes.today(it, localDate()) } ?: CharacterCard()
+
+    private fun localDate() = clock.zoned(clock.now()).toLocalDate()
 
     /**
      * Decodes a stored card, moving an old-shape card to the new shape in memory (never saving it) if one turns up,
@@ -194,10 +196,11 @@ class CompanionEngine(
      * Saves the card, unless the stored card exists and can't be read: [character] would have handed out a blank card,
      * and saving now would write that blank over the real one. Returns false when it refused.
      */
-    fun saveCharacter(c: CharacterCard): Boolean {
+    fun saveCharacter(card: CharacterCard): Boolean {
         val stored = store.get(KEY_CHARACTER)
         if (profileDecision() is CardMigration.ProfileDecision.Unsupported) return false
-        val before = stored?.let { decodeCard(it) }
+        val before = stored?.let { decodeCard(it) }?.let { Homes.today(it, localDate()) }
+        val c = before?.let { Homes.followCity(it, card, localDate()) } ?: card
         if (stored != null && before == null) {
             if (store.get(KEY_UNREADABLE_NOTICE) == null) {
                 store.put(KEY_UNREADABLE_NOTICE, clock.now().toString())
@@ -213,6 +216,7 @@ class CompanionEngine(
             WeekEdit.reserveIds(store, c)
             ProfileDetails.reserveIds(store, c)
             BondHistory.reserveIds(store, c)
+            Homes.reserveIds(store, c)
         }
         // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
         runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }
@@ -330,7 +334,7 @@ class CompanionEngine(
             // so a failed live read never reports the seed's phantom weekday job. The seed is the last resort.
             val name = runCatching { name(character()) }.getOrElse { "Sam" }
             val routine = runCatching { life.routine() }.getOrNull()
-            val fallback = routine?.let { runCatching { routineState(it, clock.zoned(now), name) }.getOrNull() }
+            val fallback = routine?.let { runCatching { routineState(it, clock.zoned(now), name, life.records.occurrences()) }.getOrNull() }
             fallback ?: Schedule.baseState(runCatching { character().schedule }.getOrElse { SimpleSchedule() }, clock.zoned(now))
         }
         val idleMs = behaviour().timing.conversationIdleMinutes * 60_000L
@@ -339,7 +343,7 @@ class CompanionEngine(
         val lastUser = recent.lastOrNull { it.role == Role.USER }
         val engaged = lastCompanion != null && now - lastCompanion.deliverAt < idleMs &&
             lastUser != null && now - lastUser.createdAt < idleMs * 2
-        return if (engaged) LiveState(Availability.IN_CONVERSATION, base.activity, null) else base
+        return if (engaged) base.copy(availability = Availability.IN_CONVERSATION, until = null) else base
     }
 
     fun dueAt(): Long? = store.get(KEY_DUE)?.toLongOrNull()
@@ -1914,11 +1918,12 @@ class CompanionEngine(
 
     private fun stateLine(s: LiveState): String = when (s.availability) {
         Availability.IN_CONVERSATION -> "in the middle of texting with them (${s.activity})"
-        Availability.BUSY_NEARBY -> "${s.activity}, phone nearby, glancing between things"
+        Availability.BUSY_NEARBY -> if (s.open) "${s.activity} (so don't say you're there or that you're free)"
+        else "${s.activity}, phone nearby, glancing between things"
         Availability.BUSY_AWAY -> "${s.activity}, phone mostly away"
         Availability.WITH_PEOPLE -> "${s.activity}, with people"
         Availability.ASLEEP -> "just waking up"
-        Availability.FREE -> s.activity
+        Availability.FREE -> s.activity + if (s.open) " (so don't say you're there or that you're free before then)" else ""
     }
 
     private fun isLate(at: Long): Boolean {
