@@ -133,6 +133,32 @@ object Exclusions {
         from.tombstones().forEach { to.addTombstone(it) }
     }
 
+    /** Every saved record as it is stored, details first and then wrong claims. */
+    internal fun raw(store: Store): Pair<List<String>, List<String>> =
+        store.kvKeys(ITEM).mapNotNull(store::get) to store.kvKeys(WRONG).mapNotNull(store::get)
+
+    /** Keeps a record nothing here can read, which [guard] then refuses to work around. */
+    internal fun saveUnreadable(store: Store, json: String) = store.put(ITEM + nextId(store), json)
+
+    /**
+     * What has to stay forgotten when the memories are deleted but the chat they came from isn't. The copies kept
+     * for Undo go, so taking a forget back later can't bring a deleted memory with it.
+     */
+    internal fun keepThrough(store: Store, wipe: () -> Unit) {
+        val (details, wrong) = raw(store)
+        val tombstones = store.tombstones()
+        val revision = revision(store)
+        wipe()
+        for (json in details) {
+            val e = runCatching { decode(json) }.getOrNull()
+            if (e == null) saveUnreadable(store, json)
+            else save(store, e.copy(id = nextId(store), held = emptyList(), sources = emptyList(), summariesFlagged = emptyList()))
+        }
+        wrong.forEach { store.put(WRONG + nextId(store), it) }
+        tombstones.forEach { store.addTombstone(it) }
+        store.put(KEY_REVISION, (revision + 1).toString())
+    }
+
     /** Everything that applies now. [shipped] is the app's own prompt text. */
     fun guard(store: Store, shipped: Collection<String> = emptyList()): ExclusionGuard {
         val revision = revision(store)
