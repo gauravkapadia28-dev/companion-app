@@ -102,10 +102,11 @@ class ChatScreensTest {
     }
 
     @Test fun anUnfinishedMemoryEditAndRetryNoteAreKept() {
-        MemoryEditDraft.write(store, 7, MemoryEditDraft("half typed", 4, pinned = true, neverForget = false))
-        assertEquals("half typed", MemoryEditDraft.read(store, 7)?.text)
+        MemoryEditDraft.write(store, 7, MemoryEditDraft("half typed", 4, pinned = true, neverForget = false, base = "was"))
+        assertEquals("half typed", MemoryEditDraft.read(store, 7, "was")?.text)
+        assertNull(MemoryEditDraft.read(store, 7, "changed since"))
         MemoryEditDraft.write(store, 7, null)
-        assertNull(MemoryEditDraft.read(store, 7))
+        assertNull(MemoryEditDraft.read(store, 7, "was"))
         engine.keepRetryNote(3, "shorter", false)
         assertEquals("shorter", engine.retryDraft(3)?.note)
         assertFalse(engine.retryDraft(3)!!.teachVoice)

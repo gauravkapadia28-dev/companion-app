@@ -317,7 +317,7 @@ fun Root(app: CompanionApp) {
                         onHow = { push(Route(Screens.MEMORY_HOW)) })
                     Screens.MEMORY_ITEM -> shown.arg?.let { id ->
                         MemoryItemScreen(app, memoryId = id, onBack = { pop() },
-                            onMessage = { msgId -> reset(Route(Screens.CHAT, arg = msgId)) })
+                            onMessage = { msgId -> push(Route(Screens.CHAT, arg = msgId)) })
                     }
                     Screens.MEMORY_SUMMARIES -> MemorySummariesScreen(app, onBack = { pop() })
                     Screens.MEMORY_FORGOTTEN -> MemoryForgottenScreen(app, onBack = { pop() })
@@ -333,7 +333,8 @@ fun Root(app: CompanionApp) {
                     Screens.FOLLOW_UPS -> FollowUpsScreen(app, onBack = { pop() })
                     Screens.WHY -> shown.arg?.let { id ->
                         WhyScreen(app, messageId = id, onBack = { pop() },
-                            onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })
+                            onMemory = { text -> push(Route(Screens.MEMORY, text = text)) },
+                            onPlans = { push(Route(Screens.FOLLOW_UPS)) })
                     }
                     else -> key(app.installationGeneration, personExists, draftOwner) {
                         ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
@@ -342,7 +343,9 @@ fun Root(app: CompanionApp) {
                             onCap = { push(Route(Screens.MODELS, text = "cap")) },
                             onConnect = { push(Route(Screens.KEYS)) },
                             onHelp = { help(GuideContext.CHAT) },
-                            focusMessage = shown.arg)
+                            focusMessage = shown.arg,
+                            onPlans = { push(Route(Screens.FOLLOW_UPS)) },
+                            onForgotten = { push(Route(Screens.MEMORY_FORGOTTEN)) })
                     }
                 } }
                 if (helpOpen) {

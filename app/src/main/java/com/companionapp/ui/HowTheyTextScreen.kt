@@ -163,6 +163,7 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                     FilterChip(selected = teach == strength, onClick = { teach = strength }, label = { Text(strength.label) })
                 }
             }
+            LearningFromFeedback(app, version)
             MonthlyCheck(app, version)
         }
     }
@@ -233,6 +234,7 @@ internal fun SetBy(key: String, card: CharacterCard, tags: List<Tag>) {
 /** Words they never use and Things they don't do, each with its one-line explanation. */
 @Composable
 internal fun NeverFields(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
+    NeverCallMeField(card, onChange)
     Section("Words they never use")
     Note("Any sentence holding one of these words is dropped before it's sent. One per line.")
     Field("Words they never use", card.neverWords, { onChange(card.copy(neverWords = it)) }, minLines = 2)

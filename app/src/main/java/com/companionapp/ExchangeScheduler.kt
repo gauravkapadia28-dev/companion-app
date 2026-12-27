@@ -11,6 +11,7 @@ import androidx.work.WorkerParameters
 import com.companionapp.core.CompanionEngine
 import com.companionapp.core.ExchangeOutcome
 import com.companionapp.core.Message
+import com.companionapp.core.NoteScope
 import com.companionapp.core.PictureMoments
 import com.companionapp.core.PictureSettings
 import com.companionapp.core.PictureTakes
@@ -190,9 +191,10 @@ class ExchangeScheduler(private val app: CompanionApp) {
          * to answer again.
          */
         suspend fun runRetryAndDeliver(app: CompanionApp, messageId: Long, note: String = "",
-                                       teachVoice: Boolean = true, reviewed: List<Message>? = null): ExchangeOutcome? {
+                                       teachVoice: Boolean = true, reviewed: List<Message>? = null,
+                                       scope: NoteScope? = null): ExchangeOutcome? {
             if (!app.readiness().allowsWork) return ExchangeOutcome.Nothing
-            val out = app.engine.retry(messageId, note, teachVoice, reviewed) ?: return null
+            val out = app.engine.retry(messageId, note, teachVoice, reviewed, scope) ?: return null
             // It may have agreed, moved or cancelled a reminder.
             OutreachAlarm.schedule(app)
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
