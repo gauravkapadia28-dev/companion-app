@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Notifier.clear(this)
+        OutreachAlarm.opened(CompanionApp.instance)
     }
 }
 

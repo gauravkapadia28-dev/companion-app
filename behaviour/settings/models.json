@@ -3,7 +3,7 @@
     "read": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
-      "maxTokens": 350,
+      "maxTokens": 450,
       "temperature": 0.2,
       "reasoning": {
         "enabled": false

@@ -74,6 +74,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
             // A held delete whose deadline has passed goes through before anything is read.
             app.engine.commitDueDeletes()
             val out = app.engine.runDueExchange()
+            // It may have agreed, moved or cancelled a reminder.
+            OutreachAlarm.schedule(app)
             // The conversation moved on, so the quiet-time capture moves with it.
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
             when (out) {
@@ -191,6 +193,8 @@ class ExchangeScheduler(private val app: CompanionApp) {
                                        teachVoice: Boolean = true, reviewed: List<Message>? = null): ExchangeOutcome? {
             if (!app.readiness().allowsWork) return ExchangeOutcome.Nothing
             val out = app.engine.retry(messageId, note, teachVoice, reviewed) ?: return null
+            // It may have agreed, moved or cancelled a reminder.
+            OutreachAlarm.schedule(app)
             if (out !is ExchangeOutcome.NotYet) app.memoryScheduler.schedule()
             when (out) {
                 is ExchangeOutcome.NotYet -> app.scheduler.schedule(out.dueAt)

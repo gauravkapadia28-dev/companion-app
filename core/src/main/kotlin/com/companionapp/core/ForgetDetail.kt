@@ -10,6 +10,8 @@ data class ForgetPreview(
     val reminders: List<OpenLoop>,
     /** Messages they had planned to send first that would be dropped. */
     val plannedMessages: Int,
+    /** Reminders they asked for that would be cancelled. */
+    val requested: List<Reminder> = emptyList(),
 )
 
 sealed interface UndoForget {
@@ -46,6 +48,7 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
     private class Plan(
         val exclusion: Exclusion, val rewritten: List<Pair<Memory, String>>, val gone: List<Memory>,
         val loops: List<OpenLoop>, val openings: List<Opening>, val summaries: List<Summary>, val waiting: List<Message>,
+        val reminders: List<Reminder>,
     )
 
     private fun plan(memoryId: Long, detail: MemoryDetail): Plan? {
@@ -99,6 +102,10 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
         }.filter { o ->
             o.status == "pending" && (o.thread in loopIds || goneGuards.states((listOf(o.topic, o.why) + o.bubbles).joinToString("\n")))
         }
+        val reminders = Reminders(store, clock).active().filter { r ->
+            r.planId in loopIds || goneGuards.states("${r.about}\n${r.text}\n${r.about} ${r.timeWords}\n${r.condition}") ||
+                detail.kind == DetailKind.TIME && ExclusionWords.of("${r.about} ${r.text}").any { it in subject }
+        }
         val waiting = messages.filter { it.role == Role.COMPANION && it.deliverAt > now && goneGuards.states(it.text) }
         return Plan(
             draft.copy(
@@ -106,7 +113,7 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
                 sources = (touched.flatMap { it.sourceIds } + messages.filter { it.role == Role.USER && guard.states(it.text) }.map { it.id })
                     .distinct().filter { id -> store.message(id)?.let { it.role == Role.USER && guard.states(it.text) } == true },
             ),
-            rewritten, gone, loops, openings, store.summaries().filter { goneGuards.states(it.text) }, waiting,
+            rewritten, gone, loops, openings, store.summaries().filter { goneGuards.states(it.text) }, waiting, reminders,
         )
     }
 
@@ -114,7 +121,7 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
         ExclusionGuard(0, listOf(rule) + gone.map { WholeRule(it.text, it.about) { false } }, emptyList())
 
     fun preview(memoryId: Long, detail: MemoryDetail): ForgetPreview? = plan(memoryId, detail)?.let { p ->
-        ForgetPreview(p.rewritten.map { it.second }, p.gone.map { it.text }, p.loops, p.openings.size)
+        ForgetPreview(p.rewritten.map { it.second }, p.gone.map { it.text }, p.loops, p.openings.size, p.reminders)
     }
 
     /**
@@ -141,6 +148,10 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
         p.loops.forEach { l ->
             store.putRecord(Loops.KIND, l.id, lenientJson.encodeToString(OpenLoop.serializer(),
                 l.copy(state = "cancelled", closedAt = now, updatedAt = now, needsReread = false)))
+        }
+        Reminders(store, clock).let { all ->
+            // Its time would give the detail away, so that goes too.
+            p.reminders.forEach { all.close(it.copy(timeWords = ""), Reminder.CANCELLED, ReminderWhy.FORGOTTEN, now) }
         }
         p.openings.forEach { o ->
             store.putRecord(Outreach.K_OPENING, o.id, lenientJson.encodeToString(Opening.serializer(),
