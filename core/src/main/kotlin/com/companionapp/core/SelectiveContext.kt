@@ -75,6 +75,8 @@ object SelectiveContext {
 
     /** Words that ask about how the two of them met, whatever the answer says. */
     private val MEETING_WORDS = setOf("meet", "met", "together", "anniversary")
+    /** Words that ask how things got to be as they are between the two of them. */
+    private val BOND_WORDS = Words.tokens("together anniversary dating dated relationship").toSet()
 
     private val CLUSTERS = listOf(
         setOf("exam", "test", "paper", "course", "college", "student", "university",
@@ -274,6 +276,10 @@ object SelectiveContext {
         val meetingLines = if (meeting.isNotEmpty() && meetingTokens.any { it in allQuery || it in expanded })
             listOf("How you met them: $meeting") else emptyList()
 
+        val bond = BondHistory.line(card)
+        val bondLines = if (bond.isNotEmpty() && (card.bondPeriods.flatMap { Words.tokens(it.words) } + BOND_WORDS).any { it in allQuery })
+            listOf("What you two have been to each other: $bond") else emptyList()
+
         val blockedNames = (listOf(card.name, card.userName, card.city) + cast.flatMap(People::names))
             .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val blockedTokens = blockedNames.flatMap { Words.tokens(it) }.toSet()
@@ -360,7 +366,7 @@ object SelectiveContext {
         return render("topics", name, age, pronouns, city, personality, tagLine, selected, castLine, correctionLines,
             shapingLines, reasons.distinct(), selected, selected.map { it.id }, excluded, ambiguous, topicWords,
             blocked = (blockedNames + Privacy.detectProperNames(selected.joinToString(" ") { it.sentence })).toSet(),
-            categories = topicCategories(read.topics + listOf(read.query), hide), relationshipLines = meetingLines + relevantNotes)
+            categories = topicCategories(read.topics + listOf(read.query), hide), relationshipLines = meetingLines + bondLines + relevantNotes)
     }
 
     /** Short, locally derived topic words for the Why view: no contact data, user name, city or names. */

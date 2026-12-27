@@ -139,6 +139,9 @@ data class CharacterCard(
     /** The person's own fields and saved details; see [ProfileDetails]. Not shared with Companion 2. */
     val profileFields: List<ProfileField> = emptyList(),
     val profileEntries: List<ProfileEntry> = emptyList(),
+    /** How the bond got here and what else they call the user; see [BondHistory]. Not shared with Companion 2. */
+    val bondPeriods: List<BondPeriod> = emptyList(),
+    val userNicknames: List<UserNickname> = emptyList(),
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
     /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */

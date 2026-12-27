@@ -22,6 +22,8 @@ data class ShapingEvent(
     /** rarely | sometimes | often */
     val showsUp: String = "sometimes",
     val sharedWithUser: Boolean = false,
+    /** What the user says they already knew, in their words. [sharedWithUser] is only for telling it in Chat. */
+    val knownToUser: String = "",
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     /**
@@ -56,6 +58,13 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
         all().filter { it.sourcePick.isNotBlank() && it.sourcePick == pickId }
 
     fun save(e: ShapingEvent) = store.putRecord(KIND, e.id, lenientJson.encodeToString(ShapingEvent.serializer(), e))
+
+    /** Marks [e] as told in Chat, unless it was corrected or deleted while that reply was being written. */
+    fun told(e: ShapingEvent, at: Long) {
+        val now = get(e.id) ?: return
+        fun story(x: ShapingEvent) = listOf(x.title, x.whenText, x.whatHappened, x.people)
+        if (story(now) == story(e)) save(now.copy(sharedWithUser = true, updatedAt = at))
+    }
 
     fun delete(id: String) = store.putRecord(KIND, id, null)
 
@@ -115,7 +124,10 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
         })
         if (e.processedNotes.isNotBlank()) append(" ${e.processedNotes.trim()}")
         if (!e.sharedWithUser) {
-            append("\nYou have never told $userName this story. You may hint at it; telling it is your call. " +
+            append(if (e.knownToUser.isBlank()) "\nYou have never told $userName this story."
+                else "\nWhat $userName already knows about this, in their words: \"${e.knownToUser.trim()}\" Take that part for granted, " +
+                    "but don't claim you told them. You haven't told them the rest.")
+            append(" You may hint at it; telling it is your call. " +
                 "If you do tell it in this reply, add \"told_story\": true to your JSON.")
         } else {
             append("\n$userName already knows this story.")

@@ -115,12 +115,12 @@ object ProfileDetails {
     private const val ENTRY_PREFIX = "pe"
 
     /** Card properties that Undo restores item by item. */
-    internal val ITEM_FIELDS = setOf("profileFields", "profileEntries")
+    internal val ITEM_FIELDS = setOf("profileFields", "profileEntries", "bondPeriods", "userNicknames")
 
     private fun highest(ids: List<String>, prefix: String): Long =
         ids.mapNotNull { it.removePrefix(prefix).toLongOrNull() }.maxOrNull() ?: 0L
 
-    private fun allocate(store: Store, key: String, prefix: String, used: List<String>): String = store.transaction {
+    internal fun allocate(store: Store, key: String, prefix: String, used: List<String>): String = store.transaction {
         val next = maxOf(store.get(key)?.toLongOrNull() ?: 1L, highest(used, prefix) + 1)
         store.put(key, (next + 1).toString())
         "$prefix$next"
@@ -134,20 +134,23 @@ object ProfileDetails {
 
     /** Moves the counters past every ID on [card], which may be imported or about to be rolled back. */
     fun reserveIds(store: Store, card: CharacterCard) {
-        fun raise(key: String, to: Long) {
-            if (to > (store.get(key)?.toLongOrNull() ?: 1L)) store.put(key, to.toString())
-        }
         store.transaction {
-            raise(KEY_NEXT_FIELD, highest(card.profileFields.map { it.id }, FIELD_PREFIX) + 1)
-            raise(KEY_NEXT_ENTRY, highest(card.profileEntries.map { it.id }, ENTRY_PREFIX) + 1)
+            reserve(store, KEY_NEXT_FIELD, FIELD_PREFIX, card.profileFields.map { it.id })
+            reserve(store, KEY_NEXT_ENTRY, ENTRY_PREFIX, card.profileEntries.map { it.id })
         }
+    }
+
+    internal fun reserve(store: Store, key: String, prefix: String, used: List<String>) {
+        val to = highest(used, prefix) + 1
+        if (to > (store.get(key)?.toLongOrNull() ?: 1L)) store.put(key, to.toString())
     }
 
     /** Blank or repeated IDs, which would make edits ambiguous. */
     fun duplicateIds(card: CharacterCard): List<String> =
-        listOf(card.profileFields.map { it.id }, card.profileEntries.map { it.id }).flatMap { ids ->
-            ids.groupingBy { it }.eachCount().filter { it.key.isBlank() || it.value > 1 }.keys.map { it.ifBlank { "(blank)" } }
-        }
+        listOf(card.profileFields.map { it.id }, card.profileEntries.map { it.id }).flatMap(::repeated)
+
+    internal fun repeated(ids: List<String>): List<String> =
+        ids.groupingBy { it }.eachCount().filter { it.key.isBlank() || it.value > 1 }.keys.map { it.ifBlank { "(blank)" } }
 
     // ---- reading ----
 

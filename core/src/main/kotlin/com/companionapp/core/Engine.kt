@@ -212,6 +212,7 @@ class CompanionEngine(
             SupplementalDetails.reserveIds(store, c)
             WeekEdit.reserveIds(store, c)
             ProfileDetails.reserveIds(store, c)
+            BondHistory.reserveIds(store, c)
         }
         // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
         runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }
@@ -1330,9 +1331,7 @@ class CompanionEngine(
                 loops.markDone(loop.id, index, "in_reply", noticeAt, expected = loop.followUps[index])
             }
             if (composed.toldStory && !isHolding && out.any { it.kind != Message.KIND_REACTION }) {
-                picked.filter { !it.sharedWithUser }.forEach { e ->
-                    shaping.save(e.copy(sharedWithUser = true, updatedAt = noticeAt))
-                }
+                picked.filter { !it.sharedWithUser }.forEach { shaping.told(it, noticeAt) }
             }
             if (isHolding) {
                 val followUp = state.until!! + (60_000L + rnd.nextLong(240_000L))
@@ -1634,7 +1633,8 @@ class CompanionEngine(
         val system = fill(b.prompt("compose_system"), mapOf(
             "name" to name(card), "user" to userName(card), "relationship" to BondWords.phrase(card),
             "card" to (ctx?.card ?: cardText(card)), "voice" to voiceText(card),
-            "register" to (BondWords.openRegister(card) ?: register(BondWords.kind(card), currentStage(card))),
+            "register" to (BondWords.openRegister(card) ?: register(BondWords.kind(card), currentStage(card))) +
+                BondHistory.nicknameNote(card, userName(card)),
             "never_words" to never.first, "never_do" to never.second,
         ))
         val avoid = variety.avoidList(
@@ -1722,7 +1722,8 @@ class CompanionEngine(
         fill(behaviour().prompt("compose_system"), mapOf(
             "name" to name(card), "user" to userName(card), "relationship" to BondWords.phrase(card),
             "card" to cardText(card), "voice" to voiceText(card),
-            "register" to (BondWords.openRegister(card) ?: register(BondWords.kind(card), currentStage(card))),
+            "register" to (BondWords.openRegister(card) ?: register(BondWords.kind(card), currentStage(card))) +
+                BondHistory.nicknameNote(card, userName(card)),
             "never_words" to never.first, "never_do" to never.second,
         ))
     }.substringBefore("\nOUTPUT").trim() +
@@ -1807,6 +1808,7 @@ class CompanionEngine(
             line("Values", shown("values", c.values))
             line("Interests", shown("interests", c.interests)); line("Life so far", shown("biography", c.biography))
             line("How you met them", c.meeting)
+            line("What you two have been to each other", BondHistory.line(c))
             line("How you look", shown("appearance", c.appearance))
             line("Details", ProfileReplies.facts(c)
                 .filterNot { Facts.isSuperseded(it.text, corrections, nameTokens) }.joinToString(" ") { it.text })

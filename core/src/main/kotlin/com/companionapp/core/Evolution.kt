@@ -1480,6 +1480,7 @@ class Evolution(private val engine: CompanionEngine) {
             if (restored != current) {
                 WeekEdit.reserveIds(store, currentCard)
                 ProfileDetails.reserveIds(store, currentCard)
+                BondHistory.reserveIds(store, currentCard)
                 store.put(CompanionEngine.KEY_CHARACTER, restored.toString())
                 val restoredCard = lenientJson.decodeFromString(CharacterCard.serializer(), restored.toString())
                 LinkState.onCardSaved(store, currentCard, restoredCard, engine.behaviour().tags.tags)
@@ -1607,6 +1608,8 @@ class Evolution(private val engine: CompanionEngine) {
         if (before.schedule != after.schedule) add("usual hours changed")
         if (before.appearance != after.appearance) add("appearance changed")
         if (before.meeting != after.meeting) add("meeting changed")
+        if (before.bondPeriods != after.bondPeriods) add("how you got here changed")
+        if (before.userNicknames != after.userNicknames) add("what else they call you changed")
         if (before.profileText != after.profileText || before.profileSource != after.profileSource) add("profile changed")
     }
 
