@@ -99,12 +99,14 @@ fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
         }
         working = "Working out what to change…"
         app.scope.launch {
-            val draft = runCatching {
+            val result = runCatching {
                 app.engine.evolution.shape("Their profile now says: " + newText +
                     ". Update whatever in Who they are no longer fits it.")
-            }.getOrNull()
+            }
+            val draft = result.getOrNull()
             working = null
-            if (draft == null) messages.show("Couldn't work that out. The profile was saved; try Describe a change instead.")
+            if (draft == null) messages.show((result.exceptionOrNull()?.let(com.companionapp.core.RoleText::callProblem) ?: "Couldn't work that out.") +
+                " The profile was saved; try Describe a change instead.")
             else onCheck()
         }
     }

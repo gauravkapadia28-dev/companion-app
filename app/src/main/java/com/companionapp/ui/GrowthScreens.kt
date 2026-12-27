@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
-import com.companionapp.core.CapReachedException
 import com.companionapp.core.ChangeSet
 import com.companionapp.core.HistoryText
 import com.companionapp.core.ModelNames
@@ -66,7 +65,7 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
                 answer = null; after = null; compared = emptyList()
                 app.scope.launch {
                     suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): String =
-                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse { "Couldn't get an answer (${it.message})." }
+                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse { com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer (${it.message})." }
                     try {
                         answer = ask(model)
                         if (open != null) after = ask(model, ev.cardWith(open.edits))
@@ -154,10 +153,8 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
                         null
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: CapReachedException) {
-                        "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
-                    } catch (_: Exception) {
-                        "Couldn't run the review this time. Try again."
+                    } catch (e: Exception) {
+                        com.companionapp.core.RoleText.callProblem(e) ?: "Couldn't run the review this time. Try again."
                     } finally {
                         reviewing = false
                     }

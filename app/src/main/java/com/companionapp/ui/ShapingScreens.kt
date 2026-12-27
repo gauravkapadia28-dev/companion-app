@@ -202,9 +202,9 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
                                     problem = null
                                     // The work carries on in the app's scope if you leave the screen.
                                     app.scope.launch {
-                                        val got = try { ev.editDraftField(d.id, field, revised) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                                        val got = try { ev.editDraftField(d.id, field, revised) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = com.companionapp.core.RoleText.callProblem(e); null }
                                         revising = false
-                                        if (got == null) problem = "The draft changed. Try saving again."
+                                        if (got == null) problem = problem ?: "The draft changed. Try saving again."
                                         else editing = null
                                     }
                                 }) { Text(if (revising) "Working…" else "Save") }
@@ -300,9 +300,13 @@ private fun EffectCard(app: CompanionApp, d: ShapingDraft, e: Effect, enabled: B
                 onBusy(true)
                 onProblem(null)
                 app.scope.launch {
-                    val got = try { ev.clarify(d.id, e.id, c) } catch (ex: CancellationException) { throw ex } catch (_: Exception) { null }
+                    var why: String? = null
+                    val got = try { ev.clarify(d.id, e.id, c) } catch (ex: CancellationException) { throw ex } catch (ex: Exception) {
+                        why = com.companionapp.core.RoleText.callProblem(ex)
+                        null
+                    }
                     onBusy(false)
-                    if (got == null) onProblem("The draft or effect changed. Your clarification wasn't saved.")
+                    if (got == null) onProblem(why ?: "The draft or effect changed. Your clarification wasn't saved.")
                 }
             }) { Text("Ask again") }
         }

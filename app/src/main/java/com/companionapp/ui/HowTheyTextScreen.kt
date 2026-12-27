@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
-import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.EditStyle
 import com.companionapp.core.Tag
@@ -78,7 +77,7 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
             saving = null
             when {
                 // Round 4, A5a: failed consequence analysis is not a silent unconditional save.
-                result.isFailure -> messages.show("Couldn't check what this changes. Nothing was saved.", "Retry") { save() }
+                result.isFailure -> messages.show((result.exceptionOrNull()?.let(com.companionapp.core.RoleText::callProblem) ?: "Couldn't check what this changes.") + " Nothing was saved.", "Retry") { save() }
                 draft == null -> {
                     val cs = runCatching { ev.saveCardAndRoutine(after, null, "", "How they text") }.getOrNull()
                     saveSettings()
@@ -204,10 +203,8 @@ private fun MonthlyCheck(app: CompanionApp, version: Long) {
                 if (ev.checkConsistency() == null) "Not enough of their messages yet." else "Checked."
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: CapReachedException) {
-                "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
-            } catch (_: Exception) {
-                "Couldn't check right now. Try again."
+            } catch (e: Exception) {
+                com.companionapp.core.RoleText.callProblem(e) ?: "Couldn't check right now. Try again."
             } finally {
                 running = false
             }

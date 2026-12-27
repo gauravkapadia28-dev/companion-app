@@ -69,6 +69,7 @@ internal fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChang
     // An in-flight request keeps its own result state if the query or picked tags change.
     var suggested by remember(query, tags) { mutableStateOf<List<String>>(emptyList()) }
     var suggesting by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
 
     fun add(label: String) {
         val l = label.trim()
@@ -88,13 +89,15 @@ internal fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChang
     fun suggest(ask: String) {
         if (suggesting) return
         suggesting = true
+        problem = null
         suggested = emptyList()
         app.scope.launch(Dispatchers.Main) {
             try {
                 suggested = app.engine.tagAssist.suggest(card, ask, picked)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                problem = com.companionapp.core.RoleText.callProblem(e)
                 suggested = emptyList()
             } finally {
                 suggesting = false
@@ -137,6 +140,7 @@ internal fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChang
                     modifier = Modifier.padding(end = 8.dp))
             }
         }
+        problem?.let { Note(it) }
         if (suggested.isNotEmpty()) {
             FlowRow {
                 suggested.forEach { label ->

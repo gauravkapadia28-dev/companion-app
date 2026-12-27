@@ -236,9 +236,10 @@ object Guide {
         // Keys and spending
         t("keys", "How do I add or replace a key?", listOf(
             "Keys are under “Settings”, then “Models and spending”, then “Keys”.",
-            "For OpenRouter (replies, memory, their life and pictures), paste it under “OpenRouter key” and tap “Save and check”.",
-            "For DeepSeek (only looking things up), paste it under “DeepSeek key” and tap “Add”.",
-            "To change a saved key, tap “Replace”. Keys stay on this phone and aren't in backups."),
+            "Tap “Chat” (replies, memory, their life and pictures) or “In-app help” (profile suggestions), paste an OpenRouter key and tap “Check and use for Chat” or “Check and use for In-app help”.",
+            "Each can have its own key, or share one that is already saved.",
+            "For DeepSeek (only looking things up), paste it under “DeepSeek search key” and tap “Add”.",
+            "To remove a key, find it under “Saved keys” and tap “Remove”. Keys stay on this phone and aren't in backups."),
             GuideDestination.KEYS, also = listOf("api key", "openrouter", "deepseek", "connect", "remove key")),
         t("cap", "How do I change the daily spending cap?", listOf(
             SETTINGS, "Tap “Models and spending”.", "Change “Daily cap in dollars”.",

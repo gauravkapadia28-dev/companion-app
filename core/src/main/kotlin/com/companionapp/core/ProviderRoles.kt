@@ -151,6 +151,9 @@ class ProviderRoles(private val safe: KeySafe, private val store: Store) {
 
     @Synchronized fun ready(role: ProviderRole): Boolean = runCatching { credential(role) }.isSuccess
 
+    /** Why [role] can't make a call now, without a full stop, or null when it can. */
+    fun problem(role: ProviderRole): String? = try { credential(role); null } catch (e: NoProviderException) { e.message?.trimEnd('.') }
+
     /** The key for [role], or [NoProviderException]. Never another role's key or another service. */
     @Synchronized fun credential(role: ProviderRole): Credential {
         val a = record().of(role)

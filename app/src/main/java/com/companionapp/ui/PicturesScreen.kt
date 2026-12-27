@@ -287,10 +287,12 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 })
             }
             val stopText = remember(version) { app.engine.imageMaker.stop()?.let { app.engine.imageMaker.stopNotice(it) } }
+            val noService = remember(version) { app.roles.problem(com.companionapp.core.ProviderRole.CHAT) }
             val fullSet = pictures.size >= CompanionImages.MAX
             val cannotMake = when {
                 !picturesOn -> "Picture making is off. Turn it on above first, or in Settings > Pictures."
                 stopText != null -> stopText
+                noService != null -> "$noService."
                 fullSet -> "Their ten picture places are full. Remove one to add new ones."
                 else -> null
             }
@@ -329,6 +331,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
             OutlinedButton(enabled = !building && pictures.any { it.description.isNotBlank() }, onClick = {
                 building = true
                 buildFailed = false
+                pictureError = null
                 scope.launch {
                     try {
                         val built = images.buildPrompt()
@@ -346,8 +349,9 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                         }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
-                        buildFailed = true
+                    } catch (e: Exception) {
+                        pictureError = com.companionapp.core.RoleText.callProblem(e)
+                        buildFailed = pictureError == null
                     } finally {
                         building = false
                     }
