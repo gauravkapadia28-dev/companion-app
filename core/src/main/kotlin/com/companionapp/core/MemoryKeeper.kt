@@ -117,7 +117,10 @@ class MemoryKeeper(
     private fun time(m: Message) = if (m.role == Role.COMPANION) m.deliverAt else m.createdAt
 
     /** Messages it may learn from: delivered, not notices, and nothing from a crisis exchange. */
-    private fun capturable(msgs: List<Message>, now: Long) = msgs.filter { it.isCaptureCandidate() && it.visibleAt(now) }
+    private fun capturable(msgs: List<Message>, now: Long): List<Message> {
+        val from = store.get(KEY_STARTS_AT)?.toLongOrNull() ?: 0L
+        return msgs.filter { it.isCaptureCandidate() && it.visibleAt(now) && time(it) >= from }
+    }
 
     // ---- capture ----
 
@@ -779,6 +782,24 @@ class MemoryKeeper(
         const val KEY_NIGHTLY_DONE = "memory.nightly_done"
         const val KEY_CURATED_AT = "memory.curated_at"
         const val KEY_NIGHTLY_WAIT = "memory.nightly_wait"
+        /** Set when their memory was deleted: nothing said before it is learned or summed up again. */
+        const val KEY_STARTS_AT = "memory.starts_at"
+
+        /** Empties what they remember, keeping what was forgotten on purpose because the chat still says it. */
+        internal fun forgetAll(store: Store) {
+            val messages = store.messagesAfter(0)
+            val from = messages.maxOfOrNull { it.createdAt }?.plus(1)?.toString() ?: store.get(KEY_STARTS_AT)
+            val captured = messages.maxOfOrNull { it.id }?.toString()
+            val nightly = store.get(KEY_NIGHTLY_DONE)
+            Exclusions.keepThrough(store) {
+                store.wipe("memory")
+                store.deleteKvPrefix("memory.")
+            }
+            store.put(KEY_STARTS_AT, from)
+            store.put(KEY_CURATED_AT, from)
+            store.put(KEY_CAPTURED, captured)
+            store.put(KEY_NIGHTLY_DONE, nightly)
+        }
         private val DAY = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.ENGLISH)
         private val MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
         private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)

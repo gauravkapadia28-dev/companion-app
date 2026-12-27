@@ -9,6 +9,7 @@ import com.companionapp.core.CardExport
 import com.companionapp.core.CardImport
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.ChatExport
+import com.companionapp.core.ForgottenCarry
 import com.companionapp.core.RestoreRecovery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -30,7 +31,7 @@ import kotlin.system.exitProcess
 object Backup {
     private const val DB_ENTRY = "companion.db"
     private const val IMAGES = "images/"
-    private const val MAX_ENTRIES = 2_000
+    private const val MAX_ENTRIES = 20_000
     private const val MAX_ENTRY_BYTES = 50L * 1024 * 1024
     private const val MAX_BACKUP_BYTES = 500L * 1024 * 1024
     private const val MAX_CARD_BYTES = 5L * 1024 * 1024
@@ -39,10 +40,16 @@ object Backup {
         val out = app.contentResolver.openOutputStream(uri) ?: error("Couldn't open the file to write")
         var photos = 0
         ZipOutputStream(out.buffered()).use { zip ->
-            zip.putNextEntry(ZipEntry(DB_ENTRY))
+            val database = ZipEntry(DB_ENTRY)
+            zip.putNextEntry(database)
             app.store.backupTo(zip)
             zip.closeEntry()
-            Images.dir(app).listFiles()?.filter { it.isFile }?.forEach { f ->
+            val files = Images.dir(app).listFiles()?.filter { it.isFile }.orEmpty()
+            // A backup that Restore would refuse is no backup, so say so now.
+            check(files.size < MAX_ENTRIES && database.size + files.sumOf { it.length() } <= MAX_BACKUP_BYTES) {
+                "There's more here than one backup can hold, so it can't be used."
+            }
+            files.forEach { f ->
                 zip.putNextEntry(ZipEntry(IMAGES + f.name))
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
@@ -58,6 +65,8 @@ object Backup {
         val databaseOk: Boolean,
         val photoCount: Int,
         val missingPhotos: List<String>,
+        /** False when what was forgotten since the backup can't be read, so the backup may bring it back. */
+        val keepsForgotten: Boolean = true,
     )
 
     /**
@@ -112,7 +121,8 @@ object Backup {
                 .let { check(it.ok) { it.message ?: "Not enough free space to restore this backup." } }
             val photos = paths.recoveryStagePhotos.listFiles()?.count { it.isFile } ?: 0
             StagedRestore(txId, databaseOk = true, photoCount = photos,
-                missingPhotos = missingPhotos(paths.recoveryStageDb, paths.recoveryStagePhotos))
+                missingPhotos = missingPhotos(paths.recoveryStageDb, paths.recoveryStagePhotos),
+                keepsForgotten = ForgottenCarry.file(paths).isFile)
         } catch (failure: Throwable) {
             runCatching { RestoreRecovery.cancelRecoveryPreview(paths) }
             throw failure
@@ -183,6 +193,7 @@ object Backup {
                         runCatching { androidx.work.WorkManager.getInstance(app).cancelAllWork().result.get(30, TimeUnit.SECONDS) }
                         OutreachAlarm.cancelAll(app)
                         synchronized(app.store) {
+                            ForgottenCarry.save(app.store, ForgottenCarry.file(paths))
                             app.store.close()
                             // Don't discard a recovery journal or a WAL that might still hold live data.
                             for (suffix in listOf("-wal", "-journal", "-shm")) {
@@ -203,6 +214,7 @@ object Backup {
                         return@withContext
                     }
                     // Before commit the original pair is back; resume the original schedules.
+                    if (outcome is RestoreRecovery.Outcome.RolledBack) runCatching { ForgottenCarry.file(paths).delete() }
                     runCatching {
                         app.engine.dueAt()?.let { app.scheduler.schedule(it) }
                         app.engine.pendingDelete()?.let { app.scheduler.scheduleDeleteCommit(it.second) }
@@ -228,9 +240,9 @@ object Backup {
         val referenced = mutableSetOf<String>()
         runCatching {
             SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { staged ->
-                staged.rawQuery("SELECT key, value FROM kv WHERE key LIKE 'image.path.%'", null).use { rows ->
+                staged.rawQuery("SELECT value FROM kv WHERE key LIKE 'image.path.%' OR key LIKE 'picture\\_kept.%' ESCAPE '\\'", null).use { rows ->
                     while (rows.moveToNext()) {
-                        val value = rows.getString(1) ?: continue
+                        val value = rows.getString(0) ?: continue
                         val name = value.substringAfterLast('/').substringAfterLast('\\')
                         if (name.isNotBlank()) referenced += name
                     }
@@ -256,7 +268,7 @@ object Backup {
                     name.startsWith(IMAGES) && name.count { it == '/' } == 1 -> File(photos, name.removePrefix(IMAGES))
                     else -> null
                 }
-                val limit = minOf(MAX_ENTRY_BYTES, remaining)
+                val limit = if (target == db) remaining else minOf(MAX_ENTRY_BYTES, remaining)
                 val tooLarge = "This backup expands beyond the restore size limit."
                 require(e.size <= limit) { tooLarge }
                 // Count ignored entries too: advancing the ZIP stream would otherwise inflate them unbounded.
@@ -377,6 +389,7 @@ object Backup {
         listOf("", "-wal", "-shm", "-journal").forEach { File(live.path + it).delete() }
         Images.dir(app).deleteRecursively()
         app.cacheDir.deleteRecursively()
+        Notifier.clear(app)
         app.roles.forgetAll(); app.githubVault.set(null)
         androidx.work.WorkManager.getInstance(app).cancelAllWork()
         OutreachAlarm.cancelAll(app)
@@ -385,6 +398,7 @@ object Backup {
             val paths = app.recoveryPaths
             RestoreRecovery.cancelPreview(paths)
             RestoreRecovery.clearRestored(paths)
+            ForgottenCarry.file(paths).delete()
             RestoreRecovery.cancelRecoveryPreview(paths)
             // Delete everything also removes preserved quarantine copies: they hold old chat and photos.
             paths.quarantineRoot.deleteRecursively()

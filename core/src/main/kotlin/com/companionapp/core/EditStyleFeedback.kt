@@ -127,11 +127,11 @@ internal class EditStyleFeedback(private val store: Store) {
         return "$words words, $casing, $ending"
     }
 
-    private companion object {
-        const val PREFIX = "voice.message_edit."
-        const val KEY_RETRY_NOTES = "voice.retry_notes"
-        const val KEY_SCOPED = "voice.scoped_notes"
-        const val KEY_NOTE_ID = "voice.note_id"
-        const val LASTING = "note:"
+    companion object {
+        internal const val PREFIX = "voice.message_edit."
+        private const val KEY_RETRY_NOTES = "voice.retry_notes"
+        private const val KEY_SCOPED = "voice.scoped_notes"
+        private const val KEY_NOTE_ID = "voice.note_id"
+        private const val LASTING = "note:"
     }
 }

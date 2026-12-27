@@ -49,6 +49,8 @@ fun RestoreConfirmDialog(staged: Backup.StagedRestore, onCancel: () -> Unit, onC
                 Note("This replaces the chat, memories, their life, the character and settings on this phone. The app will restart after restoring.")
                 Note("Photos in the backup: ${staged.photoCount}." +
                     if (staged.missingPhotos.isNotEmpty()) " Missing photos the chat refers to: ${staged.missingPhotos.size}." else "")
+                Note(if (staged.keepsForgotten) "Anything you've asked them to forget stays forgotten, even if the backup is older."
+                    else "What you've asked them to forget since this backup can't be read here, so it may come back. Check What they remember after restoring.")
                 Note("Device keys are not in the backup. A key stays on the phone it was added to; a new device needs its own key.")
                 Note("Cancel keeps everything exactly as it is now.")
             }

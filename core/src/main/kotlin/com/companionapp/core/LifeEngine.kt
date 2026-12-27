@@ -1645,9 +1645,9 @@ internal class IllnessDrawMarkers(private val store: Store) {
         return !legacy && (recent || !hasEvents())
     }
 
-    private companion object {
+    companion object {
         const val K_DRAW = "life.illness_drawn"
-        const val KEY_MIGRATED = "life.illness_draws_migrated"
+        private const val KEY_MIGRATED = "life.illness_draws_migrated"
     }
 }
 

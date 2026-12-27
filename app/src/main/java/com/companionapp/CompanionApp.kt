@@ -24,6 +24,7 @@ import com.companionapp.core.ReminderPhone
 import com.companionapp.core.lenientJson
 import com.companionapp.core.BackgroundJobs
 import com.companionapp.core.Entry
+import com.companionapp.core.ForgottenCarry
 import com.companionapp.core.KeyPromotion
 import com.companionapp.core.LinkSender
 import com.companionapp.core.LinkStaging
@@ -131,7 +132,12 @@ class CompanionApp : Application() {
             runStartupRecovery()
             return initialized && startupProblem == null
         }
-        if (startupProblem != null) return false
+        if (startupProblem != null) {
+            // Only what the restore still has to keep to can be tried again without a restart.
+            if (RestoreRecovery.hasPendingRecord(recoveryPaths) || !ForgottenCarry.file(recoveryPaths).isFile) return false
+            startupProblem = null
+            if (keepForgotten() == null) return false
+        }
         retryMigration()
         return startupProblem == null && migrationProblem == null
     }
@@ -208,6 +214,14 @@ class CompanionApp : Application() {
         }
     }
 
+    /** Holds restored data to what was forgotten since that backup. Null, with [startupProblem] set, when it failed. */
+    private fun keepForgotten(): ForgottenCarry.Result? =
+        runCatching { ForgottenCarry.apply(store, ForgottenCarry.file(recoveryPaths), clock) }.getOrElse {
+            android.util.Log.e("CompanionApp", "Forgotten details not carried over", it)
+            startupProblem = "The backup is in place, but what you've asked them to forget since then couldn't be applied yet. Nothing has been sent."
+            null
+        }
+
     private fun initialize() {
         if (initialized) return
         store = SqliteStore(this)
@@ -242,10 +256,11 @@ class CompanionApp : Application() {
         // unaffected (it never goes through this gate).
         startup = StartupRun(
             engine, store,
-            restoreInterrupted = { RestoreRecovery.hasPendingRecord(recoveryPaths) },
+            restoreInterrupted = { startupProblem != null || RestoreRecovery.hasPendingRecord(recoveryPaths) },
             onFailure = { android.util.Log.e("CompanionApp", "Data move failed", it) },
             afterUpdate = { afterDataUpdate() },
         )
+        val forgotten = keepForgotten()
         // Move saved data to the new card shape once, before anything that reads the card is scheduled.
         // A restore restarts the app, so a restored older backup is moved here too.
         startup.convert()
@@ -261,7 +276,7 @@ class CompanionApp : Application() {
             // The wider link permission requires a fresh Allow; old streams, staging and receipts go.
             com.companionapp.share.LinkProviderStreams.closeAll()
             LinkSender.onRestoredOrReset(store, linkStaging)
-            if (engine.unresolvedWork()) Entry.markReviewPending(store)
+            if (engine.unresolvedWork() || forgotten == ForgottenCarry.Result.LOST) Entry.markReviewPending(store)
         } else {
             startup.resume()
         }

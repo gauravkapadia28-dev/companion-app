@@ -66,14 +66,24 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
                 MemoryClaims(store, clock) { x, _ -> x }.stored(memoryId).map { it.text })
                 .flatMap { Exclusions.valuesIn(it, subject) }
         val draft = Exclusion(id = 0, kind = detail.kind, about = m.about.ifBlank { m.text }, subject = subject, values = values, at = now)
+        return plan(draft, m)
+    }
+
+    /** What keeping to [draft] changes. [m] is the memory the person chose, when they chose one. */
+    private fun plan(draft: Exclusion, m: Memory?): Plan? {
         val rule = Exclusions.rule(draft, names) ?: return null
+        val now = clock.now()
+        val kind = draft.kind
+        val subject = draft.subject
+        val values = draft.values - draft.relearned
+        val messages = store.messagesAfter(0)
         val guard = ExclusionGuard(0, listOf(rule), emptyList())
         val memories = store.memories()
-        val touched = memories.filter { guard.states(it.text) || it.id == m.id }
+        val touched = memories.filter { guard.states(it.text) || it.id == m?.id }
         val rewritten = mutableListOf<Pair<Memory, String>>()
         val gone = mutableListOf<Memory>()
         for (t in touched) {
-            val left = without(t.text, detail.kind, values, guard)
+            val left = without(t.text, kind, values, guard)
             if (left == null) gone += t else rewritten += t to left
         }
         // A guess worked out from the detail falls with it, and so does anything worked out from that guess.
@@ -83,7 +93,7 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
             val next = memories.filter { d ->
                 d.id !in roots && d.source != Memory.SOURCE_YOU && d.derivedFrom.any { it in roots } && d.sourceIds.isEmpty() &&
                     (d.derivedFrom.any { p -> gone.any { it.id == p } } ||
-                        if (detail.kind == DetailKind.TIME) SpokenTimes.find(d.text).isNotEmpty() else guard.states(d.text))
+                        if (kind == DetailKind.TIME) SpokenTimes.find(d.text).isNotEmpty() else guard.states(d.text))
             }
             gone += next
             roots += next.map { it.id }
@@ -94,7 +104,7 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
         }.filter { l ->
             // The time of a reminder about the subject gives the detail away, whatever its words are.
             l.state in setOf("open", "muted") && l.storyId.isBlank() && (goneGuards.states("${l.what} ${l.dueText}") ||
-                detail.kind == DetailKind.TIME && ExclusionWords.of(l.what).any { it in subject } && SpokenTimes.find(l.dueText).isNotEmpty())
+                kind == DetailKind.TIME && ExclusionWords.of(l.what).any { it in subject } && SpokenTimes.find(l.dueText).isNotEmpty())
         }
         val loopIds = loops.map { it.id }.toSet()
         val openings = store.records(Outreach.K_OPENING).mapNotNull { (_, json) ->
@@ -104,13 +114,13 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
         }
         val reminders = Reminders(store, clock).active().filter { r ->
             r.planId in loopIds || goneGuards.states("${r.about}\n${r.text}\n${r.about} ${r.timeWords}\n${r.condition}") ||
-                detail.kind == DetailKind.TIME && ExclusionWords.of("${r.about} ${r.text}").any { it in subject }
+                kind == DetailKind.TIME && ExclusionWords.of("${r.about} ${r.text}").any { it in subject }
         }
         val waiting = messages.filter { it.role == Role.COMPANION && it.deliverAt > now && goneGuards.states(it.text) }
         return Plan(
             draft.copy(
-                held = rewritten.filter { (t, left) -> left != t.text }.map { (t, left) -> HeldMemory.of(t, left) } + gone.map { HeldMemory.of(it, "") },
-                sources = (touched.flatMap { it.sourceIds } + messages.filter { it.role == Role.USER && guard.states(it.text) }.map { it.id })
+                held = draft.held + rewritten.filter { (t, left) -> left != t.text }.map { (t, left) -> HeldMemory.of(t, left) } + gone.map { HeldMemory.of(it, "") },
+                sources = (draft.sources + touched.flatMap { it.sourceIds } + messages.filter { it.role == Role.USER && guard.states(it.text) }.map { it.id })
                     .distinct().filter { id -> store.message(id)?.let { it.role == Role.USER && guard.states(it.text) } == true },
             ),
             rewritten, gone, loops, openings, store.summaries().filter { goneGuards.states(it.text) }, waiting, reminders,
@@ -131,8 +141,18 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
     @Synchronized
     fun forget(memoryId: Long, detail: MemoryDetail): Long? = store.transaction {
         val p = plan(memoryId, detail) ?: return@transaction null
+        carryOut(p, Exclusions.nextId(store)).also { Exclusions.bump(store) }
+    }
+
+    /** Keeps to [e], forgotten somewhere else, here too. [e] has its own ID in this store. Call inside a transaction. */
+    internal fun keepTo(e: Exclusion) {
+        val p = plan(e, null)
+        if (p == null) Exclusions.save(store, e) else carryOut(p, e.id)
+    }
+
+    private fun carryOut(p: Plan, id: Long): Long {
         val now = clock.now()
-        val id = Exclusions.nextId(store)
+        val named = if (p.exclusion.kind == DetailKind.TIME) emptySet() else p.exclusion.values
         val tombstones = mutableMapOf<Long, Long>()
         for (m in p.gone) {
             // A memory that said the detail is covered by the exclusion; a guess that only leaned on it needs its own.
@@ -141,7 +161,7 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
         }
         store.deleteMemories(p.gone.map { it.id })
         for ((m, left) in p.rewritten) if (left != m.text) {
-            val about = if (detail.kind != DetailKind.TIME && detail.value.lowercase() in m.about.lowercase()) "" else m.about
+            val about = if (named.any { it.lowercase() in m.about.lowercase() }) "" else m.about
             store.updateMemory(m.copy(text = left, about = about, updatedAt = now, embedding = null, embedModel = null))
         }
         p.summaries.forEach { store.updateSummary(it.copy(needsRewrite = true, embedding = null, embedModel = null)) }
@@ -158,10 +178,9 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
                 o.copy(status = "dropped", note = FORGOTTEN_NOTE)))
         }
         p.waiting.forEach { store.updateMessage(it.copy(deletedAt = now)) }
-        Exclusions.save(store, p.exclusion.copy(id = id, summariesFlagged = p.summaries.filter { !it.needsRewrite }.map { it.id },
-            held = p.exclusion.held.map { it.copy(tombstoneId = tombstones[it.id]) }))
-        Exclusions.bump(store)
-        id
+        Exclusions.save(store, p.exclusion.copy(id = id, summariesFlagged = p.exclusion.summariesFlagged + p.summaries.filter { !it.needsRewrite }.map { it.id },
+            held = p.exclusion.held.map { it.copy(tombstoneId = tombstones[it.id] ?: it.tombstoneId) }))
+        return id
     }
 
     /** What the message a forgotten detail came from says now, if it no longer says what was forgotten. */
