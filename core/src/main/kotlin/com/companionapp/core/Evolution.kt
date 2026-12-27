@@ -1947,6 +1947,11 @@ class Evolution(private val engine: CompanionEngine) {
             tx.setCard(after)
             if (routine != null) tx.putRoutine(routine)
             if (tagLedger != null) tx.putTagLedger(tagLedger)
+            else {
+                val held = TagEffects.read(store)
+                val kept = TagEffects.stillHeld(after, held)
+                if (kept != held) tx.putTagLedger(kept)
+            }
             tx.line(line)
             tx.commit()
         }

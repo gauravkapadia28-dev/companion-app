@@ -937,7 +937,7 @@ class LifeEngine(
             f.raisedAt != null -> f.raisedAt + ((c.healAfterRaisedHours - f.shortenedBy).coerceAtLeast(0.0) * 3_600_000.0).toLong()
             else -> f.since + ((c.maxHours - f.shortenedBy).coerceAtLeast(0.0) * 3_600_000.0).toLong()
         }
-        return min(levelEnd, cap)
+        return minOf(levelEnd, cap, f.endsBy ?: Long.MAX_VALUE)
     }
 
     fun frictionNow(now: Long): Friction? {
@@ -961,6 +961,13 @@ class LifeEngine(
         if (!cfg().friction.enabled || !settings().friction) return null
         val existing = frictionNow(now)
         if (existing != null) {
+            // The same words read again, after a failed reply, neither restart the hurt nor help a second time.
+            if (sourceIds.isNotEmpty() && existing.sourceIds.containsAll(sourceIds)) return null
+            if (repairQuality == "full" || repairQuality == "partial") {
+                val counted = records.apologies()
+                if (sourceIds.isNotEmpty() && counted.containsAll(sourceIds)) return null
+                records.saveApologies(counted + sourceIds)
+            }
             when (repairQuality) {
                 "full" -> {
                     if (existing.level <= 1) {
@@ -968,7 +975,7 @@ class LifeEngine(
                         records.saveFrictionClearedAt(now)
                         return existing
                     }
-                    records.saveFriction(Friction(1, existing.cause, now, null, existing.sourceIds))
+                    records.saveFriction(Friction(1, existing.cause, now, null, existing.sourceIds, endsBy = endsAt(existing)))
                     return null
                 }
                 "partial" -> {
@@ -984,7 +991,10 @@ class LifeEngine(
         if (level >= 1 && cause.isNotBlank()) {
             val lv = level.coerceAtMost(2)
             if (existing == null || lv >= existing.level) {
-                records.saveFriction(Friction(lv, cause.trim().trimEnd('.'), now, null, sourceIds))
+                val c = frictionCfg()
+                val hours = if (lv <= 1) c.mildHours else c.maxHours
+                records.saveFriction(Friction(lv, cause.trim().trimEnd('.'), now, null, sourceIds,
+                    endsBy = now + (hours * 3_600_000.0).toLong()))
             }
         }
         return null

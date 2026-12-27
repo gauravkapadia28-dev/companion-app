@@ -637,6 +637,12 @@ class CompanionEngine(
     /** What a retry of [messageId] would discard, oldest first, or null when it can't be retried. */
     fun retryPlan(messageId: Long): List<Message>? = retryRange(messageId)?.discard
 
+    /** True when a retry of [messageId] would take an apology out of the chat, for its preview to say so. */
+    fun retryRemovesApology(messageId: Long): Boolean {
+        val counted = life.records.apologies().toSet()
+        return retryPlan(messageId)?.any { it.id in counted } == true
+    }
+
     private fun retryRange(messageId: Long): RetryRange? {
         val now = clock.now()
         val target = store.message(messageId) ?: return null
@@ -1074,14 +1080,23 @@ class CompanionEngine(
             }
             val previousFriction = life.frictionNow(noticeAt)
             // A brush-off can never be counted as a full repair, whatever the read says (round 3, D3).
-            val brushOff = previousFriction != null && effects.repairQuality == "full" &&
+            // After a failed reply an apology already counted is read again with the newer messages.
+            val heard = if (previousFriction == null) emptyList() else life.records.apologies()
+            val unheard = fresh.filter { it.id !in heard }
+            val repairQuality = when (unheard.size) {
+                fresh.size -> effects.repairQuality
+                0 -> "none"
+                else -> readMessage(card, state, history.takeLast(8), unheard, noticeAt, loopLines, rereads).repairQuality
+            }
+            val brushOff = previousFriction != null && repairQuality == "full" &&
                 RepairCheck.isBrushOff(fresh.joinToString(" ") { it.text })
             if (brushOff) brushOffCause = previousFriction!!.cause
             val repaired = life.applyFriction(effects.friction, effects.frictionCause,
-                if (brushOff) "none" else effects.repairQuality, fresh.map { it.id }, noticeAt)
+                if (brushOff) "none" else repairQuality, unheard.map { it.id }, noticeAt)
             val currentFriction = life.frictionNow(noticeAt)
             if (currentFriction != null && (previousFriction == null ||
-                    currentFriction.since != previousFriction.since || currentFriction.level > previousFriction.level)) {
+                    currentFriction.level > previousFriction.level ||
+                    currentFriction.level == previousFriction.level && currentFriction.since != previousFriction.since)) {
                 signals += Emotion.HURT
             }
             if (currentFriction != null && previousFriction != null && currentFriction.repairs > previousFriction.repairs) {
