@@ -111,6 +111,8 @@ data class CharacterCard(
      * (legacy) until edited. Never generated into the catalogue.
      */
     val interestFrequency: Map<String, String> = emptyMap(),
+    /** One entry per interest; see [Interests]. Not shared with Companion 2. */
+    val interestEntries: List<Interest> = emptyList(),
     /**
      * Round 4, A4: topics the editor chose not to answer ("Prefer not to say"). A local editing
      * preference only: never a character fact, never in prose, and it suppresses the completion reminder
