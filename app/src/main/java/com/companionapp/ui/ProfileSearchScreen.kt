@@ -41,6 +41,7 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
     var query by rememberSaveable { mutableStateOf("") }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var person by rememberSaveable { mutableStateOf<String?>(null) }
+    var unfiled by rememberSaveable { mutableStateOf(false) }
     var openRef by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
     val ref = openRef?.let { ProfileSearch.Ref.decode(it) }
@@ -51,6 +52,9 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
         if (ref == null) {
             Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
                 Field("Words, a name or a tag", query, { query = it })
+                if (unfiled || card.profileEntries.any { com.companionapp.core.ProfileDetails.isUnfiled(card, it) }) {
+                    FilterChip(selected = unfiled, onClick = { unfiled = !unfiled }, label = { Text("Unfiled") })
+                }
                 val tags = ProfileSearch.tags(card)
                 if (tags.isNotEmpty()) {
                     Text("Tags", style = MaterialTheme.typography.labelLarge)
@@ -71,15 +75,15 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
                         }
                     }
                 }
-                val hits = remember(card, cast, query, tag, person) {
-                    ProfileSearch.search(card, cast, query, tag, person)
+                val hits = remember(card, cast, query, tag, person, unfiled) {
+                    ProfileSearch.search(card, cast, query, tag, person, unfiled)
                 }
-                val asked = query.isNotBlank() || tag != null || person != null
+                val asked = query.isNotBlank() || unfiled || tag != null || person != null
                 if (!asked) Note("Search everything written about them, on this phone.")
                 else if (hits.isEmpty()) {
-                    Note(if (tag != null || person != null) "Nothing matches with these filters." else "Nothing matches.")
-                    if (tag != null || person != null) {
-                        TextButton(onClick = { tag = null; person = null }) { Text("Clear filters") }
+                    Note(if (unfiled || tag != null || person != null) "Nothing matches with these filters." else "Nothing matches.")
+                    if (unfiled || tag != null || person != null) {
+                        TextButton(onClick = { unfiled = false; tag = null; person = null }) { Text("Clear filters") }
                     }
                 }
                 hits.forEach { hit ->

@@ -490,3 +490,6 @@ Commands, counts, failures and skips · Android device/build/evidence or unverif
 Independent review, provider usage and fixes if applicable
 Open risk or decision · next action
 ~~~
+
+### B05 · custom search from c9cc9c6
+Both Android callers use the shared search adapter. Saved results use current IDs and locations, with visible numbering for identical rows. The identical-title assertion failed before numbering. Final offline :core:test and :app:assembleDebug with -PwithApp=true passed. Flash produced and reviewed fictional tests only. Device navigation, restart and Help remain open.

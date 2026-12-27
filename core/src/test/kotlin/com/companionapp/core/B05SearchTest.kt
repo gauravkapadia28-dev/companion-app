@@ -145,4 +145,27 @@ class B05SearchTest {
         assertEquals(SupplementalDetails.find(before, "ad2")!!.second.version,
             SupplementalDetails.find(after, "ad2")!!.second.version)
     }
+
+    @Test fun savedTwinsFollowIdsAcrossMovesAndDeletion() {
+        val a = ProfileField("a", "North Meadow", formerLabels = listOf("Orchard"))
+        val b = ProfileField("b", "North Meadow")
+        val first = ProfileEntry("one", "Finch", "a", tags = listOf("bird"))
+        val twin = first.copy(id = "two", fieldId = "b")
+        val card = CharacterCard(name = "Mina", profileFields = listOf(a, b), profileEntries = listOf(first, twin))
+        fun hits(q: String) = ProfileSearch.search(card, emptyList(), q)
+        assertEquals(listOf("one", "two"), hits("North").map { it.ref.key })
+        assertEquals(2, hits("North").map { it.title }.distinct().size)
+        val ref = ProfileSearch.Ref.decode(hits("Orchard").single().ref.encode())!!
+        val moved = card.copy(profileEntries = listOf(twin, first.copy(fieldId = "missing")))
+        assertEquals("Unfiled", ProfileSearch.open(moved, emptyList(), ref)?.title)
+        assertEquals(listOf("bird"), ProfileSearch.tags(moved))
+        assertEquals(ref, ProfileSearch.search(moved, emptyList(), "", tag = "bird", unfiledOnly = true).single().ref)
+        assertEquals(null, ProfileSearch.open(moved.copy(profileEntries = listOf(twin)), emptyList(), ref))
+        val empty = card.copy(profileEntries = emptyList())
+        val fields = ProfileSearch.search(empty, emptyList(), "North")
+        assertEquals(listOf("a", "b"), fields.map { it.ref.key })
+        val renamed = empty.copy(profileFields = listOf(b, a.copy(label = "South")))
+        assertEquals("South", ProfileSearch.open(renamed, emptyList(), fields.first().ref)?.full)
+        assertEquals(null, ProfileSearch.open(empty.copy(profileFields = listOf(b)), emptyList(), fields.first().ref))
+    }
 }

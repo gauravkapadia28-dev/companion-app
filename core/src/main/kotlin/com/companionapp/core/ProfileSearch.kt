@@ -6,7 +6,7 @@ package com.companionapp.core
  * Nothing here calls a model or the web.
  */
 object ProfileSearch {
-    enum class Kind { FIELD, DETAIL, PERSON, TAG }
+    enum class Kind { FIELD, DETAIL, PERSON, TAG, CUSTOM_FIELD, SAVED_ENTRY }
 
     /**
      * [key] is the field, detail ID, person ID or tag. For a field, [passage] is the sentence and [nth] tells
@@ -53,7 +53,8 @@ object ProfileSearch {
 
     /** Every tag on the character, each spelling once: personality tags and the ones typed on details. */
     fun tags(card: CharacterCard): List<String> =
-        (splitTags(card.tags) + card.additionalDetails.values.flatten().flatMap { it.tags }).distinct()
+        (splitTags(card.tags) + card.additionalDetails.values.flatten().flatMap { it.tags } +
+            card.profileEntries.flatMap { it.tags }).distinct()
 
     fun index(card: CharacterCard, cast: List<CastMember> = emptyList()): List<PassageHit> = buildList {
         for (field in textFields) {
@@ -85,16 +86,41 @@ object ProfileSearch {
      * [person] is a cast ID; passages that name them match, as does their own entry.
      */
     fun search(card: CharacterCard, cast: List<CastMember>, query: String,
-               tag: String? = null, person: String? = null): List<PassageHit> {
+               tag: String? = null, person: String? = null, unfiledOnly: Boolean = false): List<PassageHit> {
         val wanted = query.trim()
-        if (wanted.isEmpty() && tag == null && person == null) return emptyList()
+        if (wanted.isEmpty() && tag == null && person == null && !unfiledOnly) return emptyList()
         val who = person?.let { id -> cast.firstOrNull { it.id == id } }
-        return index(card, cast).filter { hit ->
+        val passages = if (unfiledOnly) emptyList() else index(card, cast).filter { hit ->
             val words = listOf(hit.title, hit.snippet) + hit.tags
             (wanted.isEmpty() || words.any { it.contains(wanted, ignoreCase = true) }) &&
                 (tag == null || tag in hit.tags || mentions(hit.snippet, tag)) &&
                 (person == null || (hit.ref.kind == Kind.PERSON && hit.ref.key == person) ||
                     (who != null && hit.ref.kind != Kind.PERSON && mentions(hit.snippet, who.name)))
+        }
+        if (card.profileFields.isEmpty() && card.profileEntries.isEmpty()) return passages
+        val filter = Filter(tag = tag.orEmpty(), personId = person.orEmpty(), unfiledOnly = unfiledOnly,
+            alsoPersonIds = who?.allIds.orEmpty())
+        val names = cast.flatMap { p -> (p.allIds + p.id).map { it to p.name } }.toMap()
+        val saved = search(card, wanted, filter, names).mapNotNull { hit ->
+            when (hit) {
+                is Hit.Words -> null // Already indexed above with exact passage references.
+                is Hit.Field -> PassageHit(Ref(Kind.CUSTOM_FIELD, hit.fieldId), hit.location,
+                    hit.formerly?.let { "Formerly $it" } ?: "Empty field")
+                is Hit.Detail -> PassageHit(Ref(Kind.SAVED_ENTRY, hit.entryId), hit.location,
+                    (listOf(hit.snippet) + hit.reasons).joinToString(" · "))
+            }
+        }
+        // Number visually identical rows only. Navigation always uses the stored ID.
+        val counts = saved.groupingBy { it.title to it.snippet }.eachCount()
+        val seen = mutableMapOf<Pair<String, String>, Int>()
+        return passages + saved.map { row ->
+            val key = row.title to row.snippet
+            val total = counts.getValue(key)
+            if (total == 1) row else {
+                val position = seen.getOrDefault(key, 0) + 1
+                seen[key] = position
+                row.copy(title = "${row.title} ($position of $total)")
+            }
         }
     }
 
@@ -121,6 +147,19 @@ object ProfileSearch {
                 if (at < 0) null else Opened(label(ref.key), full, at, at + ref.passage.length, ref.key)
             }
         }
+        Kind.CUSTOM_FIELD -> ProfileDetails.field(card, ref.key)?.let { field ->
+            val full = (listOf(field.label) + card.profileEntries.filter { it.fieldId == field.id }
+                .map { it.text }).joinToString("\n")
+            Opened(ProfileDetails.location(card, field.id), full, 0, field.label.length, null)
+        }
+        Kind.SAVED_ENTRY -> ProfileDetails.entry(card, ref.key)?.let { entry ->
+            val source = (ProfileDetails.passageState(card, entry) as? PassageState.Found)?.let {
+                "Bio: " + card.biography.substring(it.start, it.end)
+            }
+            val full = (listOfNotNull(entry.text, entry.note, entry.tags.joinToString(", "), source) +
+                entry.earlier.map { if (it.change == WordingChange.PREVIOUSLY) "Previously: ${it.text}" else "Corrected: ${it.text}" }).filter { it.isNotBlank() }.joinToString("\n")
+            Opened(ProfileDetails.location(card, entry.fieldId), full, 0, entry.text.length.coerceAtMost(full.length), null)
+        }
         Kind.DETAIL -> SupplementalDetails.find(card, ref.key)?.let { (topic, detail) ->
             Opened("${label(topic)} \u00b7 detail", detail.text, 0, detail.text.length, topic)
         }
@@ -128,7 +167,7 @@ object ProfileSearch {
             val full = listOf(p.name, p.relation, p.traits, p.notes).filter { it.isNotBlank() }.joinToString("\n")
             Opened(p.name, full, 0, p.name.length.coerceAtMost(full.length), null)
         }
-        Kind.TAG -> ref.key.takeIf { it in tags(card) }?.let {
+        Kind.TAG -> ref.key.takeIf { it in splitTags(card.tags) }?.let {
             Opened("Personality tag", it, 0, it.length, "personality")
         }
     }
