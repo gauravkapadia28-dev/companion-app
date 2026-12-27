@@ -24,6 +24,7 @@ Every record the app keeps, and where it goes. `DataInventoryTest` reads this ta
 | Memories forgotten on purpose: `table/tombstones` | yes; newer ones survive an older backup | no | no | everything only | no, only obeyed |
 | Forgotten details and corrected mistakes: `kv/memory.exclusion.*` `kv/memory.wrong_claim.*` `kv/memory.next_exclusion` `kv/memory.exclusions_revision` | yes; newer ones survive an older backup | no | no | everything only | no, only obeyed |
 | What a memory used to be: `kv/memory.past.*` | yes | no | no | memory | no |
+| Unfinished edit to a memory: `kv/memory.edit_draft.*` | yes | no | no | memory | no |
 | Learning progress: `kv/memory.capture_now` `kv/memory.capture_window.*` `kv/memory.recapture_message.*` `kv/memory.pending_recapture.*` `kv/memory.rebuild_summary.*` `kv/memory.nightly_wait` `kv/memory.last_error` `kv/memory.last_nightly` | yes | no | no | memory | no |
 | Where learning starts: `kv/memory.captured_through` `kv/memory.curated_at` `kv/memory.nightly_done` `kv/memory.starts_at` | yes | no | no | partly: moved on by memory, so the old chat isn't learned again | no |
 | Things to follow up: `rec/loop` | yes | no | no | partly: memory for those from the chat with no reminder still to come, life for those from storylines | no |

@@ -64,21 +64,21 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 | 3.3 Bond history and corrections | done in code, not checked on a phone |
 | 3.4 Jobs that end, open hours, one-off changes | done in code, not checked on a phone |
 | 3.5 Interests | done in code, not checked on a phone |
-| 3.6 Screens for 3.1–3.5 | todo |
+| 3.6 Screens for 3.1–3.5 | done in code, not checked on a phone |
 | 4.1 Staged Retry | done in code, not checked on a phone |
 | 4.2 Scoped feedback and word limits | done in code, not checked on a phone |
 | 4.3 Hurt, apology and tag settings | done in code, not checked on a phone |
 | 4.4 Forget one detail | done in code, not checked on a phone |
 | 4.5 Memory corrections and guesses | done in code, not checked on a phone |
-| 4.6 Chat and memory screens | todo |
+| 4.6 Chat and memory screens | done in code, not checked on a phone |
 | 5.1 Helper requests and review | done in code, not checked on a phone |
 | 5.2 Helper screens | todo |
 | 6.1 One account of a day | done in code, not checked on a phone |
 | 6.2 Reminders | done in code, not checked on a phone |
 | 6.3 Proposals and corrections | done in code, not checked on a phone |
 | 6.4 Pictures and discovery | done in code, not checked on a phone |
-| 6.5 Screens for 6.1–6.4 | todo |
-| 7.1 Data round trips | todo |
+| 6.5 Screens for 6.1–6.4 | done in code, not checked on a phone |
+| 7.1 Data round trips | done in code, not checked on a phone |
 | 7.2 Android checks | todo |
 | 7.3 Final audit | todo |
 | 8.1 Sharing with Companion 2 | done in code, not checked on a phone |
@@ -110,6 +110,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 ### 1.4 Details and search screens
 - **Needs** 1.2, 1.3. **Do** Search profile and Add a detail in Edit details and in each topic, Unfiled when it has something, entry page with move, tags, links, note, delete preview. Back restores the query, filters and position.
 - **Also** Welcome gets a Connect API keys row and Skip. Bond and meeting offer Suggest. The word limits also hold in Describe a change and the weekly review. Search matches a person's former names and related tags. If a card changed elsewhere, Who they are offers to leave and keep the draft.
+- **Hooks from 4.6 and 3.6** In `TopicContent.HowTheyTextFields` put `NeverCallMeField` before “Words they never use”. In `FirstRunScreen` replace `textOnlyChange` with `CreationText.textOnly`, pass `added = emptyList()` in the tag change and show `TagOfferCards`, applying one with `FirstRun.planTags`. In `WhoTheyAreScreen` keep a saveable `accepted` set, use `TagOffers.accepted` in `save` and `tagPreview`, and show `TagOfferCards` in Personality. An already saved tag isn't offered again. When the bond text changes, ask “changed or wrong?” (`BondHistory.needsAnswer`).
 
 ### 1.5 Chat draft survives
 - **Read** PRD “Finding the original and coming back”, technical plan “Returning to Chat”.
@@ -265,6 +266,7 @@ One card is one commit. If a card turns out to need a decision that isn't here, 
 ### 7.3 Final audit
 - **Do** Fresh reviewers try to break data safety, privacy, spending and unwanted sends. Every S00–S17 row of the technical plan gets a test name, a picture or *unverified*.
 - **Also** Pictures, the scout and shared text still read the unchanged Bio, so a sentence marked *corrected* must not reach them. Check retention wording against each service's current policy.
+- **Known gaps to weigh** One preference's end time can't be changed. A quote of a message with a forgotten detail shows the original. Undoing a deleted plan doesn't restore its reminder. A picture that couldn't be saved is lost if the app closes. No screen corrects who was on one outing (`People.relink`). Chat pictures have no preview step.
 
 ## 8 · Old code and releases
 
