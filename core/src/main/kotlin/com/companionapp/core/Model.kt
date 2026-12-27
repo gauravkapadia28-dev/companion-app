@@ -139,6 +139,8 @@ data class CharacterCard(
     /** The person's own fields and saved details; see [ProfileDetails]. Not shared with Companion 2. */
     val profileFields: List<ProfileField> = emptyList(),
     val profileEntries: List<ProfileEntry> = emptyList(),
+    /** What deleted details said, so organising the Bio never brings them back. Left out of shared copies. */
+    val profileRemoved: List<RemovedDetail> = emptyList(),
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
     /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */

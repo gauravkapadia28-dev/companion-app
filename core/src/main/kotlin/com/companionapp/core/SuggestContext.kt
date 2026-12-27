@@ -62,6 +62,7 @@ fun suggestContext(
     card: CharacterCard, tags: List<Tag>, cast: List<CastMember>, events: List<ShapingEvent>,
     options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
     canonicalOrder: Boolean = false, keptConflicts: Set<String> = emptySet(),
+    maxTokens: Int = CONTEXT_TOKENS,
 ): String {
     val c = card
     val lines = mutableListOf<String>()
@@ -126,7 +127,7 @@ fun suggestContext(
 
     fun block(e: List<String>) = lines + (if (e.isEmpty()) emptyList() else listOf("Past events:") + e) + tail
     fun chars(l: List<String>) = l.joinToString("\n").length
-    val cap = CONTEXT_TOKENS * 4
+    val cap = maxTokens * 4
     // Past events give way first, from the last one back.
     while (pastEvents.isNotEmpty() && chars(block(pastEvents)) > cap) pastEvents = pastEvents.dropLast(1)
     var all: List<String> = block(pastEvents)

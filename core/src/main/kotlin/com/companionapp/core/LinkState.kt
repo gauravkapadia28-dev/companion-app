@@ -261,6 +261,7 @@ object LinkState {
         store.put(TagEffects.KEY_LEDGER, null)
         ConflictLedger.clear(store)
         WhoDraftStore.clearAll(store)
+        HelperReviews.clearAll(store)
         PickerNavigation.clearAll(store)
         ChatDraft.clear(store)
         UUID.randomUUID().toString().also { store.put(KEY_PERSON, it) }

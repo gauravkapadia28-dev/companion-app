@@ -14,6 +14,8 @@ class ProfileEditSession(
     saved: CharacterCard,
     private val now: () -> Long,
     private val dropReviews: (editId: String) -> Int,
+    /** The helper's suggestions for this person, kept up to date with every edit. */
+    private val helper: HelperReviews? = null,
 ) {
     private val lock = Any()
     private val initial = WhoDraftStore.read(store, personKey)
@@ -62,8 +64,32 @@ class ProfileEditSession(
         if (!change(draft)) return false
         generation++
         writer.submit(draft.snapshot(now()), typing = false)
+        // Typing goes on if this write fails; the suggestions are checked again before any is used.
+        runCatching { helper?.edited(HelpProfile(draft.card)) }
         true
     }
+
+    /**
+     * Puts the chosen suggestions in the draft, with their decisions and the private copy saved together.
+     * [saveHours] keeps changed hours in that same transaction. Throws, with nothing changed, if a save fails.
+     */
+    fun acceptHelp(ids: Collection<String>, hours: RoutineDraft? = null, saveHours: (RoutineDraft) -> Unit = {}): HelpAccepted =
+        synchronized(lock) {
+            writer.flush()
+            val result = checkNotNull(helper).accept(HelpProfile(draft.card, hours), ids) { next ->
+                val snapshot = draft.snapshot(now()).copy(revision = draft.revision + 1, card = EditingDraft.cardJson(next.card))
+                check(if (stored) WhoDraftStore.write(store, snapshot) else WhoDraftStore.start(store, snapshot)) {
+                    "The private draft changed; review it again."
+                }
+                next.hours?.takeIf { it != hours }?.let(saveHours)
+            }
+            if (result.accepted.isNotEmpty()) {
+                stored = true
+                draft.set(result.profile.card)
+                generation++
+            }
+            result
+        }
 
     /** Puts exactly the visible draft on the phone, including a restore that merged newer saved fields. */
     fun persist(): Boolean {

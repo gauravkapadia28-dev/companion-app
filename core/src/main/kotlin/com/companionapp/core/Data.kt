@@ -23,7 +23,7 @@ object CardExport {
         options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
         keptConflicts: Set<String> = emptySet(),
     ): String {
-        val safe = WeekLegacy.portable(c)
+        val safe = WeekLegacy.portable(c).copy(profileRemoved = emptyList())
         fun text(field: String): String = Facts.publicText(safe, field, options, weekContent, keptConflicts)
         val relationship = c.relationship.trim().ifBlank { BondWords.kind(c) }
         val description = buildString {

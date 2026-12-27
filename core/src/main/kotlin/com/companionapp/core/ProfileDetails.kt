@@ -51,6 +51,10 @@ data class ProfileEntry(
     val at: Long = 0,
 )
 
+/** A deleted detail, under its old ID: its words and the Bio passage it was linked to. */
+@Serializable
+data class RemovedDetail(val id: String, val text: String, val passage: String = "")
+
 /** Where a saved passage is in the Bio as it reads now. */
 sealed interface PassageState {
     data class Found(val start: Int, val end: Int) : PassageState
@@ -115,7 +119,7 @@ object ProfileDetails {
     private const val ENTRY_PREFIX = "pe"
 
     /** Card properties that Undo restores item by item. */
-    internal val ITEM_FIELDS = setOf("profileFields", "profileEntries")
+    internal val ITEM_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved")
 
     private fun highest(ids: List<String>, prefix: String): Long =
         ids.mapNotNull { it.removePrefix(prefix).toLongOrNull() }.maxOrNull() ?: 0L
@@ -257,8 +261,11 @@ object ProfileDetails {
         require(id.isNotBlank() && entry(card, id) == null) { "A detail needs a new ID." }
         require(text.isNotBlank()) { "A detail needs some words." }
         require(fieldId.isEmpty() || field(card, fieldId) != null) { "That field isn't there." }
-        return card.copy(profileEntries = card.profileEntries +
-            ProfileEntry(id, text, fieldId, passage = passage, at = at))
+        return card.copy(
+            profileEntries = card.profileEntries + ProfileEntry(id, text, fieldId, passage = passage, at = at),
+            // Writing it again on purpose takes the deletion back.
+            profileRemoved = card.profileRemoved.filterNot { Facts.normalize(it.text) == Facts.normalize(text) },
+        )
     }
 
     private fun update(card: CharacterCard, id: String, change: (ProfileEntry) -> ProfileEntry): CharacterCard =
@@ -314,7 +321,8 @@ object ProfileDetails {
         val doomed = entry(card, id) ?: return card
         var out = card
         for (other in linkedTo(card, LinkKind.ENTRY, id)) out = unlink(out, other.id, ProfileLink(LinkKind.ENTRY, id))
-        out = out.copy(profileEntries = out.profileEntries.filterNot { it.id == id })
+        out = out.copy(profileEntries = out.profileEntries.filterNot { it.id == id },
+            profileRemoved = out.profileRemoved + RemovedDetail(id, doomed.text, doomed.passage?.text.orEmpty()))
         return if (keepNoteAs == null || doomed.note.isBlank()) out else add(out, keepNoteAs, doomed.note, doomed.at)
     }
 
