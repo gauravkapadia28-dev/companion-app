@@ -40,7 +40,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val stampFmt = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 
 /**
  * Settings > Pictures (round 2, step B6): the one switch that turns picture making on, what pictures cost
@@ -263,7 +262,7 @@ private fun ChoiceTextField(label: String, initial: String, minLines: Int = 1, o
 
 /** Looking things up (step 24, flow F27), Choices: the web switch, the limits, the DeepSeek key and What they found. */
 @Composable
-fun LookingThingsUpScreen(app: CompanionApp, onBack: () -> Unit) {
+fun LookingThingsUpScreen(app: CompanionApp, onBack: () -> Unit, onMessage: (Long) -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val choices = rememberChoices(app)
     val messages = LocalBottomMessages.current
@@ -319,19 +318,7 @@ fun LookingThingsUpScreen(app: CompanionApp, onBack: () -> Unit) {
             }
 
             Section("What they found")
-            if (finds.isEmpty()) Note("Nothing yet. When they look something up, what they found and kept appears here.")
-            finds.take(20).forEach { f ->
-                Row(Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Note(stampFmt.format(Date(f.foundAt)) + "  " + f.topic.ifBlank { f.title } + (if (f.sharedAt != null) "  (sent to you)" else ""))
-                        Note("  ${f.gist}  ${f.site}")
-                    }
-                    TextButton(onClick = {
-                        scout.deleteFind(f.id)
-                        messages.show("Forgotten", "Undo") { scout.saveFind(f) }
-                    }) { Text("Forget") }
-                }
-            }
+            FoundThings(app, finds, onMessage)
         }
     }
 }

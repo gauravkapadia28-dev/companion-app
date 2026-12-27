@@ -32,6 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
+import com.companionapp.OutreachAlarm
+import com.companionapp.core.Reminder
+import com.companionapp.core.ReminderText
+import com.companionapp.core.correctionLines
 import com.companionapp.core.BlockRef
 import com.companionapp.core.CastMember
 import com.companionapp.core.Climate
@@ -105,96 +109,6 @@ private fun chanceWords(c: Double): String = when {
 private fun CardChevron() {
     Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 8.dp))
-}
-
-/**
- * Today (step 21, flow F11), a Their life screen: Yesterday, Today, Tomorrow; Right now with Clear it
- * when they are hurt; the day's blocks as a timeline, each opening an edit sheet; and What happened.
- */
-@Composable
-fun TodayScreen(app: CompanionApp, onBack: () -> Unit) {
-    val version by app.store.changes.collectAsState()
-    val life = app.engine.life
-    val now = app.clock.now()
-    val today = life.dateOf(now)
-    var day by remember { mutableStateOf(today) }
-    val plan = remember(version, day) { life.ensureDay(day) }
-    val events = remember(version, day) { life.records.events(day.toString()).orEmpty() }
-    var editing by remember { mutableStateOf<Int?>(null) }
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Today", onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            ChipGroup {
-                listOf(-1L to "Yesterday", 0L to "Today", 1L to "Tomorrow").forEach { (off, label) ->
-                    FilterChip(selected = day == today.plusDays(off), onClick = { day = today.plusDays(off) }, label = { Text(label) })
-                }
-            }
-            if (day == today) {
-                Section("Right now")
-                Text(remember(version, now / 60_000) { life.statusLine(now) })
-                Note(remember(version, now / 60_000) { life.moodLine(now, false).ifBlank { "Feeling ordinary." } })
-                val fr = remember(version, now / 60_000) { life.frictionNow(now) }
-                if (fr != null) {
-                    Note("Still on their mind: ${fr.cause}.")
-                    TextButton(onClick = { life.records.saveFriction(null) }) { Text("Clear it") }
-                }
-            }
-            Section(day.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())))
-            val w = remember(version, day) { life.weather(day) }
-            Note(listOfNotNull(
-                plan.place.ifBlank { null }?.let { "In $it" },
-                w?.let { "${it.conditions}, ${it.lowC.toInt()} to ${it.highC.toInt()}°C" + if (it.rain) ", rain" else "" },
-                life.illnessOn(day)?.let { "under the weather: ${it.what}" },
-                life.festivalsNear(day).filter { it.second == 0L }.joinToString { it.first.name }.ifBlank { null },
-            ).joinToString(" · ").ifBlank { "No weather yet; it's guessed once the climate for their city is written." })
-            Note(when (plan.source) {
-                "nightly" -> "Planned by their overnight update."
-                "you" -> "Edited by you."
-                else -> "Worked out from their routine."
-            })
-            plan.blocks.forEachIndexed { i, b ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { editing = i }) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${life.hm(b.start)}–${life.hm(b.end)}  ${b.what}")
-                            Note(listOfNotNull(b.where.ifBlank { null }, b.with.ifBlank { null }?.let { "with $it" }, "phone ${b.phone}",
-                                b.note.ifBlank { null }).joinToString(" · "))
-                        }
-                        CardChevron()
-                    }
-                }
-            }
-            if (events.isNotEmpty()) {
-                Section("What happened")
-                events.forEach { Note("${life.hm(it.at)}  ${it.text}") }
-            }
-        }
-    }
-    editing?.let { i ->
-        val b = plan.blocks[i]
-        var what by remember(i) { mutableStateOf(b.what) }
-        var where by remember(i) { mutableStateOf(b.where) }
-        var with by remember(i) { mutableStateOf(b.with) }
-        var phone by remember(i) { mutableStateOf(b.phone) }
-        var note by remember(i) { mutableStateOf(b.note) }
-        val dirty = what != b.what || where != b.where || with != b.with || phone != b.phone || note != b.note
-        EditSheet(
-            title = "Edit this part of the day", onDismiss = { editing = null }, dirty = dirty,
-            onSave = {
-                val nb = b.copy(what = what.ifBlank { b.what }, where = where, with = with,
-                    phone = phone.lowercase().takeIf { it in LifeEngine.PHONES } ?: b.phone, note = note)
-                life.records.savePlan(plan.copy(blocks = plan.blocks.toMutableList().also { it[i] = nb }, source = "you"))
-                editing = null
-            },
-            saveEnabled = what.isNotBlank(),
-        ) {
-            Field("What", what, { what = it })
-            Field("Where", where, { where = it })
-            Field("With", with, { with = it })
-            Field("Phone", phone, { phone = it }, hint = LifeEngine.PHONES.joinToString(", "))
-            Field("Note", note, { note = it }, minLines = 2)
-        }
-    }
 }
 
 /**
@@ -973,6 +887,7 @@ fun DiaryScreen(app: CompanionApp, onBack: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(e.date, style = MaterialTheme.typography.labelMedium)
                             Text(e.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            e.correctionLines().forEach { Note("Corrected since: $it") }
                         }
                         CardChevron()
                     }
@@ -1008,6 +923,7 @@ private fun DiaryReader(app: CompanionApp, e: DiaryEntry, onDismiss: () -> Unit)
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
                     if (correcting) Field("Entry", text, { text = it }, minLines = 8) else Text(text)
+                    e.correctionLines().forEach { Note("Corrected since: $it") }
                 }
             }
         }
@@ -1027,7 +943,8 @@ private fun StoryLoopNote(loop: OpenLoop) {
 
 /** Things to follow up (step 21): Your things and Their things, Done / Called off / Mute with Undo, Show closed, + Add one. */
 @Composable
-fun FollowUpsScreen(app: CompanionApp, onBack: () -> Unit) {
+fun FollowUpsScreen(app: CompanionApp, onBack: () -> Unit, onMessageSettings: () -> Unit = {},
+                    onBackgroundSettings: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val loops = app.engine.loops
     val messages = LocalBottomMessages.current
@@ -1037,9 +954,19 @@ fun FollowUpsScreen(app: CompanionApp, onBack: () -> Unit) {
     var showClosedYours by remember { mutableStateOf(false) }
     var showClosedTheirs by remember { mutableStateOf(false) }
 
+    val reminders = app.engine.reminders
+    val allReminders = remember(version) { reminders.all() }
+
     fun act(l: OpenLoop, state: String, label: String) {
+        // Closing a plan cancels its reminders, so Undo brings those back too.
+        val before = reminders.forPlan(l.id).filter { it.active }
         loops.update(l.id, state, null, null, app.clock.now())
-        messages.show(label, "Undo") { loops.save(l) }
+        OutreachAlarm.schedule(app)
+        messages.show(label, "Undo") {
+            loops.save(l)
+            before.forEach { reminders.undoCancel(it) }
+            OutreachAlarm.schedule(app)
+        }
     }
 
     @Composable
@@ -1068,7 +995,8 @@ fun FollowUpsScreen(app: CompanionApp, onBack: () -> Unit) {
                         }
                         CardChevron()
                     }
-                    Row {
+                    ReminderRows(app, allReminders.filter { it.planId == l.id }, onMessageSettings, onBackgroundSettings)
+                    ChipGroup {
                         TextButton(onClick = { act(l, "done", "Done") }) { Text("Done") }
                         TextButton(onClick = { act(l, "cancelled", "Called off") }) { Text("Called off") }
                         TextButton(onClick = {
@@ -1086,6 +1014,7 @@ fun FollowUpsScreen(app: CompanionApp, onBack: () -> Unit) {
                         Text(l.what)
                         StoryLoopNote(l)
                         Note(listOfNotNull(l.state, l.outcome.ifBlank { null }, l.dueText.ifBlank { null }).joinToString(" · "))
+                        ReminderRows(app, allReminders.filter { it.planId == l.id }, onMessageSettings, onBackgroundSettings)
                         TextButton(onClick = {
                             loops.delete(l.id)
                             messages.show("Deleted", "Undo") { loops.save(l) }
@@ -1101,6 +1030,15 @@ fun FollowUpsScreen(app: CompanionApp, onBack: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note("Unfinished things in your life and in theirs. It checks in when one falls due, once or twice, and lets go if nothing comes of it. Muted ones are never asked about.")
             OutlinedButton(onClick = { adding = true }) { Text("Add one") }
+            if (allReminders.any { it.active }) {
+                ReminderText.upFront(app.settings(), app.engine.reminderPhone()).forEach { Note(it) }
+            }
+            // One that was never set may have no plan to sit under.
+            val loose = allReminders.filter { r -> r.state == Reminder.NOT_SET && all.none { it.id == r.planId } }
+            if (loose.isNotEmpty()) {
+                Section("Reminders that weren’t set")
+                loose.forEach { ReminderRows(app, listOf(it), onMessageSettings, onBackgroundSettings) }
+            }
             section("Your things", "user", showClosedYours) { showClosedYours = !showClosedYours }
             section("Their things", "companion", showClosedTheirs) { showClosedTheirs = !showClosedTheirs }
         }
@@ -1143,6 +1081,8 @@ private fun LoopSheet(app: CompanionApp, loop: OpenLoop?, messages: BottomMessag
                     if (whenText.trim() != loop.dueText.trim()) loops.update(loop.id, "moved", whenText.trim(), null, now)
                     if (what.trim() != loop.what) loops.get(loop.id)?.let { loops.save(it.copy(what = what.trim(), updatedAt = now)) }
                     if (outcome.trim() != loop.outcome) loops.update(loop.id, null, null, outcome.trim(), now)
+                    // A new date takes the plan's reminders with it, so the next wake may change.
+                    OutreachAlarm.schedule(app)
                     onDismiss()
                 }
             }
