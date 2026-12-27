@@ -752,6 +752,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val d = life.dateOf(now)
         if (!s.outreach) return "writing first is off"
         if (now >= o.staleAt) return "went stale"
+        if (engine.router.exclusions().states((listOf(o.topic, o.why) + o.bubbles).joinToString("\n"))) return DetailForgetting.FORGOTTEN_NOTE
         // Round 3, D8: while something still hurts, no affectionate or initiating outreach goes out.
         // F-18 review note: the current conservative default suppresses every opening kind (including factual
         // its_news/share) while friction is active. Narrowing it to only affectionate kinds is an owner design

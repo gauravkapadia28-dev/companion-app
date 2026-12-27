@@ -85,7 +85,7 @@ sealed class ExchangeOutcome {
     ) : ExchangeOutcome()
     /** A retry replaced nothing, because something changed while the new answer was being written. */
     data class ReviewChanges(val what: Changed) : ExchangeOutcome()
-    enum class Changed { MESSAGES, CHAT_SERVICE }
+    enum class Changed { MESSAGES, CHAT_SERVICE, FORGOTTEN }
 }
 
 /**
@@ -702,8 +702,9 @@ class CompanionEngine(
                 val service = chatServiceVersion()
                 val waiting = waitingWork()
                 val conversation = conversationRevision(store, ids)
+                val forgotten = Exclusions.revision(store)
                 staged = StagedStore(store)
-                prepared = { PreparedRetry(messageId, note, service, waiting, ids, conversation, staged, it) }
+                prepared = { PreparedRetry(messageId, note, service, waiting, ids, conversation, forgotten, staged, it) }
                 range
             }
             val now = clock.now()
@@ -740,6 +741,8 @@ class CompanionEngine(
                             range == null || pendingDelete() != null || range.discard.map { it.id }.toSet() != p.discardIds ||
                                 conversationRevision(store, p.discardIds) != p.conversation ->
                                 ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.MESSAGES)
+                            Exclusions.revision(store) != p.forgotten ->
+                                ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.FORGOTTEN)
                             else -> {
                                 files += rewind(range, p.note, teachVoice, clock.now())
                                 if (waitingWork() == p.waiting) store.put(KEY_DUE, null)
@@ -1957,6 +1960,7 @@ class CompanionEngine(
         val persisted = msgs.mapNotNull { it.id.takeIf { id -> id != 0L } }.distinct()
             .mapNotNull(store::message).associateBy { it.id }
         val current = msgs.map { persisted[it.id] ?: it }.filter { it.deletedAt == null }
+        val guard = router.exclusions()
         val visibleAt = current.maxOfOrNull { maxOf(it.deliverAt, it.createdAt) } ?: clock.now()
         return current.filter { it.role != Role.SYSTEM }.mapIndexed { i, m ->
             val prefix = if (numbered) "#${i + 1} " else ""
@@ -1966,7 +1970,8 @@ class CompanionEngine(
             lastAt = at
             val replyNote = reactions.replyTo(m.id)?.let { targetId ->
                 current.firstOrNull { it.id == targetId }?.let { target ->
-                    "(replying to \"${shownText(target).take(60)}\") "
+                    // Checked whole: a quote cut short can lose the words that show what it is about.
+                    guard.usable(shownText(target))?.let { "(replying to \"${it.take(60)}\") " }
                 }
             } ?: ""
             val text = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else shownText(m)
@@ -1989,7 +1994,8 @@ class CompanionEngine(
         } ?: return emptyList()
         // Anything you've deleted since is left out here too.
         val tombs = store.tombstones()
-        return lines.filter { !Recall.matchesTombstone(it, null, null, tombs, 0.7) }
+        val guard = router.exclusions()
+        return lines.filter { !Recall.matchesTombstone(it, null, null, tombs, 0.7) && !guard.states(it) }
     }
 
     /** What code decided for the exchange that produced a bubble, and what was scheduled. */

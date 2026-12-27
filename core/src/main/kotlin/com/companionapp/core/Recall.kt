@@ -170,11 +170,14 @@ class Recall(
     fun recall(query: String, queryVector: FloatArray?, queryModel: String?, windowStartId: Long, now: Long): List<Recalled> {
         val c = cfg()
         val tombs = store.tombstones()
+        val guard = Exclusions.guard(store)
+        // Part of these was forgotten on purpose, so a lapse must not turn into asking for it again.
+        val partly = Exclusions.all(store).flatMap { e -> e.held.map { it.id } }.toSet()
         val mems = store.memories().filter { m ->
             !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT) &&
-                !matchesTombstone(m.text, m.embedding, m.embedModel, tombs)
+                !matchesTombstone(m.text, m.embedding, m.embedModel, tombs) && !guard.states(m.text)
         }
-        val sums = store.summaries().filter { !it.needsRewrite }
+        val sums = store.summaries().filter { !it.needsRewrite && !guard.states(it.text) }
         // Summary ids are offset so they share one index with memories.
         val offset = 1L shl 40
         val docs = mems.map { it.id to (it.about + " " + it.text) } + sums.map { (it.id + offset) to it.text }
@@ -197,6 +200,7 @@ class Recall(
             val score = relevance + c.importanceWeight * m.importance / 10.0 + c.recencyWeight * recency(m.lastUsedAt)
             if (relevance <= 0.0 || score < c.recallMinScore) continue
             val r = forgetting.recollection(m, now, clock.zone())
+            if (r == Recollection.ASK_AGAIN && m.id in partly) continue
             scored += Recalled(m, null, r, score, line(m, r))
         }
         for (s in sums) {

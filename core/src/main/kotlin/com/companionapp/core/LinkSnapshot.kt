@@ -129,13 +129,15 @@ object LinkSnapshot {
             cursorId = last.id
             if (page.size < PAGE) break
         }
+        // The other app sends what it is given to a service of its own, so forgotten things stay out of this too.
+        val guard = Exclusions.guard(store)
         val versions = LinkCapabilities.TRACKED_FIELDS.associateWith { LinkState.fieldVersion(store, it) }
         return View(
-            memories = memories,
-            messages = messages,
+            memories = memories.mapNotNull { m -> guard.usable(m.text)?.let { if (it == m.text) m else m.copy(text = it) } },
+            messages = messages.mapNotNull { m -> guard.usable(m.text)?.let { if (it == m.text) m else m.copy(text = it) } },
             totalMem = memories.size,
             totalMsg = store.countSharedMessages(now),
-            facts = collectFacts(card, store, options, weekContent),
+            facts = collectFacts(card, store, options, weekContent).mapNotNull { f -> guard.usable(f.text)?.let { if (it == f.text) f else f.copy(text = it) } },
             fieldVersions = versions,
         )
     }
