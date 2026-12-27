@@ -441,6 +441,43 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
 - B05SearchTest covers earlier substrings, deletion, duplicate positions after a move and removal, negative occurrence numbers and combined tag/person filters with single-filter distractors. Offline debug assembly and core tests passed (1,346 passed, one live probe skipped). No device or TalkBack claim for this change.
 - Astra integrated three deepseek-flash contributions and simplified the underline, tightened the filter test and added fallback coverage. Both blind checks returned inconclusive verdicts. Local review and tests determined acceptance. Five off-peak calls using only search sources, the sentence splitter and fictional examples. Usage was 384 cached input, 39,106 uncached input and 28,718 output tokens ($0.023097852). A locked ledger reserved $0.17 per attempt before dispatch with a five-attempt ceiling and no transport retries.
 
+## B05 · 27 December 2026 · passage device check on 1840d5f
+
+- Fresh API 37 emulator in airplane mode during search. Offline debug assembly and all 14 B05SearchTest cases passed. Installed APK SHA-256 50CBBA3EDE783C0562A95E1F0FE65E8524C33CA066E4D12E6D34F30F195FEBF8 matched the build output.
+- Created Mina through setup and seeded only the disposable debug database. In Edit details → Search profile, blue + Kim showed only Kim collects glass, excluding blue Jo collects glass and red Kim collects shells.
+- Cleared both chips and searched Sea across 30 numbered Bio sentences (0–29). Scrolled to Sea glass 15. and visually confirmed only that sentence was underlined and highlighted. Go to this field opened Life story. Prepended New. and returned to the same sentence with updated context. Back restored the row at [42,1009][239,1051], identical to its original bounds. Reopened it and replaced Bio with Green Sea glass 15. Back showed the removed or rewritten notice without a field action.
+- Access inventory so far. FirstRunScreen opens search without cast. WhoTheyAreScreen passes cast. ProfileSearch.index covers name, relationship, meeting, userName, city, age, pronouns, work, appearance, personality, values, interests, biography, home, family and friends plus supplemental details, cast and personality tags. Check the separate profileEntries and profileFields search path against the editor and guide before closing B05. Moving a supplemental detail across fields has core coverage only.
+- crew.py used fictional journal text only for one test plan and two checks. Three off-peak Flash calls, 128 cached and 2,773 uncached input tokens, 3,416 output, estimated $0.002465934. The emulator results above were checked locally.
+
+## B05 · Cross-field move and access inventory · 1840d5f
+
+On the disposable RunThree API 37 emulator in airplane mode, the installed APK matched the preceding check. Searched glass, opened the blue Family detail Kim collects glass and followed Go to this field. Changed Jo's blue detail to identical wording. Moved the first detail to Interests. Back showed Interests · detail. Go to this field opened Interests with the blue detail. Removing it and going Back showed the removed or rewritten notice with no field action. Back again restored glass and a single matching blue Family detail at [42,1037][313,1079]. This checks the editing session only. Persistence after saving and scroll restoration across a long reordered list remain unverified.
+
+scripts/crew.py supplied a fictional test plan and two checks (pass and inconclusive). Used the duplicate control with the app's passage view. Three off-peak Flash calls, no retries, 128 cached input, 2,732 uncached input and 2,296 output tokens ($0.001787784).
+
+Offline :core:test passed 34 cases across B05SearchTest, B05GuideTest, GuideTest and ProfileDetailsTest with zero skips.
+
+### Field and route audit
+
+FirstRunScreen opens ProfileSearchScreen with no cast. WhoTheyAreScreen supplies cast and returns to the editor. Chat quick Help routes profile_search through WHO_ARE and initialSearch. ProfileSearchScreen calls only the cast overload. It indexes sentences, additionalDetails by ID, cast and tags. Matching a name in prose cannot distinguish two people with the same name.
+
+| Inventory | TopicContent and passage search | Remaining checks or gaps |
+| --- | --- | --- |
+| S01, S04 | Basics name, age, pronouns and Bio. Life so far shares Bio and adds choices. | Separate gender, event records and shaping links lack independent passage targets. |
+| S02 | Relationship choice, userName and meeting. Default relationship suppressed. | Meeting uses Field directly. Check Suggest parity, periods and nicknames. |
+| S03 | Appearance prose and choices | No separate passage targets for measurements, variants, outfits or temporary picture instructions. |
+| S05 | City and home prose | Individual stays and addresses lack their own results. |
+| S06 | Personality, tags and values | Check separate habits, goals and conflict responses. |
+| S07–S08 | Friends and family choices, prose, supplemental details and cast in editing | Verify linked records and same-name selection. |
+| S09–S10 | Interests and work prose, picks, WeekSection and supplemental details | Structured interests and jobs lack individual passage targets. |
+| S11–S12 | HowTheyTextFields and HoursFields use separate controls | Voice samples, limits and routine items absent from the passage index. |
+| S13 | Suggestions and previews belong to the editor | Check explicit acceptance and cancellation for every input type. |
+| S14 | ProfileDetails and the second ProfileSearch.search overload cover profileFields and profileEntries | No Android caller for this overload. Add stable-ID destinations, Unfiled, rename history and duplicate-label handling. |
+
+TopicContent.textWithChoices adds PickedField and earlier versions. OptionPicker gates AdditionalDetails by ADD_TOPICS. This audit identifies search coverage and gaps. It does not certify skip, free typing, Suggest or repeated inputs across both flows.
+
+Root opens GuideDialog from Chat. EditorGuide.resolve handles routines, reply_pace and edit_details aliases and returns null for unknown links. FirstRunScreen opens details with no navigation callback. Editor, Settings, Keys and Chat's extended Help use GuideScreen. Root disables links without a person or in KEYS. guideRoute maps typed destinations. GuideTest and B05GuideTest cover ambiguity and unknown links. Verify each destination on device and Back with a selection, including Keys isolation, before closing B05.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.
