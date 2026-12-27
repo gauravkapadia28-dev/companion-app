@@ -1884,7 +1884,8 @@ class Evolution(private val engine: CompanionEngine) {
         val newPerson = before.name.trim() != imported.name.trim() || !sameCharacter
         // A person ID in someone else's file means one of their people, never one of these.
         val after = if (!newPerson) imported else imported.copy(
-            profileEntries = imported.profileEntries.map { e -> e.copy(links = e.links.filterNot { it.kind == LinkKind.PERSON }) })
+            profileEntries = imported.profileEntries.map { e -> e.copy(links = e.links.filterNot { it.kind == LinkKind.PERSON }) },
+            homes = imported.homes.map { h -> h.copy(people = h.people.map { it.copy(personId = "") }.filter { it.name.isNotBlank() }) })
         check(engine.saveCharacter(after)) { "The saved companion couldn't be read, so it wasn't replaced." }
         val links = WeekLinks.read(store)
         val kept = if (newPerson) WeekLinks() else {

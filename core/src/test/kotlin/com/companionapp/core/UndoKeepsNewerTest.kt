@@ -211,4 +211,15 @@ class UndoKeepsNewerTest {
         store.fail = false
         assertNotNull(e.evolution.importCard(CharacterCard(name = "Asha")).changeId)
     }
+
+    @Test fun someoneElsesHomesNeverNameThisPhonesPeople() {
+        val e = engine()
+        e.life.records.saveCast(CastMember("c1", "Leela", "cousin"))
+        val home = Home("home_1", city = "Pune", people = listOf(HomePerson("c1"), HomePerson("c1", name = "a flatmate"), HomePerson(name = "Tara")))
+        e.evolution.importCard(CharacterCard(name = "Asha", homes = listOf(home)))
+        assertEquals(listOf(HomePerson(name = "a flatmate"), HomePerson(name = "Tara")), e.character().homes.single().people)
+        // The same person keeps theirs.
+        e.evolution.importCard(e.character().copy(homes = listOf(home)), sameCharacter = true)
+        assertEquals(home.people, e.character().homes.single().people)
+    }
 }

@@ -71,11 +71,13 @@ fun CompanionEngine.messageSharing(find: Find): Long? {
 /** Saves a chat picture that was made but couldn't be written, and puts it in the chat. Nothing is made again. */
 suspend fun CompanionEngine.savePictureAgain(): Message? {
     val id = pictureMoments.unsavedChat() ?: return null
-    pictureMoments.make(id, scene = "", asked = true)
+    if (!pictureMoments.saveWaiting(id)) return null
     val takes = PictureTakes.load(store, id)
     if (takes.isEmpty()) return null
-    val sent = sendPicture("", exchangeId = id.removePrefix("chat_").toLongOrNull()?.let { store.message(it)?.exchangeId })
-    PictureTakes.save(store, sent.id.toString(), takes)
-    PictureTakes.clear(store, id)
-    return sent
+    return store.transaction {
+        val sent = sendPicture("", exchangeId = id.removePrefix("chat_").toLongOrNull()?.let { store.message(it)?.exchangeId })
+        PictureTakes.save(store, sent.id.toString(), takes)
+        PictureTakes.clear(store, id)
+        sent
+    }
 }

@@ -8,6 +8,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class PictureRequestTest {
@@ -107,5 +112,23 @@ class PictureRequestTest {
         assertTrue(engine.scout.finds().isEmpty() && engine.outreach.pending().isEmpty())
         engine.undoForgetFind(gone)
         assertEquals(listOf("o1"), engine.outreach.pending().map { it.id })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun tappingSaveTwiceKeepsOnePictureAndPaysForNothing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val slow = PictureMoments(store, clock, maker, { card }, { emptyMap() },
+            save = { if (!disk) null else { gate.await(); "slow_${++files}.jpg" } }, delete = {})
+        disk = false
+        slow.make("chat_3", "tonight", asked = true)
+        disk = true
+        val paid = sent.size
+        val taps = List(2) { async { slow.saveWaiting("chat_3") } }
+        runCurrent()
+        gate.complete(Unit)
+        assertEquals(listOf(true, false), taps.awaitAll())
+        assertEquals(paid, sent.size)
+        assertEquals(1, maker.sentToday(true))
+        assertEquals(2, files, "each take is written once")
     }
 }

@@ -76,7 +76,10 @@ class MemoryKeeper(
     // ---- when to run ----
 
     /** When the next capture should run, or null if there is nothing new to capture. */
-    fun captureDueAt(now: Long = clock.now()): Long? {
+    fun captureDueAt(now: Long = clock.now()): Long? =
+        captureReadyAt(now)?.let { maxOf(it, store.get(KEY_CAPTURE_WAIT)?.toLongOrNull() ?: 0L) }
+
+    private fun captureReadyAt(now: Long): Long? {
         val replayDue = revisions.dueAt(now)
         if (replayDue == now) return now
         val since = store.get(KEY_CAPTURED)?.toLongOrNull() ?: 0L
@@ -127,11 +130,12 @@ class MemoryKeeper(
     suspend fun capture(force: Boolean = false): CaptureReport = mutex.withLock {
         try {
             captureLocked(force)
-        } catch (e: CapReachedException) {
-            throw e
-        } catch (e: IllegalStateException) {
-            // A malformed answer is a failed turn: leave the cursor where it is so the next run retries it.
+        } catch (e: Exception) {
             e.rethrowIfCancellation()
+            // The worker runs as soon as it is due, so a failure has to push that back or it would pay in a loop.
+            store.put(KEY_CAPTURE_WAIT, (clock.now() + CAPTURE_RETRY_MS).toString())
+            if (e is CapReachedException || e !is IllegalStateException) throw e
+            // A malformed answer is a failed turn: leave the cursor where it is so the next run retries it.
             CaptureReport()
         }
     }
@@ -177,6 +181,7 @@ class MemoryKeeper(
             store.put(KEY_CAPTURE_NOW, if (more) "1" else null)
         }
         revisions.complete(replay)
+        store.put(KEY_CAPTURE_WAIT, null)
         if (embed) runCatching { embedMissing() }.onFailure { it.rethrowIfCancellation() }
         return report
     }
@@ -781,6 +786,8 @@ class MemoryKeeper(
         const val KEY_CAPTURE_NOW = "memory.capture_now"
         const val KEY_NIGHTLY_DONE = "memory.nightly_done"
         const val KEY_CURATED_AT = "memory.curated_at"
+        const val KEY_CAPTURE_WAIT = "memory.capture_wait"
+        const val CAPTURE_RETRY_MS = 30 * 60_000L
         const val KEY_NIGHTLY_WAIT = "memory.nightly_wait"
         /** Set when their memory was deleted: nothing said before it is learned or summed up again. */
         const val KEY_STARTS_AT = "memory.starts_at"

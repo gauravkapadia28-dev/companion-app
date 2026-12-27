@@ -2,6 +2,8 @@ package com.companionapp.core
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Pictures in the chat (round 2, step B8): what to do when one is asked for, and how one is made and recorded.
@@ -25,6 +27,7 @@ class PictureMoments(
 ) {
     /** Takes already paid for that couldn't be written, so trying again only saves. */
     private val unsaved = ConcurrentHashMap<String, List<ImageTake>>()
+    private val savingAgain = Mutex()
 
     sealed interface Decision { object Make : Decision; object AskFirst : Decision; object Nothing : Decision }
 
@@ -187,6 +190,14 @@ class PictureMoments(
             if (takes.any { it.bytes != null }) unsaved[id] = takes
         }
         return if (recorded) stored else emptyList()
+    }
+
+    /** Saves a picture that is still waiting. False when it can't be written or another tap has already saved it. */
+    suspend fun saveWaiting(id: String): Boolean = savingAgain.withLock {
+        val takes = unsaved[id] ?: return@withLock false
+        if (retrySave(id).isEmpty()) return@withLock false
+        maker.count(true, takes)
+        true
     }
 
     /** Whether a picture was made under [id] but still isn't on the phone. */
