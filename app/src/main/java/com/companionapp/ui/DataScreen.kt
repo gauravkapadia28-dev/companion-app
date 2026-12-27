@@ -158,7 +158,7 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
                 modifier = Modifier.padding(top = 16.dp))
             listOf(
                 Triple("Delete the chat", DataWiper.CHAT, "Delete every message, on both sides? Their memory of you stays."),
-                Triple("Delete their memory of you", DataWiper.MEMORY, "Delete everything they remember about you, their summaries included?"),
+                Triple("Delete their memory of you", DataWiper.MEMORY, "Delete everything they remember about you, their summaries included? Things you asked them to forget can be learned again."),
                 Triple("Reset their life", DataWiper.LIFE, "Delete their routine, people, storylines, diary, closeness and shared history? They set their life up again tonight."),
                 Triple("Delete the cost log", DataWiper.COSTS, "Delete the record of what every call cost? Today's cap starts again from zero."),
             ).forEach { (label, part, question) ->

@@ -730,6 +730,14 @@ class CompanionEngine(
         runCatching { lenientJson.decodeFromString(RetryDraft.serializer(), it) }.getOrNull()
     }?.takeIf { it.messageId == messageId }
 
+    /** Keeps a Retry note closed before it was sent. An unchanged one keeps the day it was first given. */
+    fun keepRetryNote(messageId: Long, note: String, teachVoice: Boolean) {
+        val kept = retryDraft(messageId)
+        if (kept?.note == note.trim() && kept.teachVoice == teachVoice) return
+        if (kept == null && note.isBlank()) return
+        store.put(KEY_RETRY_DRAFT, lenientJson.encodeToString(RetryDraft.serializer(), RetryDraft(messageId, note.trim().take(500), teachVoice)))
+    }
+
     /** Moves on every change of the service or key Chat uses, and never goes back, so A to B to A still shows. */
     fun chatServiceVersion(): Long = store.get(KEY_CHAT_SERVICE)?.toLongOrNull() ?: 0L
 

@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,6 +92,9 @@ import com.companionapp.core.ChatText
 import com.companionapp.core.ComposerState
 import com.companionapp.core.DraftQuote
 import com.companionapp.core.DraftSend
+import com.companionapp.core.ForgetRequest
+import com.companionapp.core.ForgottenDraft
+import com.companionapp.core.QuoteText
 import com.companionapp.core.Message
 import com.companionapp.core.NoticeKind
 import com.companionapp.core.Notices
@@ -126,7 +131,7 @@ const val KEY_WAY_BACK = "chat.way_back_seen"
 @Composable
 fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Unit, onPhone: () -> Unit,
                onWhy: (Long) -> Unit, onCap: () -> Unit = onSettings, onConnect: () -> Unit = onSettings, onHelp: () -> Unit = {},
-               focusMessage: Long? = null, onFollowUps: () -> Unit = {}) {
+               focusMessage: Long? = null, onPlans: () -> Unit = {}, onForgotten: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
     LaunchedEffect(Unit) {
@@ -225,6 +230,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     }
     val unreadIndex = remember(rows) { rows.reversed().indexOfFirst { it is ChatRow.Unread } }
     var firstRun by remember { mutableStateOf(true) }
+    var placed by remember { mutableStateOf(false) }
     LaunchedEffect(newestId, typing) {
         if (newestId == null) return@LaunchedEffect
         val prev = lastNewest
@@ -247,7 +253,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
         if (!far) listState.animateScrollToItem(0)
     }
     // Once the person is back within a screen of the bottom, there is nothing new to announce.
-    LaunchedEffect(far) { if (!far) { unseen = 0; firstUnseenId = null } }
+    LaunchedEffect(far) { if (!far && placed) { unseen = 0; firstUnseenId = null } }
     fun rowIndex(id: Long): Int {
         val index = rows.asReversed().indexOfFirst { it is ChatRow.Msg && it.m.id == id }
         return if (index >= 0 && typing) index + 1 else index
@@ -259,11 +265,14 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
         return ReadingPlace((first.key as String).removePrefix("m-").toLong(),
             if (first.index == listState.firstVisibleItemIndex) listState.firstVisibleItemScrollOffset else 0)
     }
-    var placed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val kept = openAt?.takeIf { it != openUnreadId }?.let(::rowIndex) ?: -1
         if (kept >= 0) listState.scrollToItem(kept, draft.anchorOffset)
         else if (unreadIndex > 0 && focusMessage == null) listState.scrollToItem(unreadIndex)
+        // Back at a kept place with unread messages below it: say so.
+        if (kept >= 0) ChatText.newBelow(visible, openUnreadId).let { (count, first) ->
+            if (count > 0) { unseen = count; firstUnseenId = first }
+        }
         placed = true
     }
     // The reading position is kept each time the list comes to rest, once it has opened where it should.
@@ -384,8 +393,19 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     // A message opened from elsewhere (a memory's Where it came from): straight to it, flashed like a quote tap.
     LaunchedEffect(focusMessage) { if (focusMessage != null) jumpToMessage(focusMessage) }
 
+    var forgetAsked by remember { mutableStateOf<ForgetRequest?>(null) }
+    var saysForgotten by remember { mutableStateOf(false) }
     fun choosePhoto() = pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    fun send() {
+    fun send(checked: Boolean = false) {
+        // Decided on the phone: a request to forget opens the preview, and a forgotten detail isn't sent by accident.
+        if (!checked) {
+            forgetAsked = ForgetRequest.find(draft.text, app.store.memories())
+            if (forgetAsked != null) return
+        }
+        if (ForgottenDraft.states(app.store, draft.text)) {
+            saysForgotten = true
+            return
+        }
         if (!hasKey) {
             // No usable key: the message stays an unsent local draft, never sent or charged.
             messages.show("Connect a key to send. Your message stays here.")
@@ -554,7 +574,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                                     onShowOriginal = { showingOriginal = m },
                                     onQuoteTap = ::jumpToMessage, onReply = { replyTo(m) }, onDoubleTap = { heart(m) },
                                     tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
-                                if (m.role == Role.USER) ReminderUnderMessage(app, m.id, version, onFollowUps)
+                                if (m.role == Role.USER) ReminderUnderMessage(app, m.id, version, onPlans)
                                 if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                                     Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -598,11 +618,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                         },
                 ) {
                     Text(
-                        when {
-                            unseen > 1 -> "$unseen new messages ↓"
-                            unseen == 1 -> "New message ↓"
-                            else -> "↓"
-                        },
+                        if (unseen > 0) ChatText.newMessages(unseen) else "Latest ↓",
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
@@ -625,7 +641,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                     }
                     Text("Photo ready to send", style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    TextButton(onClick = { composer.attachPhoto(null); keepDraft(); Images.delete(app, path) }) { Text("✕") }
+                    TextButton(onClick = { composer.attachPhoto(null); keepDraft(); Images.delete(app, path) },
+                        modifier = Modifier.semantics { contentDescription = "Remove photo" }) { Text("✕") }
                 }
             }
         }
@@ -635,10 +652,11 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 val who = if (q.message.role == Role.USER) app.engine.userName(card) else app.engine.name(card)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Replying to $who" + (if (q.edited) " · Edited: " else ": ") +
-                        ChatHistory.quoteText(app.store, q.message.id).take(60),
+                        QuoteText.preview(card, ChatHistory.quoteText(app.store, q.message.id)).take(60),
                         style = MaterialTheme.typography.bodySmall, maxLines = 1,
                         modifier = Modifier.weight(1f).clickable { jumpToMessage(q.message.id) })
-                    TextButton(onClick = { replyTo(null) }) { Text("✕") }
+                    TextButton(onClick = { replyTo(null) },
+                        modifier = Modifier.semantics { contentDescription = "Stop replying to this message" }) { Text("✕") }
                 }
             }
             DraftQuote.Gone -> Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
@@ -715,8 +733,21 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     }
 
     retrying?.let { m ->
-        RetrySheet(app, m, version, onDismiss = { retrying = null })
+        RetrySheet(app, m, version, onDismiss = { retrying = null }, onPlans = onPlans)
     }
+
+    forgetAsked?.let { asked ->
+        ForgetSheet(app, asked.memories, asked.kind, onDismiss = { forgetAsked = null },
+            onSendAnyway = { forgetAsked = null; send(checked = true) })
+    }
+
+    if (saysForgotten) AlertDialog(
+        onDismissRequest = { saysForgotten = false },
+        title = { Text("This mentions something you asked them to forget") },
+        text = { Text("It hasn't been sent. You can change the words, or go to Forgotten on purpose to let them learn it again.") },
+        confirmButton = { TextButton(onClick = { saysForgotten = false }) { Text("Change the words") } },
+        dismissButton = { TextButton(onClick = { saysForgotten = false; onForgotten() }) { Text("Forgotten on purpose") } },
+    )
 
     editing?.let { m ->
         EditMessageSheet(
@@ -764,7 +795,7 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, flas
     val colors = MaterialTheme.colorScheme
     val quoteTarget = remember(m.id, now / 1000, version) { app.engine.reactions.replyTo(m.id) }
     val quote = remember(quoteTarget, now / 1000, version) {
-        quoteTarget?.let { id -> ChatHistory.quoteText(app.store, id) }
+        quoteTarget?.let { id -> QuoteText.preview(app.engine.character(), ChatHistory.quoteText(app.store, id)) }
     }
     val reactions = remember(m.id, now / 1000, version) { app.engine.reactions.on(m.id, now) }
     // Swipe right to reply: a short slide with a reply arrow behind it, a haptic tick at the threshold, then it springs back.
