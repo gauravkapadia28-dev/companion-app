@@ -427,6 +427,14 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
 - Keep broader B05 acceptance open. The review also flagged an older same-name import
   ambiguity before first sharing. Check that separately under B16.
 
+## B04.3 · S15 · 27 December 2026 · f218c50 plus ChatDraftTest
+
+- On a fresh API 37 emulator, install the offline debug APK (SHA-256 `262f22eba5ef4f3c03012f5e8fd0c759a6d9b8097f3f8930549f426119b24833`). Skip connection. Seed the stopped debug database with one fictional incoming message (`Nine_works`) and unsent text (`Blue_sky`). Long-press the message, choose Reply, then use Photo and Done to select a synthetic blue PNG. No provider credentials on the emulator.
+- Verify the editable caption, quote preview and image thumbnail together. Open Settings, return with Back, then open Settings again and force-stop there. Check the stopped database for just the original message, its ID in the draft and the caption and image path. Restart and recheck the composer. With no key, Send must leave the draft intact and add no message.
+- Offline Gradle with `-PwithApp=true :app:assembleDebug :core:test --rerun` passed. XML totals were 1,341 passed and one live probe skipped. All 12 ChatDraftTest cases and 34 Python tests passed. The new test checks the entire draft after a missing-file refusal, replaces the attachment, resumes, verifies the sent image, caption and reply ID, and checks clearing and a second tap. No production changes.
+- Astra reviewed and integrated one crew.py draft. One blind check passed and one was inconclusive. The integrated test uses the resume result directly and compares the full saved draft. Only ChatDraft.kt, ChatDraftTest.kt and the fictional task went to deepseek-flash. Three off-peak requests at 15:55 UTC, no retries. A locked ledger reserved $0.17 per dispatch before sending, up to three, with output limited to 8,192 tokens per call and transport retries disabled. Reported usage of 128 cached, 13,163 uncached and 11,116 output tokens gives $0.008644434 at [published rates](https://api-docs.deepseek.com/quick_start/pricing/).
+- All device steps above passed. With the app stopped, move its private JPEG aside and restart. Choose photo and Remove were both available with caption and quote intact. Picking the fixture again restored the preview with a new path and the same quoted ID. Successful send and a person switch remain core-only checks.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.

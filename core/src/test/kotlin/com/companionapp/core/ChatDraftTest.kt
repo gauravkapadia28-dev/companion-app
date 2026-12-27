@@ -136,6 +136,31 @@ class ChatDraftTest {
         assertIs<DraftSend.Sent>(send(c, photo = false))
     }
 
+    @Test fun aMissingPhotoCanBeReplacedAfterRestartWithoutLosingTheQuote() {
+        val m = theirs("nine works")
+        val originalCount = backing.recentMessages(Int.MAX_VALUE).size
+        val saved = full(m).draft()
+
+        // Leave the chat and come back through the combined-draft resume path.
+        val blocked = ComposerState(ChatDraft.resume(store, 1L, clock.now()))
+        assertEquals(DraftSend.PhotoMissing, send(blocked, photo = false))
+        assertEquals(originalCount, backing.recentMessages(Int.MAX_VALUE).size, "a missing photo sends nothing")
+        assertEquals(saved, ChatDraft.read(store))
+
+        val c = reopened()
+        c.attachPhoto("b.jpg")
+        ChatDraft.write(store, c.draft())
+        val ready = ComposerState(ChatDraft.resume(store, 1L, clock.now()))
+        assertIs<DraftSend.Sent>(send(ready))
+        assertEquals(originalCount + 1, backing.recentMessages(Int.MAX_VALUE).size, "sent exactly once")
+        val sent = backing.recentMessages(1).single()
+        assertEquals("about this", sent.text)
+        assertEquals("b.jpg", e.imagePath(sent.id))
+        assertEquals(m.id, e.reactions.replyTo(sent.id))
+        assertTrue(ChatDraft.read(store).isEmpty)
+        assertEquals(DraftSend.Nothing, send(ready), "a second tap sends nothing")
+    }
+
     @Test fun aQuotedOriginalIsFoundThoughItIsNotLoaded() {
         val old = theirs("the very first", clock.now() - 1_000_000)
         repeat(50) { theirs("m$it", clock.now() - 1000 + it) }
