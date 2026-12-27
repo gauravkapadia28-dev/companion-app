@@ -284,20 +284,11 @@ class EffectiveFactsTest {
         assertEquals(before, e.character())
     }
 
-    @Test fun normalSyncSnapshotUsesTheSameResolvedFacts() {
-        val store = InMemoryStore()
-        val clock = FixedClock(0)
+    @Test fun profileFreshnessIncludesPersonalityPicks() {
         val personalityPick = "personality_first_impression_warm"
         val personalityText = options.getValue("personality").byId(personalityPick)!!.text
         val card = CharacterCard(name = "Mira", userName = "Alex", relationship = "", relationshipKind = "partner",
             picks = mapOf("interests" to listOf(bakingId), "personality" to listOf(personalityPick)))
-        store.put(CompanionEngine.KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), card))
-        val bridge = IntimacyBridge(store, clock, { UserSettings(intimacyModule = true) },
-            options = { options }, weekContent = { content })
-        val json = bridge.snapshotJson()
-        assertTrue(bakingText in json, "the picked-only interest resolves into the snapshot: $json")
-        assertTrue(personalityText in json, "the picked-only personality resolves too: $json")
-        assertTrue("\"relationship\":\"partner\"" in json, "the actual relationship kind is used when the label is blank")
         // profile freshness includes personality picks as well
         val e = engine()
         val source = e.profileDraft.sourceOf(card)

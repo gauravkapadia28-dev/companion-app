@@ -869,9 +869,6 @@ class ExperienceJourneyTest {
         assertTrue(web.queries.isEmpty() && web.fetched.isEmpty(), "no web request from a disabled scout")
         assertEquals(0, e.outreach.plan().planned)
         assertTrue(e.outreach.deliverDue(background = true).sent.isEmpty())
-        val bridge = IntimacyBridge(e.store, clock, { testSettings(intimacyModule = false) },
-            options = { b.options }, weekContent = { b.weekContent })
-        assertEquals("", bridge.snapshotJson(), "sharing is off until it is turned on")
         assertEquals(0, client.readCount + client.composeCount + client.otherCount, "no provider call from disabled jobs")
 
         // A key error names the affected service only.

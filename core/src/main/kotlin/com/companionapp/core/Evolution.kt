@@ -1780,17 +1780,24 @@ class Evolution(private val engine: CompanionEngine) {
     data class ImportedCard(val newPerson: Boolean, val changeId: String?)
 
     /**
+     * Whether loading [imported] needs "Is this the same character?" first: Companion 2 knows them by an ID
+     * this app keeps, and a different character of the same name mustn't take it over.
+     */
+    fun importAsksAboutLink(imported: CharacterCard): Boolean = LinkState.person(store) != null &&
+        engine.character().let { it.name.trim() == imported.name.trim() && it != imported }
+
+    /**
      * Replaces the card with an imported one. The card, its activity links, the identity of a new person and the
      * History entry commit together or not at all. A card with the same name is the same person: links stay for
      * the activities the imported week still has.
      */
-    fun importCard(imported: CharacterCard): ImportedCard = store.transaction {
+    fun importCard(imported: CharacterCard, sameCharacter: Boolean = !importAsksAboutLink(imported)): ImportedCard = store.transaction {
         val before = engine.character()
+        val newPerson = before.name.trim() != imported.name.trim() || !sameCharacter
         // A person ID in someone else's file means one of their people, never one of these.
-        val after = if (before.name.trim() == imported.name.trim()) imported else imported.copy(
+        val after = if (!newPerson) imported else imported.copy(
             profileEntries = imported.profileEntries.map { e -> e.copy(links = e.links.filterNot { it.kind == LinkKind.PERSON }) })
         check(engine.saveCharacter(after)) { "The saved companion couldn't be read, so it wasn't replaced." }
-        val newPerson = before.name.trim() != after.name.trim()
         val links = WeekLinks.read(store)
         val kept = if (newPerson) WeekLinks() else {
             val content = engine.behaviour().weekContent

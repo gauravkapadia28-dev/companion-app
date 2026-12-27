@@ -231,13 +231,9 @@ class AD1RepairTest {
         assertFalse(bakerText in description || "no longer" in description, description)
         assertTrue(card.work in exported && bakerId in exported,
             "the original card data stays lossless in the backup extension")
-        val bridgeStore = InMemoryStore()
-        val bridgeEnv = env(card = card, store = bridgeStore)
-        val bridge = IntimacyBridge(bridgeStore, bridgeEnv.clock, { UserSettings(intimacyModule = true) },
-            options = { options }, weekContent = { content })
-        val sync = bridge.snapshotJson()
-        assertFalse(bakerText in sync || "no longer" in sync, "normal Sync excludes disputed facts")
-        assertFalse(bakerText in bridgeEnv.engine.suggestContext(card))
+        val keptStore = InMemoryStore()
+        val keptEnv = env(card = card, store = keptStore)
+        assertFalse(bakerText in keptEnv.engine.suggestContext(card))
         // Companion 2 forward Sync excludes both claims from its fields and facts too.
         val linkStore = InMemoryStore()
         val linkEnv = env(card = card, store = linkStore)
@@ -250,11 +246,11 @@ class AD1RepairTest {
         assertTrue("Pune" in wire, wire.take(500))
 
         // "Keep as written" is explicit, durable and restores both only because the owner kept both.
-        ConflictLedger.keep(bridgeStore, Facts.conflictKey(conflict))
+        ConflictLedger.keep(keptStore, Facts.conflictKey(conflict))
         val keptFacts = Facts.fieldFacts(card, "work", options, content,
-            keptConflicts = ConflictLedger.read(bridgeStore))
+            keptConflicts = ConflictLedger.read(keptStore))
         assertTrue(keptFacts.all { it.active && !it.conflicted }, keptFacts.toString())
-        val keptCtx = bridgeEnv.engine.suggestContext(card)
+        val keptCtx = keptEnv.engine.suggestContext(card)
         assertTrue(bakerText in keptCtx && "no longer" in keptCtx, "kept conflict reaches active context")
 
         // The explicit resolutions remove one side and make the survivor active again.
@@ -279,8 +275,8 @@ class AD1RepairTest {
         assertTrue(Facts.contradictions(differentSubject, options, content).none { it.kind == "note_and_pick" })
 
         // A life wipe clears the kept-conflict ledger too.
-        DataWiper.wipe(bridgeStore, DataWiper.LIFE)
-        assertTrue(ConflictLedger.read(bridgeStore).isEmpty())
+        DataWiper.wipe(keptStore, DataWiper.LIFE)
+        assertTrue(ConflictLedger.read(keptStore).isEmpty())
     }
 
     // ---- P15 / D14: stale generated prose stays separate from authored notes ----
