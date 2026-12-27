@@ -263,6 +263,7 @@ object LinkState {
         WhoDraftStore.clearAll(store)
         PickerNavigation.clearAll(store)
         store.put(ComposerState.KEY_DRAFT, null)
+        store.put(PhotoDraft.KEY, null)
         UUID.randomUUID().toString().also { store.put(KEY_PERSON, it) }
     }
 

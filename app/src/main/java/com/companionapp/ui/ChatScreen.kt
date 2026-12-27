@@ -84,6 +84,7 @@ import com.companionapp.core.Availability
 import com.companionapp.core.ChatText
 import com.companionapp.core.ComposerState
 import com.companionapp.core.Message
+import com.companionapp.core.PhotoDraft
 import com.companionapp.core.NoticeKind
 import com.companionapp.core.Notices
 import com.companionapp.core.PictureMoments
@@ -143,11 +144,25 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val lastUserId = visible.lastOrNull { it.role == Role.USER }?.id
     // Round 4, A-D1 (D9): one composer owner; a Send consumes its revision once, blank text never submits,
     // and text typed while a send completes is kept as the next revision.
-    val composer = remember { ComposerState().also { it.restoreDraft(app.store.get(KEY_COMPOSER_DRAFT).orEmpty()) } }
+    // B04.3: an attached photo is kept too, so a detour or a restart brings it back with the words.
+    val keptPhoto = remember {
+        PhotoDraft.restore(app.store, app.installationGeneration)?.takeIf { Images.fileInDir(app, it) != null }
+    }
+    val composer = remember {
+        ComposerState().also {
+            it.restoreDraft(app.store.get(KEY_COMPOSER_DRAFT).orEmpty())
+            it.attachPhoto(keptPhoto)
+        }
+    }
     var draft by remember { mutableStateOf(composer.text) }
     val scope = rememberCoroutineScope()
     var photoError by remember { mutableStateOf<String?>(null) }
-    var pendingPhoto by remember { mutableStateOf<String?>(null) }
+    var pendingPhoto by remember { mutableStateOf(keptPhoto) }
+    fun keepPhoto(path: String?) {
+        pendingPhoto = path
+        composer.attachPhoto(path)
+        PhotoDraft.save(app.store, app.installationGeneration, path)
+    }
     val listState = rememberLazyListState()
     // "More than a screen from the bottom" with the list laid out newest-first (reverseLayout).
     val far by remember { derivedStateOf { listState.firstVisibleItemIndex > listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1) } }
@@ -240,7 +255,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             runCatching { Images.save(app, uri) }
-                .onSuccess { path -> pendingPhoto = path; composer.attachPhoto(path); photoError = null }
+                .onSuccess { path -> keepPhoto(path); photoError = null }
                 .onFailure { photoError = "Couldn't open that photo: ${it.message}" }
         }
     }
@@ -516,7 +531,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 }
                 Text("Photo ready to send", style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f).padding(start = 8.dp))
-                TextButton(onClick = { pendingPhoto = null; composer.attachPhoto(null); Images.delete(app, path) }) { Text("✕") }
+                TextButton(onClick = { keepPhoto(null); Images.delete(app, path) }) { Text("✕") }
             }
         }
         replyingTo?.let { r ->
@@ -554,7 +569,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                         val replyId = replyingTo?.id
                         draft = composer.text
                         app.store.put(KEY_COMPOSER_DRAFT, composer.text.ifBlank { null })
-                        pendingPhoto = null
+                        keepPhoto(null)
                         onReplyTarget(null)
                         val photo = ticket.photoPath
                         val due = if (photo != null) {

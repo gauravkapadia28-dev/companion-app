@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CapReachedException
@@ -167,8 +168,17 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     var restBusy by remember { mutableStateOf(false) }
     var restNote by remember { mutableStateOf<String?>(null) }
     var failedPreview by remember { mutableStateOf<LocalPreview?>(null) }
-    val scroll = rememberScrollState(initial = initialScroll)
-    LaunchedEffect(scroll.value) { onScroll(scroll.value) }
+    // B04.3: with an unfinished draft, a restart reopens at the same place. The offset is all that is kept
+    // here, outside the store, so scrolling never counts as a change to anything.
+    val context = LocalContext.current
+    val place = remember(context) { context.getSharedPreferences("ui_place", android.content.Context.MODE_PRIVATE) }
+    val scroll = rememberScrollState(initial = if (initialScroll == 0 && initialSnapshot != null)
+        place.getInt("who:$personKey", 0) else initialScroll)
+    LaunchedEffect(scroll.value) {
+        onScroll(scroll.value)
+        kotlinx.coroutines.delay(300)
+        place.edit().putInt("who:$personKey", scroll.value).apply()
+    }
 
     fun fillRest() {
         if (restBusy) return

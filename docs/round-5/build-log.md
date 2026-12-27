@@ -283,6 +283,14 @@ Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
 - **Not built from S01** Gender has no card field. No picture on Character. No separate Retry
   button for a failed draft write. An overlong Bio is counted and kept, without paste undo.
 
+## B04.3 · 27 December 2026 · code written, app not compiled
+
+- **Changed** The attached but unsent photo is kept beside the unsent text and quote, per
+  person. Who they are reopens at the same place while its private draft is unfinished.
+  Creation reopens the topic and field (B04.2).
+- **Checked** `:core:test` offline, 0 failures, 1 skipped.
+- **Unchecked** Settings detour, restart, Back and photo on a device.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.
