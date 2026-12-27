@@ -192,6 +192,10 @@ class PictureMoments(
     /** Whether a picture was made under [id] but still isn't on the phone. */
     fun awaitingSave(id: String): Boolean = unsaved.containsKey(id)
 
+    /** The newest picture asked for in the chat that is still waiting to be saved. */
+    fun unsavedChat(): String? = unsaved.keys.filter { it.startsWith("chat_") }
+        .maxByOrNull { it.removePrefix("chat_").toLongOrNull() ?: 0L }
+
     suspend fun retrySave(id: String, write: suspend (ByteArray) -> String? = save): List<StoredTake> =
         unsaved[id]?.let { saveTakes(id, it, write) }.orEmpty()
 

@@ -62,9 +62,11 @@ class PictureRequestTest {
         assertEquals(PictureMoments.UNSAVED, moments.failureNotice(first))
         assertEquals(0, maker.sentToday(true))
         assertEquals(2, sent.size)
+        assertEquals("chat_2", moments.unsavedChat())
         disk = true
         val again = moments.make("chat_2", "tonight", asked = true)
         assertNull(moments.failureNotice(again))
+        assertNull(moments.unsavedChat())
         assertEquals(2, sent.size, "nothing was generated again")
         assertEquals(2, PictureTakes.load(store, "chat_2").size)
         assertEquals(1, maker.sentToday(true))
