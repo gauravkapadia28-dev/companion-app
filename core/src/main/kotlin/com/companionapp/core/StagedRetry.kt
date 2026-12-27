@@ -4,7 +4,13 @@ import kotlinx.serialization.Serializable
 
 /** What the person asked a retry to do differently, kept until a replacement is saved so Try again still has it. */
 @Serializable
-data class RetryDraft(val messageId: Long, val note: String = "", val teachVoice: Boolean = true)
+data class RetryDraft(val messageId: Long, val note: String = "", val teachVoice: Boolean = true) {
+    // Outside the constructor so two drafts of the same request still compare equal.
+    /** When this note was first given, which fixes where "today" ends. */
+    var at: Long = 0
+    /** The scope the person chose, if they chose one. */
+    var scope: NoteScope? = null
+}
 
 /** The messages one retry removes and answers again. */
 internal data class RetryRange(

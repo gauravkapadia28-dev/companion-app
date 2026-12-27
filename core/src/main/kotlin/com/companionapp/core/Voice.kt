@@ -16,7 +16,7 @@ class VoicePolisher(private val cfg: () -> VoiceConfig) {
 
         var out = bubbles
             .flatMap { it.split("\n\n") }
-            .map { stripMarkdown(it) }
+            .map { WordLimits.apply(card, stripMarkdown(it)) }
             .map { removeSentencesMatching(it, never) }
             .map { it.trim() }
             .filter { it.isNotEmpty() }

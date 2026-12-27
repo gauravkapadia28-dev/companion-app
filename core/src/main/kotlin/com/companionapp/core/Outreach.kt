@@ -746,12 +746,19 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         DeliveryReport(sent, dropped, nextAt())
     }
 
+    /** A message written ahead is checked against the limits in force when it goes. */
+    private fun withinLimits(bubbles: List<String>): List<String> {
+        val card = engine.character()
+        return bubbles.map { WordLimits.apply(card, it) }.filter { it.isNotBlank() }
+    }
+
     /** Null when the opening can go now; "wait:<time>" when it only needs to wait; otherwise why it's dropped. */
     fun gate(o: Opening, now: Long): String? {
         val c = cfg(); val s = engine.settings()
         val d = life.dateOf(now)
         if (!s.outreach) return "writing first is off"
         if (now >= o.staleAt) return "went stale"
+        if (o.kind != Message.KIND_PICTURE && o.bubbles.isNotEmpty() && withinLimits(o.bubbles).isEmpty()) return "it would break a word limit"
         if (engine.router.exclusions().states((listOf(o.topic, o.why) + o.bubbles).joinToString("\n"))) return DetailForgetting.FORGOTTEN_NOTE
         // Round 3, D8: while something still hurts, no affectionate or initiating outreach goes out.
         // F-18 review note: the current conservative default suppresses every opening kind (including factual
@@ -782,7 +789,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
      * under the message id. Returns the messages sent and, when nothing was sent, the reason.
      */
     private suspend fun deliverPicture(opening: Opening, now: Long, background: Boolean): Pair<List<Message>, String?> {
-        val o = opening.copy(bubbles = engine.scout.guardLinks(opening.bubbles, now))
+        val o = opening.copy(bubbles = withinLimits(engine.scout.guardLinks(opening.bubbles, now)))
         val madeId = "outreach_" + o.id
         val scene = engine.pictureMoments.sceneFor(now, runCatching { engine.life.liveState(now) }.getOrNull()?.activity)
         val picture = engine.pictureMoments.make(madeId, scene = scene, asked = false)
@@ -810,7 +817,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     }
 
     private fun send(opening: Opening, now: Long, background: Boolean): List<Message> {
-        val o = opening.copy(bubbles = engine.scout.guardLinks(opening.bubbles, now))
+        val o = opening.copy(bubbles = withinLimits(engine.scout.guardLinks(opening.bubbles, now)))
         val exchangeId = now
         store.put("$KEY_WHY$exchangeId", o.why)
         var t = now
