@@ -1219,6 +1219,9 @@ class LifeEngine(
 
     fun nightlyDone(now: Long) = store.get(KEY_DONE) == dateOf(now).toString()
 
+    /** Whether last night's pass still has to be made up. A failed one waits, because this is asked after every reply. */
+    fun catchUpDue(now: Long): Boolean = !nightlyDone(now) && now >= (store.get(KEY_RETRY_AT)?.toLongOrNull() ?: 0L)
+
     suspend fun nightly(): LifeReport = nightly(stopOnCap = false)
 
     internal suspend fun nightly(stopOnCap: Boolean): LifeReport = mutex.withLock {
@@ -1255,6 +1258,7 @@ class LifeEngine(
             if (records.plan(today.toString())?.source != "nightly")
                 step("plan for $today", required = true) { planDay(today) }
             if (requiredSucceeded) store.put(KEY_DONE, today.toString())
+            store.put(KEY_RETRY_AT, if (requiredSucceeded) null else (clock.now() + RETRY_MS).toString())
         } catch (e: CapReachedException) {
             if (stopOnCap) throw e
             errors += "daily cap reached; today runs on its routine"
@@ -1567,6 +1571,8 @@ class LifeEngine(
         /** Words for the part of a day, which on their own don't ask about an earlier one. */
         private val PASSING = Words.tokens("today tonight now morning afternoon evening night day time good free").toSet()
         const val KEY_DONE = "life.nightly_done"
+        const val KEY_RETRY_AT = "life.nightly_retry_at"
+        private const val RETRY_MS = 60 * 60_000L
         const val KEY_DRAFTED = "life.drafted"
         const val KEY_LAST = "life.last_nightly"
  

@@ -141,9 +141,12 @@ class ExchangeScheduler(private val app: CompanionApp) {
                     val takes = PictureTakes.load(store, workingId)
                     if (picture.usable.isNotEmpty() && takes.isNotEmpty()) {
                         // An empty caption: the picture is its own message, right after the reply.
-                        val sent = engine.sendPicture("", exchangeId = reply?.exchangeId)
-                        PictureTakes.save(store, sent.id.toString(), takes)
-                        PictureTakes.clear(store, workingId)
+                        val sent = store.transaction {
+                            engine.sendPicture("", exchangeId = reply?.exchangeId).also {
+                                PictureTakes.save(store, it.id.toString(), takes)
+                                PictureTakes.clear(store, workingId)
+                            }
+                        }
                         deliver(app, listOf(sent))
                     } else {
                         engine.pictureMoments.failureNotice(picture)?.let { notice ->

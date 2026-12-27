@@ -49,7 +49,7 @@ Every record the app keeps, and where it goes. `DataInventoryTest` reads this ta
 | About us notes: `rec/us_note` | yes | no | no | life | yes, both ways |
 | Shared history: `rec/shared` | yes | no | no | life | no |
 | History, suggestions to review and described changes: `rec/change` `rec/proposal` `rec/shaping` | yes | no | no | life | no |
-| Life bookkeeping: `kv/life.nightly_done` `kv/life.drafted` `kv/life.last_nightly` `kv/life.routine_sleep_translated` `kv/life.zone` `kv/life.illness_draws_migrated` `kv/life.last_continuity` `kv/evolution.last` `kv/evolution.last_consistency` `kv/evolution.last_review` `kv/evolution.shared_done` `kv/evolution.shared_used.*` `kv/shaping.seeded` | yes | no | no | life | no |
+| Life bookkeeping: `kv/life.nightly_done` `kv/life.nightly_retry_at` `kv/life.drafted` `kv/life.last_nightly` `kv/life.routine_sleep_translated` `kv/life.zone` `kv/life.illness_draws_migrated` `kv/life.last_continuity` `kv/evolution.last` `kv/evolution.last_consistency` `kv/evolution.last_review` `kv/evolution.shared_done` `kv/evolution.shared_used.*` `kv/shaping.seeded` | yes | no | no | life | no |
 | What they found: `rec/find` `kv/scout.count.*` `kv/scout.festivals_checked` `kv/scout.last` `kv/scout.last_run` | yes | no | no | life | no |
 | Texting first: `rec/outreach.rare_day` `kv/outreach.last` `kv/outreach.last_plan` `kv/outreach.planned` `kv/outreach.planned_at` | yes | no | no | life | no |
 | First messages planned or sent: `rec/opening` | yes | no | no | partly: life for all, memory for those not sent yet | no |
