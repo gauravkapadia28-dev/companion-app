@@ -7,27 +7,17 @@ Only the owner integrates and pushes. Keep one Duet model active at a time.
 
 ## Resume here
 
-- **Current** B04.1, one performance repair made and waiting for its device check. Code at
-  `18e01e0d92046dd40fe66a1ebde9d5a9100fe574e2167a987a1af8662236b95c`, [log entry](build-log.md#b041--27-december-2026--diagnostic-read-one-repair-made).
-  Ignore the older Claude handoff for current status.
-- **Device return** Pull `work/round-5`, start a fresh disposable emulator and run this from
-  the repo root (change the serial if `adb devices` shows another):
-
-  ```powershell
-  python -X utf8 scripts/b041_verify.py --serial emulator-5554 --disposable
-  ```
-
-  **Needs** Python 3, the SDK with Platform 35 and the cached Gradle dependencies. It runs the
-  core tests, builds and installs the debug APK, runs the unchanged `b041.py` benchmark for all
-  eight cases, the quote-return check for A and B and the reopen diagnostic. It clears the app's
-  data and refuses an emulator that already has Companion.
-  **Expect** `met`, `not_met` or `incomplete` for each editor, and
-  `docs/round-5/b041-verify.json` with `b041-trace-after.json`. Send both back, or commit and
-  push only them. A build error is also a result: send its first error lines.
-- **Resolves** whether the unchanged P95 targets are now met, then the editor choice.
-- **After the result** Pause remote writing during the transfer. The authorised repair cycle
-  is used. If a target is still missed, return one precise decision instead of another repair.
-  If targets are met, record focus, lost state, effort and the choice, tick B04.1, then B04.2.
+- **Current** B04.1, device check done, waiting for one owner decision.
+  [Results and comparison](build-log.md#b041--27-december-2026--repair-checked-on-device-editor-choice-pending)
+  for code `97d97d4`, returned at `714a135`. Ignore the older Claude handoff for current status.
+- **Result** Core tests and quote return passed. 29 of 32 benchmark rows meet the targets.
+  Shared editor B misses one: toggle P95 in creation with 0 picks, 150 ms against 100.
+  A misses two warm P95 rows, 222 and 273 ms against 200.
+- **Owner decision** Choose B and start B04.2 with B's toggle miss recorded as open and
+  rechecked before release? Targets do not change. Without that, B04.1 stays open and no
+  editor is chosen. The authorised repair cycle is used, so another repair needs a new one.
+- **Not checked** TalkBack and other accessibility behaviour, and a physical phone.
+- **Device return** None pending.
 
 ## Diagnosis already agreed
 

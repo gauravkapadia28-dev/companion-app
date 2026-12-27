@@ -234,6 +234,42 @@ An independent code review found that a failed dismissal could still hide the ba
   TalkBack or physical-device result exists for it. No claim that any target is now met.
 - **Next** Run the command under [Resume here](handoff.md#resume-here). B04.1 stays unchecked.
 
+## B04.1 · 27 December 2026 · repair checked on device, editor choice pending
+
+- **Run** `b041_verify.py` on `97d97d4`, clean tree, disposable API 37 emulator. Returned at
+  `714a135` as `b041-verify.json` and `b041-trace-after.json`. Core tests passed, the benchmark
+  completed all eight cases with no missing rows, and quote return passed for A and B.
+
+Median/P95 in ms. Targets are P95: cold 800, warm 200, toggle 100, search 150.
+
+| Form | Caller | Picks | Cold | Warm | Toggle | Search |
+|---|---|---:|---:|---:|---:|---:|
+| A | creation | 0 | 291/405 | 75.5/123 | 39.5/71 | 53.5/66 |
+| B | creation | 0 | 360.5/635 | 96.5/125 | 61/150 miss | 58/89 |
+| A | editing | 0 | 297.5/390 | 88/222 miss | 31.5/53 | 46.5/67 |
+| B | editing | 0 | 217/251 | 74/108 | 42/64 | 60.5/88 |
+| A | creation | 150 | 360/449 | 91/273 miss | 56.5/80 | 56.5/80 |
+| B | creation | 150 | 342.5/386 | 97.5/186 | 56/71 | 58/77 |
+| A | editing | 150 | 346/375 | 106.5/179 | 55/91 | 54/75 |
+| B | editing | 150 | 341/364 | 92.5/167 | 56.5/71 | 55/88 |
+
+- **Before and after** The 26 December baseline missed warm P95 in all eight cases. Now six
+  of eight meet it. In the diagnostic (editing caller, A and B pooled), P95 to the first choice
+  went from 351 to 135 ms at 0 picks and 445 to 217 ms at 150. The whole picker, `full_ms`,
+  was laid out at median 164 and 224 ms, P95 267 and 402 ms. Before the repair the first draw
+  was the whole picker, at median 141.5 and 216 ms. So the first choices appear sooner and the
+  complete list takes about as long as before. The two runs had different host load.
+- **B's miss** Toggle P95 in creation with 0 picks also missed on 26 December (118 ms). The
+  repair does not touch toggles. A and B run the same picker code while toggling, so the source
+  does not explain the difference. B always runs after A. Cause unknown, per-tap samples stayed
+  on the test machine.
+- **Comparison** Focus: typing kept focus in creation for both. Lost state: none seen in name,
+  Bio, custom entry, ordered picks, unsent text or reply quote. Effort: one field layout change
+  for B against two for A, though B's fixture shows fewer fields, so full-editor startup cost is
+  not established. Accessibility: not checked.
+- **Choice** Not made. Neither editor meets every timing target. The owner decision is under
+  [Resume here](handoff.md#resume-here). No further repair was attempted.
+
 ## Entry format
 
 Copy this block per handoff. Group consecutive checks on the same revision. Leave a clear next action.
