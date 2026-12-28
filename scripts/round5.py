@@ -48,7 +48,7 @@ Full task boundary
 {brief}
 
 Test the current step with fictional fixtures. Follow the evidence and stop rules in the process.
-Log the result and tick only verified work. Only the designated writer can push a checkpoint.
+Log the result and tick only verified work. Commit checkpoints locally. The owner handles GitHub.
 Never use live app keys, publish or modify companion-2."""
 
 
@@ -62,7 +62,7 @@ def handoff():
     status = f"{lines[0]}\nLocal HEAD {sha}"
     if len(lines) > 1:
         status += "\nLocal edits are not in that commit."
-    return f"{status}\nOffline status only. Verify the remote SHA before review.\n\n{assignment}"
+    return f"{status}\nLocal checkpoints only. The owner handles GitHub.\n\n{assignment}"
 
 
 if __name__ == "__main__":

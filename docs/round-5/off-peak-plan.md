@@ -1,15 +1,15 @@
-# Round 5 · one writer, one published checkpoint
+# Round 5 · one writer, local checkpoints
 
-Start with the [integration checkpoint](handoff.md). The source branches are frozen for this plan. The owner does not need to switch branches, copy local files or push. GitHub shows only committed, pushed changes. Neither service automatically sees the other's chat.
+Start with the [integration checkpoint](handoff.md). The source branches are frozen for this plan. The owner handles GitHub. Keep Codex work and checkpoints local unless the owner requests otherwise. Neither service automatically sees the other's chat.
 
 | Who | Assignment | When to stop |
 |---|---|---|
-| Codex desktop · GPT-6.3 Astra High | Own integration, draft compatibility, data safety and conflict decisions. Use Medium for routine builds and evidence if switching is convenient. | Push a coherent checkpoint to `work/round-5-integration`, verify the remote SHA and report what is ready for review. |
+| Codex desktop · GPT-6.3 Astra High | Own integration, draft compatibility, data safety and conflict decisions. Use Medium for routine builds and evidence if switching is convenient. | Commit a coherent checkpoint locally on `work/round-5-integration` and record tested revisions. |
 | Claude Code Web · Sonnet High | One independent reviewer of a pinned commit. No implementation, new branches, PRs, merges or pushes. | Return only material findings, or state what was not verified. No repeated checks of unchanged code. |
 | Claude Code Web · Opus High | Substitute for Sonnet for one specific unresolved privacy, restore or migration question. | One review of the reproducer. Skip if already resolved. |
 | DeepSeek Flash or Pro | Optional, local only. Use on one isolated test or difficult counterexample under the limits below. | Stop when local checks answer the question. |
 
-No Duet or Mistral assignments. Keep OpenRouter unused. One writer and at most one independent reviewer. No unattended automation, live provider calls from the app, or paid calls from remote sessions.
+No Duet or Mistral assignments. Keep OpenRouter unused. One writer and at most one independent reviewer at a time. Independent fictional test proposals can run concurrently through the bounded Crew 1 adapter under one shared pilot ledger. Review results serially. No unattended automation, live provider calls from the app, or paid calls from remote sessions.
 
 ## Claude Code Web · reusable prompt
 
@@ -17,7 +17,7 @@ No Duet or Mistral assignments. Keep OpenRouter unused. One writer and at most o
 
 ## How a review reaches the writer
 
-Codex checks a clean index, exact stage contents and the remote tip before a normal fast-forward push. If the remote has advanced unexpectedly, stop and reconcile without overwriting. Each checkpoint records tested code SHA, scope, evidence, open risks and next action. The first planning checkpoint is not a combined app build. A report on an older SHA stays tied to that SHA.
+Codex checks the local branch, index and exact staged contents before committing. The owner controls publication. Each checkpoint records tested code SHA, scope, evidence, open risks and next action. The first planning checkpoint is not a combined app build. A report on an older SHA stays tied to that SHA.
 
 Claude can read the published revision. For a finding that changes the plan, give Codex the single consolidated review with its SHA. If there are no actionable findings, no relay is needed. No need to paste routine updates or intermediate diagnoses. Do not switch the active checkout during a build. Use detached worktrees for comparisons.
 
