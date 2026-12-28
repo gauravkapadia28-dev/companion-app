@@ -263,9 +263,9 @@ object ProfileDetails {
         val filing = requireNotNull(edit.filing)
         require(edit.text.isNotBlank() && filing.resolved(card))
         val parent = if (filing.create) nextFieldId(store, card) else filing.fieldId
-        val next = if (filing.create) addField(card, parent, filing.query) else card
+        val next = if (filing.create) addField(card, parent, filing.query, topic = filing.topic) else card
         val id = nextEntryId(store, next)
-        var result = add(next, id, edit.text, at, parent)
+        var result = add(next, id, edit.text, at, parent, passage = filing.source)
         if (filing.note.isNotBlank()) result = setNote(result, id, filing.note)
         for (tag in edit.tags.split(',')) result = tag(result, id, tag)
         return result

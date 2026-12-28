@@ -2,12 +2,25 @@ package com.companionapp.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import com.companionapp.core.BioPassages
+import com.companionapp.core.DetailEdit
+import com.companionapp.core.DetailFiling
+import com.companionapp.core.Entry
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -54,6 +67,7 @@ internal fun SharedField(
         SuggestField(label, SuggestFields.value(card, spec.id),
             { onCard(SuggestFields.apply(latest(), spec.id, it)) },
             minLines = spec.minLines, hint = hint, scope = scope,
+            bioSelection = spec.id == EditorFields.BIO.id && LocalDetailHost.current != null,
             suggest = { shown ->
                 val now = latest()
                 engine.suggestField(now, spec.id, shown, engine.optionSeeds(now, spec.id))
@@ -65,6 +79,26 @@ internal fun SharedField(
             }
         }
     }
+}
+
+/** Only the selection and IME composition are local. The draft owns the actual Bio text. */
+@Composable
+internal fun BioInput(label: String, value: String, onChange: (String) -> Unit, minLines: Int, hint: String?) {
+    val host = checkNotNull(LocalDetailHost.current)
+    var input by remember { mutableStateOf(TextFieldValue(value)) }
+    val shown = if (input.text == value) input else TextFieldValue(value)
+    OutlinedTextField(value = shown, onValueChange = { next ->
+        input = next
+        if (next.text != value) onChange(next.text)
+    }, label = { Text(label) }, placeholder = hint?.let { { Text(it) } },
+        minLines = minLines, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    val selection = shown.selection
+    if (selection.collapsed) return
+    val source = BioPassages.capture(value, selection.min, selection.max) ?: return
+    TextButton(enabled = host.edit == null, onClick = {
+        host.change(DetailEdit(topic = "", text = source.text,
+            filing = DetailFiling(topic = Entry.Topic.LIFE_SO_FAR.name, source = source)))
+    }) { Text("Add selection as a detail") }
 }
 
 @Composable

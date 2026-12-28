@@ -79,13 +79,15 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, minLines: In
  */
 @Composable
 fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLines: Int = 1, hint: String? = null,
-                 scope: CoroutineScope, suggest: (suspend (shown: List<String>) -> List<String>)?) {
+                 scope: CoroutineScope, bioSelection: Boolean = false,
+                 suggest: (suspend (shown: List<String>) -> List<String>)?) {
     var running by remember { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf<List<String>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var shown by remember { mutableStateOf<List<String>>(emptyList()) }
     Column(Modifier.fillMaxWidth()) {
-        Field(label, value, onChange, minLines, hint)
+        if (bioSelection) BioInput(label, value, onChange, minLines, hint)
+        else Field(label, value, onChange, minLines, hint)
         if (suggest != null) {
             fun ask(which: String) {
                 if (running != null) return

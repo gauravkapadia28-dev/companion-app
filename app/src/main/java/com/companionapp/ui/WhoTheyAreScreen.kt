@@ -262,6 +262,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     // Keep one editing session under search. Only the passage and its target field
     // alternate, so returning never pops the editor or creates another draft owner.
     val searches = rememberSaveableStateHolder()
+    var searchOrigin by rememberSaveable(personKey) { mutableStateOf("") }
     var searching by rememberSaveable(personKey) { mutableStateOf(initialSearch) }
     var unfiled by rememberSaveable(personKey) { mutableStateOf(false) }
     var target by rememberSaveable(personKey) { mutableStateOf("") }
@@ -271,6 +272,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         fun closeSearch() {
             searches.removeState("profile")
             searching = false
+            if (topicId != searchOrigin) openTopic(Entry.Topic.of(searchOrigin))
         }
         BackHandler { closeSearch() }
         searches.SaveableStateProvider("profile") {
@@ -376,17 +378,23 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 }
             }
             if (LocalEditorProbe.current?.fields(app, { c }, ::setCard) == true) return@Column
-            if (topic == null) {
-                ProfileDetailActions(c, onEdit = ::setCard,
-                    nextFieldId = { com.companionapp.core.ProfileDetails.nextFieldId(app.store, c) },
-                    onSearch = { unfiled = it; searching = true }) { edit ->
-                    session.finishDetail(edit).also { finished ->
-                        if (finished) {
-                            detail = null
-                            showDraft()
-                        }
+            ProfileDetailDialog(c) { edit ->
+                session.finishDetail(edit).also { finished ->
+                    if (finished) {
+                        detail = null
+                        showDraft()
                     }
                 }
+            }
+            ProfileDetailActions(c, onEdit = ::setCard, topic = topic,
+                nextFieldId = { com.companionapp.core.ProfileDetails.nextFieldId(app.store, c) },
+                onSearch = {
+                    if (!searching) searchOrigin = topicId
+                    target = ""
+                    unfiled = it
+                    searching = true
+                })
+            if (topic == null) {
                 TopicList(listOf("" to Entry.Topic.entries)) { t ->
                     when (t) {
                         Entry.Topic.HOW_THEY_TEXT -> onHowTheyText()

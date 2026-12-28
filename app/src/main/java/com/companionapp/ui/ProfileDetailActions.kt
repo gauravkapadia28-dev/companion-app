@@ -16,19 +16,23 @@ import androidx.compose.ui.Modifier
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.DetailEdit
 import com.companionapp.core.DetailFiling
+import com.companionapp.core.Entry
+import com.companionapp.core.BioPassages
+import com.companionapp.core.PassageState
 import com.companionapp.core.ProfileDetails
 
 @Composable
 internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -> Unit,
                                  nextFieldId: () -> String, onSearch: (Boolean) -> Unit,
-                                 onDone: (DetailEdit) -> Boolean) {
+                                 topic: Entry.Topic? = null) {
     val host = checkNotNull(LocalDetailHost.current)
     Row {
         TextButton(onClick = { onSearch(false) }) { Text("Search profile") }
         TextButton(enabled = host.edit == null, onClick = {
-            host.change(DetailEdit(topic = "", filing = DetailFiling()))
+            host.change(DetailEdit(topic = "", filing = DetailFiling(topic = topic?.name.orEmpty())))
         }) { Text("Add a detail") }
     }
+    if (topic != null) return
     val unfiled = ProfileDetails.unfiled(card)
     Row {
         ManageProfileFields(card, nextFieldId, onEdit)
@@ -36,6 +40,11 @@ internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -
             TextButton(onClick = { onSearch(true) }) { Text("Unfiled (${unfiled.size})") }
         }
     }
+}
+
+@Composable
+internal fun ProfileDetailDialog(card: CharacterCard, onDone: (DetailEdit) -> Boolean) {
+    val host = checkNotNull(LocalDetailHost.current)
     val edit = host.edit ?: return
     val filing = edit.filing ?: return
     var failed by remember { mutableStateOf(false) }
@@ -44,6 +53,16 @@ internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Field("The detail", edit.text, { host.change(edit.copy(text = it)) }, minLines = 3)
+                filing.source?.let { source ->
+                    Text("From Bio")
+                    Text(source.text)
+                    when (BioPassages.resolve(card.biography, source)) {
+                        is PassageState.Found -> Note("Editing the detail leaves the Bio unchanged.")
+                        is PassageState.Ambiguous -> Note("Several passages match. No single passage is selected.")
+                        PassageState.Gone -> Note("The original passage is no longer in the Bio.")
+                    }
+                    TextButton(onClick = { choose(filing.copy(source = null)) }) { Text("Unlink from Bio") }
+                }
                 Field("Note (optional)", filing.note, { choose(filing.copy(note = it)) }, minLines = 2)
                 Field("Tags (comma separated)", edit.tags, { host.change(edit.copy(tags = it)) })
                 val typed = edit.tags.substringAfterLast(',').trim()
@@ -61,14 +80,17 @@ internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -
                 val labels = fieldLabels(card)
                 val selected = labels[filing.fieldId]?.takeIf { filing.fieldId.isNotEmpty() }
                 when {
-                    filing.create -> Note("New field · ${filing.query.trim()}")
+                    filing.create -> {
+                        val location = Entry.Topic.of(filing.topic)?.title ?: "Edit details"
+                        Note("New field · $location › ${filing.query.trim()}")
+                    }
                     filing.fieldId.isEmpty() && filing.query.isBlank() -> Note("This detail will go in Unfiled.")
                     selected != null -> Note("Selected · $selected")
                     filing.fieldId.isNotEmpty() -> Note("That field is unavailable. Choose another field or Unfiled.")
                     else -> Note("Choose a field or create a new one.")
                 }
                 if (filing.query.isNotBlank() || filing.fieldId.isNotEmpty()) {
-                    TextButton(onClick = { choose(DetailFiling(note = filing.note)) }) { Text("Use Unfiled") }
+                    TextButton(onClick = { choose(filing.copy(query = "", fieldId = "", create = false)) }) { Text("Use Unfiled") }
                 }
                 if (filing.query.isNotBlank() && !filing.create) {
                     TextButton(onClick = { choose(filing.copy(fieldId = "", create = true)) }) {

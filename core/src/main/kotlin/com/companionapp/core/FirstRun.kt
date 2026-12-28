@@ -44,6 +44,8 @@ object FirstRun {
         /** Places to return to from a side trip, the nearest last. */
         val trail: List<String> = emptyList(),
         val detail: DetailEdit? = null,
+        val searchTopic: String = "",
+        val searchReturn: String = "",
     )
 
     /**

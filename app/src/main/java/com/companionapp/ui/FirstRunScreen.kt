@@ -189,7 +189,11 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                 else -> { flushDraft(); welcome = true }
             }
             FirstRun.SCREEN_TOPICS -> go(FirstRun.SCREEN_CHARACTER)
-            FirstRun.SCREEN_SEARCH -> go(FirstRun.SCREEN_TOPICS)
+            FirstRun.SCREEN_SEARCH -> {
+                val origin = Entry.Topic.of(state.searchTopic)
+                if (origin == null) go(FirstRun.SCREEN_TOPICS)
+                else go(FirstRun.SCREEN_TOPIC, origin, state.searchReturn)
+            }
             else -> when (returnTo) {
                 // On the guided path Back retraces one topic at a time.
                 ReturnGuided -> t?.let { EditorFields.guidedPrevious(it) }
@@ -323,10 +327,33 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
         )
     } else {
         // Each screen keeps its own scroll position while the others are open.
+        val actions: @Composable () -> Unit = {
+            ProfileDetailActions(state.card, onEdit = ::setCard,
+                nextFieldId = { com.companionapp.core.ProfileDetails.nextFieldId(app.store, state.card) },
+                topic = topic.takeIf { screen == FirstRun.SCREEN_TOPIC },
+                onSearch = {
+                    notice = null
+                    unfiled = it
+                    screens.removeState("${FirstRun.SCREEN_SEARCH}:")
+                    if (returnTo != FirstRun.SCREEN_SEARCH) {
+                        state = state.copy(searchTopic = if (screen == FirstRun.SCREEN_TOPIC) topicName else "",
+                            searchReturn = returnTo)
+                    }
+                    go(FirstRun.SCREEN_SEARCH)
+                })
+        }
         screens.SaveableStateProvider("$screen:$topicName") {
             CompositionLocalProvider(LocalFieldFocus provides fieldFocus,
                 LocalDetailHost provides DetailHost(state.detail) { update(state.copy(detail = it)) },
                 LocalStepHelp provides { guide = true }) {
+                ProfileDetailDialog(state.card) { edit ->
+                    if (state.detail != edit || finishing) false else {
+                        val next = com.companionapp.core.ProfileDetails.addFromDraft(
+                            app.store, state.card, edit, app.clock.now())
+                        update(state.copy(card = next, detail = null))
+                        true
+                    }
+                }
                 when (screen) {
                     FirstRun.SCREEN_CHARACTER -> CompositionLocalProvider(
                         LocalStepNav provides StepNav(::skip, "Next \u00b7 Relationship") {
@@ -347,23 +374,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                         name = state.card.name.trim(), notice = notice, finishing = finishing,
                         onBack = ::goBack, onStart = ::finishCharacter,
                         onOpen = { notice = null; go(FirstRun.SCREEN_TOPIC, it, FirstRun.SCREEN_TOPICS) },
-                        details = {
-                            ProfileDetailActions(state.card, onEdit = ::setCard,
-                                nextFieldId = { com.companionapp.core.ProfileDetails.nextFieldId(app.store, state.card) },
-                                onSearch = {
-                                notice = null
-                                unfiled = it
-                                screens.removeState("${FirstRun.SCREEN_SEARCH}:")
-                                go(FirstRun.SCREEN_SEARCH)
-                            }) { edit ->
-                                if (state.detail != edit || finishing) false else {
-                                    val next = com.companionapp.core.ProfileDetails.addFromDraft(
-                                        app.store, state.card, edit, app.clock.now())
-                                    update(state.copy(card = next, detail = null))
-                                    true
-                                }
-                            }
-                        },
+                        details = actions,
                     )
                     FirstRun.SCREEN_SEARCH -> ProfileSearchScreen(state.card, emptyList(), onBack = ::goBack,
                         onGoTo = ::openField, onEdit = ::setCard, initialUnfiled = unfiled,
@@ -372,6 +383,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                         val open = topic ?: Entry.Topic.BASICS
                         val next = EditorFields.guidedNext(open).takeIf { returnTo == ReturnGuided }
                         CompositionLocalProvider(
+                            LocalTopicDetails provides actions,
                             LocalStepNav provides StepNav(::skip, next?.let { "Next \u00b7 ${it.title}" }, ::skip)) {
                             TopicEditor(
                                 app = app, scope = scope, card = state.card, topic = open,
@@ -437,6 +449,7 @@ private const val ReturnGuided = "guided"
 
 private class StepNav(val onSkip: () -> Unit, val nextLabel: String?, val onNext: () -> Unit)
 
+private val LocalTopicDetails = compositionLocalOf<(@Composable () -> Unit)?> { null }
 private val LocalStepNav = compositionLocalOf<StepNav?> { null }
 private val LocalStepHelp = compositionLocalOf<(() -> Unit)?> { null }
 
@@ -480,8 +493,10 @@ private fun StepScaffold(
         val scroll = rememberScrollState()
         // A first-run step holds at most one picker, which may defer what sits below its first choices.
         CompositionLocalProvider(LocalFormScroll provides scroll, LocalDeferPicker provides true) {
-            Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-                content = content)
+            Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                LocalTopicDetails.current?.invoke()
+                content()
+            }
         }
         if (startLabel != null && onStart != null) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
