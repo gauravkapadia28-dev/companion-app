@@ -553,3 +553,9 @@ After a cold start, Ticket plus rail matched only with the second Leela selected
 Offline debug built. Core passed 1,359 with one live probe skipped. Python discovery passed 40. Core tests cover reconfirmation after a Bio change and rejecting missing draft targets. On-device Bio revision, linking at creation and deletion without retaining a note remain open.
 
 Two parallel Crew 1 workers proposed fictional tests with serialized independent review. The tester accepted the duplicate link scenario and could not verify the unexecuted Bio proposal. Device evidence above comes from local execution. Four Flash calls across b05-source-01 and b05-links-01 cost $0.005165 together. Pilot total $0.039761 of $2 with no holds.
+
+## 28 Dec 2026 · B05 offline link and passage controls
+
+Against 3598e07, three parallel fictional graph proposals supplied 15 snapshots ($0.003211). Local replay checked every snapshot independently and against ProfileDetails. Three further Crew 1 proposals supplied Kotlin tests for Unicode offsets, overlapping matches and revised identical passages. A serialized review requested a missing-text control. One supervised crew correction added it ($0.015536 including the three proposals and reviews). Local integration mapped fictional names to the core API. The ledger includes $0.255555 of $2 including a prior $0.18 hold.
+
+A temporary test-only first-match substitute failed the overlap and identical-passage cases as expected. Restored production resolution passed all 17 offline tests across BioPassageRegressionTest, ProfileLinkTraceTest and ProfileDetailsTest. No app changes or device claims. Continue the B05 device checks in the handoff. No queue rows closed.
