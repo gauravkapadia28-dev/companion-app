@@ -225,6 +225,20 @@ def overlong_detail_stays_visible(j):
             "The editor discarded characters past the limit")
 
 
+def reply_later_routes(j, draft):
+    destinations = ("Routine and hours", "How they text")
+    for title in destinations:
+        j.tap("Help")
+        j.tap("Make them reply later")
+        j.wait("Open " + destinations[0])
+        j.wait("Open " + destinations[1])
+        j.tap("Open " + title)
+        j.wait(title)
+        j.back()
+        j.wait(draft)
+        j.hide_keyboard()
+
+
 def walk(j):
     """Each step is (name, action). A later step needs the earlier ones, so the first failure stops."""
 
@@ -278,6 +292,9 @@ def walk(j):
         j.tap("Back")
         j.tap("Back")
         j.wait("see_you_at_nine")
+
+    def reply_later_opens_each_destination():
+        reply_later_routes(j, "see_you_at_nine")
 
     def help_search_stays_closed_after_routines():
         j.tap("Help")
@@ -355,7 +372,7 @@ def walk(j):
     return [(step.__name__, step) for step in (
         skip_then_back_leaves_no_work, unnamed_bio_offers_continue, restart_reopens_the_bio,
         start_chatting_asks_for_the_name, activate_with_saved_bio, unsent_words_survive_a_restart,
-        help_keeps_the_unsent_words, help_search_stays_closed_after_routines,
+        help_keeps_the_unsent_words, reply_later_opens_each_destination, help_search_stays_closed_after_routines,
         search_opens_the_passage_and_returns, meeting_search_focuses_the_private_field,
         save_review_preserves_search, saved_bio_without_bond_or_greeting)]
 

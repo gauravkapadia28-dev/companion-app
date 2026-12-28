@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import unittest
+from unittest.mock import Mock
 import xml.etree.ElementTree as ET
 
 import b05_verify as v
@@ -14,6 +15,44 @@ SCREEN = ET.fromstring(
 
 
 class Runner(unittest.TestCase):
+    def test_reply_later_checks_both_destinations_and_draft_on_each_return(self):
+        draft = "see_you_at_nine"
+        titles = ("Routine and hours", "How they text")
+        for fault in (None, "swapped", "lost draft"):
+            with self.subTest(fault=fault):
+                ui = Mock(spec=v.Journey)
+                visible = {"Help", draft}
+                opened = []
+
+                def tap(label):
+                    self.assertIn(label, visible)
+                    visible.clear()
+                    if label == "Help":
+                        visible.add("Make them reply later")
+                    elif label == "Make them reply later":
+                        visible.update("Open " + title for title in titles)
+                    else:
+                        title = label.removeprefix("Open ")
+                        opened.append(title)
+                        visible.add(titles[1 - titles.index(title)] if fault == "swapped" else title)
+
+                def back():
+                    visible.clear()
+                    visible.add("Help")
+                    if fault != "lost draft":
+                        visible.add(draft)
+
+                ui.tap.side_effect = tap
+                ui.back.side_effect = back
+                ui.wait.side_effect = lambda label: self.assertIn(label, visible)
+                if fault:
+                    with self.assertRaises(AssertionError):
+                        v.reply_later_routes(ui, draft)
+                else:
+                    v.reply_later_routes(ui, draft)
+                    self.assertEqual(opened, list(titles))
+                    self.assertEqual(ui.back.call_count, 2)
+
     def test_finds_by_text_or_spoken_label(self):
         self.assertEqual(v.centre(v.find(SCREEN, v.SKIP)), (20, 40))
         self.assertIsNotNone(v.find(SCREEN, v.BIO))

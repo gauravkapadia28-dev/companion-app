@@ -579,3 +579,9 @@ Disabling moves only in the test adapter failed all three new cases and two exis
 At d5199ce plus three new ProfileSearchMatrixTest cases, compact fictional briefs requested one test with 3–5 assertions per job. The three writers used 1,694–2,887 output tokens. All passed serialized review without repairs. Total estimated cost including reviews was $0.007800. These jobs differ from the broader search tasks, so the results support trying short briefs first without lowering the 16,384 ceiling.
 
 Local checks encoded and decoded folder and entry references across moves, rename, equal IDs of different kinds, removal and same-label recreation. Disabling move and both deletions in the test adapter failed all three additions and five existing cases. Restored controls passed all 27 focused Kotlin tests. These checks do not establish Android navigation or close B05.
+
+## 28 Dec 2026 · B05 Chat Help destinations
+
+At 5466e1b with the new runner step, built debug offline and verified the installed APK SHA-256 b24e704ac4b7daf435e88fc03fd8d11a7fab9a562bbd8b269b59967ff77e42eb on read-only RunThree API 37. With fictional Mina and unsent see_you_at_nine, opened Chat Help and Make them reply later twice. Both choices appeared each time. Open Routine and hours reached Routine and hours. Open How they text reached How they text. System Back returned to the draft each time. Force-stop and relaunch retained it. No message sent or settings edited.
+
+Two short parallel Crew 1 proposals for the walk and negative controls cost $0.005666 including reviews. Adapted to installed labels and the existing runner. Python discovery passed 42 including swapped screens and missing draft controls. Only the new journey ran on device. The earlier full reports remain tied to their original builds. Keep B05 open for the other routes and identity checks.
