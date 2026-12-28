@@ -493,3 +493,17 @@ Open risk or decision · next action
 
 ### B05 · custom search from c9cc9c6
 Both Android callers use the shared search adapter. Saved results use current IDs and locations, with visible numbering for identical rows. The identical-title assertion failed before numbering. Final offline :core:test and :app:assembleDebug with -PwithApp=true passed. Flash produced and reviewed fictional tests only. Device navigation, restart and Help remain open.
+
+### B05.2 · 28 Dec 2026 · 3fd1289 plus local regression
+
+The [fictional walkthrough](first-pass.md) passed on a disposable read-only API 37 emulator. Initial fixture transfers failed to populate the card. Repeated from a clean activation and verified the database bytes before launching. Both numbered entries opened their own notes, both empty custom fields opened, and Back restored the query and row coordinates on all four visits. After force-stop and seeding entry two as Unfiled, cold launch showed only Slate under that filter and Amber again after clearing it. No Android editor move or save was exercised. Keep B05.2 open.
+
+Offline Gradle with -PwithApp=true passed :app:assembleDebug and :core:test. The five focused suites (B05SearchTest, WeekSearchTest, SharingForgottenTest, RestoreRecoveryTest, PoolTest) passed 56 tests before and 57 with the new card reload regression. Full core passed 1,348 with one live probe skipped. No app code changed. Three local read-only reviews supplied B06.5 and B16.2–3 test proposals. No provider calls.
+
+### B05.2 · 28 Dec 2026 · ac7619a
+
+On a disposable API 37 emulator, seed the [same fictional records](first-pass.md) with a PERSON link to c1 on both entries. From Who they are → Search profile → Meadow (2 of 2), verify Slate. Open Move detail, cancel and reopen. Choose the second Meadow field. Back twice, Save, check the review and Apply. Stop the process, inspect the database, cold start, reopen the second hit and repeat for Unfiled. After another cold start, filter Unfiled and open Slate. Both moves passed. Entry two went a → b → Unfiled at versions 0 → 1 → 2. Entry one stayed in a with Amber at version 0. Both retained bird and c1. Creation remains read-only on this search route. Editor deletion and stale result navigation remain open.
+
+The first incremental Android compile reported unresolved UI symbols. A repeat offline build with unchanged source passed. With -PwithApp=true, :app:assembleDebug and 43 tests across ProfileEditSessionTest, FirstRunTest, B05SearchTest and WeekSearchTest passed. Full :core:test passed 1,349 with one live probe skipped. Python discovery passed 38. ProfileEditSessionTest.movingOneTwinCannotSilentlyOverwriteANewerSiblingNote verifies the stale Save is blocked twice, then explicitly keeps the newer saved list and reapplies the move without losing Rust or the unrelated city change.
+
+Crew 1 job b05-move-01 used the supervised round5_crew.py entry point with a fictional prompt only. Four Flash requests ended at the output limit. A manually shortened instruction under the same cap produced the fixture and a separate Flash tester accepted it. The lead adapted it to the real session API and ran it locally. Six requests accounted for $0.008635, no holds, pilot total $0.019662. Use the bounded launcher for paid work. Direct crew.py calls bypass the ledger.
