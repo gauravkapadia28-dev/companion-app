@@ -349,7 +349,8 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                         onSearch = { notice = null; go(FirstRun.SCREEN_SEARCH) },
                     )
                     FirstRun.SCREEN_SEARCH -> ProfileSearchScreen(state.card, emptyList(), onBack = ::goBack,
-                        onGoTo = ::openField)
+                        onGoTo = ::openField, onEdit = ::setCard,
+                        nextEntryId = { com.companionapp.core.ProfileDetails.nextEntryId(app.store, state.card) })
                     else -> {
                         val open = topic ?: Entry.Topic.BASICS
                         val next = EditorFields.guidedNext(open).takeIf { returnTo == ReturnGuided }

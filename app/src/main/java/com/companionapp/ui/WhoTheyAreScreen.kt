@@ -274,7 +274,8 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         BackHandler { closeSearch() }
         searches.SaveableStateProvider("profile") {
             val cast = remember(version) { engine.life.records.cast().sortedBy { it.name } }
-            ProfileSearchScreen(c, cast, onBack = ::closeSearch, onEdit = ::setCard, onGoTo = { field ->
+            ProfileSearchScreen(c, cast, onBack = ::closeSearch, onEdit = ::setCard,
+                nextEntryId = { com.companionapp.core.ProfileDetails.nextEntryId(app.store, c) }, onGoTo = { field ->
                 com.companionapp.core.EditorFields.topicFor(field)?.let {
                     target = field
                     openTopic(it)

@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.companionapp.core.CastMember
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.LinkKind
+import com.companionapp.core.PassageState
 import com.companionapp.core.ProfileDetails
 import com.companionapp.core.ProfileSearch
 
@@ -39,7 +41,8 @@ import com.companionapp.core.ProfileSearch
  */
 @Composable
 internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, onBack: () -> Unit,
-                                 onGoTo: (String) -> Unit, onEdit: ((CharacterCard) -> Unit)? = null) {
+                                 onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
+                                 nextEntryId: () -> String) {
     var query by rememberSaveable { mutableStateOf("") }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var person by rememberSaveable { mutableStateOf<String?>(null) }
@@ -57,7 +60,8 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
                 if (unfiled || card.profileEntries.any { com.companionapp.core.ProfileDetails.isUnfiled(card, it) }) {
                     FilterChip(selected = unfiled, onClick = { unfiled = !unfiled }, label = { Text("Unfiled") })
                 }
-                val tags = ProfileSearch.tags(card)
+                // Keep the active filter visible even if its last matching entry was deleted.
+                val tags = (ProfileSearch.tags(card) + listOfNotNull(tag)).distinct()
                 if (tags.isNotEmpty()) {
                     Text("Tags", style = MaterialTheme.typography.labelLarge)
                     ChipGroup {
@@ -94,7 +98,7 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
                 }
             }
         } else {
-            Passage(card, cast, ref, onGoTo, onEdit, Modifier.weight(1f))
+            Passage(card, cast, ref, onGoTo, onEdit, nextEntryId, Modifier.weight(1f))
         }
     }
 }
@@ -102,12 +106,15 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSearch.Ref,
-                    onGoTo: (String) -> Unit, onEdit: ((CharacterCard) -> Unit)?, modifier: Modifier) {
+                    onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
+                    nextEntryId: () -> String, modifier: Modifier) {
     val opened = ProfileSearch.open(card, cast, ref)
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .padding(bottom = 40.dp)) {
         if (opened == null) {
-            Note("That passage is no longer there. It was removed or rewritten.")
+            Note(if (ref.kind == ProfileSearch.Kind.SAVED_ENTRY)
+                "This detail is no longer in your draft. Go back to see the remaining results."
+            else "That passage is no longer there. It was removed or rewritten.")
             return@Column
         }
         val show = remember { BringIntoViewRequester() }
@@ -127,9 +134,9 @@ private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSea
         if (after.isNotEmpty()) Text(after, modifier = Modifier.padding(top = 8.dp))
         val field = opened.field
         if (field != null) OutlinedButton(onClick = { onGoTo(field) }) { Text("Go to this field") }
-        if (ref.kind == ProfileSearch.Kind.SAVED_ENTRY && onEdit != null &&
-            card.profileFields.isNotEmpty() && ProfileDetails.duplicateIds(card).isEmpty()) {
-            MoveDetail(card, ref.key, onEdit)
+        if (ref.kind == ProfileSearch.Kind.SAVED_ENTRY && ProfileDetails.duplicateIds(card).isEmpty()) {
+            if (card.profileFields.isNotEmpty()) MoveDetail(card, ref.key, onEdit)
+            DeleteDetail(card, cast, ref.key, nextEntryId, onEdit)
         }
     }
 }
@@ -140,7 +147,7 @@ private fun MoveDetail(card: CharacterCard, id: String, onEdit: (CharacterCard) 
     var choosing by rememberSaveable(id) { mutableStateOf(false) }
     var moved by rememberSaveable(id) { mutableStateOf(false) }
     OutlinedButton(onClick = { choosing = true }) { Text("Move detail") }
-    if (moved) Note("Moved in your draft. Return to Who they are to save.")
+    if (moved) Note("Moved in your draft.")
     if (!choosing) return
     val current = if (ProfileDetails.isUnfiled(card, entry)) "" else entry.fieldId
     val choices = card.profileFields.map { it.id to ProfileDetails.location(card, it.id) } + ("" to "Unfiled")
@@ -165,4 +172,66 @@ private fun MoveDetail(card: CharacterCard, id: String, onEdit: (CharacterCard) 
             }
         },
         confirmButton = { TextButton(onClick = { choosing = false }) { Text("Cancel") } })
+}
+
+@Composable
+private fun DeleteDetail(card: CharacterCard, cast: List<CastMember>, id: String,
+                         nextEntryId: () -> String, onEdit: (CharacterCard) -> Unit) {
+    var asking by rememberSaveable(id) { mutableStateOf(false) }
+    TextButton(onClick = { asking = true }) { Text("Delete detail") }
+    if (!asking) return
+    val preview = ProfileDetails.deletion(card, id) ?: return
+    val entry = preview.entry
+    val passage = preview.passage as? PassageState.Found
+    val original = passage?.let { card.biography.substring(it.start, it.end) }
+    var bio by rememberSaveable(id, original) { mutableStateOf(original.orEmpty()) }
+    var keep by rememberSaveable(id, entry.note) { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = { asking = false }, title = { Text("Delete this detail?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(entry.text)
+                Note("This changes your draft. The saved profile stays the same until you apply it.")
+                if (entry.note.isNotBlank()) {
+                    Text("Note: ${entry.note}")
+                    FilterChip(selected = keep, onClick = { keep = !keep },
+                        label = { Text("Keep note in Unfiled") })
+                }
+                if (entry.tags.isNotEmpty()) Text("Tags removed: ${entry.tags.joinToString()}")
+                if (entry.links.isNotEmpty() || preview.linkedFrom.isNotEmpty()) {
+                    Text("Links removed")
+                    entry.links.forEach { link ->
+                        val name = when (link.kind) {
+                            LinkKind.ENTRY -> ProfileDetails.entry(card, link.targetId)?.text
+                            LinkKind.PERSON -> cast.firstOrNull { it.id == link.targetId }?.let {
+                                listOf(it.name, it.relation).filter(String::isNotBlank).joinToString(" · ")
+                            }
+                            else -> null
+                        }
+                        Text("${link.kind.name.lowercase().replaceFirstChar { it.uppercase() }}: ${name ?: link.targetId}")
+                    }
+                    preview.linkedFrom.forEach { Text("From: ${it.text}") }
+                }
+                if (original != null) {
+                    Note("This passage stays in the Bio unless you edit it here.")
+                    Field("Bio passage", bio, { bio = it }, minLines = 2)
+                } else if (preview.passage is PassageState.Ambiguous) {
+                    Note("More than one Bio passage matches. The Bio will stay unchanged.")
+                }
+                if (failed) Note("Couldn't keep the note. Your detail is still here. Try again.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val noteId = if (keep) runCatching(nextEntryId).getOrElse {
+                    failed = true
+                    return@TextButton
+                } else null
+                val after = ProfileDetails.delete(card, id, noteId)
+                onEdit(if (passage != null && bio != original) after.copy(
+                    biography = card.biography.replaceRange(passage.start, passage.end, bio)) else after)
+                asking = false
+            }) { Text("Delete") }
+        },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } })
 }

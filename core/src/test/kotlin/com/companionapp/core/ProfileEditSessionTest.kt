@@ -97,6 +97,49 @@ class ProfileEditSessionTest {
         session.leave()
     }
 
+    @Test fun deletingTwinKeepsNoteUnderNewIdAndOnlyPublishesOnApply() = runTest {
+        val one = ProfileEntry("pe1", "Finch", note = "Amber", tags = listOf("bird"))
+        val two = one.copy(id = "pe2", note = "Slate", passage = BioPassage("Finch"),
+            links = listOf(ProfileLink(LinkKind.PERSON, "c1")))
+        val other = ProfileEntry("pe3", "Sketch", links = listOf(
+            ProfileLink(LinkKind.ENTRY, one.id), ProfileLink(LinkKind.ENTRY, two.id)))
+        val initial = base.copy(biography = "Finch", profileEntries = listOf(one, two, other))
+        engine.saveCharacter(initial)
+        val hits = ProfileSearch.search(initial, emptyList(), "Finch", tag = "bird")
+        assertEquals(listOf(one.id, two.id), hits.map { it.ref.key })
+        val stale = assertNotNull(ProfileSearch.Ref.decode(hits.last().ref.encode()))
+        val noteId = ProfileDetails.nextEntryId(store, initial)
+        fun verify(card: CharacterCard) {
+            assertEquals("Finch", card.biography)
+            assertEquals(listOf(one.id, other.id, noteId), card.profileEntries.map { it.id })
+            assertEquals(one, ProfileDetails.entry(card, one.id))
+            assertEquals(listOf(other.links.first()), ProfileDetails.entry(card, other.id)?.links)
+            assertNull(ProfileSearch.open(card, emptyList(), stale))
+            val note = ProfileSearch.search(card, emptyList(), "Slate", unfiledOnly = true).single()
+            assertEquals(noteId, note.ref.key)
+            assertEquals("Slate", ProfileSearch.open(card, emptyList(), note.ref)?.full)
+            assertEquals(hits.first().ref, ProfileSearch.search(card, emptyList(), "Finch", tag = "bird").single().ref)
+            assertEquals(two.id, card.profileRemoved.single().id)
+        }
+        val session = open()
+        session.edit(ProfileDetails.delete(initial, two.id, noteId))
+        val pending = review(session)
+        session.leave()
+        assertEquals(initial, engine.character())
+        open().apply {
+            verify(draft.card)
+            leave()
+        }
+        assertEquals(initial, engine.character())
+        assertNotNull(apply(pending))
+        assertNull(WhoDraftStore.read(store, person))
+        verify(engine.character())
+        open().apply {
+            verify(draft.card)
+            leave()
+        }
+    }
+
     @Test fun movingOneTwinCannotSilentlyOverwriteANewerSiblingNote() = runTest {
         val one = ProfileEntry("one", "Finch", "a", note = "Amber",
             links = listOf(ProfileLink(LinkKind.PERSON, "c1")))
