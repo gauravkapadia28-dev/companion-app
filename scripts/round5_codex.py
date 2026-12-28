@@ -157,12 +157,17 @@ def stage(folder, paths):
         dest.write_bytes(data)
 
 
-def run(args, path, limit):
+def run(args, path, limit, *, phase=None):
     if not off_peak(dt.datetime.now(dt.timezone.utc)):
         sys.exit("Outside the allowed window")
     if not os.getenv("DEEPSEEK_API_KEY") or not shutil.which("codex"):
         sys.exit("Requires DEEPSEEK_API_KEY and Codex CLI")
     job = WORK / args.job
+    # Crew's two isolated CLI sessions share one ledger job and request cap.
+    if phase is not None:
+        if phase not in ("helper", "helper-brief", "tester"):
+            raise ValueError("Unknown crew phase")
+        job = job / phase
     job.mkdir()
     folder = job / "files"
     folder.mkdir()
@@ -182,6 +187,10 @@ def run(args, path, limit):
               "delegation, commits, Gradle or device commands. Do not edit outside this folder. "
               "Give a short result, untested risks and one next check. "
               + ("Make a minimal patch. " if args.edit else "Read-only review. ") + args.task)
+    if phase:
+        prompt = ("Respond directly in the requested format. No tools, shell, file access or network. "
+                  "The folder is deliberately empty. Use only this self-contained prompt. "
+                  "Keep the final answer under 220 words.\n" + args.task)
     with HTTPServer(("127.0.0.1", 0), Relay) as server:
         server.args, server.path, server.limit = args, path, limit
         server.token, server.failure = secrets.token_hex(24), None
@@ -214,7 +223,7 @@ stream_max_retries = 0
             (job / "changes.patch").write_bytes(git("diff", "--cached", "--binary", base))
         if server.failure or result.returncode:
             sys.exit(f"{server.failure or 'CLI stopped'}. See {job / 'run.log'}")
-    print((job / "report.md").read_text(encoding="utf8"))
+    return (job / "report.md").read_text(encoding="utf8")
 
 
 def main():
@@ -245,7 +254,7 @@ def main():
     if re.search(r"sk-[a-zA-Z0-9_-]{16,}|-----BEGIN .*PRIVATE KEY", a.task):
         p.error("Possible secret in task")
     try:
-        run(a, path, limit)
+        print(run(a, path, limit))
     finally:
         print(f"Accounted including holds ${total(db)/1e6:.6f}")
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.companionapp.core.CastMember
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.ProfileDetails
 import com.companionapp.core.ProfileSearch
 
 /**
@@ -37,7 +39,7 @@ import com.companionapp.core.ProfileSearch
  */
 @Composable
 internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, onBack: () -> Unit,
-                                 onGoTo: (String) -> Unit) {
+                                 onGoTo: (String) -> Unit, onEdit: ((CharacterCard) -> Unit)? = null) {
     var query by rememberSaveable { mutableStateOf("") }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var person by rememberSaveable { mutableStateOf<String?>(null) }
@@ -92,7 +94,7 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
                 }
             }
         } else {
-            Passage(card, cast, ref, onGoTo, Modifier.weight(1f))
+            Passage(card, cast, ref, onGoTo, onEdit, Modifier.weight(1f))
         }
     }
 }
@@ -100,7 +102,7 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSearch.Ref,
-                    onGoTo: (String) -> Unit, modifier: Modifier) {
+                    onGoTo: (String) -> Unit, onEdit: ((CharacterCard) -> Unit)?, modifier: Modifier) {
     val opened = ProfileSearch.open(card, cast, ref)
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .padding(bottom = 40.dp)) {
@@ -125,5 +127,42 @@ private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSea
         if (after.isNotEmpty()) Text(after, modifier = Modifier.padding(top = 8.dp))
         val field = opened.field
         if (field != null) OutlinedButton(onClick = { onGoTo(field) }) { Text("Go to this field") }
+        if (ref.kind == ProfileSearch.Kind.SAVED_ENTRY && onEdit != null &&
+            card.profileFields.isNotEmpty() && ProfileDetails.duplicateIds(card).isEmpty()) {
+            MoveDetail(card, ref.key, onEdit)
+        }
     }
+}
+
+@Composable
+private fun MoveDetail(card: CharacterCard, id: String, onEdit: (CharacterCard) -> Unit) {
+    val entry = ProfileDetails.entry(card, id) ?: return
+    var choosing by rememberSaveable(id) { mutableStateOf(false) }
+    var moved by rememberSaveable(id) { mutableStateOf(false) }
+    OutlinedButton(onClick = { choosing = true }) { Text("Move detail") }
+    if (moved) Note("Moved in your draft. Return to Who they are to save.")
+    if (!choosing) return
+    val current = if (ProfileDetails.isUnfiled(card, entry)) "" else entry.fieldId
+    val choices = card.profileFields.map { it.id to ProfileDetails.location(card, it.id) } + ("" to "Unfiled")
+    val counts = choices.groupingBy { it.second }.eachCount()
+    val positions = mutableMapOf<String, Int>()
+    val labels = choices.map { (key, label) ->
+        val n = positions.getOrDefault(label, 0) + 1
+        positions[label] = n
+        val total = counts.getValue(label)
+        key to if (total == 1) label else "$label ($n of $total)"
+    }
+    AlertDialog(onDismissRequest = { choosing = false }, title = { Text("Move detail") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                labels.forEach { (key, label) ->
+                    TextButton(enabled = key != current, onClick = {
+                        onEdit(ProfileDetails.move(card, id, key))
+                        moved = true
+                        choosing = false
+                    }) { Text(if (key == current) "$label · Current" else label) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { choosing = false }) { Text("Cancel") } })
 }

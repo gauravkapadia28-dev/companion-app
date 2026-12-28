@@ -97,6 +97,48 @@ class ProfileEditSessionTest {
         session.leave()
     }
 
+    @Test fun movingOneTwinCannotSilentlyOverwriteANewerSiblingNote() = runTest {
+        val one = ProfileEntry("one", "Finch", "a", note = "Amber",
+            links = listOf(ProfileLink(LinkKind.PERSON, "c1")))
+        val two = one.copy(id = "two", note = "Slate")
+        val initial = base.copy(profileFields = listOf(ProfileField("a", "Meadow"), ProfileField("b", "Meadow")),
+            profileEntries = listOf(one, two))
+        engine.saveCharacter(initial)
+        val moved = ProfileDetails.move(initial, "one", "b")
+        open().apply {
+            edit(moved)
+            assertTrue(persist())
+            leave()
+        }
+        assertEquals(initial, engine.character())
+        val newer = ProfileDetails.setNote(initial, "two", "Rust").copy(city = "Pune")
+        engine.saveCharacter(newer)
+        open().apply {
+            assertEquals(moved.copy(city = "Pune"), draft.card)
+            assertTrue(persist())
+            assertNull(beginSave())
+            leave()
+        }
+        assertEquals(newer, engine.character())
+        val reopened = open()
+        assertNull(reopened.beginSave())
+        assertTrue(reopened.keepSaved(setOf("profileEntries")))
+        assertEquals(newer, reopened.draft.card)
+        reopened.edit(ProfileDetails.move(reopened.draft.card, "one", "b"))
+        val checked = review(reopened)
+        reopened.leave()
+        assertEquals(newer, engine.character())
+        assertNotNull(apply(checked))
+        val expected = newer.copy(profileEntries = listOf(one.copy(fieldId = "b", version = 1),
+            two.copy(note = "Rust", version = 1)))
+        assertEquals(expected, engine.character())
+        assertNull(WhoDraftStore.read(store, person))
+        open().apply {
+            assertEquals(expected, draft.card)
+            leave()
+        }
+    }
+
     @Test fun conflictSurvivesOtherEditsAndReopeningUntilSettled() {
         leaveDraftThenSave(base.copy(relationship = "neighbours"))
         open().apply {

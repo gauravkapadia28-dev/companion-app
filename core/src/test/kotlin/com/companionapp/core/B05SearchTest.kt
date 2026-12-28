@@ -146,6 +146,35 @@ class B05SearchTest {
             SupplementalDetails.find(after, "ad2")!!.second.version)
     }
 
+    @Test fun movedTwinKeepsItsOwnNoteAndLinksAcrossCardReloads() {
+        val first = ProfileEntry("one", "Meadow Finch", "a", note = "Amber", tags = listOf("bird"),
+            links = listOf(ProfileLink(LinkKind.PERSON, "c1")))
+        val second = first.copy(id = "two", note = "Slate")
+        var card = CharacterCard(name = "Mina",
+            profileFields = listOf(ProfileField("a", "Meadow"), ProfileField("b", "Meadow")),
+            profileEntries = listOf(first, second))
+        fun reload(next: CharacterCard) {
+            val codec = CharacterCard.serializer()
+            card = lenientJson.decodeFromString(codec, lenientJson.encodeToString(codec, next))
+        }
+        fun hits() = search(card, "Finch", "bird", "c1")
+        assertEquals(listOf("one", "two"), hits().map { it.ref.key })
+        val ref = assertNotNull(ProfileSearch.Ref.decode(hits()[1].ref.encode()))
+        for ((index, parent) in listOf("b", "").withIndex()) {
+            reload(ProfileDetails.move(card, "two", parent))
+            assertEquals(listOf(first, second.copy(fieldId = parent, version = index + 1)), card.profileEntries)
+            val opened = assertNotNull(ProfileSearch.open(card, cast, ref))
+            assertEquals(if (parent.isEmpty()) "Unfiled" else "Meadow", opened.title)
+            assertEquals("Meadow Finch\nSlate\nbird", opened.full)
+            assertEquals(listOf("one", "two"), hits().map { it.ref.key })
+        }
+        assertEquals(ref, ProfileSearch.search(card, cast, "Finch", "bird", "c1", unfiledOnly = true).single().ref)
+        reload(ProfileDetails.delete(card, "two"))
+        assertNull(ProfileSearch.open(card, cast, ref))
+        assertEquals("one", hits().single().ref.key)
+        assertEquals(listOf(first), card.profileEntries)
+    }
+
     @Test fun savedTwinsFollowIdsAcrossMovesAndDeletion() {
         val a = ProfileField("a", "North Meadow", formerLabels = listOf("Orchard"))
         val b = ProfileField("b", "North Meadow")
