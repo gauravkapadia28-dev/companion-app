@@ -27,6 +27,11 @@ MODELS = {
 MAX_OUTPUT = 8192
 
 
+def output_limit(model, phase):
+    # Flash: even 1.1M uncached input plus 16K output costs at most $0.174831.
+    return 16384 if (model, phase) == ("flash", "helper") else MAX_OUTPUT
+
+
 def off_peak(now):
     # Stop dispatching ten minutes before either weekday peak.
     now = now.astimezone(dt.timezone.utc)
@@ -37,11 +42,11 @@ def off_peak(now):
     return True
 
 
-def price(model, usage):
+def price(model, usage, *, phase=None):
     _, uncached, cached, output, reserve, _ = MODELS[model]
     i, o = usage["input_tokens"], usage["output_tokens"]
     c = (usage.get("input_tokens_details") or {}).get("cached_tokens", 0)
-    if not (0 <= c <= i <= 1_100_000 and i > 0 and 0 <= o <= MAX_OUTPUT):
+    if not (0 <= c <= i <= 1_100_000 and i > 0 and 0 <= o <= output_limit(model, phase)):
         raise ValueError("Invalid usage")
     cost = ((i-c)*uncached + c*cached + o*output + 999)//1000
     if cost > reserve:
@@ -104,7 +109,7 @@ class Relay(BaseHTTPRequestHandler):
                 raise ValueError("Unexpected provider request")
             if any("web_search" in t["type"] for t in body.get("tools", [])):
                 raise ValueError("Web tools disabled")
-            body.update(max_output_tokens=MAX_OUTPUT, store=False)
+            body.update(max_output_tokens=output_limit(s.args.model, s.phase), store=False)
             req = urllib.request.Request("https://api.deepseek.com/responses",
                 data=json.dumps(body).encode(), headers={"Content-Type": "application/json",
                 "Authorization": "Bearer " + os.environ["DEEPSEEK_API_KEY"]})
@@ -131,7 +136,7 @@ class Relay(BaseHTTPRequestHandler):
                 raise ValueError("No final usage returned")
             with db:
                 db.execute("UPDATE calls SET amount=?, usage=? WHERE id=?",
-                           (price(s.args.model, usage), json.dumps(usage), row))
+                           (price(s.args.model, usage, phase=s.phase), json.dumps(usage), row))
             if not connected:
                 s.failure = "CLI disconnected"
         except Exception as error:
@@ -192,6 +197,7 @@ def run(args, path, limit, *, phase=None):
                   "The folder is deliberately empty. Use only this self-contained prompt. "
                   "Keep the final answer under 220 words.\n" + args.task)
     with HTTPServer(("127.0.0.1", 0), Relay) as server:
+        server.phase = phase
         server.args, server.path, server.limit = args, path, limit
         server.token, server.failure = secrets.token_hex(24), None
         env["LOCAL_RELAY_TOKEN"] = server.token

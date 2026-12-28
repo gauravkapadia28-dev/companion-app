@@ -567,3 +567,9 @@ At 85a1c1c, four independent Flash jobs chose data, operations and Kotlin assert
 ProfileSearchMatrixTest checks alias filtering after detach, exact tag versus prefix matching, rename history versus typo correction across moves, and Unfiled filtering with identical entries. A test-only adapter that ignored aliases and Unfiled, retained typo labels and repeated tag instead of untag failed all four. Restoring it passed 21 tests including ProfileDetailsTest, BioPassageRegressionTest and ProfileLinkTraceTest. No device or actual join/split claim. B05 remains open.
 
 For future supervised fixtures, give each worker only the methods it needs, type IDs by role, specify both flag values and request one short test with exact expected IDs. Keep parallel proposals and serialized review. Verify with local controls even on a reviewer pass.
+
+## 28 Dec 2026 · Crew 1 response budget
+
+At e377f4b plus these changes, the Flash helper cap rose to 16,384. Three fictional search tasks that exhausted 8,192 tokens entirely on reasoning returned drafts at 9,474, 10,529 and 13,965 output tokens. The drafts assumed that a moved note inherits its former folder's labels. After clarifying that only the current folder contributes label history, crews corrected all three. Two passed review. The prefix correction omitted its fixture header and was manually reviewed as raw Kotlin after adapter rejection. Six jobs cost $0.046257 including reviews. The shared ledger accounts for $0.339438 including the earlier hold. No reserve or spending limit changed.
+
+Disabling moves only in the test adapter failed all three new cases and two existing cases. Restoring moves passed all 24 focused Kotlin tests. Python discovery passed 41, including the per-phase usage boundaries and worst-case reservation check. Device checks remain open.

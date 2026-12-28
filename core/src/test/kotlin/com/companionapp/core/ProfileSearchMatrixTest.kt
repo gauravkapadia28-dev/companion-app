@@ -119,4 +119,77 @@ class ProfileSearchMatrixTest {
         assertEquals(listOf("n1", "n2"), ids("groceries milk", person = "ada", loose = false))
         assertEquals(listOf("n3"), ids("groceries milk", person = "bob", loose = true))
     }
+
+    @Test
+    fun movingAcrossDuplicateLabelsDropsFormerFolderScope() {
+        folder("fHist", "Alpha Old")
+        folder("fDupA", "Shared")
+        folder("fDupB", "Shared")
+        folder("fTypo", "Reciept")
+        put("n1", "memo", "fHist")
+        put("n2", "memo", "fDupA")
+        put("n3", "memo", "fDupB")
+        put("n4", "memo", "fTypo")
+        put("n5", "memo")
+        rename("fHist", "Shared")
+        assertEquals(listOf("n1"), ids("old"))
+        move("n1", "fDupA")
+        assertEquals(emptyList<String>(), ids("old"))
+        assertEquals(listOf("n1", "n2", "n3"), ids("shared"))
+        assertEquals(listOf("n1", "n2", "n3", "n4", "n5"), ids("memo"))
+        rename("fTypo", "Receipt", true)
+        assertEquals(emptyList<String>(), ids("reciept"))
+        assertEquals(listOf("n4"), ids("receipt"))
+    }
+
+    @Test
+    fun losingOldFolderLabelsKeepsFiltersConjunctive() {
+        folder("f1", "Alpha Lab")
+        folder("f2", "Alpha Vault")
+        put("n1", "gamma widget")
+        move("n1", "f1")
+        rename("f1", "Orchid Lab")
+        tag("n1", "gamma")
+        attach("n1", "u7")
+        put("n2", "gamma widget")
+        tag("n2", "gamma")
+        attach("n2", "seven")
+        put("n3", "gamma widget")
+        move("n3", "f2")
+        tag("n3", "gamma")
+        attach("n3", "u7")
+        put("n4", "alpha beta")
+        tag("n4", "gamma-extra")
+        attach("n4", "u7")
+        put("n5", "alpha beta")
+        tag("n5", "gamma")
+        attach("n5", "u8")
+        assertEquals(listOf("n1", "n3"), ids(q = "alpha gam", tag = "gamma", person = "u7", loose = false))
+        move("n1", "")
+        assertEquals(listOf("n3"), ids(q = "alpha gam", tag = "gamma", person = "u7", loose = false))
+        assertEquals(emptyList<String>(), ids(q = "alpha gam", tag = "gamma", person = "u7", aliases = listOf("seven"), loose = true))
+        assertEquals(listOf("n1", "n2"), ids(q = "gamma", tag = "gamma", person = "u7", aliases = listOf("seven"), loose = true))
+        assertEquals(listOf("n1", "n2", "n3"), ids(q = "gamma", tag = "gamma", person = "u7", aliases = listOf("seven"), loose = false))
+    }
+
+    @Test
+    fun movedNoteDropsOldFolderLabelsButKeepsCurrentFolderHistory() {
+        folder("f-old", "Old/Fin-Alpha")
+        folder("f-new", "Desk")
+        rename("f-new", "Archive/Beta", false)
+        put("n-a", "Beta;gamma.", "f-old")
+        put("n-b", "ALPHA;gamma.", "f-old")
+        put("n-c", "gamma", "f-new")
+        tag("n-a", "Delta-9")
+        tag("n-b", "Delta")
+
+        assertEquals(listOf("n-a", "n-b"), ids(q = "al ga"))
+        move("n-a", "f-new")
+        assertEquals(listOf("n-b"), ids(q = "al ga"))
+        assertEquals(listOf("n-a", "n-c"), ids(q = "des ga"))
+        assertEquals(listOf("n-a"), ids(q = "be ga del"))
+        assertEquals(listOf("n-b"), ids(tag = "Delta"))
+        untag("n-a", "Delta-9")
+        assertEquals(emptyList<String>(), ids(q = "be ga del"))
+    }
 }

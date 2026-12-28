@@ -31,6 +31,17 @@ class BudgetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.price("flash", dict(input_tokens=1, output_tokens=9000))
 
+    def test_only_flash_fixture_writers_get_extra_room_within_reserve(self):
+        for model in runner.MODELS:
+            for phase in (None, "helper", "tester", "helper-brief"):
+                limit = 16384 if (model, phase) == ("flash", "helper") else 8192
+                self.assertEqual(runner.output_limit(model, phase), limit)
+                usage = dict(input_tokens=1_100_000, output_tokens=limit)
+                cost = runner.price(model, usage, phase=phase)
+                self.assertLessEqual(cost, runner.MODELS[model][-2])
+                with self.assertRaises(ValueError):
+                    runner.price(model, dict(usage, output_tokens=limit + 1), phase=phase)
+
     def test_no_usage_keeps_hold_and_limits_survive_reopen(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "usage.sqlite"
