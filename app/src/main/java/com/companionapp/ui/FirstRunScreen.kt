@@ -99,6 +99,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     var guide by rememberSaveable { mutableStateOf(false) }
     val nameFocus = remember { FocusRequester() }
     val screens = rememberSaveableStateHolder()
+    var unfiled by rememberSaveable { mutableStateOf(false) }
     var finishing by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var importPreview by remember { mutableStateOf<CardImport.Preview?>(null) }
@@ -346,10 +347,24 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                         name = state.card.name.trim(), notice = notice, finishing = finishing,
                         onBack = ::goBack, onStart = ::finishCharacter,
                         onOpen = { notice = null; go(FirstRun.SCREEN_TOPIC, it, FirstRun.SCREEN_TOPICS) },
-                        onSearch = { notice = null; go(FirstRun.SCREEN_SEARCH) },
+                        details = {
+                            ProfileDetailActions(state.card, onSearch = {
+                                notice = null
+                                unfiled = it
+                                screens.removeState("${FirstRun.SCREEN_SEARCH}:")
+                                go(FirstRun.SCREEN_SEARCH)
+                            }) { edit ->
+                                if (state.detail != edit || finishing) false else {
+                                    val next = com.companionapp.core.ProfileDetails.addFromDraft(
+                                        app.store, state.card, edit, app.clock.now())
+                                    update(state.copy(card = next, detail = null))
+                                    true
+                                }
+                            }
+                        },
                     )
                     FirstRun.SCREEN_SEARCH -> ProfileSearchScreen(state.card, emptyList(), onBack = ::goBack,
-                        onGoTo = ::openField, onEdit = ::setCard,
+                        onGoTo = ::openField, onEdit = ::setCard, initialUnfiled = unfiled,
                         nextEntryId = { com.companionapp.core.ProfileDetails.nextEntryId(app.store, state.card) })
                     else -> {
                         val open = topic ?: Entry.Topic.BASICS
@@ -522,13 +537,13 @@ private fun WelcomeStep(
 @Composable
 private fun TopicsStep(
     name: String, notice: String?, finishing: Boolean,
-    onBack: () -> Unit, onOpen: (Entry.Topic) -> Unit, onStart: () -> Unit, onSearch: () -> Unit,
+    onBack: () -> Unit, onOpen: (Entry.Topic) -> Unit, onStart: () -> Unit, details: @Composable () -> Unit,
 ) {
     StepScaffold(title = if (name.isBlank()) "Edit details" else "Details for $name", onBack = onBack,
         startLabel = "Start chatting", startEnabled = !finishing, onStart = onStart) {
         Note("Open any topic in any order. What you write is kept on this phone as you go; nothing is scored. Start chatting saves it.")
         notice?.let { Note(it) }
-        TextButton(onClick = onSearch) { Text("Search profile") }
+        details()
         Entry.Topic.entries.forEach { t ->
             SummaryRow(t.title, t.example, onClick = { onOpen(t) })
         }

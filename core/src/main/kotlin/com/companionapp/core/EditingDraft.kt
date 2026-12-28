@@ -12,8 +12,24 @@ data class DetailEdit(
     val text: String = "",
     val tags: String = "",
     val tagFocus: Boolean = false,
+    val filing: DetailFiling? = null,
 ) {
     val valid: Boolean get() = text.isNotBlank() && text.length <= 240 && tags.length <= 120
+}
+
+/** A typed name is a search, not consent to create a field or reuse one with the same name. */
+@Serializable
+data class DetailFiling(
+    val note: String = "",
+    val query: String = "",
+    val fieldId: String = "",
+    val create: Boolean = false,
+) {
+    fun resolved(card: CharacterCard): Boolean = when {
+        create -> query.isNotBlank() && fieldId.isEmpty()
+        fieldId.isEmpty() -> query.isBlank()
+        else -> card.profileFields.count { it.id == fieldId } == 1
+    }
 }
 
 /**

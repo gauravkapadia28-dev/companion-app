@@ -57,6 +57,14 @@ class ProfileEditSession(
         mutate { it.set(next); true }
     }
 
+    /** A single writer submission prevents reopening both the completed entry and its input. */
+    fun finishDetail(edit: DetailEdit): Boolean = mutate {
+        if (it.detail != edit) return@mutate false
+        it.set(ProfileDetails.addFromDraft(store, it.card, edit, now()))
+        it.editDetail(null)
+        true
+    }
+
     /** Remembers the open topic, on the phone only once there is an edit to come back to. */
     fun openTopic(topicId: String) = synchronized(lock) {
         draft.topicId = topicId

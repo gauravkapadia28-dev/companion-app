@@ -97,6 +97,38 @@ class ProfileEditSessionTest {
         session.leave()
     }
 
+    @Test fun unfinishedAdditionNeverRetargetsByLabelAfterFieldRemoval() = runTest {
+        val initial = base.copy(profileFields = listOf(ProfileField("a", "Work"), ProfileField("b", "Work")))
+        engine.saveCharacter(initial)
+        val edit = DetailEdit("", text = "Finch", filing = DetailFiling(note = "Slate", query = "Work", fieldId = "a"))
+        open().apply { editDetail(edit); leave() }
+        val newer = ProfileDetails.removeField(initial, "a")
+        engine.saveCharacter(newer)
+        val session = open()
+        assertEquals(edit, session.draft.detail)
+        val filing = assertNotNull(edit.filing)
+        assertFalse(filing.resolved(session.draft.card))
+        kotlin.test.assertFailsWith<IllegalArgumentException> { session.finishDetail(edit) }
+        assertEquals(newer, session.draft.card)
+        assertEquals(edit, session.draft.detail)
+        assertTrue(filing.resolved(ProfileDetails.removeField(initial, "b")))
+        val create = edit.copy(filing = filing.copy(fieldId = "", create = true))
+        session.editDetail(create)
+        assertTrue(session.finishDetail(create))
+        assertFalse(session.finishDetail(create))
+        session.leave()
+        val restored = open()
+        assertNull(restored.draft.detail)
+        val card = restored.draft.card
+        assertEquals(listOf("Work", "Work"), card.profileFields.map { it.label })
+        assertEquals(card.profileFields.last().id, card.profileEntries.single().fieldId)
+        assertEquals("Slate", card.profileEntries.single().note)
+        assertEquals(newer, engine.character())
+        assertNotNull(apply(review(restored)))
+        restored.leave()
+        assertEquals(card, engine.character())
+    }
+
     @Test fun deletingTwinKeepsNoteUnderNewIdAndOnlyPublishesOnApply() = runTest {
         val one = ProfileEntry("pe1", "Finch", note = "Amber", tags = listOf("bird"))
         val two = one.copy(id = "pe2", note = "Slate", passage = BioPassage("Finch"),

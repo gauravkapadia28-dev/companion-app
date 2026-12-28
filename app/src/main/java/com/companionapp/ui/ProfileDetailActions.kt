@@ -1,0 +1,101 @@
+package com.companionapp.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.companionapp.core.CharacterCard
+import com.companionapp.core.DetailEdit
+import com.companionapp.core.DetailFiling
+import com.companionapp.core.ProfileDetails
+
+@Composable
+internal fun ProfileDetailActions(card: CharacterCard, onSearch: (Boolean) -> Unit,
+                                 onDone: (DetailEdit) -> Boolean) {
+    val host = checkNotNull(LocalDetailHost.current)
+    Row {
+        TextButton(onClick = { onSearch(false) }) { Text("Search profile") }
+        TextButton(enabled = host.edit == null, onClick = {
+            host.change(DetailEdit(topic = "", filing = DetailFiling()))
+        }) { Text("Add a detail") }
+    }
+    val unfiled = ProfileDetails.unfiled(card)
+    if (unfiled.isNotEmpty()) {
+        TextButton(onClick = { onSearch(true) }) { Text("Unfiled (${unfiled.size})") }
+    }
+    val edit = host.edit ?: return
+    val filing = edit.filing ?: return
+    var failed by remember { mutableStateOf(false) }
+    fun choose(next: DetailFiling) = host.change(edit.copy(filing = next))
+    AlertDialog(onDismissRequest = { host.change(null) }, title = { Text("Add a detail") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Field("The detail", edit.text, { host.change(edit.copy(text = it)) }, minLines = 3)
+                Field("Note (optional)", filing.note, { choose(filing.copy(note = it)) }, minLines = 2)
+                Field("Tags (comma separated)", edit.tags, { host.change(edit.copy(tags = it)) })
+                val typed = edit.tags.substringAfterLast(',').trim()
+                if (typed.isNotEmpty()) {
+                    ProfileDetails.tagSuggestions(card, typed).filter { it != typed }.take(5).forEach { tag ->
+                        TextButton(onClick = {
+                            val prefix = edit.tags.substringBeforeLast(',', "").trim()
+                            host.change(edit.copy(tags = if (prefix.isEmpty()) tag else "$prefix, $tag"))
+                        }) { Text(tag) }
+                    }
+                }
+                Field("Add to a field (optional)", filing.query, {
+                    choose(filing.copy(query = it, create = false, fieldId = ""))
+                })
+                val labels = fieldLabels(card)
+                val selected = labels[filing.fieldId]?.takeIf { filing.fieldId.isNotEmpty() }
+                when {
+                    filing.create -> Note("New field · ${filing.query.trim()}")
+                    filing.fieldId.isEmpty() && filing.query.isBlank() -> Note("This detail will go in Unfiled.")
+                    selected != null -> Note("Selected · $selected")
+                    filing.fieldId.isNotEmpty() -> Note("That field is unavailable. Choose another field or Unfiled.")
+                    else -> Note("Choose a field or create a new one.")
+                }
+                if (filing.query.isNotBlank() || filing.fieldId.isNotEmpty()) {
+                    TextButton(onClick = { choose(DetailFiling(note = filing.note)) }) { Text("Use Unfiled") }
+                }
+                if (filing.query.isNotBlank() && !filing.create) {
+                    TextButton(onClick = { choose(filing.copy(fieldId = "", create = true)) }) {
+                        Text("Create field")
+                    }
+                }
+                ProfileDetails.matchingFields(card, filing.query).forEach { field ->
+                    TextButton(onClick = {
+                        choose(filing.copy(query = field.label, fieldId = field.id, create = false))
+                    }) { Text(labels.getValue(field.id)) }
+                }
+                if (failed) Note("Couldn't add this detail. Your words are still here. Try again.")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = edit.text.isNotBlank() && filing.resolved(card), onClick = {
+                failed = !runCatching { onDone(edit) }.getOrDefault(false)
+            }) { Text("Done") }
+        },
+        dismissButton = { TextButton(onClick = { host.change(null) }) { Text("Cancel") } })
+}
+
+/** Number duplicate paths in card order, independent of the user's filter. */
+internal fun fieldLabels(card: CharacterCard): Map<String, String> {
+    val choices = card.profileFields.map { it.id to ProfileDetails.location(card, it.id) } + ("" to "Unfiled")
+    val counts = choices.groupingBy { it.second }.eachCount()
+    val positions = mutableMapOf<String, Int>()
+    return choices.associate { (key, label) ->
+        val n = positions.getOrDefault(label, 0) + 1
+        positions[label] = n
+        val total = counts.getValue(label)
+        key to if (total == 1) label else "$label ($n of $total)"
+    }
+}

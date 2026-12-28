@@ -18,6 +18,50 @@ class FirstRunTest {
         return CompanionEngine(store, router, { b }, { UserSettings() }, FixedClock(clock), Random(1))
     }
 
+    @Test fun typedNameAndExplicitNewFieldStayDistinctAcrossRestart() {
+        val store = InMemoryStore()
+        for (create in listOf(false, true)) {
+            val edit = DetailEdit("", text = "Finch", filing = DetailFiling(query = "Meadow", create = create))
+            FirstRun.write(store, FirstRun.State(screen = FirstRun.SCREEN_TOPICS, detail = edit))
+            val restored = FirstRun.read(store)
+            val filing = assertNotNull(restored.detail?.filing)
+            assertEquals(create, filing.resolved(restored.card))
+            if (create) {
+                val next = ProfileDetails.addFromDraft(store, restored.card, assertNotNull(restored.detail), clock)
+                assertEquals("Meadow", next.profileFields.single().label)
+                assertEquals(next.profileFields.single().id, next.profileEntries.single().fieldId)
+            }
+        }
+    }
+
+    @Test fun customDetailResumesBeforeActivationAndUsesOnlyTheSelectedFieldId() {
+        val store = InMemoryStore()
+        val e = engine(store)
+        val card = FirstRun.State().card.copy(name = "Mina", profileFields = listOf(
+            ProfileField("a", "Work"), ProfileField("b", "Work")))
+        val edit = DetailEdit("", text = "Long account\n".repeat(100) + "unfinished",
+            tags = "rail trips, train journeys, rail trips",
+            filing = DetailFiling(note = "Keep this", query = "Work", fieldId = "b"))
+        FirstRun.write(store, FirstRun.State(card = card, screen = FirstRun.SCREEN_TOPICS, detail = edit))
+        val reopened = FirstRun.readDraft(store).state
+        assertEquals(FirstRun.SCREEN_TOPICS, FirstRun.place(reopened).screen)
+        assertEquals(edit, reopened.detail)
+        assertFalse(e.hasCharacter())
+        val next = ProfileDetails.addFromDraft(store, reopened.card, assertNotNull(reopened.detail), clock)
+        assertEquals(card.profileFields, next.profileFields)
+        val saved = next.profileEntries.single()
+        assertEquals("b", saved.fieldId)
+        assertEquals(edit.text, saved.text)
+        assertEquals("Keep this", saved.note)
+        assertEquals(listOf("rail trips", "train journeys"), saved.tags)
+        val last = ProfileDetails.addFromDraft(store, next, DetailEdit("", text = "Sketch", filing = DetailFiling()), clock)
+        FirstRun.write(store, reopened.copy(card = last, detail = null))
+        assertFalse(e.hasCharacter())
+        assertTrue(FirstRun.finish(store, { e.saveCharacter(it) }, FirstRun.read(store).card))
+        assertEquals(last.profileEntries, e.character().profileEntries)
+        assertEquals("Sketch", ProfileDetails.unfiled(e.character()).single().text)
+    }
+
     @Test fun stepsGoForwardAndBackAndSkipPhoneSetupWhenTextingFirstIsOff() {
         assertEquals(1, FirstRun.characterStepNumber(FirstRun.STEP_BASICS))
         assertEquals(5, FirstRun.characterStepNumber(FirstRun.STEP_HOURS))

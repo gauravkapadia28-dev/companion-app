@@ -263,6 +263,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     // alternate, so returning never pops the editor or creates another draft owner.
     val searches = rememberSaveableStateHolder()
     var searching by rememberSaveable(personKey) { mutableStateOf(initialSearch) }
+    var unfiled by rememberSaveable(personKey) { mutableStateOf(false) }
     var target by rememberSaveable(personKey) { mutableStateOf("") }
     var detail by remember(personKey) { mutableStateOf(session.draft.detail) }
     val focus = remember(target) { FieldFocus(target) {} }
@@ -274,7 +275,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         BackHandler { closeSearch() }
         searches.SaveableStateProvider("profile") {
             val cast = remember(version) { engine.life.records.cast().sortedBy { it.name } }
-            ProfileSearchScreen(c, cast, onBack = ::closeSearch, onEdit = ::setCard,
+            ProfileSearchScreen(c, cast, onBack = ::closeSearch, onEdit = ::setCard, initialUnfiled = unfiled,
                 nextEntryId = { com.companionapp.core.ProfileDetails.nextEntryId(app.store, c) }, onGoTo = { field ->
                 com.companionapp.core.EditorFields.topicFor(field)?.let {
                     target = field
@@ -376,7 +377,14 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             }
             if (LocalEditorProbe.current?.fields(app, { c }, ::setCard) == true) return@Column
             if (topic == null) {
-                TextButton(onClick = { searching = true }) { Text("Search profile") }
+                ProfileDetailActions(c, onSearch = { unfiled = it; searching = true }) { edit ->
+                    session.finishDetail(edit).also { finished ->
+                        if (finished) {
+                            detail = null
+                            showDraft()
+                        }
+                    }
+                }
                 TopicList(listOf("" to Entry.Topic.entries)) { t ->
                     when (t) {
                         Entry.Topic.HOW_THEY_TEXT -> onHowTheyText()

@@ -258,6 +258,19 @@ object ProfileDetails {
 
     // ---- details ----
 
+    /** Build the entire addition before handing it back to the private draft owner. */
+    fun addFromDraft(store: Store, card: CharacterCard, edit: DetailEdit, at: Long): CharacterCard {
+        val filing = requireNotNull(edit.filing)
+        require(edit.text.isNotBlank() && filing.resolved(card))
+        val parent = if (filing.create) nextFieldId(store, card) else filing.fieldId
+        val next = if (filing.create) addField(card, parent, filing.query) else card
+        val id = nextEntryId(store, next)
+        var result = add(next, id, edit.text, at, parent)
+        if (filing.note.isNotBlank()) result = setNote(result, id, filing.note)
+        for (tag in edit.tags.split(',')) result = tag(result, id, tag)
+        return result
+    }
+
     fun add(
         card: CharacterCard, id: String, text: String, at: Long = 0, fieldId: String = "", passage: BioPassage? = null,
     ): CharacterCard {

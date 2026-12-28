@@ -42,11 +42,11 @@ import com.companionapp.core.ProfileSearch
 @Composable
 internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, onBack: () -> Unit,
                                  onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
-                                 nextEntryId: () -> String) {
+                                 nextEntryId: () -> String, initialUnfiled: Boolean = false) {
     var query by rememberSaveable { mutableStateOf("") }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var person by rememberSaveable { mutableStateOf<String?>(null) }
-    var unfiled by rememberSaveable { mutableStateOf(false) }
+    var unfiled by rememberSaveable { mutableStateOf(initialUnfiled) }
     var openRef by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
     val ref = openRef?.let { ProfileSearch.Ref.decode(it) }
@@ -150,15 +150,7 @@ private fun MoveDetail(card: CharacterCard, id: String, onEdit: (CharacterCard) 
     if (moved) Note("Moved in your draft.")
     if (!choosing) return
     val current = if (ProfileDetails.isUnfiled(card, entry)) "" else entry.fieldId
-    val choices = card.profileFields.map { it.id to ProfileDetails.location(card, it.id) } + ("" to "Unfiled")
-    val counts = choices.groupingBy { it.second }.eachCount()
-    val positions = mutableMapOf<String, Int>()
-    val labels = choices.map { (key, label) ->
-        val n = positions.getOrDefault(label, 0) + 1
-        positions[label] = n
-        val total = counts.getValue(label)
-        key to if (total == 1) label else "$label ($n of $total)"
-    }
+    val labels = fieldLabels(card)
     AlertDialog(onDismissRequest = { choosing = false }, title = { Text("Move detail") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
