@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -58,6 +59,45 @@ class CrewTest(unittest.TestCase):
             '{"verdict":"pass","quote":"Proposed only","why":"ok"}']
         with self.assertRaisesRegex(adapter.crew.Stop, "without evidence"):
             adapter.dispatch("b05-test")
+
+    def test_parallel_helpers_isolate_work_and_share_one_reviewer(self):
+        (self.root / "usage.sqlite").touch()
+        both = threading.Barrier(2, timeout=5)
+
+        def reply(args, path, limit, *, phase):
+            self.assertEqual(path, self.root / "usage.sqlite")
+            self.assertEqual(limit, adapter.launcher.PILOT)
+            if phase == "helper":
+                both.wait()
+                return f"=== FILE: fixture.md ===\n{args.job}\n=== PROOF ===\nproposed"
+            self.assertTrue(adapter.REVIEW.locked())
+            self.assertIn(args.job, args.task)
+            return json.dumps(dict(verdict="pass", quote=args.job, why="fictional"))
+
+        self.run_job.side_effect = reply
+        adapter.dispatch_fields("demo")
+        for case in ("rename", "remove"):
+            name = f"b05-{case}-demo"
+            self.assertEqual((self.root / name / "fixture.md").read_text().strip(), name)
+        with self.assertRaises(adapter.crew.Stop):
+            adapter.dispatch_fields("demo")
+        self.assertEqual(self.run_job.call_count, 4)
+
+    def test_one_failure_keeps_the_other_result_without_retry(self):
+        (self.root / "usage.sqlite").touch()
+
+        def reply(args, path, limit, *, phase):
+            if "rename" in args.job:
+                raise SystemExit("output limit")
+            if phase == "helper":
+                return "=== FILE: fixture.md ===\nKeep child\n=== PROOF ===\nproposed"
+            return '{"verdict":"pass","quote":"Keep child","why":"control"}'
+
+        self.run_job.side_effect = reply
+        with self.assertRaisesRegex(adapter.crew.Stop, "b05-rename-demo"):
+            adapter.dispatch_fields("demo")
+        self.assertTrue((self.root / "b05-remove-demo/fixture.md").exists())
+        self.assertEqual(self.run_job.call_count, 3)
 
 
 if __name__ == "__main__":

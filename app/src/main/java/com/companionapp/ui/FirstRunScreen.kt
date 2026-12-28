@@ -348,7 +348,9 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                         onBack = ::goBack, onStart = ::finishCharacter,
                         onOpen = { notice = null; go(FirstRun.SCREEN_TOPIC, it, FirstRun.SCREEN_TOPICS) },
                         details = {
-                            ProfileDetailActions(state.card, onSearch = {
+                            ProfileDetailActions(state.card, onEdit = ::setCard,
+                                nextFieldId = { com.companionapp.core.ProfileDetails.nextFieldId(app.store, state.card) },
+                                onSearch = {
                                 notice = null
                                 unfiled = it
                                 screens.removeState("${FirstRun.SCREEN_SEARCH}:")

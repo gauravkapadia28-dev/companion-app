@@ -77,6 +77,51 @@ class ProfileDetailsTest {
     }
 
     @Test
+    fun removeOnlyTheChosenParentAndPromoteItsChildOnce() {
+        var card = ProfileDetails.moveField(walkthrough(), "pf1", "HOME")
+        card = ProfileDetails.addField(card, "pf2", "Keepsakes", topic = "HOME")
+        card = ProfileDetails.addField(card, "pf3", "Sketches", parentId = "pf1")
+        card = ProfileDetails.add(card, "pe3", "Map", fieldId = "pf3")
+        card = ProfileDetails.setNote(card, "pe3", "York")
+        card = ProfileDetails.setNote(card, "pe2", "Slate")
+        card = ProfileDetails.link(card, "pe3", ProfileLink(LinkKind.ENTRY, "pe2"))
+        val before = ProfileDetails.contents(card, "pf1")
+        assertEquals(listOf("pe1", "pe2"), before.entries.map { it.id })
+        assertEquals("pf3", before.fields.single().id)
+        kotlin.test.assertFailsWith<IllegalArgumentException> { ProfileDetails.moveField(card, "pf1", "", "pf3") }
+        for (target in listOf("", "pf2")) {
+            val removed = ProfileDetails.removeField(card, "pf1", target)
+            val codec = CharacterCard.serializer()
+            val restored = lenientJson.decodeFromString(codec, lenientJson.encodeToString(codec, removed))
+            assertEquals(listOf("pf2", "pf3"), restored.profileFields.map { it.id })
+            assertEquals(card.profileFields[1], restored.profileFields.first())
+            assertEquals("Residence › Sketches", ProfileDetails.location(restored, "pf3"))
+            assertEquals(card.profileEntries.map {
+                if (it.fieldId == "pf1") it.copy(fieldId = target, version = it.version + 1) else it
+            }, restored.profileEntries)
+            assertEquals(restored, ProfileDetails.removeField(restored, "pf1", target))
+        }
+    }
+
+    @Test
+    fun renameThenMoveOnlyOneTwinAndNeverIndexATypo() {
+        val first = ProfileField("a", "Meadow")
+        val second = first.copy(id = "b")
+        val start = CharacterCard(name = "Mina", profileFields = listOf(first, second),
+            profileEntries = listOf(ProfileEntry("one", "Finch", "a"), ProfileEntry("two", "Finch", "b")))
+        val renamed = ProfileDetails.renameField(start, "b", "Orchrd")
+        val fixed = ProfileDetails.renameField(renamed, "b", "Orchard", correctingTypo = true)
+        val moved = ProfileDetails.moveField(fixed, "b", "LIFE_SO_FAR")
+        assertEquals(first, moved.profileFields.first())
+        assertEquals(start.profileEntries, moved.profileEntries)
+        assertEquals("Life story › Orchard", ProfileDetails.location(moved, "b"))
+        assertTrue(details(moved, "Orchrd").isEmpty())
+        val former = details(moved, "Meadow", ProfileSearch.Filter(topic = "LIFE_SO_FAR")).single()
+        assertEquals("two", (former as ProfileSearch.Hit.Detail).entryId)
+        assertEquals("Meadow", former.formerly)
+    }
+
+    @Test
     fun identicalPassagesAskInsteadOfGuessing() {
         val passage = BioPassages.capture(bio, bio.indexOf(sentence), bio.indexOf(sentence) + sentence.length)!!
         val twice = "$bio\n$bio"

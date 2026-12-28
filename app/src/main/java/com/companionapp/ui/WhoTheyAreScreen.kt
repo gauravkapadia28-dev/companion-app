@@ -377,7 +377,9 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             }
             if (LocalEditorProbe.current?.fields(app, { c }, ::setCard) == true) return@Column
             if (topic == null) {
-                ProfileDetailActions(c, onSearch = { unfiled = it; searching = true }) { edit ->
+                ProfileDetailActions(c, onEdit = ::setCard,
+                    nextFieldId = { com.companionapp.core.ProfileDetails.nextFieldId(app.store, c) },
+                    onSearch = { unfiled = it; searching = true }) { edit ->
                     session.finishDetail(edit).also { finished ->
                         if (finished) {
                             detail = null

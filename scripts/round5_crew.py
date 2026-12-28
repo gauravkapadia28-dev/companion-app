@@ -1,8 +1,10 @@
-"""One supervised B05 fixture through Crew 1. Offline unless --send is explicit."""
+"""Supervised B05 fixtures through Crew 1. Offline unless a send option is explicit."""
 import argparse
 import datetime as dt
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 
 import crew
 import round5_codex as launcher
@@ -22,6 +24,20 @@ successful control. Either safe conflict handling or a lossless merge is valid.
 Do not assume a conflict API or claim execution. Return only fixture.md."""
 CHECK = ("Would the fixture catch a lost newer note or a move of the wrong ID "
          "after reopen, while allowing a safe resolution and a successful control?")
+
+FIELD_CASES = {
+    "rename": (
+        "Fields a and b both named Meadow contain Finch entries one and two respectively. "
+        "Rename only b, then move it to Life story. Real renames retain search aliases, typo fixes do not. "
+        "Check exact IDs after reload, cancellation, and a separate typo correction control.",
+        "Does the fixture distinguish the intended ID from its twin and a real rename from a typo correction?"),
+    "remove": (
+        "Field a contains entries one and two plus child field c containing three. Field b has the same "
+        "name as a. Remove a after preview. Direct entries go to Unfiled or a chosen field. Children move "
+        "up one level with contents intact. Include cancellation, links, notes, IDs and restart checks.",
+        "Would this detect a lost or duplicated entry or a child incorrectly emptied on parent removal?"),
+}
+REVIEW = Lock()
 
 
 class BoundedJob(crew.Job):
@@ -49,7 +65,7 @@ class BoundedJob(crew.Job):
         return report, []
 
 
-def dispatch(name):
+def dispatch(name, task=TASK, check=CHECK):
     if not re.fullmatch(r"b05-[a-z0-9-]{1,40}", name):
         raise crew.Stop("Use a fresh b05- job name")
     if not launcher.off_peak(dt.datetime.now(dt.timezone.utc)):
@@ -58,8 +74,8 @@ def dispatch(name):
         raise crew.Stop("Missing shared pilot ledger")
     folder = launcher.WORK / name
     folder.mkdir()
-    slip = dict(result="fixture.md", files={}, asked=[], guessed=[], checks=[CHECK],
-                parts={"fixture": dict(work=TASK, model="flash")}, tester="flash")
+    slip = dict(result="fixture.md", files={}, asked=[], guessed=[], checks=[check],
+                parts={"fixture": dict(work=task, model="flash")}, tester="flash")
     job = BoundedJob(folder, dict(slip=slip, done={}, left={}))
     job.keep()
     made = job.make("fixture", "", "")
@@ -68,21 +84,54 @@ def dispatch(name):
     job.done["fixture"] = made
     job.keep()
     crew.save(folder, made["files"])
-    verdict, reason = job.judge(CHECK, made["files"], made["proof"])
+    with REVIEW:
+        verdict, reason = job.judge(check, made["files"], made["proof"])
     job.state["review"] = dict(verdict=verdict, reason=reason)
     job.keep()
     print(json.dumps(job.state["review"]))
     print(f"Inspect {folder} before accepting any work.")
 
 
+def dispatch_fields(run):
+    """Separate scratch folders and job limits, one shared pilot ledger and one reviewer at a time."""
+    if not re.fullmatch(r"[a-z0-9-]{1,32}", run):
+        raise crew.Stop("Use a short lowercase run name")
+    names = {case: f"b05-{case}-{run}" for case in FIELD_CASES}
+    if any((launcher.WORK / name).exists() for name in names.values()):
+        raise crew.Stop("A field job already exists for that run")
+
+    def field_case(case):
+        task, check = FIELD_CASES[case]
+        dispatch(names[case], "Propose one fictional offline regression at fec698b. "
+                 "Changes stay in a private draft until Apply. " + task +
+                 " Do not claim execution. Return only fixture.md.", check)
+
+    failures = []
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        futures = {case: workers.submit(field_case, case) for case in names}
+        for case, future in futures.items():
+            try:
+                future.result()
+            except (crew.Stop, SystemExit, OSError) as error:
+                failures.append(f"{names[case]}: {error}")
+    if failures:
+        raise crew.Stop("\n".join(failures))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--send", metavar="b05-NAME")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--send", metavar="b05-NAME")
+    mode.add_argument("--send-fields", metavar="RUN", help="Two supervised Flash fixtures, one reviewer at a time")
     args = parser.parse_args()
-    if args.send:
-        try:
+    try:
+        if args.send_fields is not None:
+            dispatch_fields(args.send_fields)
+        elif args.send:
             dispatch(args.send)
-        except crew.Stop as exc:
-            parser.error(str(exc))
-    else:
-        print(TASK, CHECK, sep="\n\n")
+        else:
+            print(TASK, CHECK, sep="\n\n")
+            for case, (task, check) in FIELD_CASES.items():
+                print(case, task, check, sep="\n")
+    except crew.Stop as exc:
+        parser.error(str(exc))

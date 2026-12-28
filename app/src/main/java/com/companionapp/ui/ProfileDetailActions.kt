@@ -19,7 +19,8 @@ import com.companionapp.core.DetailFiling
 import com.companionapp.core.ProfileDetails
 
 @Composable
-internal fun ProfileDetailActions(card: CharacterCard, onSearch: (Boolean) -> Unit,
+internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -> Unit,
+                                 nextFieldId: () -> String, onSearch: (Boolean) -> Unit,
                                  onDone: (DetailEdit) -> Boolean) {
     val host = checkNotNull(LocalDetailHost.current)
     Row {
@@ -29,8 +30,11 @@ internal fun ProfileDetailActions(card: CharacterCard, onSearch: (Boolean) -> Un
         }) { Text("Add a detail") }
     }
     val unfiled = ProfileDetails.unfiled(card)
-    if (unfiled.isNotEmpty()) {
-        TextButton(onClick = { onSearch(true) }) { Text("Unfiled (${unfiled.size})") }
+    Row {
+        ManageProfileFields(card, nextFieldId, onEdit)
+        if (unfiled.isNotEmpty()) {
+            TextButton(onClick = { onSearch(true) }) { Text("Unfiled (${unfiled.size})") }
+        }
     }
     val edit = host.edit ?: return
     val filing = edit.filing ?: return
