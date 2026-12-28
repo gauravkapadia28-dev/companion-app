@@ -78,7 +78,8 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     val version by app.store.changes.collectAsState()
     val engine = app.engine
     val saved = remember(version) { engine.character() }
-    val cast = remember(version) { engine.life.records.cast().sortedBy { it.name } }
+    val profileBook = remember(version) { engine.life.records.profileBook() }
+    val cast = remember(profileBook) { com.companionapp.core.People.profileChoices(profileBook) }
     val history = remember(version) { engine.evolution.fieldHistoryAll() }
     val messages = LocalBottomMessages.current
     // Round 4, A-D1 (D8): one draft owner per person and visit; the draft card is persisted privately and
@@ -277,7 +278,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         }
         BackHandler { closeSearch() }
         searches.SaveableStateProvider("profile") {
-            ProfileSearchScreen(c, cast, onBack = ::closeSearch, onEdit = ::setCard, initialUnfiled = unfiled,
+            ProfileSearchScreen(c, cast, profileBook = profileBook, onBack = ::closeSearch, onEdit = ::setCard, initialUnfiled = unfiled,
                 nextEntryId = { com.companionapp.core.ProfileDetails.nextEntryId(app.store, c) }, onGoTo = { field ->
                 com.companionapp.core.EditorFields.topicFor(field)?.let {
                     target = field

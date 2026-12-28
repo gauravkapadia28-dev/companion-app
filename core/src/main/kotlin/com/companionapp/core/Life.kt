@@ -439,6 +439,8 @@ class LifeRecords(private val store: Store) {
     /** The people in their life, joined ones once. [cast] has the separate records. */
     fun people(): List<CastMember> = People.everyone(cast(), joins())
 
+    fun profileBook() = PeopleBook(cast = cast(), joins = joins())
+
     fun peopleBook(card: CharacterCard = CharacterCard()): PeopleBook =
         PeopleBook(card, cast(), joins(), apart(), personLinks(), storylines())
 

@@ -33,6 +33,8 @@ import com.companionapp.core.CastMember
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.LinkKind
 import com.companionapp.core.PassageState
+import com.companionapp.core.People
+import com.companionapp.core.PeopleBook
 import com.companionapp.core.ProfileDetails
 import com.companionapp.core.ProfileSearch
 
@@ -43,7 +45,8 @@ import com.companionapp.core.ProfileSearch
 @Composable
 internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, onBack: () -> Unit,
                                  onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
-                                 nextEntryId: () -> String, initialUnfiled: Boolean = false) {
+                                 nextEntryId: () -> String, initialUnfiled: Boolean = false,
+                                 profileBook: PeopleBook = PeopleBook()) {
     var query by rememberSaveable { mutableStateOf("") }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var person by rememberSaveable { mutableStateOf<String?>(null) }
@@ -78,6 +81,9 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
                         }
                     }
                 }
+                if (person != null && cast.none { it.id == person }) {
+                    TextButton(onClick = { person = null }) { Text("Remove unavailable person filter") }
+                }
                 if (cast.isNotEmpty()) {
                     Text("People", style = MaterialTheme.typography.labelLarge)
                     ChipGroup {
@@ -107,7 +113,7 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
             }
         } else {
             key(ref) {
-                Passage(card, cast, ref, onGoTo, onEdit, nextEntryId, Modifier.weight(1f)) { id ->
+                Passage(card, cast, profileBook, ref, onGoTo, onEdit, nextEntryId, Modifier.weight(1f)) { id ->
                     val next = ProfileSearch.Ref(ProfileSearch.Kind.SAVED_ENTRY, id).encode()
                     val previous = trail.indexOf(next)
                     trail = if (previous < 0) ArrayList(trail + ref.encode()) else ArrayList(trail.take(previous))
@@ -120,7 +126,7 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSearch.Ref,
+private fun Passage(card: CharacterCard, cast: List<CastMember>, profileBook: PeopleBook, ref: ProfileSearch.Ref,
                     onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
                     nextEntryId: () -> String, modifier: Modifier, onOpen: (String) -> Unit) {
     val opened = ProfileSearch.open(card, cast, ref)
@@ -156,7 +162,17 @@ private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSea
                     onPick = { onEdit(ProfileDetails.choosePassage(card, entry.id, it)) },
                     onUnlink = { onEdit(ProfileDetails.setPassage(card, entry.id, null)) })
             }
-            DetailLinks(card, cast, entry.id, entry.links, onToggle = { link ->
+            if (entry.attributionPending) {
+                Note("Who is this about? Leave it open to keep it out of replies.")
+                val labels = personLabels(cast)
+                People.pendingChoices(profileBook, entry).forEach { choice ->
+                    TextButton(onClick = {
+                        onEdit(People.assign(profileBook.copy(card = card), entry.id, choice.id).card)
+                    }) { Text("Assign to " + labels.getValue(choice.id)) }
+                }
+            }
+            val links = if (entry.attributionPending) entry.links.filterNot { it.kind == LinkKind.PERSON } else entry.links
+            DetailLinks(card, if (entry.attributionPending) emptyList() else cast, entry.id, links, onToggle = { link ->
                 if (link in entry.links) onEdit(ProfileDetails.unlink(card, entry.id, link))
                 else if (ProfileDetails.available(card, cast, link)) onEdit(ProfileDetails.link(card, entry.id, link))
             }, onOpen = onOpen)
@@ -220,7 +236,7 @@ private fun DeleteDetail(card: CharacterCard, cast: List<CastMember>, id: String
                     entry.links.forEach { link ->
                         val name = when (link.kind) {
                             LinkKind.ENTRY -> ProfileDetails.entry(card, link.targetId)?.text
-                            LinkKind.PERSON -> cast.firstOrNull { it.id == link.targetId }?.let {
+                            LinkKind.PERSON -> cast.singleOrNull { link.targetId in it.allIds }?.let {
                                 listOf(it.name, it.relation).filter(String::isNotBlank).joinToString(" · ")
                             }
                             else -> null

@@ -29,7 +29,7 @@ import com.companionapp.core.PassageState
 import com.companionapp.core.ProfileDetails
 import com.companionapp.core.ProfileLink
 
-private fun numbered(rows: List<Pair<String, String>>): Map<String, String> {
+internal fun numbered(rows: List<Pair<String, String>>): Map<String, String> {
     val totals = rows.groupingBy { it.second }.eachCount()
     val seen = mutableMapOf<String, Int>()
     return rows.associate { (id, name) ->

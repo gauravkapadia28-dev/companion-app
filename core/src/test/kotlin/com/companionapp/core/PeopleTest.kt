@@ -151,6 +151,42 @@ class PeopleTest {
         assertEquals(listOf("friend", "cousin and flatmate"), People.roles(edited).map { it.label })
     }
 
+    @Test fun profileLinksFollowTheJoinAndWaitForAttributionAfterSplit() {
+        for ((first, second) in listOf("c1" to "c2", "c2" to "c1")) {
+            val e = engine()
+            val start = twoLeelas()
+            e.saveCharacter(ProfileDetails.link(ProfileDetails.add(start.card, "pe2", "Ticket"), "pe2", person("c2")))
+            start.cast.forEach(e.life.records::saveCast)
+            fun choices() = People.profileChoices(e.life.records.profileBook())
+            fun matches(id: String) = ProfileSearch.search(e.character(), choices(), "", person = id)
+                .filter { it.ref.kind == ProfileSearch.Kind.SAVED_ENTRY }.map { it.ref.key }.sorted()
+            assertEquals(listOf("pe1"), matches("c1"))
+            assertEquals(listOf("pe2"), matches("c2"))
+            val joined = joined(e.evolution.peopleBook(), first, second)
+            e.evolution.editPeople("Join") { joined.book }
+            assertEquals(listOf(joined.id), choices().map { it.id })
+            assertEquals(listOf("pe1", "pe2"), matches(joined.id))
+            assertTrue(matches("c1").isEmpty() && matches("c2").isEmpty())
+            val target = person(choices().single().id)
+            e.evolution.editPeople("Seat") { b ->
+                b.copy(card = ProfileDetails.link(ProfileDetails.add(b.card, "pe3", "Window seat"), "pe3", target))
+            }
+            assertEquals(listOf("pe1", "pe2", "pe3"), matches(joined.id))
+            e.evolution.editPeople("Split") { People.separate(it, joined.id, e.evolution.peopleIds()) }
+            assertEquals(listOf("pe1"), matches("c1"))
+            assertEquals(listOf("pe2"), matches("c2"))
+            assertTrue(matches(joined.id).isEmpty())
+            assertFalse(ProfileDetails.available(e.character(), choices(), target))
+            val split = e.evolution.peopleBook()
+            val pending = entry(split, "pe3")
+            assertTrue(pending.attributionPending)
+            assertEquals(setOf("c1", "c2"), People.pendingChoices(split, pending).map { it.id }.toSet())
+            val resolved = People.assign(split, "pe3", "c2")
+            assertEquals(listOf(person("c2")), entry(resolved, "pe3").links)
+            assertFalse(entry(resolved, "pe3").attributionPending)
+        }
+    }
+
     @Test fun anInterruptedSplitLeavesTheJoinWholeAndRetryWorks() {
         val store = FailingEntries()
         val e = engine(store)

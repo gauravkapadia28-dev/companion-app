@@ -165,6 +165,20 @@ object People {
 
     fun everyone(book: PeopleBook): List<CastMember> = everyone(book.cast, book.joins)
 
+    /** New links use the active join ID. Earlier links still match via allIds. */
+    fun profileChoices(book: PeopleBook): List<CastMember> = everyone(book).map { person ->
+        if (person.ids.isEmpty()) person else person.copy(id = person.allIds.first())
+    }.sortedBy { it.name }
+
+    /** Only offer original people who can be assigned without guessing within another join. */
+    fun pendingChoices(book: PeopleBook, entry: ProfileEntry): List<CastMember> {
+        if (!entry.attributionPending) return emptyList()
+        val people = everyone(book)
+        val waiting = entry.links.filter { it.kind == LinkKind.PERSON && find(people, it.targetId) == null }
+            .flatMap { membersOf(book, it.targetId) }.toSet()
+        return people.filter { it.ids.isEmpty() && it.id in waiting }
+    }
+
     /** The person [target] means now, or null when it has gone or could be either of two people. */
     fun find(people: List<CastMember>, target: String): CastMember? =
         if (target.isBlank()) null else people.firstOrNull { target in it.allIds }

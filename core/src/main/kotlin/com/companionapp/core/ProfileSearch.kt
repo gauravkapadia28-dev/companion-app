@@ -89,7 +89,8 @@ object ProfileSearch {
                tag: String? = null, person: String? = null, unfiledOnly: Boolean = false): List<PassageHit> {
         val wanted = query.trim()
         if (wanted.isEmpty() && tag == null && person == null && !unfiledOnly) return emptyList()
-        val who = person?.let { id -> cast.firstOrNull { it.id == id } }
+        // A restored filter can outlive its join. Pending links must not revive that filter.
+        val who = person?.let { id -> cast.singleOrNull { it.id == id } ?: return emptyList() }
         val passages = if (unfiledOnly) emptyList() else index(card, cast).filter { hit ->
             val words = listOf(hit.title, hit.snippet) + hit.tags
             (wanted.isEmpty() || words.any { it.contains(wanted, ignoreCase = true) }) &&

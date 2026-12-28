@@ -311,9 +311,9 @@ internal fun SeparateDialog(
     var assign by rememberSaveable(personId, stateSaver = jsonSaver(MapSerializer(String.serializer(), String.serializer()))) {
         mutableStateOf(emptyMap<String, String>())
     }
-    val labels = plan.parts.map { part ->
-        book.cast.filter { it.id in part }.joinToString(" and ") { called(it) }
-    }
+    val labels = numbered(plan.parts.map { part ->
+        part.first() to book.cast.filter { it.id in part }.joinToString(" and ") { called(it) }
+    }).values.toList()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
