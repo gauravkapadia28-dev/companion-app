@@ -543,3 +543,13 @@ API 37 with a fictional first-run draft. Selected the second Finch in Dawn_Finch
 From the existing editor's Family topic, added Photos to Interests › School. Search found Photos there and Back returned to Family. After Save and Apply, Chess and Photos shared pf1 and the Bio reference was intact. IntegrationDraftTest also checks shifted, ambiguous and missing sources. The form allows unlinking. Explicit choice among ambiguous matches, person links, separate settings routes and the broader B05 inventory remain open.
 
 Offline debug passed. Core passed 1,357 with one live probe skipped. Python discovery passed 40. Parallel Crew 1 jobs b05-topic-01 and b05-bio-01 used four Flash requests costing $0.003978 together, no holds, pilot total $0.034596. Both tester verdicts failed the exact quotation check. Local tests used the actual empty Unfiled ID and contextual source matching. No independent pass claimed. The owner now handles GitHub.
+
+### B05.1 · 28 Dec 2026 · e2545b1
+
+On a disposable API 37 emulator with fictional data, opened Ticket and chose the second Finch in two identical Bio paragraphs. Linked the second Leela and the second Finch detail in Meadow. Opened the linked detail and returned to Ticket. After Save and Apply the stored passage began at offset 97 and the links targeted person p2 and entry two.
+
+After a cold start, Ticket plus rail matched only with the second Leela selected among the two people. See passage in Bio highlighted the second occurrence. Removed the Bio reference and both links. Back returned to the same filters with no match. After Save and Apply, storage retained the Bio, all three entries, the Slate note and rail tag with no source or links on Ticket.
+
+Offline debug built. Core passed 1,359 with one live probe skipped. Python discovery passed 40. Core tests cover reconfirmation after a Bio change and rejecting missing draft targets. On-device Bio revision, linking at creation and deletion without retaining a note remain open.
+
+Two parallel Crew 1 workers proposed fictional tests with serialized independent review. The tester accepted the duplicate link scenario and could not verify the unexecuted Bio proposal. Device evidence above comes from local execution. Four Flash calls across b05-source-01 and b05-links-01 cost $0.005165 together. Pilot total $0.039761 of $2 with no holds.
