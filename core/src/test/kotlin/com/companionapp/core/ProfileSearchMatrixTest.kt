@@ -1,0 +1,122 @@
+package com.companionapp.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class ProfileSearchMatrixTest {
+    private var card = CharacterCard(name = "Mina")
+    private val details = ProfileDetails
+
+    private fun folder(id: String, label: String) { card = details.addField(card, id, label) }
+    private fun put(id: String, text: String, folderId: String = "") {
+        card = details.add(card, id, text, fieldId = folderId)
+    }
+    private fun move(id: String, folderId: String) { card = details.move(card, id, folderId) }
+    private fun tag(id: String, value: String) { card = details.tag(card, id, value) }
+    private fun untag(id: String, value: String) { card = details.untag(card, id, value) }
+    private fun attach(id: String, person: String) {
+        card = details.link(card, id, ProfileLink(LinkKind.PERSON, person))
+    }
+    private fun detach(id: String, person: String) {
+        card = details.unlink(card, id, ProfileLink(LinkKind.PERSON, person))
+    }
+    private fun rename(folderId: String, label: String, typo: Boolean = false) {
+        card = details.renameField(card, folderId, label, typo)
+    }
+
+    private fun ids(
+        q: String = "", tag: String = "", person: String = "",
+        aliases: List<String> = emptyList(), loose: Boolean = false,
+    ): List<String> {
+        val filter = ProfileSearch.Filter(
+            tag = tag, personId = person, alsoPersonIds = aliases, unfiledOnly = loose,
+        )
+        return ProfileSearch.search(card, q, filter)
+            .filterIsInstance<ProfileSearch.Hit.Detail>().map { it.entryId }.sorted()
+    }
+
+    @Test
+    fun personFilterIncludesAliasesAfterOneLinkIsDetached() {
+        folder("f1", "Keep")
+        folder("f2", "Noise")
+        put("n2", "beta", "f1")
+        put("n1", "alpha", "f1")
+        put("n3", "control", "f2")
+        put("n4", "noise", "f2")
+        tag("n1", "keep")
+        tag("n2", "keep")
+        tag("n3", "keep")
+        tag("n4", "other")
+        attach("n1", "p1")
+        attach("n1", "p2")
+        attach("n2", "p1")
+        attach("n3", "p3")
+        attach("n4", "p1")
+        assertEquals(listOf("n1", "n2"), ids(person = "p1", aliases = listOf("p2"), tag = "keep"))
+        detach("n1", "p1")
+        assertEquals(listOf("n2"), ids(person = "p1", tag = "keep"))
+        assertEquals(listOf("n1"), ids(person = "p2", tag = "keep"))
+        assertEquals(listOf("n1", "n2"), ids(person = "p1", aliases = listOf("p2"), tag = "keep"))
+        assertEquals(listOf("n3"), ids(person = "p3", tag = "keep"))
+    }
+
+    @Test
+    fun tagPrefixAndRemoval() {
+        folder("work", "Work")
+        folder("red-folder", "Redroom")
+        put("n1", "alpha", "work")
+        put("n2", "redwood", "work")
+        put("n3", "beta", "red-folder")
+        tag("n1", "Redline")
+
+        assertEquals(listOf("n1", "n2", "n3"), ids("ReD", ""))
+        assertEquals(emptyList<String>(), ids("", "Red"))
+        untag("n1", "Redline")
+        assertEquals(listOf("n2", "n3"), ids("ReD", ""))
+    }
+
+    @Test
+    fun folderRenameAliasesFollowMovesAndExcludeTypoAliases() {
+        folder("f1", "desk")
+        folder("f2", "storage")
+        put("n1", "A", "f1")
+        put("n2", "B", "f1")
+        put("n3", "C", "f1")
+
+        rename("f1", "alpha", false)
+        rename("f2", "reciept", false)
+        rename("f2", "receipt", true)
+
+        assertEquals(listOf("n1", "n2", "n3"), ids("desk"))
+        assertEquals(listOf("n1", "n2", "n3"), ids("alp"))
+
+        move("n1", "f2")
+
+        assertEquals(listOf("n2", "n3"), ids("desk"))
+        assertEquals(listOf("n2", "n3"), ids("alp"))
+        assertEquals(listOf("n1"), ids("rece"))
+        assertEquals(emptyList<String>(), ids("reci"))
+    }
+
+    @Test
+    fun movingNoteIntoFolderKeepsLooseSibling() {
+        folder("f1", "Archive")
+        put("n1", "groceries milk")
+        put("n2", "groceries milk")
+        put("n3", "groceries milk")
+        put("n4", "groceries bread")
+        attach("n1", "ada")
+        attach("n2", "ada")
+        attach("n3", "bob")
+        attach("n4", "ada")
+
+        assertEquals(listOf("n1", "n2"), ids("groceries milk", person = "ada", loose = true))
+        assertEquals(listOf("n1", "n2"), ids("groceries milk", person = "ada", loose = false))
+
+        move("n1", "f1")
+
+        assertEquals(listOf("n2"), ids("groceries milk", person = "ada", loose = true))
+        assertEquals(listOf("n1", "n2"), ids("groceries milk", person = "ada", loose = false))
+        assertEquals(listOf("n3"), ids("groceries milk", person = "bob", loose = true))
+    }
+}
