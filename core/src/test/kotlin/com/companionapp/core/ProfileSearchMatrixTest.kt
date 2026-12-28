@@ -2,6 +2,8 @@ package com.companionapp.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class ProfileSearchMatrixTest {
     private var card = CharacterCard(name = "Mina")
@@ -191,5 +193,70 @@ class ProfileSearchMatrixTest {
         assertEquals(listOf("n-b"), ids(tag = "Delta"))
         untag("n-a", "Delta-9")
         assertEquals(emptyList<String>(), ids(q = "be ga del"))
+    }
+
+    private fun bookmarkFolder(id: String) = ProfileSearch.Ref(ProfileSearch.Kind.CUSTOM_FIELD, id).encode()
+    private fun bookmarkNote(id: String) = ProfileSearch.Ref(ProfileSearch.Kind.SAVED_ENTRY, id).encode()
+    private fun open(encoded: String): String? =
+        ProfileSearch.open(card, emptyList(), assertNotNull(ProfileSearch.Ref.decode(encoded)))?.full
+    private fun delete(id: String) { card = details.delete(card, id) }
+    private fun removeFolder(id: String) { card = details.removeField(card, id) }
+
+    @Test
+    fun bookmarksTrackFolderNoteIdentityAcrossDeleteAndRecreate() {
+        folder("shared", "Inbox")
+        put("shared", "Hello", "shared")
+        val folderMark = bookmarkFolder("shared")
+        val noteMark = bookmarkNote("shared")
+
+        delete("shared")
+        assertEquals("Inbox", open(folderMark))
+        assertNull(open(noteMark))
+
+        put("replacement", "Hello", "shared")
+        val replacementMark = bookmarkNote("replacement")
+        assertEquals("Inbox\nHello", open(folderMark))
+        assertNull(open(noteMark))
+        assertEquals("Hello", open(replacementMark))
+    }
+
+    @Test
+    fun originalBookmarksFollowMoveAndRename() {
+        folder("folder-source", "Shared")
+        folder("folder-destination", "Shared")
+        put("note-one", "draft", "folder-source")
+
+        val sourceBookmark = bookmarkFolder("folder-source")
+        val destinationBookmark = bookmarkFolder("folder-destination")
+        val noteBookmark = bookmarkNote("note-one")
+
+        move("note-one", "folder-destination")
+        rename("folder-destination", "Archive", false)
+
+        assertEquals("Shared", open(sourceBookmark))
+        assertEquals("Archive\ndraft", open(destinationBookmark))
+        assertEquals("draft", open(noteBookmark))
+    }
+
+    @Test
+    fun staleFolderBookmarksDoNotRetargetOrLoseDisplacedNote() {
+        folder("old", "Work")
+        folder("sibling", "Work")
+        put("alpha", "Alpha note", "old")
+        put("beta", "Beta note", "sibling")
+
+        val originalFolder = bookmarkFolder("old")
+        val siblingFolder = bookmarkFolder("sibling")
+        val displacedNote = bookmarkNote("alpha")
+
+        removeFolder("old")
+        folder("recreated", "Work")
+        val recreatedFolder = bookmarkFolder("recreated")
+        put("gamma", "Gamma note", "recreated")
+
+        assertNull(open(originalFolder))
+        assertEquals("Alpha note", open(displacedNote))
+        assertEquals("Work\nBeta note", open(siblingFolder))
+        assertEquals("Work\nGamma note", open(recreatedFolder))
     }
 }

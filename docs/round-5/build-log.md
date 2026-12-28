@@ -573,3 +573,9 @@ For future supervised fixtures, give each worker only the methods it needs, type
 At e377f4b plus these changes, the Flash helper cap rose to 16,384. Three fictional search tasks that exhausted 8,192 tokens entirely on reasoning returned drafts at 9,474, 10,529 and 13,965 output tokens. The drafts assumed that a moved note inherits its former folder's labels. After clarifying that only the current folder contributes label history, crews corrected all three. Two passed review. The prefix correction omitted its fixture header and was manually reviewed as raw Kotlin after adapter rejection. Six jobs cost $0.046257 including reviews. The shared ledger accounts for $0.339438 including the earlier hold. No reserve or spending limit changed.
 
 Disabling moves only in the test adapter failed all three new cases and two existing cases. Restoring moves passed all 24 focused Kotlin tests. Python discovery passed 41, including the per-phase usage boundaries and worst-case reservation check. Device checks remain open.
+
+## 28 Dec 2026 · Short Crew 1 briefs for saved destinations
+
+At d5199ce plus three new ProfileSearchMatrixTest cases, compact fictional briefs requested one test with 3–5 assertions per job. The three writers used 1,694–2,887 output tokens. All passed serialized review without repairs. Total estimated cost including reviews was $0.007800. These jobs differ from the broader search tasks, so the results support trying short briefs first without lowering the 16,384 ceiling.
+
+Local checks encoded and decoded folder and entry references across moves, rename, equal IDs of different kinds, removal and same-label recreation. Disabling move and both deletions in the test adapter failed all three additions and five existing cases. Restored controls passed all 27 focused Kotlin tests. These checks do not establish Android navigation or close B05.
