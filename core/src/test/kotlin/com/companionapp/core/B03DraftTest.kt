@@ -24,7 +24,8 @@ class B03DraftTest {
         }, maxDelayMs = 1_000)
         try {
             writer.submit(visible, typing = false)
-            writer.flush()
+            // A flush after a fast failure would already retry the retained snapshot.
+            assertTrue(writer.awaitWrites(1, timeoutMs = 10_000))
             assertEquals(listOf(visible), attempts)
             assertEquals("We're", durable, "the shorter durable copy is distinguishable from the visible input")
             assertEquals("We're flatmates", visible, "the open editor still owns the full visible input")
