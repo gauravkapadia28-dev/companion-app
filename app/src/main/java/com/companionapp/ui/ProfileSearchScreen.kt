@@ -37,6 +37,7 @@ import com.companionapp.core.People
 import com.companionapp.core.PeopleBook
 import com.companionapp.core.ProfileDetails
 import com.companionapp.core.ProfileSearch
+import com.companionapp.core.ShapingEvent
 
 /**
  * B05 (S14): offline search by wording, tag and person. A result opens at its exact passage, and Back returns
@@ -46,7 +47,7 @@ import com.companionapp.core.ProfileSearch
 internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, onBack: () -> Unit,
                                  onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
                                  nextEntryId: () -> String, initialUnfiled: Boolean = false,
-                                 profileBook: PeopleBook = PeopleBook()) {
+                                 profileBook: PeopleBook = PeopleBook(), events: List<ShapingEvent> = emptyList()) {
     var query by rememberSaveable { mutableStateOf("") }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var person by rememberSaveable { mutableStateOf<String?>(null) }
@@ -113,7 +114,7 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
             }
         } else {
             key(ref) {
-                Passage(card, cast, profileBook, ref, onGoTo, onEdit, nextEntryId, Modifier.weight(1f)) { id ->
+                Passage(card, cast, profileBook, events, ref, onGoTo, onEdit, nextEntryId, Modifier.weight(1f)) { id ->
                     val next = ProfileSearch.Ref(ProfileSearch.Kind.SAVED_ENTRY, id).encode()
                     val previous = trail.indexOf(next)
                     trail = if (previous < 0) ArrayList(trail + ref.encode()) else ArrayList(trail.take(previous))
@@ -126,7 +127,8 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Passage(card: CharacterCard, cast: List<CastMember>, profileBook: PeopleBook, ref: ProfileSearch.Ref,
+private fun Passage(card: CharacterCard, cast: List<CastMember>, profileBook: PeopleBook,
+                    events: List<ShapingEvent>, ref: ProfileSearch.Ref,
                     onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
                     nextEntryId: () -> String, modifier: Modifier, onOpen: (String) -> Unit) {
     val opened = ProfileSearch.open(card, cast, ref)
@@ -172,12 +174,12 @@ private fun Passage(card: CharacterCard, cast: List<CastMember>, profileBook: Pe
                 }
             }
             val links = if (entry.attributionPending) entry.links.filterNot { it.kind == LinkKind.PERSON } else entry.links
-            DetailLinks(card, if (entry.attributionPending) emptyList() else cast, entry.id, links, onToggle = { link ->
+            DetailLinks(card, if (entry.attributionPending) emptyList() else cast, entry.id, links, events = events, onToggle = { link ->
                 if (link in entry.links) onEdit(ProfileDetails.unlink(card, entry.id, link))
-                else if (ProfileDetails.available(card, cast, link)) onEdit(ProfileDetails.link(card, entry.id, link))
+                else if (ProfileDetails.available(card, cast, link, events)) onEdit(ProfileDetails.link(card, entry.id, link))
             }, onOpen = onOpen)
             if (card.profileFields.isNotEmpty()) MoveDetail(card, ref.key, onEdit)
-            DeleteDetail(card, cast, ref.key, nextEntryId, onEdit)
+            DeleteDetail(card, cast, events, ref.key, nextEntryId, onEdit)
         }
     }
 }
@@ -208,7 +210,7 @@ private fun MoveDetail(card: CharacterCard, id: String, onEdit: (CharacterCard) 
 }
 
 @Composable
-private fun DeleteDetail(card: CharacterCard, cast: List<CastMember>, id: String,
+private fun DeleteDetail(card: CharacterCard, cast: List<CastMember>, events: List<ShapingEvent>, id: String,
                          nextEntryId: () -> String, onEdit: (CharacterCard) -> Unit) {
     var asking by rememberSaveable(id) { mutableStateOf(false) }
     TextButton(onClick = { asking = true }) { Text("Delete detail") }
@@ -236,6 +238,7 @@ private fun DeleteDetail(card: CharacterCard, cast: List<CastMember>, id: String
                     entry.links.forEach { link ->
                         val name = when (link.kind) {
                             LinkKind.ENTRY -> ProfileDetails.entry(card, link.targetId)?.text
+                            LinkKind.EVENT -> events.singleOrNull { it.id == link.targetId }?.title
                             LinkKind.PERSON -> cast.singleOrNull { link.targetId in it.allIds }?.let {
                                 listOf(it.name, it.relation).filter(String::isNotBlank).joinToString(" · ")
                             }

@@ -79,6 +79,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     val engine = app.engine
     val saved = remember(version) { engine.character() }
     val profileBook = remember(version) { engine.life.records.profileBook() }
+    val events = remember(version) { engine.shaping.all() }
     val cast = remember(profileBook) { com.companionapp.core.People.profileChoices(profileBook) }
     val history = remember(version) { engine.evolution.fieldHistoryAll() }
     val messages = LocalBottomMessages.current
@@ -278,7 +279,8 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         }
         BackHandler { closeSearch() }
         searches.SaveableStateProvider("profile") {
-            ProfileSearchScreen(c, cast, profileBook = profileBook, onBack = ::closeSearch, onEdit = ::setCard, initialUnfiled = unfiled,
+            ProfileSearchScreen(c, cast, profileBook = profileBook, events = events,
+                onBack = ::closeSearch, onEdit = ::setCard, initialUnfiled = unfiled,
                 nextEntryId = { com.companionapp.core.ProfileDetails.nextEntryId(app.store, c) }, onGoTo = { field ->
                 com.companionapp.core.EditorFields.topicFor(field)?.let {
                     target = field
@@ -379,7 +381,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 }
             }
             if (LocalEditorProbe.current?.fields(app, { c }, ::setCard) == true) return@Column
-            ProfileDetailDialog(c, cast) { edit ->
+            ProfileDetailDialog(c, cast, events) { edit ->
                 session.finishDetail(edit, cast).also { finished ->
                     if (finished) {
                         detail = null

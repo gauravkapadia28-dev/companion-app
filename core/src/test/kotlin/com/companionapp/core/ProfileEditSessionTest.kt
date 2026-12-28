@@ -7,6 +7,7 @@ import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -95,6 +96,47 @@ class ProfileEditSessionTest {
         assertEquals("neighbours", session.draft.card.relationship)
         assertFalse(session.finish(request))
         session.leave()
+    }
+
+    @Test fun storySelectionRequiresItsOriginalIdAtFilingAndAfterRestart() = runTest {
+        val old = ShapingEvent("se1", "Rain", whatHappened = "At the station")
+        val peer = old.copy(id = "se2", whatHappened = "In the garden")
+        engine.shaping.save(old)
+        engine.shaping.save(peer)
+        fun edit(id: String) = DetailEdit("", text = "Umbrella",
+            filing = DetailFiling(links = listOf(ProfileLink(LinkKind.EVENT, id))))
+        open().apply { editDetail(edit(old.id)); leave() }
+        engine.shaping.delete(old.id)
+        val session = open()
+        assertFailsWith<IllegalArgumentException> { session.finishDetail(edit(old.id)) }
+        assertEquals(edit(old.id), session.draft.detail)
+        assertTrue(session.draft.card.profileEntries.isEmpty())
+        session.editDetail(edit(peer.id))
+        assertTrue(session.finishDetail(edit(peer.id)))
+        session.leave()
+        val restored = open()
+        val link = restored.draft.card.profileEntries.single().links.single()
+        assertEquals(ProfileLink(LinkKind.EVENT, peer.id), link)
+        assertTrue(engine.character().profileEntries.isEmpty())
+        assertNotNull(apply(review(restored)))
+        restored.leave()
+        engine.shaping.delete(peer.id)
+        engine.shaping.save(old.copy(id = "se3"))
+        val card = engine.character()
+        assertEquals(link, card.profileEntries.single().links.single())
+        assertFalse(ProfileDetails.available(card, emptyList(), link, engine.shaping.all()))
+    }
+
+    @Test fun importingCannotIntroduceALocalStoryLink() {
+        fun card(id: String) = base.copy(profileEntries = listOf(
+            ProfileEntry("note", "Umbrella", links = listOf(ProfileLink(LinkKind.EVENT, id)))))
+        for ((id, same) in listOf("se1" to true, "se2" to true, "se1" to false)) {
+            engine.saveCharacter(card("se1"))
+            ev.importCard(card(id), sameCharacter = same)
+            val links = engine.character().profileEntries.single().links
+            if (same && id == "se1") assertEquals(listOf(ProfileLink(LinkKind.EVENT, id)), links)
+            else assertTrue(links.isEmpty())
+        }
     }
 
     @Test fun unfinishedAdditionNeverRetargetsByLabelAfterFieldRemoval() = runTest {

@@ -1882,10 +1882,21 @@ class Evolution(private val engine: CompanionEngine) {
     fun importCard(imported: CharacterCard, sameCharacter: Boolean = !importAsksAboutLink(imported)): ImportedCard = store.transaction {
         val before = engine.character()
         val newPerson = before.name.trim() != imported.name.trim() || !sameCharacter
-        // A person ID in someone else's file means one of their people, never one of these.
-        val after = if (!newPerson) imported else imported.copy(
-            profileEntries = imported.profileEntries.map { e -> e.copy(links = e.links.filterNot { it.kind == LinkKind.PERSON }) },
-            homes = imported.homes.map { h -> h.copy(people = h.people.map { it.copy(personId = "") }.filter { it.name.isNotBlank() }) })
+        // A card carries no local story records. Only retain an existing link on an update.
+        val after = imported.copy(
+            profileEntries = imported.profileEntries.map { e ->
+                e.copy(links = e.links.filterNot { link ->
+                    when (link.kind) {
+                        LinkKind.PERSON -> newPerson
+                        LinkKind.EVENT -> newPerson || before.profileEntries.singleOrNull { it.id == e.id }
+                            ?.links?.contains(link) != true
+                        else -> false
+                    }
+                })
+            },
+            homes = if (!newPerson) imported.homes else imported.homes.map { h ->
+                h.copy(people = h.people.map { it.copy(personId = "") }.filter { it.name.isNotBlank() })
+            })
         check(engine.saveCharacter(after)) { "The saved companion couldn't be read, so it wasn't replaced." }
         val links = WeekLinks.read(store)
         val kept = if (newPerson) WeekLinks() else {

@@ -282,7 +282,9 @@ object ProfileDetails {
                      cast: List<CastMember> = emptyList()): CharacterCard {
         val filing = requireNotNull(edit.filing)
         require(edit.text.isNotBlank() && filing.resolved(card))
-        require(filing.links.all { available(card, cast, it) })
+        val events = if (filing.links.any { it.kind == LinkKind.EVENT })
+            ShapingEvents(store) { ShapingConfig() }.all() else emptyList()
+        require(filing.links.all { available(card, cast, it, events) })
         val parent = if (filing.create) nextFieldId(store, card) else filing.fieldId
         val next = if (filing.create) addField(card, parent, filing.query, topic = filing.topic) else card
         val id = nextEntryId(store, next)
@@ -342,10 +344,12 @@ object ProfileDetails {
         return setPassage(card, id, BioPassages.selected(card.biography, choice.start, choice.end))
     }
 
-    fun available(card: CharacterCard, cast: List<CastMember>, target: ProfileLink): Boolean =
+    fun available(card: CharacterCard, cast: List<CastMember>, target: ProfileLink,
+                  events: List<ShapingEvent> = emptyList()): Boolean =
         target.targetId.isNotBlank() && when (target.kind) {
             LinkKind.PERSON -> cast.count { target.targetId == it.id || target.targetId in it.allIds } == 1
             LinkKind.ENTRY -> card.profileEntries.count { it.id == target.targetId } == 1
+            LinkKind.EVENT -> events.count { it.id == target.targetId } == 1
             else -> false
         }
 

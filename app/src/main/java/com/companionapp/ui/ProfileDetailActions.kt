@@ -20,6 +20,7 @@ import com.companionapp.core.Entry
 import com.companionapp.core.BioPassages
 import com.companionapp.core.CastMember
 import com.companionapp.core.ProfileDetails
+import com.companionapp.core.ShapingEvent
 
 @Composable
 internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -> Unit,
@@ -44,6 +45,7 @@ internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -
 
 @Composable
 internal fun ProfileDetailDialog(card: CharacterCard, cast: List<CastMember> = emptyList(),
+                                 events: List<ShapingEvent> = emptyList(),
                                  onDone: (DetailEdit) -> Boolean) {
     val host = checkNotNull(LocalDetailHost.current)
     val edit = host.edit ?: return
@@ -72,7 +74,7 @@ internal fun ProfileDetailDialog(card: CharacterCard, cast: List<CastMember> = e
                         }) { Text(tag) }
                     }
                 }
-                DetailLinks(card, cast, null, filing.links, onToggle = { link ->
+                DetailLinks(card, cast, null, filing.links, events = events, onToggle = { link ->
                     choose(filing.copy(links = if (link in filing.links) filing.links - link else filing.links + link))
                 })
                 Field("Add to a field (optional)", filing.query, {
@@ -108,7 +110,7 @@ internal fun ProfileDetailDialog(card: CharacterCard, cast: List<CastMember> = e
         },
         confirmButton = {
             TextButton(enabled = edit.text.isNotBlank() && filing.resolved(card) &&
-                filing.links.all { ProfileDetails.available(card, cast, it) }, onClick = {
+                filing.links.all { ProfileDetails.available(card, cast, it, events) }, onClick = {
                 failed = !runCatching { onDone(edit) }.getOrDefault(false)
             }) { Text("Done") }
         },

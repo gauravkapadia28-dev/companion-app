@@ -28,6 +28,7 @@ import com.companionapp.core.LinkKind
 import com.companionapp.core.PassageState
 import com.companionapp.core.ProfileDetails
 import com.companionapp.core.ProfileLink
+import com.companionapp.core.ShapingEvent
 
 internal fun numbered(rows: List<Pair<String, String>>): Map<String, String> {
     val totals = rows.groupingBy { it.second }.eachCount()
@@ -47,7 +48,38 @@ internal fun personLabels(cast: List<CastMember>) = numbered(cast.map {
 @Composable
 internal fun DetailLinks(card: CharacterCard, cast: List<CastMember>, owner: String?,
                          links: List<ProfileLink>, onToggle: (ProfileLink) -> Unit,
+                         events: List<ShapingEvent> = emptyList(),
                          onOpen: ((String) -> Unit)? = null) {
+    val stories = remember(events) {
+        numbered(events.filter { it.id.isNotBlank() }.map { event ->
+            val title = event.title.ifBlank { event.whatHappened.take(60) }.ifBlank { "Untitled story" }
+            event.id to listOf(title, event.whenText).filter(String::isNotBlank).joinToString(" · ")
+        })
+    }
+    var reading by rememberSaveable(owner) { mutableStateOf<String?>(null) }
+    reading?.let { id ->
+        val event = events.singleOrNull { it.id == id }
+        AlertDialog(onDismissRequest = { reading = null },
+            title = { Text(stories[id] ?: "Story unavailable") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (event == null) Text("This story is no longer available.")
+                    else {
+                        Text(event.whatHappened.ifBlank { "No description yet." })
+                        if (event.people.isNotEmpty()) Text(event.people.joinToString())
+                        if (event.effectNow.isNotBlank()) Text(event.effectNow)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { reading = null }) { Text("Back to detail") } })
+    }
+    for (link in links.filter { it.kind == LinkKind.EVENT }) {
+        if (ProfileDetails.available(card, cast, link, events)) {
+            TextButton(onClick = { reading = link.targetId }) { Text("Open story · ${stories[link.targetId]}") }
+        } else {
+            TextButton(onClick = { onToggle(link) }) { Text("Remove unavailable story link") }
+        }
+    }
     val people = remember(cast) { personLabels(cast) }
     val entries = remember(card) {
         val fields = fieldLabels(card)
@@ -57,7 +89,7 @@ internal fun DetailLinks(card: CharacterCard, cast: List<CastMember>, owner: Str
         })
     }
     val supported = links.filter { it.kind == LinkKind.ENTRY || it.kind == LinkKind.PERSON }
-    if (supported.isEmpty() && people.isEmpty() && entries.keys.none { it != owner }) return
+    if (supported.isEmpty() && people.isEmpty() && entries.keys.none { it != owner } && stories.isEmpty()) return
     var expanded by rememberSaveable(owner) { mutableStateOf(false) }
     for (link in supported) {
         val name = if (link.kind == LinkKind.ENTRY) entries[link.targetId]
@@ -69,7 +101,7 @@ internal fun DetailLinks(card: CharacterCard, cast: List<CastMember>, owner: Str
         } else Text("Linked to $name")
     }
     TextButton(onClick = { expanded = !expanded }) {
-        Text(if (expanded) "Hide links" else "People and details")
+        Text(if (expanded) "Hide links" else if (stories.isEmpty()) "People and details" else "People, stories and details")
     }
     if (!expanded) return
     if (people.isNotEmpty()) Text("People")
@@ -79,6 +111,12 @@ internal fun DetailLinks(card: CharacterCard, cast: List<CastMember>, owner: Str
         val target = existing.firstOrNull() ?: ProfileLink(LinkKind.PERSON, person.id)
         FilterChip(selected = existing.isNotEmpty(), onClick = { onToggle(target) },
             label = { Text(people.getValue(person.id)) })
+    }
+    if (stories.isNotEmpty()) Text("Life stories")
+    stories.forEach { (id, label) ->
+        val target = ProfileLink(LinkKind.EVENT, id)
+        FilterChip(selected = target in links, onClick = { onToggle(target) },
+            enabled = ProfileDetails.available(card, cast, target, events), label = { Text(label) })
     }
     if (entries.keys.any { it != owner }) Text("Other details")
     entries.forEach { (id, label) ->
