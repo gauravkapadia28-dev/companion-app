@@ -5,6 +5,74 @@ import kotlin.test.*
 class IntegrationDraftTest {
     private val mina = CharacterCard(name = "Mina", relationship = "")
 
+    @Test fun explicitSecondPassageSurvivesReloadButNeverRedirectsToTheRemainingTwin() {
+        val line = "one two three four five six Finch seven eight nine ten eleven twelve"
+        val bio = "$line\n$line"
+        val entry = ProfileEntry("x", "Bird", note = "Slate", passage = BioPassage("Finch"))
+        val card = mina.copy(biography = bio, profileEntries = listOf(entry))
+        val choices = assertIs<PassageState.Ambiguous>(ProfileDetails.passageState(card, entry)).choices
+        assertEquals(2, choices.size)
+        val choice = choices.last()
+        val selected = ProfileDetails.choosePassage(card, "x", choice)
+        val codec = CharacterCard.serializer()
+        val reopened = lenientJson.decodeFromString(codec, lenientJson.encodeToString(codec, selected))
+        val saved = reopened.profileEntries.single()
+        assertEquals(choice, ProfileDetails.passageState(reopened, saved))
+        assertEquals(bio.lastIndexOf("Finch"), choice.start)
+        assertEquals(saved.passage, BioPassages.selected(bio, choice.start, choice.end))
+        val changed = reopened.copy(biography = line)
+        val pending = assertIs<PassageState.Ambiguous>(ProfileDetails.passageState(changed, saved))
+        assertEquals(changed, ProfileDetails.choosePassage(changed, "x", choice))
+        val confirmed = ProfileDetails.choosePassage(changed, "x", pending.choices.single())
+        assertEquals(choices.first(), ProfileDetails.passageState(confirmed, confirmed.profileEntries.single()))
+        val unlinked = ProfileDetails.setPassage(changed, "x", null)
+        assertNull(unlinked.profileEntries.single().passage)
+        assertEquals("Slate", unlinked.profileEntries.single().note)
+        assertEquals(line, unlinked.biography)
+    }
+
+    @Test fun draftLinksSurviveRestartAndOnlyAffectTheChosenIds() {
+        val store = InMemoryStore()
+        val people = listOf(CastMember("a", "Leela"), CastMember("b", "Leela"))
+        val person = ProfileLink(LinkKind.PERSON, "b")
+        val target = ProfileLink(LinkKind.ENTRY, "two")
+        val original = mina.copy(profileEntries = listOf(ProfileEntry("one", "Finch"), ProfileEntry("two", "Finch")))
+        val edit = DetailEdit("", text = "Ticket", tags = "rail", filing = DetailFiling(
+            note = "Slate", links = listOf(person, target)))
+        fun session(card: CharacterCard) = ProfileEditSession(store, "owner", card, { 1L }, { 0 })
+        session(original).apply { editDetail(edit); leave() }
+        session(original).apply {
+            assertEquals(edit, draft.detail)
+            assertFailsWith<IllegalArgumentException> { finishDetail(edit, people.take(1)) }
+            assertEquals(original, draft.card)
+            assertTrue(finishDetail(edit, people))
+            leave()
+        }
+        val reopened = session(original)
+        val card = reopened.draft.card
+        val added = card.profileEntries.last()
+        assertEquals(listOf(person, target), added.links)
+        assertEquals(original.profileEntries, card.profileEntries.take(2))
+        fun matches(c: CharacterCard, who: String) = ProfileSearch.search(c, people, "Ticket", "rail", who)
+        assertTrue(matches(card, "a").isEmpty())
+        assertEquals(added.id, matches(card, "b").single().ref.key)
+        assertEquals(listOf(added), ProfileDetails.linkedTo(card, LinkKind.ENTRY, "two"))
+        assertTrue(ProfileDetails.linkedTo(card, LinkKind.ENTRY, "one").isEmpty())
+        val deleted = ProfileDetails.delete(card, "two")
+        assertFalse(ProfileDetails.available(deleted, people, target))
+        assertFailsWith<IllegalArgumentException> { ProfileDetails.addFromDraft(store, deleted, edit, 1, people) }
+        reopened.edit(ProfileDetails.unlink(deleted, added.id, person))
+        reopened.leave()
+        session(original).apply {
+            val kept = draft.card.profileEntries.last()
+            assertTrue(kept.links.isEmpty())
+            assertEquals(listOf("rail"), kept.tags)
+            assertEquals("Slate", kept.note)
+            assertTrue(matches(draft.card, "b").isEmpty())
+            leave()
+        }
+    }
+
     @Test fun topicAppliesOnlyToANewFieldAndNeverMovesAnExistingField() {
         val store = InMemoryStore()
         val original = ProfileField("pf1", "School", topic = "FAMILY")

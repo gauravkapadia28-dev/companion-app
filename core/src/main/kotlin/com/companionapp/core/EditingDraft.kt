@@ -26,6 +26,7 @@ data class DetailFiling(
     val create: Boolean = false,
     val topic: String = "",
     val source: BioPassage? = null,
+    val links: List<ProfileLink> = emptyList(),
 ) {
     fun resolved(card: CharacterCard): Boolean = when {
         create -> query.isNotBlank() && fieldId.isEmpty()

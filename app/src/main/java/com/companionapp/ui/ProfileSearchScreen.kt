@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,12 +49,18 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
     var person by rememberSaveable { mutableStateOf<String?>(null) }
     var unfiled by rememberSaveable { mutableStateOf(initialUnfiled) }
     var openRef by rememberSaveable { mutableStateOf<String?>(null) }
+    var trail by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val scroll = rememberScrollState()
     val ref = openRef?.let { ProfileSearch.Ref.decode(it) }
-    BackHandler(enabled = ref != null) { openRef = null }
+    fun back() {
+        if (ref == null) return onBack()
+        openRef = trail.lastOrNull()
+        if (trail.isNotEmpty()) trail = ArrayList(trail.dropLast(1))
+    }
+    BackHandler(enabled = ref != null) { back() }
     Column(Modifier.fillMaxSize()) {
         TopBar(if (ref == null) "Search profile" else "Passage",
-            onBack = { if (ref != null) openRef = null else onBack() })
+            onBack = ::back)
         if (ref == null) {
             Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
                 Field("Words, a name or a tag", query, { query = it })
@@ -74,8 +81,9 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
                 if (cast.isNotEmpty()) {
                     Text("People", style = MaterialTheme.typography.labelLarge)
                     ChipGroup {
+                        val labels = personLabels(cast)
                         cast.forEach { p ->
-                            val label = if (p.relation.isBlank()) p.name else "${p.name} \u00b7 ${p.relation}"
+                            val label = labels.getValue(p.id)
                             FilterChip(selected = person == p.id,
                                 onClick = { person = if (person == p.id) null else p.id }, label = { Text(label) })
                         }
@@ -98,7 +106,14 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
                 }
             }
         } else {
-            Passage(card, cast, ref, onGoTo, onEdit, nextEntryId, Modifier.weight(1f))
+            key(ref) {
+                Passage(card, cast, ref, onGoTo, onEdit, nextEntryId, Modifier.weight(1f)) { id ->
+                    val next = ProfileSearch.Ref(ProfileSearch.Kind.SAVED_ENTRY, id).encode()
+                    val previous = trail.indexOf(next)
+                    trail = if (previous < 0) ArrayList(trail + ref.encode()) else ArrayList(trail.take(previous))
+                    openRef = next
+                }
+            }
         }
     }
 }
@@ -107,7 +122,7 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
 @Composable
 private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSearch.Ref,
                     onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
-                    nextEntryId: () -> String, modifier: Modifier) {
+                    nextEntryId: () -> String, modifier: Modifier, onOpen: (String) -> Unit) {
     val opened = ProfileSearch.open(card, cast, ref)
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .padding(bottom = 40.dp)) {
@@ -135,6 +150,16 @@ private fun Passage(card: CharacterCard, cast: List<CastMember>, ref: ProfileSea
         val field = opened.field
         if (field != null) OutlinedButton(onClick = { onGoTo(field) }) { Text("Go to this field") }
         if (ref.kind == ProfileSearch.Kind.SAVED_ENTRY && ProfileDetails.duplicateIds(card).isEmpty()) {
+            val entry = ProfileDetails.entry(card, ref.key) ?: return@Column
+            entry.passage?.let { source ->
+                BioSource(card.biography, source,
+                    onPick = { onEdit(ProfileDetails.choosePassage(card, entry.id, it)) },
+                    onUnlink = { onEdit(ProfileDetails.setPassage(card, entry.id, null)) })
+            }
+            DetailLinks(card, cast, entry.id, entry.links, onToggle = { link ->
+                if (link in entry.links) onEdit(ProfileDetails.unlink(card, entry.id, link))
+                else if (ProfileDetails.available(card, cast, link)) onEdit(ProfileDetails.link(card, entry.id, link))
+            }, onOpen = onOpen)
             if (card.profileFields.isNotEmpty()) MoveDetail(card, ref.key, onEdit)
             DeleteDetail(card, cast, ref.key, nextEntryId, onEdit)
         }
@@ -208,7 +233,7 @@ private fun DeleteDetail(card: CharacterCard, cast: List<CastMember>, id: String
                     Note("This passage stays in the Bio unless you edit it here.")
                     Field("Bio passage", bio, { bio = it }, minLines = 2)
                 } else if (preview.passage is PassageState.Ambiguous) {
-                    Note("More than one Bio passage matches. The Bio will stay unchanged.")
+                    Note("The Bio passage needs confirmation. The Bio will stay unchanged.")
                 }
                 if (failed) Note("Couldn't keep the note. Your detail is still here. Try again.")
             }

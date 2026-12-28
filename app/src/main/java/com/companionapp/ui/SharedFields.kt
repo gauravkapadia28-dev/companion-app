@@ -94,7 +94,7 @@ internal fun BioInput(label: String, value: String, onChange: (String) -> Unit, 
         minLines = minLines, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
     val selection = shown.selection
     if (selection.collapsed) return
-    val source = BioPassages.capture(value, selection.min, selection.max) ?: return
+    val source = BioPassages.selected(value, selection.min, selection.max) ?: return
     TextButton(enabled = host.edit == null, onClick = {
         host.change(DetailEdit(topic = "", text = source.text,
             filing = DetailFiling(topic = Entry.Topic.LIFE_SO_FAR.name, source = source)))

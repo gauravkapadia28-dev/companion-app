@@ -58,9 +58,9 @@ class ProfileEditSession(
     }
 
     /** A single writer submission prevents reopening both the completed entry and its input. */
-    fun finishDetail(edit: DetailEdit): Boolean = mutate {
+    fun finishDetail(edit: DetailEdit, cast: List<CastMember> = emptyList()): Boolean = mutate {
         if (it.detail != edit) return@mutate false
-        it.set(ProfileDetails.addFromDraft(store, it.card, edit, now()))
+        it.set(ProfileDetails.addFromDraft(store, it.card, edit, now(), cast))
         it.editDetail(null)
         true
     }

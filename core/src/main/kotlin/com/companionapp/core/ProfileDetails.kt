@@ -24,7 +24,12 @@ data class ProfileLink(val kind: LinkKind, val targetId: String)
 
 /** A sentence of the Bio, kept as its exact words and some of the words either side. */
 @Serializable
-data class BioPassage(val text: String, val before: String = "", val after: String = "")
+data class BioPassage(val text: String, val before: String = "", val after: String = "",
+                      val pick: BioPick? = null)
+
+/** Only used when the surrounding words cannot distinguish an explicit selection. */
+@Serializable
+data class BioPick(val start: Int, val revision: String)
 
 /** PREVIOUSLY was true once; CORRECTED never was. */
 enum class WordingChange { PREVIOUSLY, CORRECTED }
@@ -82,6 +87,13 @@ object BioPassages {
         )
     }
 
+    fun selected(bio: String, start: Int, end: Int): BioPassage? {
+        val source = capture(bio, start, end) ?: return null
+        val offset = start + bio.substring(start, end).indexOf(source.text)
+        if ((resolve(bio, source) as? PassageState.Found)?.start == offset) return source
+        return source.copy(pick = BioPick(offset, LinkState.sha256Hex(bio)))
+    }
+
     /** The only occurrence, or the only one with matching words on either side; otherwise the person chooses. */
     fun resolve(bio: String, passage: BioPassage): PassageState {
         if (passage.text.isEmpty()) return PassageState.Gone
@@ -89,6 +101,13 @@ object BioPassages {
             bio.indexOf(passage.text, at + 1).takeIf { it >= 0 }
         }.map { PassageState.Found(it, it + passage.text.length) }.toList()
         if (found.isEmpty()) return PassageState.Gone
+        passage.pick?.let { pick ->
+            if (pick.revision == LinkState.sha256Hex(bio)) {
+                found.firstOrNull { it.start == pick.start }?.let { return it }
+            }
+            // Even a single survivor might be the twin the user did not choose.
+            return PassageState.Ambiguous(found)
+        }
         if (found.size == 1) return found[0]
         val before = words(passage.before)
         val after = words(passage.after)
@@ -259,15 +278,18 @@ object ProfileDetails {
     // ---- details ----
 
     /** Build the entire addition before handing it back to the private draft owner. */
-    fun addFromDraft(store: Store, card: CharacterCard, edit: DetailEdit, at: Long): CharacterCard {
+    fun addFromDraft(store: Store, card: CharacterCard, edit: DetailEdit, at: Long,
+                     cast: List<CastMember> = emptyList()): CharacterCard {
         val filing = requireNotNull(edit.filing)
         require(edit.text.isNotBlank() && filing.resolved(card))
+        require(filing.links.all { available(card, cast, it) })
         val parent = if (filing.create) nextFieldId(store, card) else filing.fieldId
         val next = if (filing.create) addField(card, parent, filing.query, topic = filing.topic) else card
         val id = nextEntryId(store, next)
         var result = add(next, id, edit.text, at, parent, passage = filing.source)
         if (filing.note.isNotBlank()) result = setNote(result, id, filing.note)
         for (tag in edit.tags.split(',')) result = tag(result, id, tag)
+        for (target in filing.links) result = link(result, id, target)
         return result
     }
 
@@ -313,8 +335,19 @@ object ProfileDetails {
         update(card, id) { it.copy(passage = passage) }
 
     /** The person's pick from [PassageState.Ambiguous]. */
-    fun choosePassage(card: CharacterCard, id: String, choice: PassageState.Found): CharacterCard =
-        setPassage(card, id, BioPassages.capture(card.biography, choice.start, choice.end))
+    fun choosePassage(card: CharacterCard, id: String, choice: PassageState.Found): CharacterCard {
+        val entry = entry(card, id) ?: return card
+        val pending = passageState(card, entry) as? PassageState.Ambiguous ?: return card
+        if (choice !in pending.choices) return card
+        return setPassage(card, id, BioPassages.selected(card.biography, choice.start, choice.end))
+    }
+
+    fun available(card: CharacterCard, cast: List<CastMember>, target: ProfileLink): Boolean =
+        target.targetId.isNotBlank() && when (target.kind) {
+            LinkKind.PERSON -> cast.count { target.targetId == it.id || target.targetId in it.allIds } == 1
+            LinkKind.ENTRY -> card.profileEntries.count { it.id == target.targetId } == 1
+            else -> false
+        }
 
     fun tag(card: CharacterCard, id: String, tag: String): CharacterCard =
         if (tag.isBlank()) card else update(card, id) { it.copy(tags = (it.tags + tag.trim()).distinct()) }

@@ -18,7 +18,7 @@ import com.companionapp.core.DetailEdit
 import com.companionapp.core.DetailFiling
 import com.companionapp.core.Entry
 import com.companionapp.core.BioPassages
-import com.companionapp.core.PassageState
+import com.companionapp.core.CastMember
 import com.companionapp.core.ProfileDetails
 
 @Composable
@@ -43,7 +43,8 @@ internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -
 }
 
 @Composable
-internal fun ProfileDetailDialog(card: CharacterCard, onDone: (DetailEdit) -> Boolean) {
+internal fun ProfileDetailDialog(card: CharacterCard, cast: List<CastMember> = emptyList(),
+                                 onDone: (DetailEdit) -> Boolean) {
     val host = checkNotNull(LocalDetailHost.current)
     val edit = host.edit ?: return
     val filing = edit.filing ?: return
@@ -56,12 +57,9 @@ internal fun ProfileDetailDialog(card: CharacterCard, onDone: (DetailEdit) -> Bo
                 filing.source?.let { source ->
                     Text("From Bio")
                     Text(source.text)
-                    when (BioPassages.resolve(card.biography, source)) {
-                        is PassageState.Found -> Note("Editing the detail leaves the Bio unchanged.")
-                        is PassageState.Ambiguous -> Note("Several passages match. No single passage is selected.")
-                        PassageState.Gone -> Note("The original passage is no longer in the Bio.")
-                    }
-                    TextButton(onClick = { choose(filing.copy(source = null)) }) { Text("Unlink from Bio") }
+                    BioSource(card.biography, source, onPick = {
+                        choose(filing.copy(source = BioPassages.selected(card.biography, it.start, it.end)))
+                    }, onUnlink = { choose(filing.copy(source = null)) })
                 }
                 Field("Note (optional)", filing.note, { choose(filing.copy(note = it)) }, minLines = 2)
                 Field("Tags (comma separated)", edit.tags, { host.change(edit.copy(tags = it)) })
@@ -74,6 +72,9 @@ internal fun ProfileDetailDialog(card: CharacterCard, onDone: (DetailEdit) -> Bo
                         }) { Text(tag) }
                     }
                 }
+                DetailLinks(card, cast, null, filing.links, onToggle = { link ->
+                    choose(filing.copy(links = if (link in filing.links) filing.links - link else filing.links + link))
+                })
                 Field("Add to a field (optional)", filing.query, {
                     choose(filing.copy(query = it, create = false, fieldId = ""))
                 })
@@ -106,7 +107,8 @@ internal fun ProfileDetailDialog(card: CharacterCard, onDone: (DetailEdit) -> Bo
             }
         },
         confirmButton = {
-            TextButton(enabled = edit.text.isNotBlank() && filing.resolved(card), onClick = {
+            TextButton(enabled = edit.text.isNotBlank() && filing.resolved(card) &&
+                filing.links.all { ProfileDetails.available(card, cast, it) }, onClick = {
                 failed = !runCatching { onDone(edit) }.getOrDefault(false)
             }) { Text("Done") }
         },
