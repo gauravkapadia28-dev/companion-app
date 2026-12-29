@@ -1,0 +1,27 @@
+{
+  "base": "003474e777931f70006979ace3f39c71aa960b4f5c09844b2444ab693f462435",
+  "jobs": [
+    {
+      "id": "b05-voice-write-fix-02",
+      "kind": "fix",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ],
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [
+            40,
+            101
+          ]
+        ]
+      },
+      "write": [
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ],
+      "reproduced": "Offline Kotlin probe of the direct branch: a thrown fictional voice-only write reloaded haha over hee and showed Nothing to save. Success stored hee.",
+      "task": "Correction for b05-voice-write-fix-01. Kotlin probe failed: null lost draft or claimed success: Saved. Replace ONLY lines 61-67 with local fun saveDirect() followed by if (edits.isEmpty()) { saveDirect(); return }. Replace ONLY 82-88 with draft == null -> saveDirect(). Inside saveDirect do exactly: val changed = after != before. If changed then try { checkNotNull(ev.saveCardAndRoutine(after, null, \"\", \"How they text\")) } catch (e: CancellationException) { throw e } catch (e: Exception) { messages.show(\"Couldn't save. Your changes are still here. Try again.\"); return }. Then try { saveSettings() } catch (e: CancellationException) { throw e } catch (e: Exception) { messages.show(if (changed) \"Card saved. Try saving settings again.\" else \"Couldn't save settings. Try again.\"); return }. Then if (c == after) c = engine.character(). If changed show Saved with See history callback else messages.show(\"Settings saved\"). No stale Retry callbacks or other edits.",
+      "verify": "Compile extracted actual branch with fictional failure, success, null, retry, settings-only and partial-write controls. Build debug offline. Check saved voice persistence on RunThree.",
+      "corrects": "b05-voice-write-fix-01"
+    }
+  ]
+}

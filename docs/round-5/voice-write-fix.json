@@ -1,0 +1,26 @@
+{
+  "base": "003474e777931f70006979ace3f39c71aa960b4f5c09844b2444ab693f462435",
+  "jobs": [
+    {
+      "id": "b05-voice-write-fix-01",
+      "kind": "fix",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ],
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [
+            40,
+            101
+          ]
+        ]
+      },
+      "write": [
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ],
+      "reproduced": "Offline Kotlin probe of the direct branch: a thrown fictional voice-only write reloaded haha over hee and showed Nothing to save. Success stored hee.",
+      "task": "Repair this audited save error only. Introduce a local fun saveDirect() before the if at line 61 capturing after, before, ev and saveSettings. Only if after != before require non-null saveCardAndRoutine, catching Exception, rethrowing CancellationException. On failure show an actionable error, keep c untouched, return without saving settings. On success or settings-only invoke saveSettings safely, report settings failure separately, and reload c only if still equal to after. Keep history for successful card writes. Replace lines 61-67 with helper and if (edits.isEmpty()) { saveDirect(); return }. Replace lines 82-88 with draft == null -> saveDirect(). Do not change analysis, effects, applyDraft or any other lines.",
+      "verify": "Compile extracted actual branch with fictional failure, success, null, retry, settings-only and partial-write controls. Build debug offline. Check saved voice persistence on RunThree."
+    }
+  ]
+}

@@ -58,13 +58,31 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
         val ev = engine.evolution
         val edits = ev.bibleEdits(before, after)
         val saveSettings = { if (teach != savedTeach) app.saveSettings(app.settings().copy(editsTeachStyle = teach)) }
-        if (edits.isEmpty()) {
-            val cs = runCatching { ev.saveCardAndRoutine(after, null, "", "How they text") }.getOrNull()
-            saveSettings()
-            c = engine.character()
-            messages.show(if (cs == null) "Nothing to save." else "Saved", if (cs == null) null else "See history") { onHistory() }
-            return
+        fun saveDirect() {
+            val changed = after != before
+            if (changed) {
+                try {
+                    checkNotNull(ev.saveCardAndRoutine(after, null, "", "How they text"))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    messages.show("Couldn't save. Your changes are still here. Try again.")
+                    return
+                }
+            }
+            try {
+                saveSettings()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.show(if (changed) "Card saved. Try saving settings again." else "Couldn't save settings. Try again.")
+                return
+            }
+            if (c == after) c = engine.character()
+            if (changed) messages.show("Saved", "See history") { onHistory() }
+            else messages.show("Settings saved")
         }
+        if (edits.isEmpty()) { saveDirect(); return }
         saving = "Working out what else this touches…"
         app.scope.launch {
             val result = try {
@@ -79,13 +97,7 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
             when {
                 // Round 4, A5a: failed consequence analysis is not a silent unconditional save.
                 result.isFailure -> messages.show((result.exceptionOrNull()?.let(com.companionapp.core.RoleText::callProblem) ?: "Couldn't check what this changes.") + " Nothing was saved.", "Retry") { save() }
-                draft == null -> {
-                    val cs = runCatching { ev.saveCardAndRoutine(after, null, "", "How they text") }.getOrNull()
-                    saveSettings()
-                    c = engine.character()
-                    if (cs == null) messages.show("Couldn't save that. Try again.")
-                    else messages.show("Saved", "See history") { onHistory() }
-                }
+                draft == null -> saveDirect()
                 draft.effects.isNotEmpty() -> { saveSettings(); onCheck() }
                 else -> {
                     val cs = runCatching { ev.applyDraft(draft.id) }.getOrNull()
