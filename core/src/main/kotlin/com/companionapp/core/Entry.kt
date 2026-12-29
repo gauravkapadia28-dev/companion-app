@@ -16,7 +16,7 @@ object Entry {
      * older drafts saved instead, and the first topic with that step is the one they open.
      */
     enum class Topic(val legacyStep: Int, val title: String, val example: String) {
-        BASICS(FirstRun.STEP_BASICS, "Character", "Name, Bio, age and pronouns"),
+        BASICS(FirstRun.STEP_BASICS, "Character", "Name, Bio, age, gender and pronouns"),
         RELATIONSHIP(FirstRun.STEP_BASICS, "Relationship", "Who they are to you, what they call you, how you met"),
         LOOKS(FirstRun.STEP_LOOKS, "Physical features", "A line or two for their pictures; can be left empty"),
         LIFE_SO_FAR(FirstRun.STEP_STORY, "Life story", "What has happened to them so far"),

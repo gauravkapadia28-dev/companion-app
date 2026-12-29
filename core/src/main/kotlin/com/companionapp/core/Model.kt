@@ -174,6 +174,8 @@ data class CharacterCard(
     /** Where its mood rests: bright, even, low-key or changeable. */
     val usualMood: String = "even",
     val schedule: SimpleSchedule = SimpleSchedule(),
+    /** Optional self-description, independent of pronouns. */
+    val gender: String = "",
 )
 
 /**

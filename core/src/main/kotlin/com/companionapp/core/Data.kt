@@ -28,7 +28,7 @@ object CardExport {
         val relationship = c.relationship.trim().ifBlank { BondWords.kind(c) }
         val description = buildString {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
-            line("Age", c.age); line("Pronouns", c.pronouns); line("City", c.city); line("Work", text("work"))
+            line("Age", c.age); line("Gender", c.gender); line("Pronouns", c.pronouns); line("City", c.city); line("Work", text("work"))
             line("Home", text("home")); line("Family", text("family")); line("Friends", text("friends"))
             line("Values", text("values")); line("Interests", text("interests")); line("Appearance", text("appearance"))
             val biography = text("biography").trim()

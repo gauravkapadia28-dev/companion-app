@@ -93,6 +93,7 @@ internal fun TopicContent(
             Box(if (nameFocus == null) Modifier else Modifier.focusRequester(nameFocus)) { Column { text("name", "Name") } }
             text("biography", BIO_LABEL, minLines = 4, hint = "Write or paste their story…")
             text("age", "Age")
+            text("gender", "Gender")
             text("pronouns", "Pronouns")
         }
         Entry.Topic.RELATIONSHIP -> {

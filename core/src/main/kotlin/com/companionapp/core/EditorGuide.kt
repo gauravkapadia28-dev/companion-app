@@ -60,7 +60,7 @@ object EditorGuide {
             listOf("Tap their name at the top of Chat.", "Open Routine and hours.", "Change the times, then save."),
             listOf(Link("routine_hours"))),
         Topic("details", "Change who they are",
-            "name age pronouns bio story appearance looks personality tags values interests home family friends edit",
+            "name age gender pronouns bio story appearance looks personality tags values interests home family friends edit",
             listOf("Tap their name at the top of Chat.", "Open Edit details.",
                 "Change any field, then Save. Check what this changes shows the effects first."),
             listOf(Link("who_are"))),

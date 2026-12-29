@@ -373,7 +373,7 @@ data class EvolutionConfig(
     val sharedTranscriptMessages: Int = 160,
     val impactMaxRecords: Int = 40,
     /** Card fields the shaping chat and the review may change. */
-    val editableFields: List<String> = listOf("name", "age", "pronouns", "relationship", "stage", "userName", "city", "work",
+    val editableFields: List<String> = listOf("name", "age", "gender", "pronouns", "relationship", "stage", "userName", "city", "work",
         "home", "family", "friends", "personality", "tags", "values", "interests", "biography", "neverWords", "neverDo",
         "samples", "relationshipKind"),
     /** Categories that are off unless you turn them on in settings. */
@@ -2318,7 +2318,7 @@ class Evolution(private val engine: CompanionEngine) {
     }
 
     private fun fieldOf(c: CharacterCard, k: String): String = when (k) {
-        "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
+        "name" -> c.name; "age" -> c.age; "gender" -> c.gender; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
         "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
         "friends" -> c.friends; "personality" -> c.personality; "tags" -> c.tags; "values" -> c.values; "interests" -> c.interests
         "biography" -> c.biography; "samples" -> c.samples; "neverWords" -> c.neverWords; "neverCallMe" -> c.neverCallMe; "neverDo" -> c.neverDo

@@ -24,13 +24,13 @@ data class StudioSavePlan(
 object StudioSave {
     /** Fields whose edit may affect stored records, so the model's impact pass is consulted. */
     val MODEL_FIELDS: Set<String> = (Facts.ALL_FIELDS + listOf(
-        "name", "age", "pronouns", "relationship", "userName", "city",
+        "name", "age", "gender", "pronouns", "relationship", "userName", "city",
     )).toSet()
 
     fun isMechanical(editFields: Collection<String>): Boolean = editFields.none { it in MODEL_FIELDS }
 
     private fun fieldOf(c: CharacterCard, k: String): String = when (k) {
-        "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship
+        "name" -> c.name; "age" -> c.age; "gender" -> c.gender; "pronouns" -> c.pronouns; "relationship" -> c.relationship
         "stage" -> c.stage; "userName" -> c.userName; "city" -> c.city; "work" -> c.work
         "home" -> c.home; "family" -> c.family; "friends" -> c.friends; "personality" -> c.personality
         "tags" -> c.tags; "values" -> c.values; "interests" -> c.interests; "biography" -> c.biography

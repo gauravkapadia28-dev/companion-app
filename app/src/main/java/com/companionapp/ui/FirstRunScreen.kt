@@ -227,7 +227,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     /** Search names a field; creation shows it on one topic. */
     fun openField(field: String) {
         val spot = when (field) {
-            "name", "age", "pronouns", "city" -> Entry.Topic.BASICS
+            "name", "age", "gender", "pronouns", "city" -> Entry.Topic.BASICS
             "relationship", "userName", "meeting" -> Entry.Topic.RELATIONSHIP
             "work" -> Entry.Topic.WEEK
             "appearance" -> Entry.Topic.LOOKS
@@ -457,14 +457,14 @@ private val LocalStepHelp = compositionLocalOf<(() -> Unit)?> { null }
 private fun textOnlyChange(a: CharacterCard, b: CharacterCard): Boolean {
     if (a == b) return false
     val changed = listOf(
-        a.name != b.name, a.age != b.age, a.pronouns != b.pronouns, a.userName != b.userName, a.city != b.city,
+        a.name != b.name, a.age != b.age, a.gender != b.gender, a.pronouns != b.pronouns, a.userName != b.userName, a.city != b.city,
         a.work != b.work, a.home != b.home, a.family != b.family, a.friends != b.friends, a.personality != b.personality,
         a.values != b.values, a.interests != b.interests, a.biography != b.biography, a.appearance != b.appearance,
         a.samples != b.samples, a.neverWords != b.neverWords, a.neverDo != b.neverDo,
     ).count { it }
     if (changed != 1) return false
     val merged = a.copy(
-        name = b.name, age = b.age, pronouns = b.pronouns, userName = b.userName, city = b.city, work = b.work,
+        name = b.name, age = b.age, gender = b.gender, pronouns = b.pronouns, userName = b.userName, city = b.city, work = b.work,
         home = b.home, family = b.family, friends = b.friends, personality = b.personality, values = b.values,
         interests = b.interests, biography = b.biography, appearance = b.appearance, samples = b.samples,
         neverWords = b.neverWords, neverDo = b.neverDo,
@@ -649,7 +649,7 @@ private fun CharacterStep(app: CompanionApp, scope: kotlinx.coroutines.Coroutine
                           onPhysical: () -> Unit, onStart: () -> Unit, finishing: Boolean, notice: String?,
                           nameFocus: FocusRequester, wantName: Boolean, onNameFocused: () -> Unit) {
     var more by rememberSaveable {
-        mutableStateOf(card.age.isNotBlank() || card.pronouns.isNotBlank() || card.appearance.isNotBlank())
+        mutableStateOf(card.age.isNotBlank() || card.gender.isNotBlank() || card.pronouns.isNotBlank() || card.appearance.isNotBlank())
     }
     StepScaffold(title = "Character", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = !finishing, onStart = onStart) {
@@ -669,11 +669,12 @@ private fun CharacterStep(app: CompanionApp, scope: kotlinx.coroutines.Coroutine
         TextButton(onClick = { more = !more }) { Text(if (more) "Less about them" else "More about them") }
         if (more) {
             SharedField(app, EditorFields.AGE, card, latestCard, scope, onCard)
+            SharedField(app, EditorFields.GENDER, card, latestCard, scope, onCard)
             SharedField(app, EditorFields.PRONOUNS, card, latestCard, scope, onCard)
             SharedField(app, EditorFields.APPEARANCE, card, latestCard, scope, onCard, choices = false)
             TextButton(onClick = onPhysical) { Text("Choices for how they look") }
         } else {
-            Note("Age, pronouns and appearance")
+            Note("Age, gender, pronouns and appearance")
         }
         TextButton(onClick = onEditDetails) { Text("Edit details \u00b7 Choose any topic") }
     }
@@ -691,6 +692,7 @@ private fun BasicsTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSc
         notice?.let { Note(it) }
         field(EditorFields.NAME)
         field(EditorFields.AGE)
+        field(EditorFields.GENDER)
         field(EditorFields.PRONOUNS)
         RelationshipChoice(card) { onCard(it) }
         field(EditorFields.USER_NAME)

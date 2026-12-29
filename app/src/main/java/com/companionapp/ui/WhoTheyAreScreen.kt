@@ -56,7 +56,7 @@ private data class LocalPreview(val edits: Map<String, String>, val lines: List<
 
 /** The labels Fill the rest and Check what this changes use for the fields a model can fill. */
 internal val whoFieldLabels = mapOf(
-    "name" to "Name", "age" to "Age", "pronouns" to "Pronouns", "relationship" to "Who they are to you",
+    "name" to "Name", "age" to "Age", "gender" to "Gender", "pronouns" to "Pronouns", "relationship" to "Who they are to you",
     "relationshipKind" to "Talks to you like", "meeting" to "How you met",
     "userName" to "What they call you", "city" to "City", "work" to "Work", "personality" to "Personality",
     "values" to "Values", "interests" to "Interests", "biography" to "Bio", "home" to "Home",

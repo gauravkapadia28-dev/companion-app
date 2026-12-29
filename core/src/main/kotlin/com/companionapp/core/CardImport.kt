@@ -91,7 +91,7 @@ object CardImport {
         }
         val sections = buildList {
             if (card.name.isNotBlank()) add("Name")
-            if (card.age.isNotBlank() || card.pronouns.isNotBlank()) add("About them")
+            if (card.age.isNotBlank() || card.gender.isNotBlank() || card.pronouns.isNotBlank()) add("About them")
             if (BondWords.kind(card).isNotBlank() || card.relationship.isNotBlank() || card.userName.isNotBlank() || card.meeting.isNotBlank() ||
                 card.bondPeriods.isNotEmpty() || card.userNicknames.isNotEmpty()) add("Relationship")
             if (card.city.isNotBlank() || card.work.isNotBlank()) add("Work and city")

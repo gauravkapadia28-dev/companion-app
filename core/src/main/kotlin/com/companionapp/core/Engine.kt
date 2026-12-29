@@ -1929,7 +1929,7 @@ class CompanionEngine(
         }
         return buildString {
             fun line(label: String, v: String) { if (v.isNotBlank()) appendLine("$label: ${v.trim()}") }
-            line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns); line("Lives in", c.city)
+            line("Name", c.name); line("Age", c.age); line("Gender", c.gender); line("Pronouns", c.pronouns); line("Lives in", c.city)
             line("Work", shown("work", c.work))
             homeLines(c, shown("home", c.home), shown("family", c.family), shown("friends", c.friends))
                 .forEach { appendLine(it) }

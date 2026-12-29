@@ -53,7 +53,7 @@ object CreationText {
     fun textOnly(a: CharacterCard, b: CharacterCard): Boolean {
         if (a == b) return false
         val changed = listOf(
-            a.name != b.name, a.age != b.age, a.pronouns != b.pronouns, a.userName != b.userName, a.city != b.city,
+            a.name != b.name, a.age != b.age, a.gender != b.gender, a.pronouns != b.pronouns, a.userName != b.userName, a.city != b.city,
             a.work != b.work, a.home != b.home, a.family != b.family, a.friends != b.friends, a.personality != b.personality,
             a.values != b.values, a.interests != b.interests, a.biography != b.biography, a.appearance != b.appearance,
             a.samples != b.samples, a.relationship != b.relationship, a.meeting != b.meeting, a.neverWords != b.neverWords,
@@ -61,7 +61,7 @@ object CreationText {
         ).count { it }
         if (changed != 1) return false
         return a.copy(
-            name = b.name, age = b.age, pronouns = b.pronouns, userName = b.userName, city = b.city, work = b.work,
+            name = b.name, age = b.age, gender = b.gender, pronouns = b.pronouns, userName = b.userName, city = b.city, work = b.work,
             home = b.home, family = b.family, friends = b.friends, personality = b.personality, values = b.values,
             interests = b.interests, biography = b.biography, appearance = b.appearance, samples = b.samples,
             neverWords = b.neverWords, neverCallMe = b.neverCallMe, neverDo = b.neverDo,

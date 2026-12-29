@@ -98,6 +98,27 @@ class ProfileEditSessionTest {
         session.leave()
     }
 
+    @Test fun genderSurvivesReviewWithoutChangingAgeOrPronouns() = runTest {
+        val original = base.copy(age = "early thirties", pronouns = "they/them")
+        engine.saveCharacter(original)
+        assertEquals("", engine.character().gender)
+        val edited = SuggestFields.apply(original, "gender", "nonbinary")
+        assertEquals(original.copy(gender = "nonbinary"), edited)
+        assertTrue(CreationText.textOnly(original, edited))
+        assertEquals(Entry.Topic.BASICS, EditorFields.topicFor("gender"))
+        open().apply { edit(edited); leave() }
+        val session = open()
+        assertEquals(edited, session.draft.card)
+        assertEquals(original, engine.character())
+        val ref = ProfileSearch.search(edited, emptyList(), "nonbinary").single().ref
+        assertEquals("gender", ref.key)
+        assertEquals("nonbinary", ProfileSearch.open(edited, emptyList(), ref)?.full)
+        assertNotNull(apply(review(session)))
+        session.leave()
+        assertEquals(edited, engine.character())
+        assertEquals(original, SuggestFields.apply(edited, "gender", ""))
+    }
+
     @Test fun storySelectionRequiresItsOriginalIdAtFilingAndAfterRestart() = runTest {
         val old = ShapingEvent("se1", "Rain", whatHappened = "At the station")
         val peer = old.copy(id = "se2", whatHappened = "In the garden")

@@ -11,7 +11,7 @@ object SuggestFields {
         "personality", "values", "interests", "biography", "home", "family", "friends")
 
     fun value(card: CharacterCard, field: String): String = when (field) {
-        "name" -> card.name; "age" -> card.age; "pronouns" -> card.pronouns
+        "name" -> card.name; "age" -> card.age; "gender" -> card.gender; "pronouns" -> card.pronouns
         "relationship" -> card.relationship; "userName" -> card.userName; "city" -> card.city
         "work" -> card.work; "personality" -> card.personality; "values" -> card.values
         "interests" -> card.interests; "biography" -> card.biography
@@ -37,7 +37,7 @@ object SuggestFields {
      * is still empty before calling). An unknown field returns the card unchanged.
      */
     fun apply(card: CharacterCard, field: String, value: String): CharacterCard = when (field) {
-        "name" -> card.copy(name = value); "age" -> card.copy(age = value); "pronouns" -> card.copy(pronouns = value)
+        "name" -> card.copy(name = value); "age" -> card.copy(age = value); "gender" -> card.copy(gender = value); "pronouns" -> card.copy(pronouns = value)
         "relationship" -> card.copy(relationship = value); "userName" -> card.copy(userName = value)
         "city" -> card.copy(city = value); "work" -> card.copy(work = value)
         "personality" -> card.copy(personality = value); "values" -> card.copy(values = value)
@@ -89,7 +89,7 @@ fun suggestContext(
             fieldFacts.isEmpty() && Facts.draftState(c, name, options, weekContent) == DraftState.NONE -> line(label, raw)
         }
     }
-    line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns)
+    line("Name", c.name); line("Age", c.age); line("Gender", c.gender); line("Pronouns", c.pronouns)
     line("What they call you", c.userName); line("Lives in", c.city); fieldLine("Work", "work", c.work)
     fieldLine("Home", "home", c.home); fieldLine("Family", "family", c.family); fieldLine("Friends", "friends", c.friends)
     fieldLine("Personality", "personality", c.personality); fieldLine("Values", "values", c.values)
@@ -191,6 +191,7 @@ suspend fun CompanionEngine.suggestField(draft: CharacterCard, field: String, sh
         appendLine(suggestContext(draft))
         appendLine()
         appendLine("FIELD: $f")
+        if (f == "gender") appendLine("Offer optional examples only. Never infer gender from names, photos or pronouns.")
         appendLine("CURRENT VALUE: " + SuggestFields.value(draft, f).ifBlank { "(empty)" })
         if (seeds.isNotEmpty()) {
             appendLine("OPTIONS ALREADY ON THE PICKER (for inspiration, suggest different things):")

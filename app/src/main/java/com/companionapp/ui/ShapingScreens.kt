@@ -343,7 +343,7 @@ private fun FieldDiff(before: String, after: String) {
 }
 
 private fun fieldValue(c: CharacterCard, k: String): String = when (k) {
-    "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
+    "name" -> c.name; "age" -> c.age; "gender" -> c.gender; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
     "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
     "friends" -> c.friends; "personality" -> c.personality; "values" -> c.values; "interests" -> c.interests
     "biography" -> c.biography; "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
