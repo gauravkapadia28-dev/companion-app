@@ -1,0 +1,24 @@
+# B05 field routes
+
+Use the [planned field inventory](technical-planning.md#character-field-inventory) for acceptance. This map records what the installed callers expose. An accessible screen alone does not prove that an edit survives review or reaches the right record.
+
+Creation starts at Character. **Edit details** opens its topic list. After activation use the character name, **Edit details**, then **Who they are**. The two lists share the stored card fields. Creation saves locally before activation. An editor change stays private until Save and Apply.
+
+| Input | Creation | After activation | Remaining checks or gaps |
+| --- | --- | --- | --- |
+| Name, age, gender, pronouns | Character, More about them or Basics | Character | Only name is required. API 37 verified each optional field separately through creation, restart and activation. Check both during editing. |
+| Bio | Character and Life so far | Character and Life so far | Same biography. The catalogue is on Life so far. Confirm limits after insertion and replacement. |
+| Appearance | More about them and Looks | Looks | Shared sketch and choices. No dedicated paired controls for height, weight, conditional features, marks or outfits in these forms. Check one-picture text separately. |
+| Bond, meeting and what they call you | Relationship, with the name also in Basics | Relationship | Meeting uses free text. Check suggestions, dated changes, nicknames and role history separately. |
+| Personal history and events | Bio and biography choices | Life so far and Their past | The editor can attach an existing event to a saved detail. Creating an event from a particular mark and returning there is open. |
+| City, home and stays | City in Basics, description in Home | City and description in Home | Both search routes must land on the correct topic. Check individual dated stays through Places and trips. |
+| Personality, tags and values | Personality and tags, Values | Corresponding topics | Confirm setting changes independently from tag wording. Check goals, stress and repair beyond the shared prose. |
+| Friends and family | Friends and Family text and choices | Corresponding topics plus People | Check repeated groups and nested edits. Joined-person and split evidence is in the build log. |
+| Interests | Interests text and choices | Interests | Check independent changes to repeated interests and unknown catalogue IDs. |
+| Work and activities | Week | Week | Both use WeekSection when available. Check separate activities, visits and exceptions with their own IDs. |
+| Voice, samples, preferences and limits | How they text | How they text and its settings page | Verify multiline samples, limits and numeric edits. Initiation permission remains a separate setting. |
+| Waking, sleep and work hours | Routine and hours | Routine and hours | Check schedule edits independently of derived timetables, variable days and exceptions. |
+| Custom fields and values | Add a detail and Manage fields | Same controls plus links to existing people and stories | Check all parent types. Unfiled, duplicates, removal and moves have targeted evidence. |
+| Proposed wording | Suggest and choice previews where available | Same controls and draft review | Verify short and long replacements, insertion, cancellation and stale responses with local fakes. |
+
+The implementation starts in `FirstRunScreen.kt`, `WhoTheyAreScreen.kt` and `TopicContent.kt`. `EditorFields.kt`, `SharedFields.kt` and `OptionPicker.kt` define the common controls. For each field test typing, applicable choices, skipping, restarting and cancelling a second edit. Compare the stored identifiers and unrelated fields. Keep provider tests offline.
