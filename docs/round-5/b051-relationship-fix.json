@@ -3,6 +3,11 @@
   "jobs": [
     {
       "kind": "fix",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [[12, 41], [59, 80], [99, 108], [162, 179]],
+        "app/src/main/java/com/companionapp/ui/FirstRunScreen.kt": [[31, 36], [44, 47], [60, 63], [669, 703]],
+        "app/src/main/java/com/companionapp/ui/Common.kt": [[82, 87]]
+      },
       "files": [
         "app/src/main/java/com/companionapp/ui/TopicContent.kt",
         "app/src/main/java/com/companionapp/ui/FirstRunScreen.kt",

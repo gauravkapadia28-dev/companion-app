@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import round5_patch
+
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".round5" / "codex"
 # USD millionths, including the per-request reserve. Rates per million tokens.
@@ -87,6 +89,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def provider_body(s, body):
+    if body["model"] != MODELS[s.args.model][0] or not body.get("stream"):
+        raise ValueError("Unexpected provider request")
+    if any("web_search" in t["type"] for t in body.get("tools", [])):
+        raise ValueError("Web tools disabled")
+    if s.patch_prompt is not None:
+        if s.patch_sent or s.args.model != "flash" or s.phase is not None or s.args.edit:
+            raise ValueError("Only one read-only Flash patch request permitted")
+        s.patch_sent = True
+        # Send only the reviewed prompt. No CLI context, shell tools or conversation history.
+        body = dict(model=body["model"], stream=True, input=s.patch_prompt, reasoning={"effort": "none"})
+    body.update(max_output_tokens=output_limit(s.args.model, s.phase), store=False)
+    return body
+
+
 class Relay(BaseHTTPRequestHandler):
     """One loopback endpoint. The real provider key stays in the parent."""
     def log_message(self, *args):
@@ -100,22 +117,19 @@ class Relay(BaseHTTPRequestHandler):
         if s.failure:
             return self.send_error(403, "Stopped")
         started = False
+        db = None
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 2_000_000:
                 raise ValueError("Missing or oversized request")
-            body = json.loads(self.rfile.read(size))
-            if body["model"] != MODELS[s.args.model][0] or not body.get("stream"):
-                raise ValueError("Unexpected provider request")
-            if any("web_search" in t["type"] for t in body.get("tools", [])):
-                raise ValueError("Web tools disabled")
-            body.update(max_output_tokens=output_limit(s.args.model, s.phase), store=False)
+            body = provider_body(s, json.loads(self.rfile.read(size)))
             req = urllib.request.Request("https://api.deepseek.com/responses",
                 data=json.dumps(body).encode(), headers={"Content-Type": "application/json",
                 "Authorization": "Bearer " + os.environ["DEEPSEEK_API_KEY"]})
             db = ledger(s.path)
             row = reserve_call(db, s.args.job, s.args.model, s.limit, dt.datetime.now(dt.timezone.utc))
             usage = None
+            incomplete = False
             connected = True
             with urllib.request.build_opener(NoRedirect).open(req, timeout=150) as response:
                 self.send_response(200)
@@ -123,10 +137,11 @@ class Relay(BaseHTTPRequestHandler):
                 self.end_headers()
                 started = True
                 for line in response:
-                    if line.startswith(b"data:") and b'"usage"' in line:
+                    if line.startswith(b"data:") and (b'"usage"' in line or b'response.incomplete' in line):
                         event = json.loads(line[5:])
                         if event.get("type") in ("response.completed", "response.incomplete"):
-                            usage = event["response"]["usage"]
+                            incomplete = event["type"] == "response.incomplete"
+                            usage = event["response"].get("usage")
                     if connected:
                         try:
                             self.wfile.write(line)
@@ -139,10 +154,15 @@ class Relay(BaseHTTPRequestHandler):
                            (price(s.args.model, usage, phase=s.phase), json.dumps(usage), row))
             if not connected:
                 s.failure = "CLI disconnected"
+            elif incomplete:
+                s.failure = "Incomplete provider response. Usage recorded"
         except Exception as error:
             s.failure = str(error) if isinstance(error, (ValueError, urllib.error.HTTPError)) else type(error).__name__
             if not started:
                 self.send_error(403, "Provider request stopped")
+        finally:
+            if db is not None:
+                db.close()
 
 
 def stage(folder, paths):
@@ -177,6 +197,10 @@ def run(args, path, limit, *, phase=None):
     folder = job / "files"
     folder.mkdir()
     stage(folder, args.files)
+    patch_job = getattr(args, "patch_job", None)
+    patch_prompt = None
+    if patch_job:
+        patch_prompt, sources = round5_patch.prepare(folder, patch_job)
     home = job / "home"
     home.mkdir()
     env = {k:v for k,v in os.environ.items() if not re.search(
@@ -198,6 +222,7 @@ def run(args, path, limit, *, phase=None):
                   "Keep the final answer under 220 words.\n" + args.task)
     with HTTPServer(("127.0.0.1", 0), Relay) as server:
         server.phase = phase
+        server.patch_prompt, server.patch_sent = patch_prompt, False
         server.args, server.path, server.limit = args, path, limit
         server.token, server.failure = secrets.token_hex(24), None
         env["LOCAL_RELAY_TOKEN"] = server.token
@@ -215,14 +240,22 @@ env_key = "LOCAL_RELAY_TOKEN"
 request_max_retries = 0
 stream_max_retries = 0
 ''', encoding="utf8")
+        reply = job / ("reply.json" if patch_job else "report.md")
+        if patch_job:
+            prompt = "Return only the requested JSON. No tools."
         cmd = ["codex", "exec", "--ephemeral", "--no-subagents", "--no-read-memories",
                "--web-search", "disabled", "--sandbox", "workspace-write" if args.edit else "read-only",
-               "--color", "never", "-o", str(job / "report.md"), "-"]
+               "--color", "never", "-o", str(reply), "-"]
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with (job / "run.log").open("wb") as log:
                 result = subprocess.run(cmd, cwd=folder, env=env, input=prompt.encode(),
                                         stdout=log, stderr=subprocess.STDOUT, timeout=900)
+            if patch_job and not server.failure and not result.returncode:
+                if not server.patch_sent:
+                    raise ValueError("No patch request recorded")
+                report = round5_patch.materialize(folder, patch_job, sources, reply.read_text(encoding="utf8"))
+                (job / "report.md").write_text(report, encoding="utf8")
         finally:
             server.shutdown()
             git("add", "-A")

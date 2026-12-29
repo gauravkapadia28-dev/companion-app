@@ -39,7 +39,8 @@ class BatchTest(unittest.TestCase):
         batch.run(self.path, send=send)
 
     def fake(self, args, ledger, limit):
-        self.assertEqual((args.model, args.edit, ledger, limit), ("flash", True, self.ledger, batch.launcher.PILOT))
+        self.assertEqual((args.model, args.edit, ledger, limit), ("flash", False, self.ledger, batch.launcher.PILOT))
+        self.assertEqual(args.patch_job["id"], args.job)
         folder = self.work / args.job
         folder.mkdir()
         path = f"scripts/test_fiction_{args.job[-1]}.py"
