@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.os.Build
 import com.companionapp.Images
 import com.companionapp.core.ChatDraft
+import com.companionapp.core.ProfileEntry
+import com.companionapp.core.ProfileField
 import java.io.ByteArrayOutputStream
 import com.companionapp.CompanionApp
 import com.companionapp.core.CardMigration
@@ -23,7 +25,7 @@ internal object B041Fixtures {
 
     fun seed(app: CompanionApp, fixture: String, count: Int) {
         require(Build.HARDWARE in setOf("ranchu", "goldfish"))
-        require(fixture in setOf("creation", "editing", "composer"))
+        require(fixture in setOf("creation", "editing", "composer", "search"))
         require(count == 0 || count == 150)
         check(app.initialized && app.readiness().allowsWork && app.roles.savedKeys().isEmpty())
         val ids = app.behaviour.options.getValue("interests").options.take(count).map { it.id }
@@ -32,6 +34,12 @@ internal object B041Fixtures {
             name = if (fixture == "creation") "" else "Mina",
             biography = "I grew up by the sea.",
             relationshipKind = "close friend",
+            profileFields = if (fixture == "search") listOf(
+                ProfileField("east", "Shelf"), ProfileField("west", "Shelf")
+            ) else emptyList(),
+            profileEntries = if (fixture == "search") List(36) { index ->
+                ProfileEntry("book$index", "Lantern $index", fieldId = "east", tags = listOf("amber"))
+            } else emptyList(),
             picks = if (count == 0) emptyMap() else mapOf("interests" to ids),
             additionalDetails = mapOf("interests" to listOf(
                 SupplementalDetail(id = "b041_pressed_leaf", text = "Pressed leaf")

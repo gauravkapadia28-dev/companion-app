@@ -225,6 +225,95 @@ def pronouns_without_gender(j):
     identity_after_restart(j, "Pronouns", "they")
 
 
+def search_after_move_and_delete(j):
+    j.shell(f"am start -W -n {SEED} --es fixture search --ei picks 0")
+    time.sleep(1)
+    j.restart()
+    j.tap("Mina")
+    j.tap("Edit details")
+    j.open_profile_search()
+    j.type(0, "Lantern")
+    j.hide_keyboard()
+    j.tap("amber")
+    suffix = " · Wording · Tag: amber"
+    # Scroll off the first page but stay clear of the bottom clamp after deletion.
+    j.wait("Lantern 0" + suffix)
+    x, y = centre(j.screen().find("node"))
+    j.shell(f"input swipe {x} {y * 3 // 2} {x} {y // 2} 400")
+    time.sleep(1)
+    root = j.screen()
+    rows = [n for n in root.iter("node") if n.get("text", "").endswith(suffix)]
+    require(len(rows) >= 3 and find(root, "Lantern 0" + suffix) is None, "Search did not scroll")
+    row = rows[len(rows) // 2]
+    label, bounds = row.get("text"), row.get("bounds")
+    number = int(label.split()[1])
+    j.tap_node(row)
+    j.tap_below("Move detail")
+    j.wait("Shelf (1 of 2) · Current")
+    j.tap("Shelf (2 of 2)")
+    j.wait("Moved in your draft.")
+    j.tap("Move detail")
+    j.wait("Shelf (2 of 2) · Current")
+    j.back()
+    j.wait("Passage")
+    j.back()
+    moved = j.wait(label)
+    require(moved.get("bounds") == bounds, "Move lost the search position")
+    j.tap_node(moved)
+    j.tap_below("Delete detail")
+    j.tap("Delete")
+    j.wait("This detail is no longer in your draft. Go back to see the remaining results.")
+    j.back()
+    following = j.wait(f"Lantern {number + 1}" + suffix)
+    require(centre(following)[1] == centre(row)[1] and find(j.screen(), label) is None,
+            "Deletion lost the search position or left the deleted result")
+
+
+def settings_keeps_only_current_attachments(j):
+    """Check durable state across a Settings detour, then repeat after explicit removal."""
+    j.shell(f"am start -W -n {SEED} --es fixture composer --ei picks 0")
+    time.sleep(1)
+    j.restart()
+
+    def snapshot():
+        j.wait("Unsent quote draft")
+        db = sqlite3.connect(":memory:")
+        try:
+            db.deserialize(j.stopped_database())
+            rows = dict(db.execute("SELECT key,value FROM kv WHERE key LIKE 'chat.unsent%' OR key='debug.b041.quote'"))
+            require(db.execute("SELECT count(*) FROM messages").fetchone()[0] == 1, "Unexpected send")
+            require(rows["chat.unsent_draft"] == "Unsent quote draft", "Draft body changed")
+            rest = json.loads(rows["chat.unsent_draft_rest"])
+            require(rest["quotedId"] == int(rows["debug.b041.quote"]), "Wrong quote")
+            return rest
+        finally:
+            db.close()
+
+    original = snapshot()
+    path = original["photoPath"]
+    require(re.fullmatch(r"/data/(user/0|data)/" + re.escape(APP) + r"/files/images/fixture_\d+\.jpg", path),
+            "Unexpected fixture photo path")
+    digest = j.shell(f"run-as {APP} sha256sum {path}")
+    j.start()
+    for remove in (False, True):
+        j.wait("Photo ready to send")
+        if remove:
+            j.tap("Remove photo")
+        j.tap("Settings")
+        j.wait("Models and spending")
+        j.restart()
+        j.wait("Replying to ", exact=False)
+        expected = dict(original)
+        if remove:
+            expected.pop("photoPath")
+        require(snapshot() == expected, "Settings changed the quote, attachment or reading position")
+        if remove:
+            j.shell(f"run-as {APP} test ! -f {path}")
+        else:
+            require(j.shell(f"run-as {APP} sha256sum {path}") == digest, "Photo bytes changed")
+            j.start()
+
+
 def chat_help_keeps_attachments(j):
     def check():
         j.wait("Unsent quote draft")
@@ -513,6 +602,8 @@ def cases(j):
     return [walk(j), isolated(name_only_without_bond_or_greeting) + isolated(editor_help_restores_selection),
             isolated(gender_without_pronouns), isolated(pronouns_without_gender),
             isolated(unnamed_bio_help_selection), isolated(chat_help_keeps_attachments),
+            isolated(search_after_move_and_delete),
+            isolated(settings_keeps_only_current_attachments),
             isolated(unfinished_detail_survives_restart) + isolated(overlong_detail_stays_visible)]
 
 

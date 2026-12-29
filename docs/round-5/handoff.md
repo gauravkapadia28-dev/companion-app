@@ -2,11 +2,19 @@
 
 ## Resume here
 
+### Standing execution protocol
+
+1. Start with the queue, current implementation and existing evidence. Mark each outcome complete, incomplete, broken or missing. Reproduce a gap before changing code.
+2. Follow the [resource plan](off-peak-plan.md). Give independent crews a small fictional scenario, expected outcome and failure condition. Ask for a test and proposed correction where useful. Run unrelated proposals in parallel, review serially and keep one local writer.
+3. Request only the evidence needed to decide. Check proposals against actual controls and storage. If a crew misunderstands, narrow the task before another paid attempt. Adjust concurrency and token limits from observed failures and cost.
+4. Run affected tests after a change. Check both failure and success for privacy, identity, billing and data loss. Run broader suites at integration milestones or when shared changes warrant them.
+5. Stop at the acceptance criteria. Record the tested revision, evidence and remaining gaps. Reuse valid results and reopen only affected checks. Keep unsupported items unchecked.
+
 **Branch** `work/round-5-integration`. **Writer** Local Codex. **Tested code** `7525b124cb1f10417aa0ee03817c84cbedc5e689dbad358538351da336650f3e`, containing both source tips. Debug and unsigned release builds, release lint, 1,339 core passes with one live test skipped, 34 Python passes and [12/12 API 37 steps](b05-integration-verify.json). The source PRs should stay separate from main. Owner decision, 28 Dec 2026: keep the build and checkpoints local. The owner handles GitHub. Do not check remote credentials, fetch, push or request publication. Independent fictional Crew 1 cases may run in parallel under the resource plan.
 
 **Claude Code Web** The read-only review of `fa30f25` is complete. Both search findings are fixed and checked on API 37. No repeat review needed. See [build evidence](build-log.md). The 12-step report above describes the earlier combined build.
 
-**Next local task** Continue B05 using the [field inventory](editor-inventory.md). Check paired choices, limits and return after creating a story. Saved story links passed on API 37 at 4393a20. All 38 installed guide destinations and Help selection passed at 514f6ab. See [device and search evidence](build-log.md) for individual builds, joined people and remaining checks. Repeat the expanded B05 suite on a disposable emulator. Keep the same-name card import concern tracked for B16. Check B06–B16 against the existing code before adding features. Owner priority (28 Dec 2026) is a personal build they are happy with first, then Companion 2, then consider wider release for either. Keep B17, real-phone and performance checks open. Defer TalkBack to wider release review.
+**Next local task** Continue B05 using the [field inventory](editor-inventory.md). Check paired choices, limits and return after creating a story. Saved story links passed on API 37 at 4393a20. All 38 installed guide destinations and Help selection passed at 514f6ab. See [device and search evidence](build-log.md) for individual builds, joined people and remaining checks. At 45f7e90 the [22-step suite](b05-editor-verify.json) passed. Later focused checks covered search position and Settings attachment removal. Keep combined twin persistence and Help network evidence open. Keep the same-name card import concern tracked for B16. Check B06–B16 against the existing code before adding features. Owner priority (28 Dec 2026) is a personal build they are happy with first, then Companion 2, then consider wider release for either. Keep B17, real-phone and performance checks open. Defer TalkBack to wider release review.
 
 ## Frozen inputs and evidence
 
