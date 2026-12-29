@@ -659,3 +659,15 @@ The fix and its one correction both hit max_output_tokens without a patch despit
 - Crew 2 fixed offline runner passed debug and 13 SuggestContextTest cases including detail text and exclusion of saved and sibling data. 13 FirstRunTest and 20 ProfileEditSessionTest passed with the existing pending FirstRunTest edits. 27 offline Round 5 Python tests passed.
 - B05.1 remains open. RunThree saved Relationship at 1d85596 had Suggest only for What they call you. Both bond and meeting use plain inputs in creation and editing. Note, tags, field names, voice samples and never lists also have plain inputs. Check applicable suggestions, separate prepared choices and free entry. Keep nested events in B07 and picture and schedule work in B08.
 - B04.1 prior A/B runs cover focus, unnamed Bio, name, custom entry, 0/150 picks and actual quoted draft return. See the 26 Dec comparison for effort and timing. A matched duplicate custom field is unproven. Keep B and leave performance open. B04.3 prior typed-input and Settings checks do not prove clipboard paste, interrupted existing-item edits, failed save retry or exact cursor recovery.
+
+### B05.1 · Relationship · 29 Dec 2026
+
+Crew 2 rejected b05-relationship-test-01 after RunThree disproved its label ordering. Correction b05-relationship-test-02 failed a positive fixture with all three controls because it inspected only the first Suggest. Astra takes over the regression after the one correction.
+
+At e3c1455 the shared bond and both meeting editors use SuggestField. Crew 2 rejected b05-relationship-fix-01 for direct requests in composition and an unresolved helper. Accepted b05-relationship-fix-02 (792164f01e0a) after serialized review. Six Flash requests across four jobs cost an estimated $0.003402 with no holds. One accepted patch. Pilot total $1.190111.
+
+RunThree API 37 failed scripts/test_relationship_suggest.py at 1d85596 with Missing bond Suggest. Debug APK d94e98b8f96ac1528ed147fa50cb655e3aca3ff692a2d4cc3e15335e2744bb9b passed both saved editing and creation. For each host, opened Suggest for Orchard and Finch, confirmed Ask AI was available without tapping it, then closed. Only relationship and meeting changed in the stored drafts. Tone was unchanged. Discarded the private saved edit. FirstRunTest 13, ProfileEditSessionTest 20 and SuggestContextTest 13 passed offline including the pre-existing FirstRunTest edits. Live help and other fields remain unverified.
+
+### B04.3 and B05.1 · next reproductions · e3c1455
+
+RunThree creation, Interests, existing additional detail ad1. Force-stop restored both edited strings and tag focus. Rotation moved focus to words once and kept tag focus twice. After typing K at the end of ZamberY, force-stop and restart, typing P yielded PZamberYK instead of ZamberYKP. Cancel retained one original Lantern with tag amber, ID ad1, version 0. Cursor recovery is broken. Intermittent focus loss remains open. How they text showed plain Emoji they use and How they laugh with no Suggest.
