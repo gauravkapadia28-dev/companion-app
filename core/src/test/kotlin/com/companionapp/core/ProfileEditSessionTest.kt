@@ -42,6 +42,56 @@ class ProfileEditSessionTest {
 
     private fun apply(review: ShapingDraft) = ev.applyDraft(review.id) { WhoDraftStore.retireApplied(store, review) }
 
+    @Test fun interestTogglesKeepUnknownIdsAndFreeTextThroughReviewAndDiscard() = runTest {
+        val options = listOf("tea", "cycling", "yoga").map { OptionItem(it, "activity", it, it) }
+        val catalog = mapOf("interests" to OptionFile("interests", options = options))
+        fun CharacterCard.toggle(id: String) = copy(picks = OptionFit.togglePick(picks, id, catalog))
+        val original = base.copy(interests = "Finch", picks = mapOf("interests" to listOf("legacy", "tea")))
+        val expected = original.copy(picks = mapOf("interests" to listOf("legacy", "cycling")))
+        engine.saveCharacter(original)
+        open().apply {
+            edit(original.toggle("cycling").toggle("tea"))
+            assertTrue(persist())
+            leave()
+        }
+        val restored = open()
+        assertEquals(expected, restored.draft.card)
+        val pending = review(restored)
+        restored.leave()
+        assertEquals(original, engine.character())
+        assertNotNull(apply(pending))
+        assertEquals(expected, engine.character())
+        open().apply {
+            edit(draft.card.toggle("yoga"))
+            assertTrue(persist())
+            assertTrue(retire(engine.character()))
+            leave()
+        }
+        assertEquals(expected, open().draft.card)
+    }
+
+    @Test fun oversizedBioReplacementSurvivesPrivatelyUntilCorrected() = runTest {
+        engine.saveCharacter(base)
+        val prefix = "focus " + "word ".repeat(1998)
+        val text = prefix + "focus"
+        val proposal = assertNotNull(SuggestionPreview.preview(text, text.length, prefix.length, "two words", text))
+        assertEquals(prefix + "two words", proposal)
+        open().apply {
+            edit(base.copy(biography = proposal))
+            assertTrue(persist())
+            leave()
+        }
+        val restored = open()
+        assertEquals(proposal, restored.draft.card.biography)
+        assertNotNull(ProfileLimits.over(restored.draft.card, base))
+        assertEquals(1, ProfileLimits.excess("biography", proposal))
+        assertEquals(base, engine.character())
+        restored.edit(restored.draft.card.copy(biography = prefix + "one"))
+        assertNull(ProfileLimits.over(restored.draft.card, base))
+        assertNotNull(apply(review(restored)))
+        assertEquals(prefix + "one", engine.character().biography)
+    }
+
     /** Leaves a private relationship edit on the phone, then saves [elsewhere] as if from another screen. */
     private fun leaveDraftThenSave(elsewhere: CharacterCard) {
         open().apply { edit(base.copy(relationship = "flatmates")); leave() }
