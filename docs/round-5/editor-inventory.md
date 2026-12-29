@@ -19,6 +19,6 @@ Creation starts at Character. **Edit details** opens its topic list. After activ
 | Voice, samples, preferences and limits | How they text | How they text and its settings page | Verify multiline samples, limits and numeric edits. Initiation permission remains a separate setting. |
 | Waking, sleep and work hours | Routine and hours | Routine and hours | Check schedule edits independently of derived timetables, variable days and exceptions. |
 | Custom fields and values | Add a detail and Manage fields | Same controls plus links to existing people and stories | Check all parent types. Unfiled, duplicates, removal and moves have targeted evidence. |
-| Proposed wording | Suggest and choice previews where available | Same controls and draft review | Creation Bio passed offline selection, edit, cancellation, append and replace. Check list-specific controls, editing and delayed replies with fakes. |
+| Proposed wording | Suggest and choice previews where available | Same controls and draft review | Creation Bio passed offline selection, edit, cancellation, append and replace. Editing persisted privately until Apply. Check list-specific controls and delayed replies with fakes. |
 
 The implementation starts in `FirstRunScreen.kt`, `WhoTheyAreScreen.kt` and `TopicContent.kt`. `EditorFields.kt`, `SharedFields.kt` and `OptionPicker.kt` define the common controls. For each field test typing, applicable choices, skipping, restarting and cancelling a second edit. Compare the stored identifiers and unrelated fields. Keep provider tests offline.
