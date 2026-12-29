@@ -13,6 +13,7 @@ class B05GuideTest {
     }
 
     @Test fun renamedLinksStillArriveAndUnknownOnesOpenNothing() {
+        assertEquals(EditorGuide.Destination.WHO, EditorGuide.resolve("edit_details"))
         assertEquals(EditorGuide.Destination.ROUTINE, EditorGuide.resolve(" Routines "))
         assertEquals(EditorGuide.Destination.TEXTING, EditorGuide.resolve("reply_pace"))
         assertNull(EditorGuide.resolve("delete_everything"))

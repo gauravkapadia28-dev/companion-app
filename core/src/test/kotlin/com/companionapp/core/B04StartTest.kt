@@ -13,6 +13,31 @@ class B04StartTest {
     private fun card(name: String = "", bio: String = "") =
         FirstRun.State().card.copy(name = name, biography = bio)
 
+    @Test fun creationSharesFieldRoutesExceptForCity() {
+        for (spec in EditorFields.all) {
+            val topic = requireNotNull(EditorFields.topicFor(spec.id))
+            assertEquals(if (spec.id == "city") Entry.Topic.BASICS else topic,
+                EditorFields.creationTopicFor(spec.id), spec.id)
+        }
+        assertEquals(Entry.Topic.HOME, EditorFields.topicFor("city"))
+        for (field in listOf("relationship", "meeting"))
+            assertEquals(Entry.Topic.RELATIONSHIP, EditorFields.creationTopicFor(field))
+        assertNull(EditorFields.creationTopicFor("unknown"))
+    }
+
+    @Test fun genderAloneResumesAndOlderDraftsLeaveItBlank() {
+        val state = FirstRun.State(card = card().copy(gender = "Nonbinary"))
+        val store = draft(state)
+        assertTrue(FirstRun.hasContent(state))
+        assertEquals(state, FirstRun.readDraft(store).state)
+        assertTrue(FirstRun.readDraft(store).real)
+        store.put(FirstRun.KEY, """{"step":2,"card":{"name":"Mina"}}""")
+        val legacy = FirstRun.readDraft(store)
+        assertTrue(legacy.real)
+        assertEquals("Mina", legacy.state.card.name)
+        assertEquals("", legacy.state.card.gender)
+    }
+
     @Test fun anUnnamedBioResumesOnCharacter() {
         val store = draft(FirstRun.State(FirstRun.STEP_BASICS, card(bio = "Grew up by the sea."),
             screen = FirstRun.SCREEN_CHARACTER))

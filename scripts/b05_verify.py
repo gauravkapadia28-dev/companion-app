@@ -21,7 +21,7 @@ import time
 import xml.etree.ElementTree as ET
 
 import b041_trace as trace
-from b041 import APP, MAIN, adb_path, require
+from b041 import APP, MAIN, SEED, adb_path, require
 
 ROOT = trace.ROOT
 RESULT = ROOT / "docs" / "round-5" / "b05-verify.json"
@@ -158,7 +158,7 @@ class Journey:
             "exec-out", "run-as", APP, "cat", path], timeout=30)
 
 
-def check_activation(snapshot, expected_bio):
+def check_activation(snapshot, expected_bio, expected_gender="", expected_pronouns=""):
     db = sqlite3.connect(":memory:")
     try:
         db.deserialize(snapshot)
@@ -167,6 +167,8 @@ def check_activation(snapshot, expected_bio):
         card = json.loads(row[0])
         require(card.get("name") == "Mina" and card.get("biography", "") == expected_bio,
                 "Unexpected saved name or Bio")
+        require(card.get("gender", "") == expected_gender and card.get("pronouns", "") == expected_pronouns,
+                "Gender or pronouns changed during activation")
         require(not db.execute("SELECT 1 FROM kv WHERE key='firstrun.state'").fetchone(),
                 "Creation draft still present")
         require(not db.execute("SELECT 1 FROM messages").fetchone(), "Unexpected greeting")
@@ -189,6 +191,106 @@ def name_only_without_bond_or_greeting(j):
     j.wait("Settings")
     j.wait("Mina")
     check_activation(j.stopped_database(), "")
+
+
+def identity_after_restart(j, label, value):
+    j.start()
+    j.tap(SKIP)
+    j.wait("Character")
+    j.type(0, "Mina")
+    j.hide_keyboard()
+    j.tap_below("More about them")
+    j.tap_below(label)
+    j.shell("input text " + value)
+    j.hide_keyboard()
+    j.wait(value)
+    j.restart()
+    j.wait("Character")
+    if find(j.screen(), "More about them") is not None:
+        j.tap_below("More about them")
+    j.wait(value)
+    j.tap_below("Start chatting")
+    j.wait("Settings")
+    j.restart()
+    j.wait("Mina")
+    check_activation(j.stopped_database(), "", expected_gender=value if label == "Gender" else "",
+                     expected_pronouns=value if label == "Pronouns" else "")
+
+
+def gender_without_pronouns(j):
+    identity_after_restart(j, "Gender", "Nonbinary")
+
+
+def pronouns_without_gender(j):
+    identity_after_restart(j, "Pronouns", "they")
+
+
+def chat_help_keeps_attachments(j):
+    def check():
+        j.wait("Unsent quote draft")
+        root = j.screen()
+        require(find(root, "Photo ready to send") is not None, "Missing photo")
+        require(any(n.get("text", "").startswith("Replying to ") and "Fictional quoted reply" in n.get("text")
+                    for n in root.iter("node")), "Missing quote")
+
+    j.shell(f"am start -W -n {SEED} --es fixture composer --ei picks 0")
+    time.sleep(1)
+    j.restart()
+    check()
+    j.tap("Help")
+    j.tap("All help topics")
+    j.wait("For where you were")
+    j.back()
+    check()
+    reply_later_routes(j, "Unsent quote draft")
+    check()
+    j.restart()
+    check()
+
+
+def unnamed_bio_help_selection(j):
+    j.start()
+    j.tap(SKIP)
+    j.wait("Character")
+    j.type(1, BIO)
+    j.hide_keyboard()
+    j.tap(BIO)
+    j.shell("input keyevent KEYCODE_MOVE_END; input keycombination 59 21")
+    j.tap("Help")
+    j.wait("These screens open once you've started chatting.")
+    j.back()
+    j.wait("Search the guide")
+    j.back()
+    j.wait("Character")
+    j.shell("input text X")
+    j.wait(BIO[:-1] + "X")
+
+
+def settings_and_keys_help(j, draft):
+    j.tap("Settings")
+    j.wait("Settings")
+    j.tap_below("Models and spending")
+    j.tap_below("Keys")
+    for system_back in (False, True):
+        j.wait("Keys")
+        j.tap("Help")
+        j.wait("How do I add or replace a key?")
+        root = j.screen()
+        require(not fields(root) and not any(n.get("text", "").startswith("Open ") for n in root.iter("node")),
+                "Key help exposed a field or navigation link")
+        j.back() if system_back else j.tap("Back")
+    j.wait("Keys")
+    j.back()
+    j.wait("Models and spending")
+    j.back()
+    for system_back in (False, True):
+        j.wait("Models and spending")
+        j.tap("Help")
+        j.wait("For where you were")
+        j.back() if system_back else j.tap("Back")
+    j.wait("Models and spending")
+    j.back()
+    j.wait(draft)
 
 
 def editor_help_restores_selection(j):
@@ -317,6 +419,9 @@ def walk(j):
         j.tap("Back")
         j.wait("see_you_at_nine")
 
+    def help_returns_to_keys_and_settings():
+        settings_and_keys_help(j, "see_you_at_nine")
+
     def reply_later_opens_each_destination():
         reply_later_routes(j, "see_you_at_nine")
 
@@ -396,7 +501,8 @@ def walk(j):
     return [(step.__name__, step) for step in (
         skip_then_back_leaves_no_work, unnamed_bio_offers_continue, restart_reopens_the_bio,
         start_chatting_asks_for_the_name, activate_with_saved_bio, unsent_words_survive_a_restart,
-        help_keeps_the_unsent_words, reply_later_opens_each_destination, help_search_stays_closed_after_routines,
+        help_keeps_the_unsent_words, help_returns_to_keys_and_settings,
+        reply_later_opens_each_destination, help_search_stays_closed_after_routines,
         search_opens_the_passage_and_returns, meeting_search_focuses_the_private_field,
         save_review_preserves_search, saved_bio_without_bond_or_greeting)]
 
@@ -405,6 +511,8 @@ def cases(j):
     def isolated(step):
         return [(step.__name__, lambda: step(j))]
     return [walk(j), isolated(name_only_without_bond_or_greeting) + isolated(editor_help_restores_selection),
+            isolated(gender_without_pronouns), isolated(pronouns_without_gender),
+            isolated(unnamed_bio_help_selection), isolated(chat_help_keeps_attachments),
             isolated(unfinished_detail_survives_restart) + isolated(overlong_detail_stays_visible)]
 
 

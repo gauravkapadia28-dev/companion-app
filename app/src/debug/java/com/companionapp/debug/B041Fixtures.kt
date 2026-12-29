@@ -1,6 +1,10 @@
 package com.companionapp.debug
 
+import android.graphics.Bitmap
 import android.os.Build
+import com.companionapp.Images
+import com.companionapp.core.ChatDraft
+import java.io.ByteArrayOutputStream
 import com.companionapp.CompanionApp
 import com.companionapp.core.CardMigration
 import com.companionapp.core.CharacterCard
@@ -19,13 +23,13 @@ internal object B041Fixtures {
 
     fun seed(app: CompanionApp, fixture: String, count: Int) {
         require(Build.HARDWARE in setOf("ranchu", "goldfish"))
-        require(fixture == "creation" || fixture == "editing")
+        require(fixture in setOf("creation", "editing", "composer"))
         require(count == 0 || count == 150)
         check(app.initialized && app.readiness().allowsWork && app.roles.savedKeys().isEmpty())
         val ids = app.behaviour.options.getValue("interests").options.take(count).map { it.id }
         check(ids.distinct().size == count)
         val card = CharacterCard(
-            name = if (fixture == "editing") "Mina" else "",
+            name = if (fixture == "creation") "" else "Mina",
             biography = "I grew up by the sea.",
             relationshipKind = "close friend",
             picks = if (count == 0) emptyMap() else mapOf("interests" to ids),
@@ -47,7 +51,16 @@ internal object B041Fixtures {
                 val id = store.addMessage(Message(role = Role.COMPANION,
                     text = "Fictional quoted reply", createdAt = app.clock.now() - 60_000))
                 store.put(QUOTE, id.toString())
-                store.put(ComposerState.KEY_DRAFT, "Unsent quote draft")
+                if (fixture == "composer") {
+                    val photo = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+                    photo.eraseColor(android.graphics.Color.BLUE)
+                    val bytes = ByteArrayOutputStream()
+                    check(photo.compress(Bitmap.CompressFormat.JPEG, 90, bytes))
+                    val path = checkNotNull(Images.saveGenerated(app, bytes.toByteArray(), "fixture_"))
+                    ChatDraft.write(store, ChatDraft("Unsent quote draft", photoPath = path, quotedId = id))
+                } else {
+                    store.put(ComposerState.KEY_DRAFT, "Unsent quote draft")
+                }
             }
             store.put(STATE, fixture)
             store.put(COUNT, count.toString())

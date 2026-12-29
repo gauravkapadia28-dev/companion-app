@@ -87,7 +87,7 @@ fun GuideScreen(context: GuideContext, links: Boolean, onBack: () -> Unit, onOpe
                         Text(t.question, style = MaterialTheme.typography.titleSmall)
                         if (open) {
                             t.steps.forEachIndexed { i, step -> Text("${i + 1}. $step", modifier = Modifier.padding(top = 6.dp)) }
-                            if (links) t.destinations.forEach { d ->
+                            if (links && !keysOnly) t.destinations.forEach { d ->
                                 OutlinedButton(onClick = { onOpen(d) }, modifier = Modifier.padding(top = 8.dp)) {
                                     Text("Open ${d.label}")
                                 }

@@ -181,7 +181,7 @@ internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -
 
 /** Time pickers for waking, sleeping and work, work days and the phone, seeding the routine. */
 @Composable
-private fun HoursFields(card: CharacterCard, onCard: (CharacterCard) -> Unit) {
+internal fun HoursFields(card: CharacterCard, onCard: (CharacterCard) -> Unit) {
     val s = card.schedule
     val copy = WorkHoursCopy.forCard(card)
     fun setSchedule(updated: SimpleSchedule) = onCard(card.copy(schedule = updated))
@@ -202,7 +202,7 @@ private fun HoursFields(card: CharacterCard, onCard: (CharacterCard) -> Unit) {
 
 /** How they text: the defaults already chosen, with Add more (optional) for samples and the two Never fields. */
 @Composable
-private fun HowTheyTextFields(app: CompanionApp, card: CharacterCard, onCard: (CharacterCard) -> Unit) {
+internal fun HowTheyTextFields(app: CompanionApp, card: CharacterCard, onCard: (CharacterCard) -> Unit) {
     val v = card.voice
     fun setVoice(updated: VoiceProfile) = onCard(card.copy(voice = updated))
     var more by remember { mutableStateOf(false) }

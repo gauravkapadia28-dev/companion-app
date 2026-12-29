@@ -57,9 +57,7 @@ import com.companionapp.core.FirstRun
 import com.companionapp.core.KeyCheckText
 import com.companionapp.core.KeyPromotion
 import com.companionapp.core.TagLedger
-import com.companionapp.core.PictureSettings
 import com.companionapp.core.SuggestFields
-import com.companionapp.core.WorkHoursCopy
 import com.companionapp.core.fillRest
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
@@ -226,20 +224,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     }
     /** Search names a field; creation shows it on one topic. */
     fun openField(field: String) {
-        val spot = when (field) {
-            "name", "age", "gender", "pronouns", "city" -> Entry.Topic.BASICS
-            "relationship", "userName", "meeting" -> Entry.Topic.RELATIONSHIP
-            "work" -> Entry.Topic.WEEK
-            "appearance" -> Entry.Topic.LOOKS
-            "personality" -> Entry.Topic.PERSONALITY
-            "values" -> Entry.Topic.VALUES
-            "interests" -> Entry.Topic.INTERESTS
-            "biography" -> Entry.Topic.LIFE_SO_FAR
-            "home" -> Entry.Topic.HOME
-            "family" -> Entry.Topic.FAMILY
-            "friends" -> Entry.Topic.FRIENDS
-            else -> null
-        } ?: return
+        val spot = EditorFields.creationTopicFor(field) ?: return
         go(FirstRun.SCREEN_TOPIC, spot, FirstRun.SCREEN_SEARCH)
         fieldFocus.expect(field)
     }
@@ -920,25 +905,10 @@ private fun FriendsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSc
 @Composable
 private fun HoursStep(card: CharacterCard, onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
                       onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
-    val s = card.schedule
-    val copy = WorkHoursCopy.forCard(card)
-    fun setSchedule(updated: com.companionapp.core.SimpleSchedule) = onCard(card.copy(schedule = updated))
     StepScaffold(title = "Routine and hours", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
-        Note("These seed their routine, which can be changed later in Routine and hours. A night owl or early bird tag has already moved them.")
-        TimeField("Wakes at", s.wake) { setSchedule(s.copy(wake = it)) }
-        TimeField("Sleeps at", s.sleep) { setSchedule(s.copy(sleep = it)) }
-        Field(copy.daysLabel, s.workDays, { setSchedule(s.copy(workDays = it)) }, hint = "Mon,Tue,Wed,Thu,Fri")
-        TimeField(copy.startLabel, s.workStart) { setSchedule(s.copy(workStart = it)) }
-        TimeField(copy.endLabel, s.workEnd) { setSchedule(s.copy(workEnd = it)) }
-        Text(copy.phoneLabel, style = MaterialTheme.typography.labelLarge)
-        ChipGroup {
-            listOf("nearby" to "Phone nearby", "away" to "Phone away").forEach { (p, label) ->
-                FilterChip(selected = s.workPhone == p, onClick = { setSchedule(s.copy(workPhone = p)) }, label = { Text(label) })
-            }
-        }
-        Note(copy.note)
+        HoursFields(card, onCard)
     }
 }
 
@@ -946,47 +916,10 @@ private fun HoursStep(card: CharacterCard, onBack: () -> Unit, onCard: (Characte
 @Composable
 private fun HowTheyTextStep(app: CompanionApp, card: CharacterCard, onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
                             onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
-    val v = card.voice
-    fun setVoice(updated: com.companionapp.core.VoiceProfile) = onCard(card.copy(voice = updated))
-    var more by remember { mutableStateOf(false) }
-    val version by app.store.changes.collectAsState()
-    val choices = rememberChoices(app)
-    val picturesOn = remember(version) { PictureSettings.config(app.settings(), app.behaviour.models.images).enabled }
-    var offerDismissed by remember { mutableStateOf(false) }
     StepScaffold(title = "How they text", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
-        Note("Use these: everything has a sensible start picked. Change anything you like; it can all be changed later on How they text.")
-        if (card.appearance.isNotBlank() && !picturesOn && !offerDismissed) {
-            PicturesEnableOffer(
-                onEnable = { choices.saveSettings { it.copy(imagesEnabled = true) } },
-                onDismiss = { offerDismissed = true },
-            )
-        }
-        Text("Casing", style = MaterialTheme.typography.labelLarge)
-        ChipGroup {
-            listOf("normal", "mostly-lowercase", "lowercase").forEach { cs ->
-                FilterChip(selected = v.casing == cs, onClick = { setVoice(v.copy(casing = cs)) }, label = { Text(cs) })
-            }
-        }
-        Field("Usual words per message, fewest", v.usualWordsMin.toString(),
-            { t -> t.toIntOrNull()?.let { n -> setVoice(v.copy(usualWordsMin = n.coerceIn(1, 60))) } })
-        Field("Usual words per message, most", v.usualWordsMax.toString(),
-            { t -> t.toIntOrNull()?.let { n -> setVoice(v.copy(usualWordsMax = n.coerceIn(1, 120))) } })
-        Field("Emoji they use", v.emoji, { setVoice(v.copy(emoji = it)) }, hint = "\ud83d\ude2d \ud83d\ude44 \u2728")
-        Field("How they laugh", v.laugh, { setVoice(v.copy(laugh = it)) }, hint = "haha, lol, hahaha")
-        TextButton(onClick = { more = !more }) { Text(if (more) "Show less" else "Add more (optional)") }
-        if (more) {
-            Section("Sample messages (optional)")
-            Note("A dozen is a fine start, one per line. Add [banter], [comfort], [annoyed] and the like to show when each one fits.")
-            Field("Sample messages", card.samples, { onCard(card.copy(samples = it)) }, minLines = 6)
-            Section("Words they never use")
-            Note("Any sentence holding one of these words is dropped before it's sent. One per line.")
-            Field("Words they never use", card.neverWords, { onCard(card.copy(neverWords = it)) }, minLines = 2)
-            Section("Things they don't do")
-            Note("Guidance they follow, never a filter. One per line.")
-            Field("Things they don't do", card.neverDo, { onCard(card.copy(neverDo = it)) }, minLines = 3)
-        }
+        HowTheyTextFields(app, card, onCard)
     }
 }
 

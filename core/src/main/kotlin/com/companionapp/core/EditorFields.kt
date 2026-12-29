@@ -38,6 +38,10 @@ object EditorFields {
 
     fun byId(id: String): Spec? = all.firstOrNull { it.id == id }
 
+    /** City is under Basics during creation and Home after activation. */
+    fun creationTopicFor(field: String): Entry.Topic? =
+        if (field == CITY.id) Entry.Topic.BASICS else topicFor(field)
+
     fun topicFor(field: String): Entry.Topic? = when (field) {
         "name", "age", "gender", "pronouns" -> Entry.Topic.BASICS
         "relationship", "userName", "meeting" -> Entry.Topic.RELATIONSHIP
