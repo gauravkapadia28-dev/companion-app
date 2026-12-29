@@ -4,6 +4,7 @@
     {
       "id": "b05-detail-suggest-fix-01",
       "kind": "fix",
+      "reproduced": "API 37 at 03b96a1. Add a detail displayed The detail, Note, Tags and field selection with no Suggest.",
       "files": [
         "app/src/main/java/com/companionapp/ui/ProfileDetailActions.kt",
         "app/src/main/java/com/companionapp/ui/Common.kt",

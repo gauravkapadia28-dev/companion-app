@@ -93,7 +93,7 @@ def propose(job, base, ledger):
         return f"blocked: {str(exc)[:180]}"
 
 
-def run(path, *, send=False):
+def run(path, *, send=False, on_start=None, on_ready=None):
     plan = json.loads(Path(path).read_text(encoding="utf8"))
     try:
         validate(plan)
@@ -113,6 +113,8 @@ def run(path, *, send=False):
             if (launcher.WORK / job["id"]).exists() or db.execute(
                     "SELECT 1 FROM calls WHERE job=?", (job["id"],)).fetchone():
                 raise ValueError("Already dispatched. Review existing results before replanning")
+        if on_start:
+            on_start(plan)
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(propose, job, plan["base"], ledger) for job in jobs]
         blocked = False
@@ -123,6 +125,8 @@ def run(path, *, send=False):
                 (name,)).fetchone()
             print(f"{name}: {status} | requests={calls} accounted=${cost/1e6:.6f} holds={holds}")
             blocked |= status != "review" or bool(holds)
+            if on_ready and status == "review" and not holds:
+                on_ready(name)
         if blocked:
             raise ValueError("Stop and diagnose. Successful proposals remain available. No automatic retry.")
     print("Review patches one at a time. Nothing applied or executed.")
