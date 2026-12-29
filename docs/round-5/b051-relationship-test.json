@@ -1,0 +1,17 @@
+{
+  "base": "1d85596b0d90f02044924564747f75609359949fd464f18d42022e018b4358ad",
+  "jobs": [
+    {
+      "kind": "test",
+      "files": [
+        "scripts/b05_verify.py"
+      ],
+      "write": [
+        "scripts/test_relationship_suggest.py"
+      ],
+      "task": "Write only a callable relationship_suggest(j) starting already at fictional Mina's saved Relationship screen. Use b05_verify fields, centre, require and j.screen(). Verify a Suggest between bond input and Talks to you like, and another after How you met input. The existing middle What they call you Suggest must not count. Fail clearly for each missing control. No setup, provider calls, device resets or writes. Use one short Python file.",
+      "verify": "Baseline RunThree must fail for missing bond Suggest. After repair verify both controls and review Close without asking AI.",
+      "id": "b05-relationship-test-01"
+    }
+  ]
+}

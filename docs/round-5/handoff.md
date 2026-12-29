@@ -2,11 +2,11 @@
 
 ## Resume here
 
-**Paused by owner.** On resumption use only `work/round-5-integration`, local Codex as sole writer, owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline 03b96a1. Preserve pending FirstRunTest and evidence edits. RunThree was left running at the stop. Check before launching.
+**Resumed locally.** Use only `work/round-5-integration`, local Codex as sole writer, owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline 1d85596. Preserve pending FirstRunTest and evidence edits. RunThree was left running at the stop. Check before launching.
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**B05.1** API 37 showed plain inputs with no Suggest in Add a detail. First use [the two test jobs](b051-tests.json), then [the isolated repair](b051-fix.json) under the [batch protocol](off-peak-plan.md#supervised-patch-batches). Both plans have passed offline preflight only. Run `python -X utf8 scripts/crew2.py plan docs/round-5/b051-tests.json` to validate. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
+**B05.1** Detail Suggest and field typo checks are recorded in [build evidence](build-log.md). Six Crew 2 jobs closed rejected. Do not replay them. Next review the [relationship test](b051-relationship-test.json) then [repair](b051-relationship-fix.json). Both passed offline preflight only. Confirm export scope before paid dispatch. RunThree was on saved Relationship. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
 
 ### Standing execution protocol
 
