@@ -91,13 +91,16 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
     var options by remember(value) { mutableStateOf<List<String>?>(null) }
     var problem by remember(value) { mutableStateOf<String?>(null) }
     var shown by remember(value) { mutableStateOf<List<String>>(emptyList()) }
-    var selection by remember(value) { mutableStateOf(TextRange.Zero) }
     var review by remember(value) { mutableStateOf<String?>(null) }
     var expanded by remember(value) { mutableStateOf(false) }
     var target by remember(value) { mutableStateOf(TextRange.Zero) }
     Column(Modifier.fillMaxWidth()) {
-        if (bioSelection) BioInput(label, value, onChange, minLines, hint) { selection = it }
-        else Field(label, value, onChange, minLines, hint)
+        val selection = if (bioSelection || (minLines > 1 && !listField)) {
+            ProseInput(label, value, onChange, minLines, hint, bioSelection)
+        } else {
+            Field(label, value, onChange, minLines, hint)
+            TextRange.Zero
+        }
         if (suggest != null) {
             fun ask() {
                 if (running) return
@@ -185,9 +188,11 @@ private fun SuggestionReview(label: String, value: String, target: TextRange, id
         if (listField) SuggestionPreview.listLabels(value) else emptyList()
     }
     val selected = !target.collapsed
-    val canAppend = !selected && value.isNotBlank() && lines > 1
+    val canAppend = !listField && !selected && value.isNotBlank() && lines > 1
     var append by remember { mutableStateOf(canAppend) }
+    var insert by remember { mutableStateOf(false) }
     val result = when {
+        insert -> SuggestionPreview.insert(value, target.start, edited, value)
         edited.isBlank() -> null
         listField -> SuggestionPreview.listPreview(value, entry, edited)
         selected -> SuggestionPreview.preview(value, target.start, target.end, edited, value)
@@ -206,9 +211,9 @@ private fun SuggestionReview(label: String, value: String, target: TextRange, id
                     }
                 }
             }
-            if (canAppend) Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = append, onCheckedChange = { append = it })
-                Text("Add after existing text")
+            if (canAppend) {
+                SwitchRow("Insert at cursor", insert) { insert = it }
+                if (!insert) SwitchRow("Add after existing text", append) { append = it }
             }
             if (result != null && value.isNotEmpty()) {
                 Section("Preview")
@@ -220,6 +225,7 @@ private fun SuggestionReview(label: String, value: String, target: TextRange, id
             Text(when {
                 listField -> if (entry == null) "Add" else "Replace this entry"
                 selected -> "Replace selection"
+                insert -> "Insert"
                 append -> "Add"
                 value.isEmpty() -> "Use suggestion"
                 else -> "Replace text"

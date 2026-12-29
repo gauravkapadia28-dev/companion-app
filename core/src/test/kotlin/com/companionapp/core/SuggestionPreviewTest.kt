@@ -7,6 +7,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class SuggestionPreviewTest {
+    @Test fun insertUsesUtf16CaretAndRejectsStaleOrSplitText() {
+        val text = "A😀B"
+        fun at(offset: Int) = SuggestionPreview.insert(text, offset, "!", text)
+        assertEquals("!A😀B", at(0))
+        assertEquals("A!😀B", at(1))
+        assertNull(at(2))
+        assertEquals("A😀!B", at(3))
+        assertEquals("A😀B!", at(4))
+        assertNull(at(5))
+        assertNull(SuggestionPreview.insert(text, 3, "!", "A😀xB"))
+        assertEquals("A😀x!B", SuggestionPreview.insert("A😀xB", 4, "!", "A😀xB"))
+    }
+
     @Test
     fun previewRespectsSelectionBoundariesAndValidation() {
         val original = "x foo foo y"

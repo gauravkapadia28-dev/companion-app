@@ -22,7 +22,15 @@ object SuggestionPreview {
     }
 
     fun preview(original: String, start: Int, end: Int, idea: String, current: String): String? {
-        if (original != current || idea.isBlank() || start == end) return null
+        if (start == end) return null
+        return replace(original, start, end, idea, current)
+    }
+
+    fun insert(original: String, offset: Int, idea: String, current: String): String? =
+        replace(original, offset, offset, idea, current)
+
+    private fun replace(original: String, start: Int, end: Int, idea: String, current: String): String? {
+        if (original != current || idea.isBlank()) return null
         fun boundary(i: Int) = i in 0..original.length &&
             !(i > 0 && i < original.length && original[i - 1].isHighSurrogate() && original[i].isLowSurrogate())
         if (!boundary(start) || !boundary(end)) return null

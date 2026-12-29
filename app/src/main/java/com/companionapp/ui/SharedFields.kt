@@ -82,21 +82,26 @@ internal fun SharedField(
     }
 }
 
-/** Only the selection and IME composition are local. The draft owns the actual Bio text. */
+/** Only the selection and IME composition are local. The draft owns the actual prose. */
 @Composable
-internal fun BioInput(label: String, value: String, onChange: (String) -> Unit, minLines: Int, hint: String?,
-                      onSelection: (androidx.compose.ui.text.TextRange) -> Unit) {
-    val host = checkNotNull(LocalDetailHost.current)
+internal fun ProseInput(label: String, value: String, onChange: (String) -> Unit, minLines: Int, hint: String?,
+                      bioSelection: Boolean): androidx.compose.ui.text.TextRange {
     var input by remember { mutableStateOf(TextFieldValue(value)) }
     val shown = if (input.text == value) input else TextFieldValue(value)
+    if (shown !== input) androidx.compose.runtime.SideEffect { input = shown }
     OutlinedTextField(value = shown, onValueChange = { next ->
         input = next
-        onSelection(next.selection)
         if (next.text != value) onChange(next.text)
     }, label = { Text(label) }, placeholder = hint?.let { { Text(it) } },
         minLines = minLines, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
     val selection = shown.selection
-    if (selection.collapsed) return
+    if (bioSelection && !selection.collapsed) FileBioSelection(value, selection)
+    return selection
+}
+
+@Composable
+private fun FileBioSelection(value: String, selection: androidx.compose.ui.text.TextRange) {
+    val host = checkNotNull(LocalDetailHost.current)
     val source = BioPassages.selected(value, selection.min, selection.max) ?: return
     TextButton(enabled = host.edit == null, onClick = {
         host.change(DetailEdit(topic = "", text = source.text,
