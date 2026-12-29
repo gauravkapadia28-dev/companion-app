@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -247,7 +249,7 @@ fun Root(app: CompanionApp) {
     val guideState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     fun help(context: GuideContext) {
-        focus.clearFocus()
+        if (context != GuideContext.EDITOR) focus.clearFocus()
         guideState.removeState(Screens.GUIDE)
         push(Route(Screens.GUIDE, text = context.name))
     }
@@ -378,13 +380,16 @@ fun Root(app: CompanionApp) {
                 if (helpOpen) {
                     // A first visit has no companion yet, and key entry gets instructions only: no links there.
                     val context = GuideContext.entries.firstOrNull { it.name == current.text } ?: GuideContext.CHAT
-                    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-                        guideState.SaveableStateProvider(Screens.GUIDE) {
-                            GuideScreen(context, links = personExists && context != GuideContext.KEYS, onBack = { pop() },
-                                onOpen = { destination ->
-                                    val route = guideRoute(destination)
-                                    if (route.screen == shown.screen) pop() else push(route)
-                                })
+                    // Give guide searches their own input window without clearing an editor selection.
+                    Dialog(onDismissRequest = { pop() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                            guideState.SaveableStateProvider(Screens.GUIDE) {
+                                GuideScreen(context, links = personExists && context != GuideContext.KEYS, onBack = { pop() },
+                                    onOpen = { destination ->
+                                        val route = guideRoute(destination)
+                                        if (route.screen == shown.screen) pop() else push(route)
+                                    })
+                            }
                         }
                     }
                 }

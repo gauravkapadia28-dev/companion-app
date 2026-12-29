@@ -191,6 +191,30 @@ def name_only_without_bond_or_greeting(j):
     check_activation(j.stopped_database(), "")
 
 
+def editor_help_restores_selection(j):
+    """A replacement detects a lost selection even when the original words are still visible."""
+    j.start()
+    j.tap("Mina")
+    j.tap("Edit details")
+    j.tap("Character")
+    for system_back, before, after in [(False, "Mina", "MinX"), (True, "MinX", "Mina")]:
+        j.tap_node(j.wait(before))
+        j.shell("input keyevent KEYCODE_MOVE_END; input keycombination 59 21")  # Shift + Left
+        j.tap("Help")
+        j.wait("For where you were")
+        if system_back:
+            j.type(0, "hours")
+            j.hide_keyboard()
+            j.wait("hours")
+            j.back()
+        else:
+            j.tap("Back")
+        j.wait("Character")
+        j.shell("input text " + after[-1])
+        require(j.wait(after).get("focused") == "true", "Help lost the selected name")
+    j.hide_keyboard()
+
+
 def unfinished_detail_survives_restart(j):
     j.start()
     j.tap(SKIP)
@@ -380,7 +404,7 @@ def walk(j):
 def cases(j):
     def isolated(step):
         return [(step.__name__, lambda: step(j))]
-    return [walk(j), isolated(name_only_without_bond_or_greeting),
+    return [walk(j), isolated(name_only_without_bond_or_greeting) + isolated(editor_help_restores_selection),
             isolated(unfinished_detail_survives_restart) + isolated(overlong_detail_stays_visible)]
 
 
