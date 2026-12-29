@@ -11,8 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.companionapp.CompanionApp
+import com.companionapp.core.suggestDetail
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.DetailEdit
 import com.companionapp.core.DetailFiling
@@ -55,7 +59,11 @@ internal fun ProfileDetailDialog(card: CharacterCard, cast: List<CastMember> = e
     AlertDialog(onDismissRequest = { host.change(null) }, title = { Text("Add a detail") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Field("The detail", edit.text, { host.change(edit.copy(text = it)) }, minLines = 3)
+                val app = LocalContext.current.applicationContext as CompanionApp
+                SuggestField("The detail", edit.text, { host.change(edit.copy(text = it)) },
+                    minLines = 3, scope = rememberCoroutineScope()) { shown ->
+                    app.engine.suggestDetail(edit.text, shown)
+                }
                 filing.source?.let { source ->
                     Text("From Bio")
                     Text(source.text)

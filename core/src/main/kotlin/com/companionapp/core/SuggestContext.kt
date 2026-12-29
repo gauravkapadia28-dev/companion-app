@@ -183,16 +183,27 @@ fun CompanionEngine.suggestContext(card: CharacterCard, canonicalOrder: Boolean 
  * the screen to show.
  */
 suspend fun CompanionEngine.suggestField(draft: CharacterCard, field: String, shown: List<String> = emptyList(),
-                                         seeds: List<String> = emptyList()): List<String> {
-    val f = field.trim()
-    val system = fill(behaviour().prompt("field_suggest_system"), mapOf("name" to name(draft), "user" to userName(draft)))
+                                         seeds: List<String> = emptyList()): List<String> =
+    requestOptions(draft, field.trim(), SuggestFields.value(draft, field.trim()), shown, seeds)
+
+/** A supplemental detail has no card context. Only its text and previously shown ideas leave the dialog. */
+suspend fun CompanionEngine.suggestDetail(text: String, shown: List<String>): List<String> =
+    requestOptions(null, "detail", text, shown, emptyList())
+
+private suspend fun CompanionEngine.requestOptions(draft: CharacterCard?, f: String, current: String,
+                                                   shown: List<String>, seeds: List<String>): List<String> {
+    val system = fill(behaviour().prompt("field_suggest_system"),
+        mapOf("name" to (draft?.let { name(it) } ?: "the character"),
+            "user" to (draft?.let { userName(it) } ?: "the user")))
     val user = buildString {
-        appendLine("THE CARD")
-        appendLine(suggestContext(draft))
-        appendLine()
+        if (draft != null) {
+            appendLine("THE CARD")
+            appendLine(suggestContext(draft))
+            appendLine()
+        }
         appendLine("FIELD: $f")
         if (f == "gender") appendLine("Offer optional examples only. Never infer gender from names, photos or pronouns.")
-        appendLine("CURRENT VALUE: " + SuggestFields.value(draft, f).ifBlank { "(empty)" })
+        appendLine("CURRENT VALUE: " + current.ifBlank { "(empty)" })
         if (seeds.isNotEmpty()) {
             appendLine("OPTIONS ALREADY ON THE PICKER (for inspiration, suggest different things):")
             seeds.forEach { appendLine(it.trim()) }

@@ -133,6 +133,21 @@ class SuggestContextTest {
         assertEquals("field_suggest", e.store.recentCosts(10).single().job)
     }
 
+    @Test fun detailUsesOnlyCurrentWordsAndShownIdeas() = runTest {
+        val client = FakeClient { _, _ -> """{"options":["Robin","Sparrow"]}""" }
+        val e = engine(client, saved = CharacterCard(name = "HiddenName", biography = "HiddenBio"))
+        val edit = DetailEdit("", text = "Finch", tags = "HiddenTag",
+            filing = DetailFiling(note = "HiddenNote", fieldId = "HiddenField",
+                links = listOf(ProfileLink(LinkKind.EVENT, "HiddenEvent"))))
+        assertEquals(listOf("Sparrow"), e.suggestDetail(edit.text, listOf("Robin")))
+        val messages = client.calls.single().second
+        assertTrue("CURRENT VALUE: Finch" in messages.last().content)
+        assertTrue("FIELD: detail" in messages.last().content)
+        assertTrue("Robin" in messages.last().content)
+        assertFalse(messages.any { "Hidden" in it.content || "THE CARD" in it.content })
+        assertEquals("field_suggest", e.store.recentCosts(10).single().job)
+    }
+
     @Test fun sixIdeasComeBackDifferentFromTheSeedsAndShown() = runTest {
         val client = FakeClient { _, _ ->
             """{"options":["Warm and steady","Quietly funny","Sharp-eyed","Late-night cook","Old-film fan","Reads comics","Sits quietly","Drops by"]}"""
