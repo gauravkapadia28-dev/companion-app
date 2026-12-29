@@ -2,11 +2,11 @@
 
 ## Resume here
 
-**Resumed locally.** Use only `work/round-5-integration`, local Codex as sole writer, owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline e3c1455. Preserve pending FirstRunTest and evidence edits. RunThree was left running at the stop. Check before launching.
+**Resumed locally.** Use only `work/round-5-integration`, local Codex as sole writer, owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline ef5e922. Preserve pending FirstRunTest and evidence edits. RunThree was left running at the stop. Check before launching.
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**B05.1 and B04.3** Relationship Suggest passed both hosts. Crew 2 closed b05-relationship-fix-02. [Build evidence](build-log.md) includes existing detail cursor loss after force-stop, intermittent focus loss on rotation and missing voice suggestions. RunThree is on creation How they text. Next use [parallel regressions and audit](voice-cursor-checks.json) then [independent repairs](voice-cursor-fixes.json). Both passed offline preflight only. Check export authorization for these specific plans before dispatch. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
+**B05.1 and B04.3** See [build evidence](build-log.md) for relationship, voice, direct save failure and existing detail selection checks. RunThree is on the saved How they text screen at Samples. Next review the [parallel sample regression and limits audit](sample-checks.json), then [sample repair](sample-fix.json). Both passed offline preflight only. Confirm export scope first. Close the audit before modifying its inputs. B04.3 saved detail rotation and clipboard paste remain open. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
 
 ### Standing execution protocol
 
