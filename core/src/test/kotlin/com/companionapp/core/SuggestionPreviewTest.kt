@@ -1,5 +1,6 @@
 package com.companionapp.core
 
+import com.companionapp.core.SuggestionPreview.listPreview
 import com.companionapp.core.SuggestionPreview.preview
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,5 +45,27 @@ class SuggestionPreviewTest {
         assertEquals("aXYde", preview("abcde", 1, 3, "XY", "abcde"))
         assertEquals("aXYde", preview("abcde", 3, 1, "XY", "abcde"))
         assertEquals("aZc", preview("abc", 1, 2, "Z", "abc"))
+    }
+
+    @Test
+    fun listPreviewReplacesAndAppends() {
+        val value = " a , ,a\t,  a  "
+        assertEquals(" a , ,second\t,  a  ", listPreview(value, 1, " second "))
+        assertNull(listPreview(value, -1, "second"))
+        assertNull(listPreview(value, 3, "second"))
+        assertEquals("x", listPreview(" \t ", null, " x "))
+        assertEquals(" a, x", listPreview(" a,  ", null, " x "))
+        assertEquals("a,b \t, x", listPreview("a,b \t", null, " x "))
+        assertNull(listPreview("a", null, "x,y"))
+        assertNull(listPreview("a", null, "   "))
+    }
+
+    @Test
+    fun listPreviewAppendsAndRejectsInvalidIdeas() {
+        assertEquals("alpha, beta, gamma", listPreview("alpha, beta", null, " gamma "))
+        assertEquals("gamma", listPreview("   ", null, " gamma "))
+        assertEquals("alpha, gamma", listPreview("alpha,   ", null, "gamma"))
+        assertNull(listPreview("alpha", null, "   "))
+        assertNull(listPreview("alpha", null, "gamma, delta"))
     }
 }

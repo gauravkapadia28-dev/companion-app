@@ -752,7 +752,7 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
         SuggestField("What happened", whatHappened, { whatHappened = it }, minLines = 3, scope = app.scope,
             suggest = { engine.shapingAssist.suggest(currentDraft(), "whatHappened") })
         SuggestField("People", people, { people = it }, hint = "names, comma separated", scope = app.scope,
-            suggest = { engine.shapingAssist.suggest(currentDraft(), "people") })
+            listField = true, suggest = { engine.shapingAssist.suggest(currentDraft(), "people") })
         SuggestField("How far they've come with it", processed, { processed = it },
             hint = "raw, working through it, mostly at peace, resolved", scope = app.scope,
             suggest = { engine.shapingAssist.suggest(currentDraft(), "processed") })
@@ -761,7 +761,7 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
             hint = "a behaviour today, e.g. goes quiet when plans change last minute", scope = app.scope,
             suggest = { engine.shapingAssist.suggest(currentDraft(), "effectNow") })
         SuggestField("What brings it up", triggers, { triggers = it }, hint = "topics or situations, comma separated",
-            scope = app.scope, suggest = { engine.shapingAssist.suggest(currentDraft(), "triggers") })
+            scope = app.scope, listField = true, suggest = { engine.shapingAssist.suggest(currentDraft(), "triggers") })
         Field("How often it surfaces", showsUp, { showsUp = it }, hint = "rarely, sometimes, often")
         error?.let { Note(it) }
     }

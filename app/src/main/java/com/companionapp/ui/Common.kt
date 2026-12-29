@@ -83,6 +83,7 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, minLines: In
 fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLines: Int = 1, hint: String? = null,
                  scope: CoroutineScope, bioSelection: Boolean = false,
                  readyMade: (() -> List<String>)? = null,
+                 listField: Boolean = false,
                  suggest: (suspend (shown: List<String>) -> List<String>)?) {
     // A late result can only update the old field's discarded state.
     var running by remember(value) { mutableStateOf(false) }
@@ -165,7 +166,7 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
                 }
             }
             review?.let { idea ->
-                SuggestionReview(label, value, target, idea, minLines, { review = null }) { result ->
+                SuggestionReview(label, value, target, idea, minLines, listField, { review = null }) { result ->
                     review = null
                     expanded = false
                     onChange(result)
@@ -177,13 +178,18 @@ fun SuggestField(label: String, value: String, onChange: (String) -> Unit, minLi
 
 @Composable
 private fun SuggestionReview(label: String, value: String, target: TextRange, idea: String, lines: Int,
-                             cancel: () -> Unit, accept: (String) -> Unit) {
+                             listField: Boolean, cancel: () -> Unit, accept: (String) -> Unit) {
     var edited by remember(idea) { mutableStateOf(idea) }
+    var entry by remember { mutableStateOf<Int?>(null) }
+    val labels = remember(value, listField) {
+        if (listField) SuggestionPreview.listLabels(value) else emptyList()
+    }
     val selected = !target.collapsed
     val canAppend = !selected && value.isNotBlank() && lines > 1
     var append by remember { mutableStateOf(canAppend) }
     val result = when {
         edited.isBlank() -> null
+        listField -> SuggestionPreview.listPreview(value, entry, edited)
         selected -> SuggestionPreview.preview(value, target.start, target.end, edited, value)
         append -> value + "\n" + edited
         else -> edited
@@ -191,6 +197,15 @@ private fun SuggestionReview(label: String, value: String, target: TextRange, id
     AlertDialog(onDismissRequest = cancel, title = { Text(label) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Field("Edit suggestion", edited, { edited = it }, lines)
+            if (listField && ',' in edited) Note("Enter one item without commas.")
+            if (labels.isNotEmpty()) {
+                TextButton(onClick = { entry = null }, enabled = entry != null) { Text("Add another") }
+                labels.forEachIndexed { i, name ->
+                    TextButton(onClick = { entry = i }, enabled = entry != i) {
+                        Text("Replace ${i + 1} · $name")
+                    }
+                }
+            }
             if (canAppend) Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = append, onCheckedChange = { append = it })
                 Text("Add after existing text")
@@ -203,6 +218,7 @@ private fun SuggestionReview(label: String, value: String, target: TextRange, id
     }, confirmButton = {
         TextButton(enabled = result != null && result != value, onClick = { result?.let(accept) }) {
             Text(when {
+                listField -> if (entry == null) "Add" else "Replace this entry"
                 selected -> "Replace selection"
                 append -> "Add"
                 value.isEmpty() -> "Use suggestion"
