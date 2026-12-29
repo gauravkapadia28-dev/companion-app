@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -127,6 +128,9 @@ class Relay(BaseHTTPRequestHandler):
                 data=json.dumps(body).encode(), headers={"Content-Type": "application/json",
                 "Authorization": "Bearer " + os.environ["DEEPSEEK_API_KEY"]})
             db = ledger(s.path)
+            stop = getattr(s.args, "batch_stop", None)
+            if stop is not None and stop.is_set():
+                raise ValueError("Sibling stopped before reservation")
             row = reserve_call(db, s.args.job, s.args.model, s.limit, dt.datetime.now(dt.timezone.utc))
             usage = None
             incomplete = False
@@ -161,6 +165,8 @@ class Relay(BaseHTTPRequestHandler):
             if not started:
                 self.send_error(403, "Provider request stopped")
         finally:
+            if s.failure and getattr(s.args, "batch_stop", None) is not None:
+                s.args.batch_stop.set()
             if db is not None:
                 db.close()
 
@@ -198,9 +204,9 @@ def run(args, path, limit, *, phase=None):
     folder.mkdir()
     stage(folder, args.files)
     patch_job = getattr(args, "patch_job", None)
-    patch_prompt = None
-    if patch_job:
-        patch_prompt, sources = round5_patch.prepare(folder, patch_job)
+    # Freeze all inputs before generating any output. A later request cannot see worker text.
+    requests = ([(part, *round5_patch.prepare(folder, part)) for part in round5_patch.parts(patch_job)]
+                if patch_job else [(None, None, None)])
     home = job / "home"
     home.mkdir()
     env = {k:v for k,v in os.environ.items() if not re.search(
@@ -220,6 +226,34 @@ def run(args, path, limit, *, phase=None):
         prompt = ("Respond directly in the requested format. No tools, shell, file access or network. "
                   "The folder is deliberately empty. Use only this self-contained prompt. "
                   "Keep the final answer under 220 words.\n" + args.task)
+    deadline = time.monotonic() + 900
+    reports = []
+    try:
+        for number, (part, patch_prompt, sources) in enumerate(requests, 1):
+            stop = getattr(args, "batch_stop", None)
+            if stop is not None and stop.is_set():
+                raise ValueError("Sibling stopped. No further dispatch")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError("Job time limit reached")
+            suffix = f"-{number}" if len(requests) > 1 else ""
+            reply = job / (f"reply{suffix}.json" if part else "report.md")
+            invoke(args, path, limit, phase, patch_prompt, prompt, reply, folder, home, env, remaining)
+            if part:
+                report = round5_patch.materialize(folder, part, sources, reply.read_text(encoding="utf8"))
+                if suffix:
+                    report = f"## {part['write'][0]}\n\n{report}"
+                reports.append(report)
+        if reports:
+            (job / "report.md").write_text("\n\n".join(reports), encoding="utf8")
+    finally:
+        git("add", "-A")
+        (job / "changes.patch").write_bytes(git("diff", "--cached", "--binary", base))
+    return (job / "report.md").read_text(encoding="utf8")
+
+
+def invoke(args, path, limit, phase, patch_prompt, prompt, reply, folder, home, env, timeout):
+    log_path = reply.parent / "run.log"
     with HTTPServer(("127.0.0.1", 0), Relay) as server:
         server.phase = phase
         server.patch_prompt, server.patch_sent = patch_prompt, False
@@ -240,29 +274,22 @@ env_key = "LOCAL_RELAY_TOKEN"
 request_max_retries = 0
 stream_max_retries = 0
 ''', encoding="utf8")
-        reply = job / ("reply.json" if patch_job else "report.md")
-        if patch_job:
+        if patch_prompt is not None:
             prompt = "Return only the requested JSON. No tools."
         cmd = ["codex", "exec", "--ephemeral", "--no-subagents", "--no-read-memories",
                "--web-search", "disabled", "--sandbox", "workspace-write" if args.edit else "read-only",
                "--color", "never", "-o", str(reply), "-"]
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            with (job / "run.log").open("wb") as log:
+            with log_path.open("ab") as log:
                 result = subprocess.run(cmd, cwd=folder, env=env, input=prompt.encode(),
-                                        stdout=log, stderr=subprocess.STDOUT, timeout=900)
-            if patch_job and not server.failure and not result.returncode:
-                if not server.patch_sent:
-                    raise ValueError("No patch request recorded")
-                report = round5_patch.materialize(folder, patch_job, sources, reply.read_text(encoding="utf8"))
-                (job / "report.md").write_text(report, encoding="utf8")
+                                        stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
         finally:
             server.shutdown()
-            git("add", "-A")
-            (job / "changes.patch").write_bytes(git("diff", "--cached", "--binary", base))
         if server.failure or result.returncode:
-            sys.exit(f"{server.failure or 'CLI stopped'}. See {job / 'run.log'}")
-    return (job / "report.md").read_text(encoding="utf8")
+            sys.exit(f"{server.failure or 'CLI stopped'}. See {log_path}")
+        if patch_prompt is not None and not server.patch_sent:
+            raise ValueError("No proposal request recorded")
 
 
 def main():

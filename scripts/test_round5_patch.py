@@ -138,6 +138,50 @@ class PatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Only one"):
             runner.provider_body(server, body)
 
+    def test_audit_requires_visible_evidence_and_control(self):
+        job = dict(self.job, kind="audit", write=[])
+        prompt, sources = proposal.prepare(self.root, job)
+        self.assertIn("Read-only", prompt)
+        finding = dict(path=self.src, line=1, claim="Unexpected value", check="Input A", control="Input B")
+        def review(**updates):
+            reply = json.dumps(dict(report="Static inspection", findings=[dict(finding, **updates)]))
+            return proposal.materialize(self.root, job, sources, reply)
+        self.assertIn("Input B", review())
+        for invalid in (dict(line=2), dict(path=self.dst), dict(control="")):
+            with self.assertRaises(ValueError):
+                review(**invalid)
+        with self.assertRaises(ValueError):
+            proposal.materialize(self.root, job, sources, self.answer())
+        self.assertFalse((self.root / self.dst).exists())
+
+    def test_split_freezes_sources_and_stops_on_first_failure(self):
+        work = self.root / "split"
+        work.mkdir()
+        job = dict(self.job, profile="split")
+        args = argparse.Namespace(job="b05-split", model="flash", edit=False, files=[self.src],
+                                  task="fiction", patch_job=job)
+        prompts = []
+        def respond(args, ledger, limit, phase, prompt, cli, reply, *rest):
+            prompts.append(prompt)
+            edits = self.edits[1:] if len(prompts) == 1 else self.edits[:1]
+            reply.write_text(json.dumps(dict(report="fiction", edits=edits)))
+        with patch.object(runner, "ROOT", self.root), patch.object(runner, "WORK", work), \
+                patch.object(runner, "off_peak", return_value=True), \
+                patch.dict(os.environ, DEEPSEEK_API_KEY="fiction"), \
+                patch.object(runner.shutil, "which", return_value="codex"), \
+                patch.object(runner, "invoke", side_effect=respond) as invoke:
+            runner.run(args, work / "fiction.sqlite", runner.PILOT)
+            self.assertEqual(invoke.call_count, 2)
+            self.assertNotIn("x = 3", prompts[1])
+            self.assertIn("x = 1", prompts[1])
+            self.assertIn(b"+assert True", (work / args.job / "changes.patch").read_bytes())
+            invoke.reset_mock()
+            invoke.side_effect = ValueError("transport failed")
+            args.job = "b05-stopped"
+            with self.assertRaisesRegex(ValueError, "transport"):
+                runner.run(args, work / "fiction.sqlite", runner.PILOT)
+            invoke.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,6 @@
 """Offline Crew 2 transition checks against a private fictional git checkout."""
 import sqlite3
+import threading
 from contextlib import closing
 from unittest.mock import patch
 
@@ -55,3 +56,44 @@ class Workflow(unittest.TestCase):
             self.crew.dispatch(self.path, self.jobs, True)
         self.assertIsNone(self.crew.latest(self.jobs[0]["id"]))
         self.worker.assert_not_called()
+
+    def test_parallel_test_repair_and_audit_with_serial_review(self):
+        self.jobs[1].update(kind="fix", reproduced="Fictional failure", profile="split",
+                            write=["scripts/fiction.py", "scripts/test_fiction_b.py"])
+        self.jobs.append(dict(self.jobs[0], id="b05-audit", kind="audit", write=[]))
+        fixtures.BatchTest.dispatch(self, False)
+        barrier = threading.Barrier(3, timeout=10)
+
+        def worker(args, *rest):
+            barrier.wait()
+            folder = self.work / args.job
+            if args.patch_job["kind"] == "audit":
+                folder.mkdir()
+                (folder / "report.md").write_text("Fictional finding")
+                (folder / "changes.patch").write_bytes(b"")
+            else:
+                fixtures.BatchTest.fake(self, args, *rest)
+                if args.patch_job["kind"] == "fix":
+                    with (folder / "changes.patch").open("ab") as out:
+                        out.write(b"diff --git a/scripts/fiction.py b/scripts/fiction.py\nnew file mode 100644\n"
+                                  b"--- /dev/null\n+++ b/scripts/fiction.py\n@@ -0,0 +1 @@\n+example = True\n")
+        self.worker.side_effect = worker
+        self.crew.dispatch(self.path, self.jobs, True)
+        for job in self.jobs:
+            self.assertEqual(self.crew.latest(job["id"])[0], "review")
+        name = "b05-audit"
+        stamp = self.crew.latest(name)[2][:12]
+        note = "Checked fictional control in local evidence"
+        with self.assertRaisesRegex(ValueError, "Read-only"):
+            self.crew.advance(name, "apply", note, stamp)
+        with self.assertRaisesRegex(ValueError, "hash"):
+            self.crew.advance(name, "finish", note, "wrong")
+        report = crew2.proposal(self.jobs[-1])
+        report.write_text("changed")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.crew.advance(name, "finish", note, stamp)
+        report.write_text("Fictional finding")
+        self.crew.advance(name, "finish", note, stamp)
+        self.assertEqual(self.crew.latest(name)[0], "complete")
+        self.assertFalse((crew2.ROOT / "scripts/fiction.py").exists())
+        self.assertEqual(self.worker.call_count, 3)

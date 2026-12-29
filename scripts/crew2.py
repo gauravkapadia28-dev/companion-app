@@ -40,7 +40,8 @@ def inputs(job):
 
 
 def proposal(job):
-    return launcher.WORK / job["id"] / "changes.patch"
+    artifact = "report.md" if job["kind"] == "audit" else "changes.patch"
+    return launcher.WORK / job["id"] / artifact
 
 
 def check_code(job):
@@ -100,7 +101,8 @@ class Crew:
                 row = self.latest(parent)
                 require(row and row[0] == "rejected", "Record the specific failure first")
                 prior = json.loads(row[1])
-                require(not prior.get("corrects") and prior["write"] == job["write"],
+                require(not prior.get("corrects") and prior["kind"] == job["kind"]
+                        and prior["write"] == job["write"],
                         "One correction on the same outputs. Escalate further failures")
                 for (spec,) in self.db.execute("SELECT spec FROM events WHERE state='dispatching'"):
                     require(json.loads(spec).get("corrects") != parent, "Correction already dispatched")
@@ -115,13 +117,15 @@ class Crew:
             for job in jobs:
                 self.record(job, "dispatching")
                 started.append(job)
+        def reviewable(name):
+            job = next(j for j in started if j["id"] == name)
+            self.record(job, "review", digest(proposal(job).read_bytes()))
+            ready.add(name)
         try:
-            batch.run(path, send=True, on_start=start, on_ready=ready.add)
+            batch.run(path, send=True, on_start=start, on_ready=reviewable)
         finally:
             for job in started:
-                if job["id"] in ready:
-                    self.record(job, "review", digest(proposal(job).read_bytes()))
-                else:
+                if job["id"] not in ready:
                     self.record(job, "blocked", evidence="Inspect transport, budget and report. No retry.")
 
     def advance(self, name, action, note="", sha=""):
@@ -133,6 +137,14 @@ class Crew:
             require(state in ("blocked","dispatching","review","applied","checked"), "Already closed")
             require(len(note.strip()) >= 12, "Record failure and expected behavior")
             return self.record(job, "rejected", stamp, note)
+        if job["kind"] == "audit":
+            require(action == "finish" and state == "review", "Read-only audits require finish or reject")
+            require(len(sha) >= 12 and stamp.startswith(sha), "Supply the reviewed report hash")
+            require(len(note.strip()) >= 20, "Record independent verification and evidence location")
+            report = proposal(job)
+            require(digest(report.read_bytes()) == stamp, "Audit report changed after dispatch")
+            batch.inspect_audit(report.parent, job, job["_base"])
+            return self.record(job, "complete", stamp, note)
         if action == "apply":
             require(state == "review", "Requires a delegated patch ready for review")
             require(len(sha) >= 12 and stamp.startswith(sha) and note.strip(), "Supply reviewed patch hash and rationale")

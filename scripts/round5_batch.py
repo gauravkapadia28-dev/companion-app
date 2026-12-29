@@ -6,7 +6,8 @@ import re
 import sqlite3
 import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import Event
 from contextlib import closing
 from pathlib import Path
 
@@ -24,17 +25,24 @@ def validate(plan):
         raise ValueError("Wrong integration branch")
     if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", base) or git("merge-base", base, "HEAD") != base:
         raise ValueError("Reconcile the plan with current HEAD before dispatch")
-    if not 1 <= len(jobs) <= 2:
-        raise ValueError("One patch or up to two independent fictional tests")
+    audits = sum(job["kind"] == "audit" for job in jobs)
+    if not jobs or audits > 1 or len(jobs) - audits > 2:
+        raise ValueError("Up to two independent proposals and one read-only audit")
+    if len(jobs) > 1 and any(j.get("corrects") for j in jobs):
+        raise ValueError("A supervised correction runs alone")
     names, writes = set(), set()
     for job in jobs:
         name, files, targets = job["id"], job["files"], job["write"]
         if not re.fullmatch(r"b\d\d-[a-z0-9-]{1,40}", name) or name in names:
             raise ValueError("Use unique, short bNN-job names")
         names.add(name)
-        if job["kind"] not in ("test", "fix") or (len(jobs) > 1 and job["kind"] != "test"):
-            raise ValueError("Only independent test proposals may run together")
-        if not files or not targets or not all(job[k].strip() for k in ("task", "verify")):
+        if job["kind"] not in ("test", "fix", "audit"):
+            raise ValueError("Expected test, fix or audit")
+        if job["kind"] == "fix" and not (job.get("reproduced") or "").strip():
+            raise ValueError("Each independent repair needs a reproduced failure")
+        if not isinstance(targets, list) or (job["kind"] == "audit") != (not targets):
+            raise ValueError("Only read-only audits must have an empty write list")
+        if not files or not all(job[k].strip() for k in ("task", "verify")):
             raise ValueError("Supply inputs, output paths, a task and a verification step")
         if re.search(r"sk-[a-zA-Z0-9_-]{16,}|-----BEGIN .*PRIVATE KEY", job["task"]):
             raise ValueError("Possible secret in task")
@@ -59,9 +67,10 @@ def validate(plan):
         # Run the launcher's path, size and secret checks for the whole batch before spending.
         with tempfile.TemporaryDirectory() as folder:
             launcher.stage(Path(folder), files)
-            prompt, _ = round5_patch.prepare(Path(folder), job)
-            print(f"  Flash: one tool-free request, {len(prompt.encode())} prompt bytes")
-        print(f"{name} {job['kind']} -> {', '.join(targets)}\n  check: {job['verify']}")
+            parts = round5_patch.parts(job)
+            size = sum(len(round5_patch.prepare(Path(folder), part)[0].encode()) for part in parts)
+            print(f"  Flash {job.get('profile','direct')} | requests={len(parts)} | prompt bytes={size}")
+        print(f"{name} {job['kind']} -> {', '.join(targets) or 'report.md'}\n  check: {job['verify']}")
     for job in jobs:
         if (writes - {p.casefold() for p in job["write"]}) & {p.casefold() for p in job["files"]}:
             raise ValueError("A worker depends on another worker's output")
@@ -80,16 +89,27 @@ def inspect_patch(folder, job, base):
     git("apply", "--check", str(patch))
 
 
-def propose(job, base, ledger):
+def inspect_audit(folder, job, base):
+    if (folder / "changes.patch").stat().st_size or not (folder / "report.md").read_text(encoding="utf8").strip():
+        raise ValueError("Expected only a read-only audit report")
+    if git("diff", "--name-only", base, "--", *job["files"]):
+        raise ValueError("Audit inputs changed")
+
+
+def propose(job, base, ledger, stop):
     name = job["id"]
     folder = launcher.WORK / name
     args = argparse.Namespace(job=name, model="flash", edit=False, files=job["files"],
-                              task=job["task"], patch_job=job)
+                              task=job["task"], patch_job=job, batch_stop=stop)
     try:
         launcher.run(args, ledger, launcher.PILOT)
-        inspect_patch(folder, job, base)
+        if job["kind"] == "audit":
+            inspect_audit(folder, job, base)
+        else:
+            inspect_patch(folder, job, base)
         return "review"
     except (SystemExit, ValueError, OSError, subprocess.SubprocessError) as exc:
+        stop.set()
         return f"blocked: {str(exc)[:180]}"
 
 
@@ -115,18 +135,21 @@ def run(path, *, send=False, on_start=None, on_ready=None):
                 raise ValueError("Already dispatched. Review existing results before replanning")
         if on_start:
             on_start(plan)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [pool.submit(propose, job, plan["base"], ledger) for job in jobs]
+        stop = Event()
         blocked = False
-        for job, future in zip(jobs, futures):
-            name, status = job["id"], future.result()
-            calls, cost, holds = db.execute(
-                "SELECT count(*), coalesce(sum(amount),0), count(*)-count(usage) FROM calls WHERE job=?",
-                (name,)).fetchone()
-            print(f"{name}: {status} | requests={calls} accounted=${cost/1e6:.6f} holds={holds}")
-            blocked |= status != "review" or bool(holds)
-            if on_ready and status == "review" and not holds:
-                on_ready(name)
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            futures = {pool.submit(propose, j, plan["base"], ledger, stop): j["id"] for j in jobs}
+            for future in as_completed(futures):
+                name, status = futures[future], future.result()
+                calls, cost, holds = db.execute(
+                    "SELECT count(*), coalesce(sum(amount),0), count(*)-count(usage) FROM calls WHERE job=?",
+                    (name,)).fetchone()
+                print(f"{name}: {status} | requests={calls} accounted=${cost/1e6:.6f} holds={holds}", flush=True)
+                if status != "review" or holds:
+                    stop.set()
+                    blocked = True
+                elif on_ready:
+                    on_ready(name)
         if blocked:
             raise ValueError("Stop and diagnose. Successful proposals remain available. No automatic retry.")
     print("Review patches one at a time. Nothing applied or executed.")

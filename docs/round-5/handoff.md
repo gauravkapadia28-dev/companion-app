@@ -6,7 +6,7 @@
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**B05.1** Detail Suggest and field typo checks are recorded in [build evidence](build-log.md). Six Crew 2 jobs closed rejected. Do not replay them. Next review the [relationship test](b051-relationship-test.json) then [repair](b051-relationship-fix.json). Both plans and sanitized corrections were authorized for Flash before the pause. The new single-request launcher passed offline checks only. Wait for the owner to resume before dispatch. RunThree was on saved Relationship. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
+**B05.1** Detail Suggest and field typo checks are recorded in [build evidence](build-log.md). Six Crew 2 jobs closed rejected. Do not replay them. Next review the [relationship test](b051-relationship-test.json) then [repair](b051-relationship-fix.json). Both plans and sanitized corrections were authorized for Flash before the pause. Use the direct test, then the split repair. Mixed parallel batches and read-only audits passed offline checks only. See [Crew 2 job selection](crew2.md#choosing-flash-jobs). Wait for the owner to resume before dispatch. RunThree was on saved Relationship. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
 
 ### Standing execution protocol
 

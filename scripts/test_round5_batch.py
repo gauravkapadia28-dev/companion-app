@@ -101,6 +101,21 @@ class BatchTest(unittest.TestCase):
             self.dispatch()
         self.worker.assert_not_called()
 
+    def test_audit_and_parallel_boundaries(self):
+        a, b = self.jobs
+        audit = dict(b, kind="audit", write=[])
+        for jobs, reason in [
+            ([dict(a, kind="audit")], "empty write"),
+            ([dict(audit, id=a["id"]), audit], "one read-only"),
+            ([dict(a, corrects="b05-old"), b], "alone"),
+            ([dict(a, profile="split")], "split"),
+            ([dict(a, kind="fix", reproduced="failure", write=a["files"]), audit], "depends"),
+        ]:
+            self.jobs = jobs
+            with self.assertRaisesRegex(ValueError, reason):
+                self.dispatch()
+        self.worker.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
