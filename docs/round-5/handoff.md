@@ -2,11 +2,11 @@
 
 ## Resume here
 
-**Paid dispatch and application work paused by owner.** Use only `work/round-5-integration`, local Codex as sole writer, owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline 1d85596. Preserve pending FirstRunTest and evidence edits. RunThree was left running at the stop. Check before launching.
+**Resumed locally.** Use only `work/round-5-integration`, local Codex as sole writer, owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline e3c1455. Preserve pending FirstRunTest and evidence edits. RunThree was left running at the stop. Check before launching.
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**B05.1** Detail Suggest and field typo checks are recorded in [build evidence](build-log.md). Six Crew 2 jobs closed rejected. Do not replay them. Next review the [relationship test](b051-relationship-test.json) then [repair](b051-relationship-fix.json). Both plans and sanitized corrections were authorized for Flash before the pause. Use the direct test, then the split repair. Mixed parallel batches and read-only audits passed offline checks only. See [Crew 2 job selection](crew2.md#choosing-flash-jobs). Wait for the owner to resume before dispatch. RunThree was on saved Relationship. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
+**B05.1 and B04.3** Relationship Suggest passed both hosts. Crew 2 closed b05-relationship-fix-02. [Build evidence](build-log.md) includes existing detail cursor loss after force-stop, intermittent focus loss on rotation and missing voice suggestions. RunThree is on creation How they text. Next use [parallel regressions and audit](voice-cursor-checks.json) then [independent repairs](voice-cursor-fixes.json). Both passed offline preflight only. Check export authorization for these specific plans before dispatch. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
 
 ### Standing execution protocol
 

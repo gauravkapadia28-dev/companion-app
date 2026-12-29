@@ -1,0 +1,58 @@
+{
+  "base": "e3c1455cb53c4c5621c53b03582c72dcad550a165042700f962d74949f8fc711",
+  "jobs": [
+    {
+      "id": "b04-existing-cursor-test-01",
+      "kind": "test",
+      "lines": {
+        "scripts/b05_verify.py": [
+          [33, 51],
+          [59, 86],
+          [132, 145]
+        ]
+      },
+      "write": [
+        "scripts/test_existing_cursor.py"
+      ],
+      "task": "Write callable existing_cursor(j) for fictional Mina starting already in Edit detail with tags amber. Tap second EditText via j.tap_node. Move to end with j.shell('input keyevent KEYCODE_MOVE_END'), input text K, wait amberK, call j.restart(), wait Edit detail, require tag focus, input text P without tapping again. Require amberKP then Cancel. Never save or reset. No auto execution.",
+      "verify": "Baseline should fail with PamberK. On repaired build also check mid-string selection, rotation, cancellation and ID.",
+      "files": [
+        "scripts/b05_verify.py"
+      ]
+    },
+    {
+      "id": "b05-voice-test-01",
+      "kind": "test",
+      "lines": {
+        "scripts/b05_verify.py": [
+          [33, 51],
+          [59, 67]
+        ]
+      },
+      "write": [
+        "scripts/test_voice_suggest.py"
+      ],
+      "task": "Write callable voice_suggest(j) starting already on fictional Mina's How they text topic with both Emoji they use and How they laugh visible. Use b05_verify centre, fields, find, require. Last two EditTexts are emoji and laugh. Check all exact Suggest nodes from j.screen().iter('node'). Require one between their centres and a second between laugh centre and Add more (optional). Distinct clear failures. No taps or setup. Under 25 lines.",
+      "verify": "Baseline missing emoji control. After repair require both controls and check Close without asking AI.",
+      "files": [
+        "scripts/b05_verify.py"
+      ]
+    },
+    {
+      "id": "b05-voice-save-audit-01",
+      "kind": "audit",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [39, 100],
+          [133, 141]
+        ]
+      },
+      "write": [],
+      "task": "Read-only audit of the separate settings screen. Trace a fictional unsaved sample edit through success, write failure and cancellation. Identify potential lost changes or misleading feedback with control. Separate proven behavior from unknown engine behavior.",
+      "verify": "Independently inspect actual save paths and reproduce any supported loss before commissioning fixes.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ]
+    }
+  ]
+}
