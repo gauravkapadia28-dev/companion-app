@@ -166,6 +166,8 @@ class SuggestContextTest {
                 OptionItem("w_blocked", "a", "Blocked", "Hidden.", far = listOf("w_b1")),
             ))
         val lines = seedOptions(mapOf("work" to file), "work", setOf("w_b1"), 30, "close friend")
+        val ready = seedOptions(mapOf("work" to file), "work", setOf("w_b1"), 30, "close friend", textOnly = true)
+        assertEquals(lines.map { it.substringAfter(": ") }, ready)
         // Round 4, A4: a legacy far edge no longer hides an option, so the far-linked one is still a seed.
         assertEquals(7, lines.size)
         assertTrue(lines.any { "Hidden." in it }, "a legacy far edge only ranks lower; it never hides a seed: $lines")

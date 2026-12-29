@@ -68,6 +68,7 @@ internal fun SharedField(
             { onCard(SuggestFields.apply(latest(), spec.id, it)) },
             minLines = spec.minLines, hint = hint, scope = scope,
             bioSelection = spec.id == EditorFields.BIO.id && LocalDetailHost.current != null,
+            readyMade = { engine.optionSeeds(latest(), spec.id, textOnly = true) },
             suggest = { shown ->
                 val now = latest()
                 engine.suggestField(now, spec.id, shown, engine.optionSeeds(now, spec.id))
@@ -83,12 +84,14 @@ internal fun SharedField(
 
 /** Only the selection and IME composition are local. The draft owns the actual Bio text. */
 @Composable
-internal fun BioInput(label: String, value: String, onChange: (String) -> Unit, minLines: Int, hint: String?) {
+internal fun BioInput(label: String, value: String, onChange: (String) -> Unit, minLines: Int, hint: String?,
+                      onSelection: (androidx.compose.ui.text.TextRange) -> Unit) {
     val host = checkNotNull(LocalDetailHost.current)
     var input by remember { mutableStateOf(TextFieldValue(value)) }
     val shown = if (input.text == value) input else TextFieldValue(value)
     OutlinedTextField(value = shown, onValueChange = { next ->
         input = next
+        onSelection(next.selection)
         if (next.text != value) onChange(next.text)
     }, label = { Text(label) }, placeholder = hint?.let { { Text(it) } },
         minLines = minLines, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))

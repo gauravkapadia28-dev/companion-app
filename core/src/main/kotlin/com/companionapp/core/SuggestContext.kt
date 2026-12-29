@@ -233,7 +233,7 @@ private const val SEED_LINES = 12
  * Empty when there is no catalogue for the field.
  */
 internal fun seedOptions(options: Map<String, OptionFile>, field: String, picked: Set<String>, age: Int?,
-                         relationshipKind: String): List<String> {
+                         relationshipKind: String, textOnly: Boolean = false): List<String> {
     val file = options[field] ?: return emptyList()
     val fitting = OptionFit.fitting(file, picked, age, relationshipKind, allOptions = options)
     val byPart = file.parts.map { p -> fitting.filter { it.part == p.id } }
@@ -243,7 +243,7 @@ internal fun seedOptions(options: Map<String, OptionFile>, field: String, picked
         for (list in byPart) {
             if (out.size >= SEED_LINES) break
             val o = list.getOrNull(round) ?: continue
-            out += "- ${o.label}: ${o.text}"
+            out += if (textOnly) o.text else "- ${o.label}: ${o.text}"
         }
         round++
     }
@@ -251,9 +251,9 @@ internal fun seedOptions(options: Map<String, OptionFile>, field: String, picked
 }
 
 /** The [seedOptions] lines for a screen's Suggest box, counting every pick on [draft] across all catalogues. */
-fun CompanionEngine.optionSeeds(draft: CharacterCard, field: String): List<String> =
+fun CompanionEngine.optionSeeds(draft: CharacterCard, field: String, textOnly: Boolean = false): List<String> =
     seedOptions(behaviour().options, field, draft.picks.values.flatten().toSet(),
-        ImageSanitiser.ageOf(draft.age), draft.relationshipKind)
+        ImageSanitiser.ageOf(draft.age), draft.relationshipKind, textOnly)
 
 /**
  * A draft for every field of [draft] that is still empty, keyed by the [SuggestFields] field name, so a

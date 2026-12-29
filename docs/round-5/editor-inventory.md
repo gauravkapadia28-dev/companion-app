@@ -7,7 +7,7 @@ Creation starts at Character. **Edit details** opens its topic list. After activ
 | Input | Creation | After activation | Remaining checks or gaps |
 | --- | --- | --- | --- |
 | Name, age, gender, pronouns | Character, More about them or Basics | Character | Only name is required. API 37 verified each optional field separately through creation, restart and activation. Check both during editing. |
-| Bio | Character and Life so far | Character and Life so far | Same biography. The catalogue is on Life so far. Confirm limits after insertion and replacement. |
+| Bio | Character and Life so far | Character and Life so far | Same biography. The catalogue is on Life so far. Boundary and selection checks passed. Check an overlong suggestion during editing. |
 | Appearance | More about them and Looks | Looks | Shared sketch and choices. No dedicated paired controls for height, weight, conditional features, marks or outfits in these forms. Check one-picture text separately. |
 | Bond, meeting and what they call you | Relationship, with the name also in Basics | Relationship | Meeting uses free text. Check suggestions, dated changes, nicknames and role history separately. |
 | Personal history and events | Bio and biography choices | Life so far and Their past | The editor can attach an existing event to a saved detail. Creating an event from a particular mark and returning there is open. |
@@ -19,6 +19,6 @@ Creation starts at Character. **Edit details** opens its topic list. After activ
 | Voice, samples, preferences and limits | How they text | How they text and its settings page | Verify multiline samples, limits and numeric edits. Initiation permission remains a separate setting. |
 | Waking, sleep and work hours | Routine and hours | Routine and hours | Check schedule edits independently of derived timetables, variable days and exceptions. |
 | Custom fields and values | Add a detail and Manage fields | Same controls plus links to existing people and stories | Check all parent types. Unfiled, duplicates, removal and moves have targeted evidence. |
-| Proposed wording | Suggest and choice previews where available | Same controls and draft review | Verify short and long replacements, insertion, cancellation and stale responses with local fakes. |
+| Proposed wording | Suggest and choice previews where available | Same controls and draft review | Creation Bio passed offline selection, edit, cancellation, append and replace. Check list-specific controls, editing and delayed replies with fakes. |
 
 The implementation starts in `FirstRunScreen.kt`, `WhoTheyAreScreen.kt` and `TopicContent.kt`. `EditorFields.kt`, `SharedFields.kt` and `OptionPicker.kt` define the common controls. For each field test typing, applicable choices, skipping, restarting and cancelling a second edit. Compare the stored identifiers and unrelated fields. Keep provider tests offline.
