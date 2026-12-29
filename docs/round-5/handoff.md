@@ -2,6 +2,10 @@
 
 ## Resume here
 
+**Next session · Astra Light trial.** Start at B05.1 on local code e910c2c. B05.2–4 are complete. Read the [field inventory](editor-inventory.md) and B05.1 assignment first. Separate shared editor gaps from later B07/B08 features. Then continue B04.1 and B04.3. The disposable emulator is closed.
+
+To conserve ChatGPT limits, batch independent DeepSeek work through the bounded local adapter early in each off-peak window. Delegate isolated test design, expected results and proposed fixes together where useful. Keep project data local. Request a targeted correction for a failed proposal. Run long checks in batches, inspect failures and summarize passes once. Avoid repeated UI dumps, full logs and rechecking unchanged routes. Measure progress by verified outcomes per session. Keep updates brief.
+
 ### Standing execution protocol
 
 1. Start with the queue, current implementation and existing evidence. Mark each outcome complete, incomplete, broken or missing. Reproduce a gap before changing code.
