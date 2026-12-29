@@ -101,8 +101,8 @@ internal fun TopicContent(
             earlier("relationship")
             text("userName", "What they call you")
             FocusField("meeting") {
-                Field("How you met", card.meeting, { save(latest.copy(meeting = it)) }, minLines = 2,
-                    hint = "At a college film club six years ago…")
+                SuggestField("How you met", card.meeting, { save(latest.copy(meeting = it)) }, minLines = 2,
+                    hint = "At a college film club six years ago…", scope = scope) { shown -> engine.suggestField(latest, "meeting", shown) }
             }
             WordCount("meeting", card.meeting)
         }
@@ -163,8 +163,9 @@ internal fun WordCount(field: String, text: String) {
 internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
     val labels = mapOf("friend" to "Friend", "close friend" to "Close friend", "partner" to "Partner")
     FocusField("relationship") {
-    Field("Who are they to you now?", card.relationship, { onChange(card.copy(relationship = it)) }, minLines = 2,
-        hint = "Best friend from college, flatmate of three years…")
+        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as CompanionApp
+        SuggestField("Who are they to you now?", card.relationship, { onChange(card.copy(relationship = it)) }, minLines = 2,
+            hint = "Best friend from college, flatmate of three years…", scope = rememberCoroutineScope()) { shown -> app.engine.suggestField(card, "relationship", shown) }
     }
     WordCount("relationship", card.relationship)
     Text("Talks to you like", style = MaterialTheme.typography.labelLarge)

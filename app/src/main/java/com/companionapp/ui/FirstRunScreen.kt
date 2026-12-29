@@ -696,7 +696,7 @@ private fun RelationshipTopic(app: CompanionApp, scope: kotlinx.coroutines.Corou
         RelationshipChoice(card) { onCard(it) }
         SharedField(app, EditorFields.USER_NAME, card, { latest }, scope, onCard)
         FocusField("meeting") {
-            Field("How you met", card.meeting, { onCard(latest.copy(meeting = it)) }, minLines = 2)
+            SuggestField("How you met", card.meeting, { onCard(latest.copy(meeting = it)) }, minLines = 2, scope = scope) { shown -> app.engine.suggestField(latest, "meeting", shown) }
         }
         WordCount("meeting", card.meeting)
     }
