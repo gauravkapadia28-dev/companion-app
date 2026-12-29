@@ -57,18 +57,16 @@ object EditorFields {
         else -> null
     }
 
-    const val BIO_WORDS = 2000
-    private val gap = Regex("\\s+")
-
-    fun words(text: String): Int = text.split(gap).count { it.isNotBlank() }
+    fun words(text: String): Int = ProfileLimits.count(text)
 
     /** The Bio's word count. An overlong Bio is kept whole and says how much to cut. */
     fun bioNote(text: String): String? {
         val count = words(text)
+        val limit = ProfileLimits.WORDS.getValue(BIO.id)
         return when {
             count == 0 -> null
-            count <= BIO_WORDS -> "$count of 2,000 words"
-            else -> "$count words. Cut ${count - BIO_WORDS} to stay within 2,000. Nothing is trimmed for you."
+            count <= limit -> "$count of 2,000 words"
+            else -> "$count words. Cut ${count - limit} to stay within 2,000. Nothing is trimmed for you."
         }
     }
 

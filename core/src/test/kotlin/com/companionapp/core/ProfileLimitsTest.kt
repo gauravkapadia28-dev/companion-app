@@ -15,6 +15,17 @@ class ProfileLimitsTest {
         assertEquals(5, ProfileLimits.count("We're flatmates —\n and\tstill  friends."))
     }
 
+    @Test fun bioDisplayAndSaveAgreeAfterPastingAndReplacingText() {
+        val fits = words(1998) + " —\n near\u00a0home …"
+        val card = CharacterCard(name = "Mina", biography = fits)
+        assertEquals("2000 of 2,000 words", EditorFields.bioNote(fits))
+        assertNull(ProfileLimits.over(card))
+        val longer = card.copy(biography = fits.replace("home", "the station"))
+        assertTrue(assertNotNull(EditorFields.bioNote(longer.biography)).contains("Cut 1 "))
+        assertEquals(1, assertNotNull(ProfileLimits.over(longer, card)).excess)
+        assertNull(ProfileLimits.over(card, longer))
+    }
+
     @Test fun theCountSaysHowManyWordsToCut() {
         assertEquals("0 of 50 words", ProfileLimits.line("relationship", ""))
         assertEquals("50 of 50 words", ProfileLimits.line("relationship", words(50)))

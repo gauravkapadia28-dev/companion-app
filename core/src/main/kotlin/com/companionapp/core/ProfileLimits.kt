@@ -18,15 +18,28 @@ object ProfileLimits {
             "${NAMES.getValue(this.field)} is ${words(excess)} over its limit of ${WORDS.getValue(this.field)}. Shorten it to save; everything you wrote is still here."
     }
 
-    fun count(text: String): Int = text.split(Regex("\\s+")).count { w -> w.any { it.isLetterOrDigit() } }
+    /** Count a whitespace-separated token once, at its first letter or digit. */
+    fun count(text: String): Int {
+        var total = 0
+        var counted = false
+        for (c in text) {
+            if (c.isWhitespace()) counted = false
+            else if (!counted && c.isLetterOrDigit()) {
+                counted = true
+                total++
+            }
+        }
+        return total
+    }
 
     fun excess(field: String, text: String): Int = WORDS[field]?.let { (count(text) - it).coerceAtLeast(0) } ?: 0
 
     /** The count shown beside [field] while writing, or null when it has no limit. */
     fun line(field: String, text: String): String? {
         val limit = WORDS[field] ?: return null
-        val over = excess(field, text)
-        return "${count(text)} of $limit words" + if (over == 0) "" else ". Cut ${words(over)} to save."
+        val count = count(text)
+        val over = count - limit
+        return "$count of $limit words" + if (over <= 0) "" else ". Cut ${words(over)} to save."
     }
 
     /**
