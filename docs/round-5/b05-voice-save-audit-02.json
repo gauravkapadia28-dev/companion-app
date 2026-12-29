@@ -1,0 +1,22 @@
+{
+  "base": "e3c1455cb53c4c5621c53b03582c72dcad550a165042700f962d74949f8fc711",
+  "jobs": [
+    {
+      "id": "b05-voice-save-audit-02",
+      "kind": "audit",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [39, 100],
+          [133, 141]
+        ]
+      },
+      "write": [],
+      "task": "Correction for b05-voice-save-audit-01. Prior report failed static check: lines 63 and 84 overwrite c even after exceptions. Recheck the edits.isEmpty() and draft==null paths against the applyDraft branch. Assume a fictional sample change and a thrown write error, engine.character() returns previous card. Cite conditional risks without assuming reachability. Give a positive success control and a short check. No edits. Max 160 words.",
+      "verify": "Independently inspect actual save paths and reproduce any supported loss before commissioning fixes.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ],
+      "corrects": "b05-voice-save-audit-01"
+    }
+  ]
+}

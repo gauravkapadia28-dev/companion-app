@@ -39,6 +39,7 @@ import com.companionapp.core.VoiceProfile
 import com.companionapp.core.WorkHoursCopy
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
+import com.companionapp.core.suggestVoiceStyle
 import com.companionapp.core.writeFromPicks
 
 private const val BIO_LABEL = "Bio (their life so far)"
@@ -228,8 +229,8 @@ internal fun HowTheyTextFields(app: CompanionApp, card: CharacterCard, onCard: (
         { t -> t.toIntOrNull()?.let { n -> setVoice(v.copy(usualWordsMin = n.coerceIn(1, 60))) } })
     Field("Usual words per message, most", v.usualWordsMax.toString(),
         { t -> t.toIntOrNull()?.let { n -> setVoice(v.copy(usualWordsMax = n.coerceIn(1, 120))) } })
-    Field("Emoji they use", v.emoji, { setVoice(v.copy(emoji = it)) }, hint = "\ud83d\ude2d \ud83d\ude44 \u2728")
-    Field("How they laugh", v.laugh, { setVoice(v.copy(laugh = it)) }, hint = "haha, lol, hahaha")
+    SuggestField("Emoji they use", v.emoji, { setVoice(v.copy(emoji = it)) }, hint = "\ud83d\ude2d \ud83d\ude44 \u2728", scope = rememberCoroutineScope()) { shown -> app.engine.suggestVoiceStyle(false, v.emoji, shown) }
+    SuggestField("How they laugh", v.laugh, { setVoice(v.copy(laugh = it)) }, hint = "haha, lol, hahaha", scope = rememberCoroutineScope()) { shown -> app.engine.suggestVoiceStyle(true, v.laugh, shown) }
     TextButton(onClick = { more = !more }) { Text(if (more) "Show less" else "Add more (optional)") }
     if (more) {
         Section("Sample messages (optional)")

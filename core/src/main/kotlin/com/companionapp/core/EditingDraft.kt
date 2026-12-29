@@ -13,6 +13,10 @@ data class DetailEdit(
     val tags: String = "",
     val tagFocus: Boolean = false,
     val filing: DetailFiling? = null,
+    val textStart: Int = 0,
+    val textEnd: Int = 0,
+    val tagStart: Int = 0,
+    val tagEnd: Int = 0,
 ) {
     val valid: Boolean get() = text.isNotBlank() && text.length <= 240 && tags.length <= 120
 }

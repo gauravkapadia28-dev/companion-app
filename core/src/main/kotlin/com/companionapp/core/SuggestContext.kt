@@ -189,7 +189,7 @@ suspend fun CompanionEngine.suggestField(draft: CharacterCard, field: String, sh
 /** A supplemental detail has no card context. Only its text and previously shown ideas leave the dialog. */
 suspend fun CompanionEngine.suggestDetail(text: String, shown: List<String>): List<String> =
     requestOptions(null, "detail", text, shown, emptyList())
-
+suspend fun CompanionEngine.suggestVoiceStyle(laugh: Boolean, current: String, shown: List<String>): List<String> = requestOptions(null, if (laugh) "how they laugh" else "emoji they use", current, shown, emptyList())
 private suspend fun CompanionEngine.requestOptions(draft: CharacterCard?, f: String, current: String,
                                                    shown: List<String>, seeds: List<String>): List<String> {
     val system = fill(behaviour().prompt("field_suggest_system"),

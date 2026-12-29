@@ -147,7 +147,22 @@ class SuggestContextTest {
         assertFalse(messages.any { "Hidden" in it.content || "THE CARD" in it.content })
         assertEquals("field_suggest", e.store.recentCosts(10).single().job)
     }
-
+    @Test fun voiceStyleSuggestsBothFieldsWithoutSavedCard() = runTest {
+        val client = FakeClient { _, _ -> """{"options":["Sparrow"]}""" }
+        val e = engine(client, saved = CharacterCard(name = "HiddenName", biography = "HiddenBio"))
+        assertEquals(listOf("Sparrow"), e.suggestVoiceStyle(false, "Finch", listOf("Robin")))
+        val emoji = client.calls.single().second
+        assertTrue("FIELD: emoji they use" in emoji.last().content)
+        assertTrue("CURRENT VALUE: Finch" in emoji.last().content)
+        assertTrue("Robin" in emoji.last().content)
+        assertFalse(emoji.any { "Hidden" in it.content || "THE CARD" in it.content })
+        assertEquals(listOf("Sparrow"), e.suggestVoiceStyle(true, "Hee", listOf("Ha")))
+        val laugh = client.calls.last().second
+        assertTrue("FIELD: how they laugh" in laugh.last().content)
+        assertTrue("CURRENT VALUE: Hee" in laugh.last().content)
+        assertTrue("Ha" in laugh.last().content)
+        assertFalse(laugh.any { "Hidden" in it.content || "THE CARD" in it.content })
+    }
     @Test fun sixIdeasComeBackDifferentFromTheSeedsAndShown() = runTest {
         val client = FakeClient { _, _ ->
             """{"options":["Warm and steady","Quietly funny","Sharp-eyed","Late-night cook","Old-film fan","Reads comics","Sits quietly","Drops by"]}"""

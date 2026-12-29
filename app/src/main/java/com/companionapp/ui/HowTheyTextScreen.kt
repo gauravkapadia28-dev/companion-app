@@ -16,7 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -26,6 +26,7 @@ import com.companionapp.core.EditStyle
 import com.companionapp.core.Tag
 import com.companionapp.core.TagText
 import com.companionapp.core.VoiceProfile
+import com.companionapp.core.suggestVoiceStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -122,8 +123,15 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                 { t -> t.toIntOrNull()?.let { n -> changed { it.copy(usualWordsMax = n.coerceIn(1, 120)) } } })
             Field("Most bubbles in a row", v.maxBubbles.toString(),
                 { t -> t.toIntOrNull()?.let { n -> changed { it.copy(maxBubbles = n.coerceIn(1, 10)) } } })
-            Field("How they laugh in text", v.laugh, { changed { p -> p.copy(laugh = it) } }, hint = "haha, lol, hahaha, 😂")
-            Field("Emoji they use", v.emoji, { changed { p -> p.copy(emoji = it) } })
+            val suggestionScope = rememberCoroutineScope()
+            SuggestField("How they laugh in text", v.laugh, { changed { p -> p.copy(laugh = it) } },
+                hint = "haha, lol, hahaha, 😂", scope = suggestionScope) { shown ->
+                engine.suggestVoiceStyle(laugh = true, current = v.laugh, shown = shown)
+            }
+            SuggestField("Emoji they use", v.emoji, { changed { p -> p.copy(emoji = it) } },
+                scope = suggestionScope) { shown ->
+                engine.suggestVoiceStyle(laugh = false, current = v.emoji, shown = shown)
+            }
             Text("How often they use emoji: " + TagText.shareText(v.emojiRate), style = MaterialTheme.typography.labelLarge)
             Slider(
                 value = (v.emojiRate * 100).toFloat().coerceIn(0f, 100f),

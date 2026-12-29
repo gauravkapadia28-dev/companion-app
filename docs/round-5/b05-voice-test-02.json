@@ -1,0 +1,24 @@
+{
+  "base": "e3c1455cb53c4c5621c53b03582c72dcad550a165042700f962d74949f8fc711",
+  "jobs": [
+    {
+      "id": "b05-voice-test-02",
+      "kind": "test",
+      "lines": {
+        "scripts/b05_verify.py": [
+          [33, 51],
+          [59, 67]
+        ]
+      },
+      "write": [
+        "scripts/test_voice_suggest.py"
+      ],
+      "task": "Correction for b05-voice-test-01. Previous test failed because x positions are identical and Add more was optional. Create callable voice_suggest(j) using from b05_verify import centre, fields, find, require. r=j.screen(); a,b=fields(r)[-2:]; end=find(r,\"Add more (optional)\"); require end is not None. ys=[centre(n)[1] for n in r.iter(\"node\") if n.get(\"text\")==\"Suggest\"]. Require any centre(a)[1] < y < centre(b)[1] for y in ys with \"Missing emoji Suggest\". Separately require any centre(b)[1] < y < centre(end)[1] with \"Missing laugh Suggest\". Vertical only. No setup or taps.",
+      "verify": "Baseline missing emoji control. After repair require both controls and check Close without asking AI.",
+      "files": [
+        "scripts/b05_verify.py"
+      ],
+      "corrects": "b05-voice-test-01"
+    }
+  ]
+}

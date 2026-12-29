@@ -1,0 +1,25 @@
+{
+  "base": "e3c1455cb53c4c5621c53b03582c72dcad550a165042700f962d74949f8fc711",
+  "jobs": [
+    {
+      "id": "b04-existing-cursor-test-02",
+      "kind": "test",
+      "lines": {
+        "scripts/b05_verify.py": [
+          [33, 51],
+          [59, 86],
+          [132, 145]
+        ]
+      },
+      "write": [
+        "scripts/test_existing_cursor.py"
+      ],
+      "task": "Correction for b04-existing-cursor-test-01. Empty edits failed. Harness supplies j. Do not construct or implement Journey or start. Only create scripts/test_existing_cursor.py. Import fields, require from b05_verify. def existing_cursor(j): j.tap_node(fields(j.screen())[1]); j.shell(\"input keyevent KEYCODE_MOVE_END\"); j.shell(\"input text K\"); j.wait(\"amberK\"); j.restart(); j.wait(\"Edit detail\"); require(fields(j.screen())[1].get(\"focused\")==\"true\",\"Lost tag focus\"); j.shell(\"input text P\"); j.wait(\"amberKP\"); j.tap(\"Cancel\"). Format as normal indented Python with one statement per line. No setup or autoexecution.",
+      "verify": "Baseline should fail with PamberK. On repaired build also check mid-string selection, rotation, cancellation and ID.",
+      "files": [
+        "scripts/b05_verify.py"
+      ],
+      "corrects": "b04-existing-cursor-test-01"
+    }
+  ]
+}

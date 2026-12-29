@@ -29,6 +29,10 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.focus.onFocusChanged
 import com.companionapp.core.SupplementalDetails
 
@@ -88,27 +92,48 @@ fun AdditionalDetails(topic: String, card: CharacterCard, onChange: (CharacterCa
         val wordsFocus = remember { FocusRequester() }
         val tagFocus = remember { FocusRequester() }
         val latest by androidx.compose.runtime.rememberUpdatedState(edit)
+        fun restored(value: String, start: Int, end: Int) = TextFieldValue(value,
+            TextRange(start.coerceIn(0, value.length), end.coerceIn(0, value.length)))
+        var words by remember { mutableStateOf(restored(text, edit.textStart, edit.textEnd)) }
+        var tagValue by remember { mutableStateOf(restored(tags, edit.tagStart, edit.tagEnd)) }
+        var ready by remember { mutableStateOf(false) }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        // A departing text field can collapse its selection while the dialog is being recreated.
+        fun active() = ready && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         AlertDialog(
             onDismissRequest = { change(null) },
             title = { Text(if (editing != null) "Edit detail" else "Add a detail") },
             text = {
                 Column {
                     OutlinedTextField(
-                        value = text, onValueChange = { change(latest.copy(text = it)) },
+                        value = words, onValueChange = { next ->
+                            if (active() || next.text != words.text) {
+                                words = next
+                                change(latest.copy(text = next.text, textStart = next.selection.start,
+                                    textEnd = next.selection.end, tagFocus = false))
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().focusRequester(wordsFocus).onFocusChanged {
-                            if (it.isFocused && latest.tagFocus) change(latest.copy(tagFocus = false))
+                            if (active() && it.isFocused && latest.tagFocus) change(latest.copy(tagFocus = false))
                         }, label = { Text("The detail") }, isError = text.length > 240,
                     )
                     OutlinedTextField(
-                        value = tags, onValueChange = { change(latest.copy(tags = it)) },
+                        value = tagValue, onValueChange = { next ->
+                            if (active() || next.text != tagValue.text) {
+                                tagValue = next
+                                change(latest.copy(tags = next.text, tagStart = next.selection.start,
+                                    tagEnd = next.selection.end, tagFocus = true))
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                             .focusRequester(tagFocus).onFocusChanged {
-                                if (it.isFocused && !latest.tagFocus) change(latest.copy(tagFocus = true))
+                                if (active() && it.isFocused && !latest.tagFocus) change(latest.copy(tagFocus = true))
                             },
                         label = { Text("Tags, separated by commas") }, isError = tags.length > 120,
                     )
                     LaunchedEffect(Unit) {
                         if (edit.tagFocus) tagFocus.requestFocus() else wordsFocus.requestFocus()
+                        ready = true
                     }
                     if (text.length > 240) Note("The detail is ${text.length - 240} characters over the 240 character limit.")
                     if (tags.length > 120) Note("Tags are ${tags.length - 120} characters over the 120 character limit.")
