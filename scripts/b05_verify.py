@@ -235,16 +235,23 @@ def search_after_move_and_delete(j):
     j.type(0, "Lantern")
     j.hide_keyboard()
     j.tap("amber")
-    suffix = " · Wording · Tag: amber"
+    j.wait("Lantern distractor · Wording · Tag: amber")
+    j.tap("Leela")
+    suffix = " · Wording · Tag: amber · Linked to Leela"
     # Scroll off the first page but stay clear of the bottom clamp after deletion.
     j.wait("Lantern 0" + suffix)
+    require(find(j.screen(), "Lantern distractor", exact=False) is None, "Person filter ignored")
     x, y = centre(j.screen().find("node"))
     j.shell(f"input swipe {x} {y * 3 // 2} {x} {y // 2} 400")
     time.sleep(1)
     root = j.screen()
     rows = [n for n in root.iter("node") if n.get("text", "").endswith(suffix)]
     require(len(rows) >= 3 and find(root, "Lantern 0" + suffix) is None, "Search did not scroll")
-    row = rows[len(rows) // 2]
+    # Use adjacent numbered results so deleting one leaves a known successor.
+    candidates = [row for row, following in zip(rows, rows[1:])
+                  if row.get("text").split()[1].isdigit() and following.get("text").split()[1].isdigit()]
+    require(candidates, "No adjacent numbered results")
+    row = candidates[len(candidates) // 2]
     label, bounds = row.get("text"), row.get("bounds")
     number = int(label.split()[1])
     j.tap_node(row)

@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.os.Build
 import com.companionapp.Images
 import com.companionapp.core.ChatDraft
+import com.companionapp.core.CastMember
+import com.companionapp.core.LinkKind
+import com.companionapp.core.ProfileLink
 import com.companionapp.core.ProfileEntry
 import com.companionapp.core.ProfileField
 import java.io.ByteArrayOutputStream
@@ -38,7 +41,13 @@ internal object B041Fixtures {
                 ProfileField("east", "Shelf"), ProfileField("west", "Shelf")
             ) else emptyList(),
             profileEntries = if (fixture == "search") List(36) { index ->
-                ProfileEntry("book$index", "Lantern $index", fieldId = "east", tags = listOf("amber"))
+                ProfileEntry("book$index", "Lantern $index", fieldId = "east", tags = listOf("amber"),
+                    links = listOf(ProfileLink(LinkKind.PERSON, "reader")))
+            }.toMutableList().apply {
+                for (id in listOf("Slate", "Copper")) add(9,
+                    ProfileEntry("twin$id", "Lantern pair", fieldId = "east", note = id, tags = listOf("amber"),
+                        links = listOf(ProfileLink(LinkKind.PERSON, "reader"))))
+                add(0, ProfileEntry("other", "Lantern distractor", fieldId = "west", tags = listOf("amber")))
             } else emptyList(),
             picks = if (count == 0) emptyMap() else mapOf("interests" to ids),
             additionalDetails = mapOf("interests" to listOf(
@@ -54,6 +63,7 @@ internal object B041Fixtures {
                 FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_BASICS, card = card))
             } else {
                 check(app.engine.saveCharacter(card))
+                if (fixture == "search") app.engine.life.records.saveCast(CastMember("reader", "Leela"))
                 LinkState.ensurePerson(store)
                 store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
                 val id = store.addMessage(Message(role = Role.COMPANION,

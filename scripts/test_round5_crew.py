@@ -35,6 +35,7 @@ class CrewTest(unittest.TestCase):
         self.assertEqual(self.run_job.call_count, 2)
         for call, phase in zip(self.run_job.call_args_list, ["helper", "tester"]):
             args, path, limit = call.args
+            self.assertEqual("copied verbatim from fixture.md" in args.task, phase == "tester")
             self.assertEqual((args.job, args.model, args.files, args.edit), ("b05-test", "flash", [], False))
             self.assertEqual((path, limit, call.kwargs["phase"]),
                              (self.root / "usage.sqlite", adapter.launcher.PILOT, phase))

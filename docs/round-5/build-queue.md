@@ -31,7 +31,7 @@ Use one unchecked line as the next assignment. Follow the full brief and PRD for
 ## B05 · Common editor and search
 
 - [ ] Walk the [inventory](technical-planning.md#character-field-inventory) by field type. Share typed choices, written suggestions, free entry, skip and custom fields across creation and editing.
-- [ ] Search locally by text, tag and person. Keep identical labels distinct. Open the exact passage and return to the same position after a move or deletion.
+- [x] Search locally by text, tag and person. Keep identical labels distinct. Open the exact passage and return to the same position after a move or deletion.
 - [x] Register installed guide destinations. Handle renamed or unknown links safely. Offer both Routines and Reply pace for ambiguous help without changing either.
 - [ ] Route Help from a field, Chat and Settings. Back restores the selection or draft. Key entry has local instructions only.
 

@@ -42,6 +42,10 @@ REVIEW = Lock()
 
 class BoundedJob(crew.Job):
     def ask(self, who, model, rules, message, effort, **extra):
+        if who == "tester":
+            rules += ("\nFor a pass, quote one short continuous excerpt copied verbatim from fixture.md itself. "
+                      "Preserve spelling, case, punctuation and Markdown. Quotes from PROOF or the question "
+                      "cannot support a pass. Use cant_tell if the fixture alone is insufficient.")
         task = rules + "\n\n" + message
         if model != "flash" or who not in ("helper", "tester") or "tools" in extra:
             raise crew.Stop("Only an offline fixture and one Flash review are allowed")
