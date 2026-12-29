@@ -1,4 +1,4 @@
-# Build Companion with one final ChatGPT review
+# Companion · one final personal version
 
 > **Current resource plan, 27 December 2026.** Follow [the off-peak plan](off-peak-plan.md) for model assignments, spending, and handoffs. It supersedes the older Nano, Flash, Sol and Claude allocation instructions below. Keep the product checks, repair limits, independent reviews and evidence rules. Do not invoke legacy paid helpers in this plan.
 
@@ -25,16 +25,16 @@ These are suggested ceilings, not a forecast. Compare the last two tasks' spend 
 
 </details>
 
-## Repeat for each task
+## Work by journey
 
-In the checks below, use the current writer wherever Nano is named. Use a fresh independent checker within the assigned platform for Flash or Claude review. Do not invoke paid services remotely.
+The [checkpoint](handoff.md) selects the work. Use [Crew 2](crew2.md) for current staffing, checks and corrections. Keep the full personal scope and acceptance criteria. Internal checkpoints let work resume without asking the owner to try partial builds.
 
-1. **Resume.** Check `git status --short`, the last log entry, dependencies and the matching [brief](implementation-briefs.md). Use the relevant PRD heading, linked technical section and nearby source and tests. Avoid loading the whole tracker. Preserve unrelated changes. Work only in companion-app.
-2. **Resolve just the missing detail.** If two outcomes are plausible, have Flash propose one fictional starting state, action, expected result and counterexample. Require the supporting PRD heading. Nano checks the text and adds only a supported clarification to the PRD. If it changes user intent, permissions, spending or destructive behaviour, log a specific owner decision and continue independent work. Before B16, resolve format and switching decisions against the finished data inventory. Inactive companions stay deferred.
-3. **Build one observable change.** Reproduce the defect or specify the new behaviour with a failing test or repeatable phone steps. Make the smallest complete change through its real callers. Run the focused check, a negative control and a restart or interruption where relevant. For UI, include Help, Back, focus, accessibility and offline recovery. Use fake endpoints and disposable fixtures.
-4. **Repair with a limit.** Nano gets two focused attempts at the same failure. Then send Flash the invariant, small relevant excerpt, observed failure, controls and attempted fixes. Try one evidence-backed repair. If still blocked, use Claude if available or record the smallest reproducer and proceed only with independent work whose prerequisites passed. Never weaken a test to close a step.
-5. **Check the whole B number.** Replay the full brief and matching [S rows](technical-planning.md#section-by-section-checks), including controls missed by the checklist. Run full core tests, diff checks and an Android build for app changes. Check new files too. Compare installed behaviour on a disposable device for Android journeys. Keep the final box open until combined checks and any required review pass.
-6. **Record and continue.** Append one short [evidence entry](build-log.md). Tick only verified steps. Include unverified checks explicitly. If blocked, resume from that entry instead of rewriting working code. When moving past a blocker, select an independent task manually from the dependency table in the briefs. The offline helper always points to the first open item.
+1. Pick one complete screen or journey. Check prerequisites, the matching brief and existing evidence. Trace all actual callers once, including any separate creation, editing and Settings routes. Group related defects and controls on the same build.
+2. Reproduce each gap. Reuse a failing test or recorded reproduction when the relevant code and fixture still match. Delegate independent work together. Keep small related changes with the same inputs in one proposal. Reserve independent audits for required boundaries or specific unresolved risks.
+3. For repeated controls sharing the same implementation and persistence path, cover field mappings and edge cases with focused offline tests. Exercise a representative control on each distinct device route. Check the changed behavior and a negative control. Repeat on device for unique behavior, explicit device requirements, failures or changed shared dependencies. Preserve field-specific obligations in the queue.
+4. For data loss, privacy, identity, billing, permissions, unwanted contact, migration and recovery, verify success and failure for each affected path. Inspect stored state and side effects. Exercise interruption, retry and stale results where relevant. Block final handoff on unresolved critical failures or a broken primary journey.
+5. Run one combined build and affected tests per integrated batch. Run broader suites when shared behavior changes and at integration boundaries. At B closure compare evidence to the full brief and section checks. Fill gaps and reuse equivalent results from the same candidate. Keep mandatory independent reviews.
+6. Make one coherent local commit when practical. Record revision, outcomes, checks, exceptions and open gaps in one short log entry. Reference Crew 2 history for job details. Keep routine plans and corrections in local scratch once closed unless needed for reproducibility. Continue to the next eligible journey.
 
 ### Independent review without ChatGPT
 
@@ -51,7 +51,7 @@ Use one fresh Flash or Claude review at each boundary below. Review the relevant
 
 > Review only this change against the attached rule. Try an interruption, a stale result and a nearby valid control. Return at most three concrete defects with severity, file and symbol, triggering sequence, expected versus actual outcome, and the smallest regression test. Separate hypotheses from observed failures. If none, say what remains untested. Ignore style. Do not edit files.
 
-Nano reproduces each finding, adds the regression, fixes and reruns affected checks. A review response alone cannot close a check. Use Claude Code web only on the intended revision or a reviewed excerpt. For a fix, replace the last instruction with “Fix only the reproduced issue and add the regression. Report the diff and test evidence.” Keep one writer per file. Verify the returned diff locally. Never paste keys or private history into a remote session. Check branch automation before any push, since this repo has build and conditional behaviour publishing workflows.
+Astra verifies findings locally. Delegate eligible regressions and repairs through Crew 2. Close the audit against its pinned inputs before integrating changes. Follow the checkpoint for local-only work and the single writer.
 
 ### Local commands
 
@@ -98,10 +98,10 @@ The script requests only `openai/gpt-6.2-sol`, zero retention, no data collectio
 
 </details>
 
-## One final ChatGPT session
+## Final personal handoff
 
-Have Nano assemble a one-page summary at B17. Include the baseline and candidate revisions, uncommitted files, a diff summary, each B and S mapped to test names or phone evidence, exact commands and counts, high-risk fixes, skipped checks, remaining decisions and the shortest repro for each open defect. Link evidence instead of pasting transcripts. Run tests on the actual candidate. Record device model, Android version, build, fixture and timings. Keep private data out.
+Review the complete personal candidate internally against the PRD, queue and section checks. Run the full offline suites and integrated emulator journeys on the candidate. Verify the installed artifact and record its hash. Keep the owner-facing handoff to the final build, how to use it, verified behavior and material limitations. Keep release-only gates, physical-phone evidence and deferred TalkBack review visible in the internal tracker.
 
-> Audit the Companion Android candidate against docs/round-5/prd.md, the section checks and build-log.md. Start with the evidence and inspect the actual changed paths and tests. Prioritise data loss, permission leaks, unwanted sends, incorrect charges, stale results, broken upgrade or recovery and blocked core journeys. Reproduce critical findings, add failing regression tests, fix them in this session and rerun focused, full and affected Android checks. Preserve unrelated work. Report remaining issues by severity, unverified evidence and a release recommendation. Do not publish.
+Prioritize data loss, permission leaks, unwanted sends, incorrect charges, stale results, broken upgrade or recovery and blocked core journeys. Reproduce critical findings, repair them under the supervisor procedure and rerun the affected checks. Record unresolved risks and missing evidence.
 
-Release stays open for data loss, privacy breaches, unauthorised contact or spending, broken recovery or a blocked primary journey. Keep missing device and owner evidence visible. If the final session is unavailable, Nano and Flash can continue the same repair loop and refresh the packet. Completion should never depend on ChatGPT rewriting the app.
+Keep release decisions with the owner. The personal handoff grants no publication authority.

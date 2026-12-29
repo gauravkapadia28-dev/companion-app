@@ -47,9 +47,10 @@ def proposal(job):
 def check_code(job):
     """Only fixed local checks, never commands supplied by a worker."""
     files = job["write"]
-    if all(f.endswith(".py") for f in files):
-        for f in files:
-            compile((ROOT / f).read_bytes(), f, "exec")
+    python_files = [f for f in files if f.endswith(".py")]
+    for f in python_files:
+        compile((ROOT / f).read_bytes(), f, "exec")
+    if len(python_files) == len(files):
         return "Python syntax"
     tests = [Path(f).stem for f in files if f.startswith("core/src/test/") and f.endswith("Test.kt")]
     app = any(f.startswith("app/") for f in files)
@@ -128,6 +129,24 @@ class Crew:
                 if job["id"] not in ready:
                     self.record(job, "blocked", evidence="Inspect transport, budget and report. No retry.")
 
+    def check_together(self, first, second):
+        require(first != second, "Supply two different applied jobs")
+        pending = []
+        for name in (first, second):
+            row = self.latest(name)
+            require(row and row[0] == "applied", "Both jobs must be applied")
+            job = json.loads(row[1])
+            require(snapshot(inputs(job)) == row[2], "Assigned files changed. Review before continuing")
+            pending.append((job, row[2]))
+        a, b = (job for job, _ in pending)
+        require(a["_base"] == b["_base"] and
+                not set(a["write"]).intersection(inputs(b)) and
+                not set(b["write"]).intersection(inputs(a)), "Require independent jobs at one base")
+        result = check_code(dict(id=first + "-and-" + second, write=a["write"] + b["write"]))
+        require(all(snapshot(inputs(job)) == stamp for job, stamp in pending), "Inputs changed during check")
+        for job, stamp in pending:
+            self.record(job, "checked", stamp, result)
+
     def advance(self, name, action, note="", sha=""):
         row = self.latest(name)
         require(row, "Unknown job")
@@ -174,7 +193,10 @@ def main():
     p.add_argument("target", nargs="?")
     p.add_argument("--note", default="")
     p.add_argument("--sha", default="")
+    p.add_argument("--with-job", help="Check two independent applied proposals together")
+    p.add_argument("--all", action="store_true", help="Include closed jobs in status")
     args = p.parse_args()
+    require(not args.with_job or args.action == "check", "--with-job requires check")
     require(batch.git("branch", "--show-current") == BRANCH, "Wrong branch")
     HOME.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(HOME / "history.sqlite")) as db:
@@ -184,10 +206,13 @@ def main():
                               "WHERE seq IN (SELECT max(seq) FROM events GROUP BY job) ORDER BY seq").fetchall()
             print("Crew 2 |", batch.git("rev-parse", "--short", "HEAD"), "|", len(rows), "jobs")
             for row in rows:
-                print(*row)
+                if args.all or row[1] not in ("complete", "rejected"):
+                    print(*row)
             return
         require(args.target, "Supply a plan path or job ID")
-        if args.action in ("plan", "send"):
+        if args.with_job:
+            crew.check_together(args.target, args.with_job)
+        elif args.action in ("plan", "send"):
             path = Path(args.target)
             plan = json.loads(path.read_text(encoding="utf8"))
             jobs = [dict(job, _base=plan["base"]) for job in plan["jobs"]]

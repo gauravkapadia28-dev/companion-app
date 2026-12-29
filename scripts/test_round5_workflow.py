@@ -42,6 +42,29 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.crew.latest(name)[0], "complete")
         self.assertEqual(self.crew.latest(self.jobs[1]["id"])[0], "review")
 
+    def test_shared_check_requires_both_snapshots_and_one_runner(self):
+        self.crew.dispatch(self.path, self.jobs, True)
+        names = [j["id"] for j in self.jobs]
+        for name in names:
+            self.crew.advance(name, "apply", "Reviewed fixture", self.crew.latest(name)[2])
+        with patch.object(crew2, "check_code", wraps=crew2.check_code) as runner:
+            self.crew.check_together(*names)
+            runner.assert_called_once()
+            self.assertEqual(runner.call_args.args[0]["write"], [j["write"][0] for j in self.jobs])
+        self.assertEqual([self.crew.latest(n)[0] for n in names], ["checked", "checked"])
+
+    def test_shared_check_rejects_drift_before_recording_either_job(self):
+        self.crew.dispatch(self.path, self.jobs, True)
+        names = [j["id"] for j in self.jobs]
+        for name in names:
+            self.crew.advance(name, "apply", "Reviewed fixture", self.crew.latest(name)[2])
+        def drift(job):
+            (crew2.ROOT / job["write"][-1]).write_text("changed")
+        with patch.object(crew2, "check_code", side_effect=drift):
+            with self.assertRaisesRegex(ValueError, "Inputs changed"):
+                self.crew.check_together(*names)
+        self.assertEqual([self.crew.latest(n)[0] for n in names], ["applied", "applied"])
+
     def test_tampering(self):
         self.crew.dispatch(self.path, self.jobs, True)
         job = self.jobs[0]

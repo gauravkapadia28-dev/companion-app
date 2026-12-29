@@ -17,7 +17,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Companion: Preview parallel tests",
+      "label": "Companion: Preview sample test and limits audit",
       "type": "process",
       "command": "python",
       "args": [
@@ -25,7 +25,7 @@
         "utf8",
         "scripts/crew2.py",
         "plan",
-        "docs/round-5/b051-tests.json"
+        "docs/round-5/sample-checks.json"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
@@ -41,7 +41,7 @@
         "utf8",
         "scripts/crew2.py",
         "plan",
-        "docs/round-5/b051-fix.json"
+        "docs/round-5/sample-fix.json"
       ],
       "options": {
         "cwd": "${workspaceFolder}"

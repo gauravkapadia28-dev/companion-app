@@ -2,19 +2,19 @@
 
 ## Resume here
 
-**Resumed locally.** Use only `work/round-5-integration`, local Codex as sole writer, owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline ef5e922. Preserve pending FirstRunTest and evidence edits. RunThree was left running at the stop. Check before launching.
+**Owner pause · planning only.** Wait for explicit resumption before app edits, builds, emulator work or paid dispatch. The owner approved the sample and limits excerpts, fictional cases and sanitized corrections within the existing budget for use on resumption. Use only `work/round-5-integration`, local Codex as sole writer. Owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline ef5e922. Preserve pending FirstRunTest and evidence edits.
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**B05.1 and B04.3** See [build evidence](build-log.md) for relationship, voice, direct save failure and existing detail selection checks. RunThree is on the saved How they text screen at Samples. Next review the [parallel sample regression and limits audit](sample-checks.json), then [sample repair](sample-fix.json). Both passed offline preflight only. Confirm export scope first. Close the audit before modifying its inputs. B04.3 saved detail rotation and clipboard paste remain open. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
+**Next after resumption** · B05.1. Check RunThree before launching. It was at saved Samples. Use the [sample test and limits audit](sample-checks.json), close the audit before changing its inputs, then use the [sample repair](sample-fix.json). Both plans passed offline preflight only. See [evidence](build-log.md) and [field inventory](editor-inventory.md). B04.3 saved detail rotation and clipboard paste remain open. Keep domain work in B07/B08.
 
 ### Standing execution protocol
 
-1. Start with the queue, current implementation and existing evidence. Mark each outcome complete, incomplete, broken or missing. Reproduce a gap before changing code.
+1. Deliver one complete personal version. Keep interim builds and reviews internal. Continue through the agreed scope without routine owner sign-offs. Ask only for a genuine decision, missing authorization or blocker. Keep release-only checks tracked separately.
 2. Delegate executable tests and isolated fixes first when eligible. Astra owns scope, privacy decisions, review, integration and verification. Record the actual blocker before taking over eligible implementation. No prose-only round when a code deliverable is possible.
 3. Review serially. Give a failed proposal one focused supervised correction using the actual failing assertion. Stop on transport failures and diagnose before spending again. No automatic retries.
-4. Run affected tests after a change. Check both failure and success for privacy, identity, billing and data loss. Run broader suites at integration milestones or when shared changes warrant them.
-5. Record the revision, job IDs, accepted work, evidence, exceptions and remaining gaps once per batch. Keep unsupported items unchecked. No new variants after acceptance. Use short summaries and failure excerpts.
+4. Group work by screen or journey. Reuse current evidence. Follow the [risk-based checks](build-process.md#work-by-journey) and combine builds and tests. Verify distinct routes and every high-risk outcome.
+5. Keep one short evidence entry per integrated batch. Update this checkpoint at a pause, blocker or change of assignment. Keep unsupported items unchecked.
 
 ## Earlier integration evidence
 

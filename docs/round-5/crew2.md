@@ -9,15 +9,17 @@ Use this workflow after the owner resumes development. The [resource plan](off-p
 Codex runs the following actions via `python -X utf8 scripts/crew2.py ACTION TARGET`. Start with status (no target). Review the source and run plan with the JSON path. Use send on the same path only during authorized supervised work. Use the active plans in [the checkpoint](handoff.md). Earlier B05.1 detail proposals are closed. No automatic retries.
 
 - Review each scratch report and patch in .round5/codex/JOB. Check paths, assertions, privacy, side effects and correctness. Use apply JOB --sha HASH --note REVIEW with the reviewed hash prefix shown in status. Apply is serial and changes the working tree.
-- Use check JOB. Python checks syntax only. Run the device journey separately. For Kotlin the fixed runner invokes affected core test classes and the offline debug build for app changes. Gradle handles incremental work. Keep logs local. Inspect the first useful failure only.
+- Use `check JOB --with-job OTHER` for two independent applied jobs at one base. It checks both snapshots, compiles Python and combines affected Kotlin tests and the debug build. Use `check JOB` for a single proposal or to isolate a failure. Python syntax alone needs separate behavior verification. Reuse the same disposable build across journeys. Keep logs local.
 - On failure use reject JOB --note REASON with the expected and observed result. Preserve successful siblings. Diagnose a hold before any more dispatch. For a supervised correction use a fresh single-job plan with corrects set to the rejected ID and the same outputs. Include sanitized failure evidence in the new task. Reconcile applied changes before repinning. Rejecting a job never reverts files. One correction per original. Record any necessary local takeover in the build log.
-- Check the plan's acceptance criteria on the actual build, record evidence and commit reviewed outputs locally. Use finish JOB --note EVIDENCE with the outcome and evidence location. Never claim a device pass from syntax or build results. Remaining gaps stay open.
+- Close audits before modifying their inputs. Verify the plan on the actual build, record the batch once and commit reviewed outputs locally. Use `finish JOB --note EVIDENCE` for each patch, citing that entry. Keep device gaps open until verified. Use `status` for active work and `status --all` for history.
 
 The ignored local history in .round5/crew2/history.sqlite follows this checkout across sessions. No private data in notes. These checks govern Crew 2 actions. Direct file writes, Git and older launchers remain outside the enforcement boundary. Do not use them to bypass the protocol. Device evidence and review decisions require supervisor judgment.
 
 ## Choosing Flash jobs
 
-Before dispatch, group independent outcomes at one pinned revision. A batch can contain two tests or isolated fixes in any combination and one read-only audit. Keep each fix behind its own reproduction. Run a new regression against the baseline before commissioning its corresponding repair. Workers can share read-only inputs. No worker may read or change another worker's output. Avoid parallel jobs with a shared behavioral dependency even if their paths differ. A correction runs alone.
+Group work by journey before splitting it into jobs. Use existing tests when they already cover the failure. Review callers and include the necessary interfaces up front. Bundle new export permissions for the upcoming work when needed and reuse existing authorization within scope. Keep routine output to failures, decisions and batch totals.
+
+A batch can contain two independent tests or isolated fixes in any combination and one read-only audit. Run a new regression against the baseline before its dependent repair. Workers may share read-only inputs. Keep dependent outputs serial. A correction runs alone.
 
 | Work | Setting | Review |
 | --- | --- | --- |
