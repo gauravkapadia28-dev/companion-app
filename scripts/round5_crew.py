@@ -1,4 +1,4 @@
-"""Supervised B05 fixtures through Crew 1. Offline unless a send option is explicit."""
+"""Supervised Crew 1 scratch patches and legacy fixtures. Offline unless explicitly sent."""
 import argparse
 import datetime as dt
 import json
@@ -125,11 +125,16 @@ def dispatch_fields(run):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--batch", metavar="PLAN", help="Validate a patch batch offline")
+    mode.add_argument("--send-batch", metavar="PLAN", help="Dispatch a reviewed local Flash patch batch")
     mode.add_argument("--send", metavar="b05-NAME")
     mode.add_argument("--send-fields", metavar="RUN", help="Two supervised Flash fixtures, one reviewer at a time")
     args = parser.parse_args()
     try:
-        if args.send_fields is not None:
+        if args.batch or args.send_batch:
+            import round5_batch
+            round5_batch.run(args.batch or args.send_batch, send=bool(args.send_batch))
+        elif args.send_fields is not None:
             dispatch_fields(args.send_fields)
         elif args.send:
             dispatch(args.send)
@@ -137,5 +142,5 @@ if __name__ == "__main__":
             print(TASK, CHECK, sep="\n\n")
             for case, (task, check) in FIELD_CASES.items():
                 print(case, task, check, sep="\n")
-    except crew.Stop as exc:
+    except (crew.Stop, ValueError, OSError) as exc:
         parser.error(str(exc))

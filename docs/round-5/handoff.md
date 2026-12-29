@@ -2,17 +2,19 @@
 
 ## Resume here
 
-**Next session · Astra Light trial.** Start at B05.1 on local code e910c2c. B05.2–4 are complete. Read the [field inventory](editor-inventory.md) and B05.1 assignment first. Separate shared editor gaps from later B07/B08 features. Then continue B04.1 and B04.3. The disposable emulator is closed.
+**Paused by owner.** On resumption use only `work/round-5-integration`, local Codex as sole writer, owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline 03b96a1. Preserve pending FirstRunTest and evidence edits. RunThree was left running at the stop. Check before launching.
 
-To conserve ChatGPT limits, batch independent DeepSeek work through the bounded local adapter early in each off-peak window. Delegate isolated test design, expected results and proposed fixes together where useful. Keep project data local. Request a targeted correction for a failed proposal. Run long checks in batches, inspect failures and summarize passes once. Avoid repeated UI dumps, full logs and rechecking unchanged routes. Measure progress by verified outcomes per session. Keep updates brief.
+**B05.1** API 37 showed plain inputs with no Suggest in Add a detail. First use [the two test jobs](b051-tests.json), then [the isolated repair](b051-fix.json) under the [batch protocol](off-peak-plan.md#supervised-patch-batches). Both plans have passed offline preflight only. Run `python -X utf8 scripts/round5_crew.py --batch docs/round-5/b051-tests.json` to validate. Do not repeat prior checks of identity, interest IDs, Bio cursor insertion or B05.2–4. Reconcile [remaining fields](editor-inventory.md) against the assignment. Keep domain work in B07/B08. Then return to B04.1 and B04.3.
 
 ### Standing execution protocol
 
 1. Start with the queue, current implementation and existing evidence. Mark each outcome complete, incomplete, broken or missing. Reproduce a gap before changing code.
-2. Follow the [resource plan](off-peak-plan.md). Give independent crews a small fictional scenario, expected outcome and failure condition. Ask for a test and proposed correction where useful. Run unrelated proposals in parallel, review serially and keep one local writer.
-3. Request only the evidence needed to decide. Check proposals against actual controls and storage. If a crew misunderstands, narrow the task before another paid attempt. Adjust concurrency and token limits from observed failures and cost.
+2. Delegate executable tests and isolated fixes first when eligible. Astra owns scope, privacy decisions, review, integration and verification. Record the actual blocker before taking over eligible implementation. No prose-only round when a code deliverable is possible.
+3. Review serially. Give a failed proposal one focused supervised correction using the actual failing assertion. Stop on transport failures and diagnose before spending again. No automatic retries.
 4. Run affected tests after a change. Check both failure and success for privacy, identity, billing and data loss. Run broader suites at integration milestones or when shared changes warrant them.
-5. Stop at the acceptance criteria. Record the tested revision, evidence and remaining gaps. Reuse valid results and reopen only affected checks. Keep unsupported items unchecked.
+5. Record the revision, job IDs, accepted work, evidence, exceptions and remaining gaps once per batch. Keep unsupported items unchecked. No new variants after acceptance. Use short summaries and failure excerpts.
+
+## Earlier integration evidence
 
 **Branch** `work/round-5-integration`. **Writer** Local Codex. **Tested code** `7525b124cb1f10417aa0ee03817c84cbedc5e689dbad358538351da336650f3e`, containing both source tips. Debug and unsigned release builds, release lint, 1,339 core passes with one live test skipped, 34 Python passes and [12/12 API 37 steps](b05-integration-verify.json). The source PRs should stay separate from main. Owner decision, 28 Dec 2026: keep the build and checkpoints local. The owner handles GitHub. Do not check remote credentials, fetch, push or request publication. Independent fictional Crew 1 cases may run in parallel under the resource plan.
 
