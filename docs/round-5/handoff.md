@@ -10,9 +10,9 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Current assignment** · B06.2. Check installed adapters at fake endpoints with fictional data. Reuse [B06.1 evidence](build-log.md#b061--role-replacement--30-dec-2026). RunThree is on saved How they text for fictional Mina.
 
-**B06.2 correction blocked** · See build-log.md for owner approval and passing B06.3 offline evidence. Automatic approval review rejected the supervised Flash correction as an unattended retry. The failed test is isolated locally. The reviewed b06-transport.draft.json passed preflight and has not been sent. Do not replay either initial job.
+**Owner authorization through B06** · “I authorize all remaining B06 Crew 2 DeepSeek Flash dispatches, including B06.2 corrections, B06.4 and B06.5, implementation, tests, supervised corrections and fresh assignments, using reviewed private source excerpts and fictional fixtures within the existing $3 cumulative budget. Continue until B07, preserving all existing privacy and operational safeguards.”
 
-**B06.4–5 blocked** · Independent b06-models.json passed preflight. Automatic approval review declined the new source export before dispatch because it recognized approval only for B06.2–3. Reuse the 23 passing offline checks at 83f9711. Keep adapter coverage, model history and comparison privacy open.
+Reuse B06.3 and the 23 offline checks at 83f9711. B06.2 correction and B06.4–5 plans passed preflight. Do not replay the initial jobs.
 
 **Standing dispatch decision** · Owner approved fresh supervised crew work after a failed correction without a repeat approval request for equivalent work. Close the failed job, preserve passing siblings, and give a fresh assignment the actual failure and revised acceptance context. Use independent slots together. Only workers refine outputs. Keep one correction per job, no automatic retries, no replay and all existing budget, privacy and verification gates. Escalate genuine blockers.
 
