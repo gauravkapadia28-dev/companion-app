@@ -730,3 +730,5 @@ Offline preflight passed at c3d7459. Automatic approval review blocked dispatch 
 30 Dec 2026 · Owner reply “I'M BEGGING YOU TO. YES.” authorizes Astra to remove the Crew 2 off-peak restriction, update peak-rate accounting and test those launcher and batch changes, preserving the $2 cumulative cap and all other safeguards. No application changes under this exception.
 
 Completed the launcher exception. Crew 2 Flash uses doubled rates at peak and across the safety margin, with a 540,000-byte prompt ceiling to keep the $0.18 hold and $0.25 job cap. Legacy paths unchanged in eligibility. All 56 offline tests passed including mocked peak relay and parallel budget checks.
+
+At f0ee388 two parallel Flash jobs finished in 18.8 seconds. b05-saved-detail-rotation returned 235be13db786. b05-creation-detail-paste omitted scripts/test_b051_creation_paste.py and was rejected. Independent rotation audit blocked on invalid citation (proposal instead of @proposal). Three calls, $0.009759 accounted, zero holds. No integration, device acceptance or retry.
