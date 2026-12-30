@@ -55,10 +55,9 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
     Column(Modifier.fillMaxSize()) {
         TopBar("Try a message", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Note("Nothing here is sent or remembered." +
-                if (open != null) " Because a change is waiting in Describe a change, you'll also see how they would answer after it." else "")
+            Note("Your message is sent to " + if (compare) "the trial models below" else "the current model" + " to get an answer. Nothing is remembered.")
             Field("Your message", text, { text = it }, minLines = 2)
-            SwitchRow("Compare models", compare) { compare = it }
+            SwitchRow("Compare models", compare) { if (it && !compare) { after = null }; compare = it }
             if (compare) Note("One answer from each trial model: " + trial.joinToString(", ") { ModelNames.friendly(it) } + ".")
             Button(enabled = text.isNotBlank() && !running, modifier = Modifier.padding(top = 8.dp), onClick = {
                 val t = text
@@ -66,11 +65,12 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
                 answer = null; after = null; compared = emptyList()
                 app.scope.launch {
                     suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): String =
-                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse { com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer (${it.message})." }
+                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse {
+                            if (it is CancellationException) throw it
+                            com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer."
+                        }
                     try {
-                        answer = ask(model)
-                        if (open != null) after = ask(model, ev.cardWith(open.edits))
-                        if (compare) compared = trial.map { m -> m to ask(m) }
+                        if (compare) compared = trial.map { m -> m to ask(m) } else answer = ask(model)
                     } catch (e: CancellationException) {
                         throw e
                     } finally {
@@ -78,6 +78,25 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
                     }
                 }
             }) { Text(if (running) "Writing…" else "Try it") }
+            if (open != null && !compare && text.isNotBlank() && !running) {
+                OutlinedButton(modifier = Modifier.padding(top = 8.dp), onClick = {
+                    val t = text
+                    running = true
+                    after = null
+                    app.scope.launch {
+                        try {
+                            after = runCatching { app.engine.preview(t, model, ev.cardWith(open.edits)).joinToString("\n") }.getOrElse {
+                                if (it is CancellationException) throw it
+                                com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer."
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } finally {
+                            running = false
+                        }
+                    }
+                }) { Text("Preview with waiting change") }
+            }
             answer?.let { Section(if (compared.isEmpty()) "As it is now" else "As it is now, on " + ModelNames.friendly(model)); Text(it) }
             after?.let { Section("After the waiting change"); Text(it) }
             compared.forEach { (m, got) ->
@@ -87,7 +106,6 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
         }
     }
 }
-
 /**
  * Big changes (step 23, flow F17): each proposal waiting for your yes with what would change, why and the
  * lead-up, and Yes or No that act at once and show the outcome with Undo; then Coming up, Review now, and

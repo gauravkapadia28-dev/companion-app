@@ -179,7 +179,12 @@ fun ModelChooserScreen(app: CompanionApp, onBack: () -> Unit, readModel: Boolean
     val s = remember(version) { app.settings() }
     val defaults = app.behaviour.models
     val trial = defaults.replyTrialModels
-    val current = if (readModel) (s.readModel ?: defaults.jobs["read"]?.model.orEmpty()) else (s.replyModel ?: defaults.jobs["compose"]?.model.orEmpty())
+    val saved = if (readModel) s.readModel else s.replyModel
+    val pinned = saved?.takeIf { it.isNotBlank() }
+    val fallback = if (readModel) defaults.jobs["read"]?.model.orEmpty() else defaults.jobs["compose"]?.model.orEmpty()
+    val current = pinned ?: fallback
+    val state = remember(version, pinned) { pinned?.let { app.router.poolKeeper.state(it) } }
+    val unavailable = pinned != null && state != null && !state.ok
     var other by remember { mutableStateOf(if (current in trial) "" else current) }
     var picking by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -205,6 +210,18 @@ fun ModelChooserScreen(app: CompanionApp, onBack: () -> Unit, readModel: Boolean
         TopBar(if (readModel) "The model that reads your messages" else "Reply model", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note(if (readModel) "Reads each of your messages for what it means before they answer." else "This is the voice that answers you. Every call asks for providers that don't keep a copy.")
+            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("In use: " + ModelNames.friendly(current), style = MaterialTheme.typography.titleMedium)
+                    Note(current)
+                    if (pinned == null) {
+                        Note("Picked automatically from the pool.")
+                    } else {
+                        Note("Pinned to this model.")
+                        if (unavailable) Note("Unavailable at the last pool check: " + state.reason)
+                    }
+                }
+            }
             trial.forEach { m ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { pick(m) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = m == current, onClick = { pick(m) }, enabled = !busy)
@@ -212,7 +229,7 @@ fun ModelChooserScreen(app: CompanionApp, onBack: () -> Unit, readModel: Boolean
                         Text(ModelNames.friendly(m))
                         Note(m)
                     }
-                    if (m == current) Note("In use")
+                    if (m == current) Note(if (pinned == null) "Automatic" else "In use (pinned)")
                 }
             }
             Section("Other model")
