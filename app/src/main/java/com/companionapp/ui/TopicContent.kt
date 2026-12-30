@@ -40,6 +40,7 @@ import com.companionapp.core.WorkHoursCopy
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
 import com.companionapp.core.suggestVoiceStyle
+import com.companionapp.core.suggestSample
 import com.companionapp.core.writeFromPicks
 
 private const val BIO_LABEL = "Bio (their life so far)"
@@ -235,7 +236,8 @@ internal fun HowTheyTextFields(app: CompanionApp, card: CharacterCard, onCard: (
     if (more) {
         Section("Sample messages (optional)")
         Note("A dozen is a fine start, one per line. Add [banter], [comfort], [annoyed] and the like to show when each one fits.")
-        Field("Sample messages", card.samples, { onCard(card.copy(samples = it)) }, minLines = 6)
+        SuggestField("Sample messages", card.samples, { onCard(card.copy(samples = it)) }, minLines = 6,
+            scope = rememberCoroutineScope()) { shown -> app.engine.suggestSample(card.samples, shown) }
         NeverFields(card, onCard)
     }
 }

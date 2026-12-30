@@ -698,3 +698,9 @@ The save excerpt at 003474e matched the approved audit lines at e3c1455. Rejecte
 
 RunThree baseline ef5e922 failed b05-sample-test-01 between Samples and Never call me. b05-limits-audit-01 missed the omitted creation control. Closed b05-limits-audit-02 against the pinned inputs after checking both callers. b05-sample-fix-01 returned no edits and b05-sample-fix-02 closed the test class too early. Astra takes over the sample integration after one correction.
 RunThree passed creation limits. Saved How they text showed separate Captain, Quartz and Skipping values under address, words and guidance. The shared NeverFields replaces the incomplete creation controls. Offline debug build passed (b05-limits-fix-01).
+
+### B05.1 · Sample suggestions and habits · 30 Dec 2026
+
+After the two sample proposals failed, local integration wired the shared multiline suggestion control into both hosts. SuggestContextTest passed offline including prompt isolation. Debug build passed. RunThree API 37 showed Suggest below Samples in both hosts without a live request. Saved multiline text and Quick/Often survived cold restart. The first typed letter was absent before saving, so this verifies persistence of the displayed text only. After resetting the disposable fixture, cancelling the creation wake picker kept 07:30 and 23:45. Saved routines use a separate screen.
+
+Parallel Flash helpers and two supervised corrections cost an estimated $0.001520 with zero holds. Pace ignored the second choice and its correction supplied no edit. Schedule used a partial wait then passed a node to a label API. Local integration adapted the checks after both corrections, including the explicit Cancel button. Device checks passed. Numeric edits and schedule changes remain open.

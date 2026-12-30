@@ -27,6 +27,7 @@ import com.companionapp.core.Tag
 import com.companionapp.core.TagText
 import com.companionapp.core.VoiceProfile
 import com.companionapp.core.suggestVoiceStyle
+import com.companionapp.core.suggestSample
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -156,7 +157,8 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
 
             Section("Sample messages")
             Note("Forty to sixty is ideal; a dozen is a fine start. One per line. Tag a line with its situation, like [banter], [comfort], [annoyed], [affection], [busy], [goodnight].")
-            Field("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8)
+            SuggestField("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8,
+                scope = suggestionScope) { shown -> engine.suggestSample(c.samples, shown) }
             NeverFields(c) { c = it }
 
             Section("Their pace")

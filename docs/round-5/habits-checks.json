@@ -1,0 +1,53 @@
+{
+  "base": "cfc9ce7b2bfdd769401f226fb0de428ecff958c70aefa01abdb47a8ec04e43d7",
+  "jobs": [
+    {
+      "id": "b05-pace-journey",
+      "kind": "test",
+      "files": [
+        "scripts/b05_verify.py"
+      ],
+      "lines": {
+        "scripts/b05_verify.py": [
+          [
+            33,
+            51
+          ],
+          [
+            59,
+            67
+          ]
+        ]
+      },
+      "write": [
+        "scripts/test_pace_journey.py"
+      ],
+      "task": "Write compact callable Python journey helper for fictional disposable emulator, no setup or autoexecution. Import find, require from b05_verify. j.tap_node(node) taps a node. pace(j, reply, first, edit=False) checks saved pace screen with visible Quick Steady Slow Patchy and Rarely Sometimes Often chips. In edit mode tap requested chips then verify selected state in fresh screen. Otherwise verify without changes. Accept selected=true on label or ancestor in XML, fail clearly if missing. Do not save or navigate.",
+      "verify": "Change both habits then verify after save and reopen."
+    },
+    {
+      "id": "b05-schedule-journey",
+      "kind": "test",
+      "files": [
+        "scripts/b05_verify.py"
+      ],
+      "lines": {
+        "scripts/b05_verify.py": [
+          [
+            33,
+            51
+          ],
+          [
+            59,
+            67
+          ]
+        ]
+      },
+      "write": [
+        "scripts/test_schedule_journey.py"
+      ],
+      "task": "Write compact callable Python journey helper for fictional disposable emulator, no setup or autoexecution. Import find, require from b05_verify. j.tap_node(node) taps a node. schedule(j, wake, sleep) checks exact visible Wakes at: HH:MM and Sleeps at: HH:MM labels against arguments, opens wake picker, cancels via j.back() and verifies both unchanged. Use j.wait(label) after back. No changes or saving.",
+      "verify": "Check independent wake and sleep values across picker cancellation."
+    }
+  ]
+}

@@ -2,11 +2,13 @@
 
 ## Resume here
 
-**Owner pause · process only.** No app edits, builds, device work or paid jobs until explicit owner resumption. Only then replace this paragraph with the standalone line `Crew execution active`. Restore the pause on stop. Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned.
+Crew execution active
+
+Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned.
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**Next after resumption** · Reconcile the interrupted B05.1 batch once against local history and pending edits. Do not replay sample or limits plans. Preserve checked sample test, limits fix, pending SuggestContext work, FirstRunTest and evidence. Sample repairs were rejected. Verify remaining gaps against [evidence](build-log.md) and [field inventory](editor-inventory.md). Saved detail rotation and clipboard paste remain open. Keep domain work in B07/B08.
+**Current assignment** · B05.1. Samples, limits and pace are integrated. RunThree is in creation How they text with optional fields expanded. Continue with numeric edits and schedule changes as a grouped journey. Reuse [evidence](build-log.md) and [field inventory](editor-inventory.md). Do not repeat closed checks. Saved detail rotation and clipboard paste remain open. Keep domain work in B07/B08.
 
 ### Standing execution protocol
 

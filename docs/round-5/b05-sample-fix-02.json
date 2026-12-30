@@ -1,0 +1,49 @@
+{
+  "base": "ef5e9227bd1c16c20cc946b339e16b4a218ba9d3a2384105e9ec78587db6a412",
+  "jobs": [
+    {
+      "id": "b05-sample-fix-02",
+      "kind": "fix",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [
+          [12, 42],
+          [207, 212],
+          [232, 244]
+        ],
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [12, 31],
+          [40, 52],
+          [139, 160]
+        ],
+        "app/src/main/java/com/companionapp/ui/Common.kt": [
+          [82, 87],
+          [183, 202]
+        ],
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt": [
+          [189, 215]
+        ],
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt": [
+          [1, 27],
+          [150, 166]
+        ]
+      },
+      "write": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ],
+      "reproduced": "RunThree API 37 at ef5e922 shows plain Samples immediately followed by Never call me, no Suggest. Creation also uses Field for Sample messages.",
+      "task": "Correction for b05-sample-fix-01. Empty edits failed. All required lines are present. Return six exact replacements. TopicContent.kt line 42 retain existing import and append import com.companionapp.core.suggestSample. Line 238 change Field to SuggestField preserving arguments, add scope = rememberCoroutineScope() and trailing lambda { shown -> app.engine.suggestSample(card.samples, shown) }. HowTheyTextScreen.kt line 29 retain existing import and append same new import. Line 159 change Field to SuggestField preserving arguments, add scope = suggestionScope (exists at 138) and trailing lambda { shown -> engine.suggestSample(c.samples, shown) }. SuggestContext.kt line 192 retain the entire original function and append a new suspend fun CompanionEngine.suggestSample(current: String, shown: List<String>): List<String> = requestOptions(null, \"sample message\", current, shown, emptyList()). SuggestContextTest.kt line 164 retain closing brace then append new @Test fun samplePromptIsPrivate() = runTest using engine and FakeClient as in voice test. Assert returned option, FIELD, multiline current value, shown and exclusion of saved HiddenName and HiddenBio. No other edits.",
+      "verify": "Offline debug and SuggestContextTest. Confirm both hosts retain line breaks, Close and Cancel preserve text, prompts exclude unrelated fields and no AI request starts automatically.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt",
+        "app/src/main/java/com/companionapp/ui/Common.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ],
+      "corrects": "b05-sample-fix-01"
+    }
+  ]
+}
