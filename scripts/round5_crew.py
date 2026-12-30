@@ -130,6 +130,9 @@ if __name__ == "__main__":
     mode.add_argument("--send", metavar="b05-NAME")
     mode.add_argument("--send-fields", metavar="RUN", help="Two supervised Flash fixtures, one reviewer at a time")
     args = parser.parse_args()
+    if args.send_batch or args.send_fields is not None or args.send:
+        from crew2 import gate
+        gate("send")
     try:
         if args.batch or args.send_batch:
             import round5_batch

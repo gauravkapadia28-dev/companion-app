@@ -122,6 +122,9 @@ def main():
     parser.add_argument("name")
     parser.add_argument("--send", metavar="PREVIEW_DIGEST")
     args = parser.parse_args()
+    if args.send is not None:
+        from crew2 import gate
+        gate("send")
     if args.send is None:
         text = load_text(args.name)
         print(text)

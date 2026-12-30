@@ -2,11 +2,11 @@
 
 ## Resume here
 
-**Owner pause · planning only.** Wait for explicit resumption before app edits, builds, emulator work or paid dispatch. The owner approved the sample and limits excerpts, fictional cases and sanitized corrections within the existing budget for use on resumption. Use only `work/round-5-integration`, local Codex as sole writer. Owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned. Application baseline ef5e922. Preserve pending FirstRunTest and evidence edits.
+**Owner pause · process only.** No app edits, builds, device work or paid jobs until explicit owner resumption. Only then replace this paragraph with the standalone line `Crew execution active`. Restore the pause on stop. Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned.
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**Next after resumption** · B05.1. Check RunThree before launching. It was at saved Samples. Use the [sample test and limits audit](sample-checks.json), close the audit before changing its inputs, then use the [sample repair](sample-fix.json). Both plans passed offline preflight only. See [evidence](build-log.md) and [field inventory](editor-inventory.md). B04.3 saved detail rotation and clipboard paste remain open. Keep domain work in B07/B08.
+**Next after resumption** · Reconcile the interrupted B05.1 batch once against local history and pending edits. Do not replay sample or limits plans. Preserve checked sample test, limits fix, pending SuggestContext work, FirstRunTest and evidence. Sample repairs were rejected. Verify remaining gaps against [evidence](build-log.md) and [field inventory](editor-inventory.md). Saved detail rotation and clipboard paste remain open. Keep domain work in B07/B08.
 
 ### Standing execution protocol
 

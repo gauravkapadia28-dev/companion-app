@@ -65,6 +65,9 @@ def main():
     parser.add_argument("name", help="packet name in .round5 without .txt")
     parser.add_argument("--send", action="store_true", help="make one paid request after reviewing the preview")
     args = parser.parse_args()
+    if args.send:
+        from crew2 import gate
+        gate("send")
     if not re.fullmatch("[a-zA-Z0-9_-]{1,64}", args.name):
         parser.error("Use a short packet name.")
     data = packet(args.name)

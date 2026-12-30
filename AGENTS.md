@@ -1,5 +1,18 @@
 # Companion · Round 5
 
+## Mandatory Crew 2 operating limits
+
+Respect the checkpoint pause until explicit owner resumption. Never bypass it via
+legacy launchers. Follow docs/round-5/crew2.md. Give DeepSeek complete behaviors,
+executable tests, implementation, independent audits and supervised corrections.
+Run independent jobs together. Never dictate patches or duplicate worker analysis.
+Reserve Astra for approvals, material decisions, integration exceptions and final
+verification. Use one preflight, one dispatch, one review pass and one integrate
+command per batch. Reopen only failed or changed inputs. Use compact results only.
+No routine polling, full logs, repeated inspections or routine progress reports.
+Read only the relevant failure excerpt on exceptions. Report final results or
+genuine blockers. Keep logs and evidence local. No unattended paid retries.
+
 Use `work/round-5-integration` for integration. Local Codex is the only writer.
 Claude Code Web reviews an exact published commit read-only. Do not ask the owner to push.
 Start at [the shared checkpoint](docs/round-5/handoff.md). Run

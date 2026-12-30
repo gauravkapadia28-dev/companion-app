@@ -18,6 +18,39 @@ class Workflow(unittest.TestCase):
         self.worker.side_effect = lambda *args: fixtures.BatchTest.fake(self, *args)
         fixtures.BatchTest.dispatch(self, False)
 
+    def test_checkpoint_and_compact_output(self):
+        from types import SimpleNamespace
+        self.enterContext(patch.object(crew2, "HOME", crew2.ROOT))
+        path = crew2.ROOT / "docs/round-5/handoff.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("**Owner pause**\nCrew execution active")
+        args = SimpleNamespace(action="send", target=str(self.path))
+        with self.assertRaisesRegex(ValueError, "Paused"):
+            crew2.compact(self.crew, args)
+        self.worker.assert_not_called()
+        path.write_text("Crew execution active")
+        result = crew2.compact(self.crew, args)
+        self.assertEqual(result.count(" review "), 2)
+        self.assertLessEqual(len(result), 300)
+        name = self.jobs[0]["id"]
+        self.crew.advance(name, "reject", "Expected two rows, received one")
+        self.crew.draft(name)
+        plan = crew2.json.loads((crew2.ROOT / (name + ".draft.json")).read_text())
+        self.assertEqual(plan["jobs"][0]["corrects"], name)
+        self.assertEqual(plan["jobs"][0]["write"], self.jobs[0]["write"])
+
+    def test_integrate_validates_both_before_one_check(self):
+        self.crew.dispatch(self.path, self.jobs, True)
+        a, b = [(j["id"], self.crew.latest(j["id"])[2][:12]) for j in self.jobs]
+        with self.assertRaises(ValueError):
+            self.crew.integrate([a, (b[0], "invalid")], "Reviewed")
+        self.assertEqual(self.crew.latest(a[0])[0], "review")
+        with patch.object(crew2, "check_code", return_value="OK") as check:
+            self.crew.integrate([a, b], "Reviewed")
+            check.assert_called_once()
+        for name, _ in [a,b]:
+            self.assertEqual(self.crew.latest(name)[0], "checked")
+
     def test_review_check_and_commit_gates(self):
         self.crew.dispatch(self.path, self.jobs, True)
         name = self.jobs[0]["id"]

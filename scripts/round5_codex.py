@@ -302,6 +302,9 @@ def main():
     p.add_argument("--send", action="store_true")
     p.add_argument("--after-pilot", action="store_true")
     a = p.parse_args()
+    if a.send:
+        from crew2 import gate
+        gate("send")
     WORK.mkdir(parents=True, exist_ok=True)
     path = WORK / "usage.sqlite"
     db = ledger(path)

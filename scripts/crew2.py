@@ -7,7 +7,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
+from contextlib import closing, redirect_stdout, redirect_stderr
 from pathlib import Path
 
 import round5_batch as batch
@@ -16,6 +16,13 @@ import round5_codex as launcher
 ROOT = launcher.ROOT
 HOME = ROOT / ".round5/crew2"
 BRANCH = "work/round-5-integration"
+
+
+def gate(action):
+    if action not in ("plan", "status"):
+        checkpoint = (ROOT / "docs/round-5/handoff.md").read_text(encoding="utf8")
+        require(checkpoint.splitlines().count("Crew execution active") == 1
+                and "**Owner pause" not in checkpoint, "Paused by checkpoint")
 
 
 def require(ok, message):
@@ -129,6 +136,46 @@ class Crew:
                 if job["id"] not in ready:
                     self.record(job, "blocked", evidence="Inspect transport, budget and report. No retry.")
 
+    def integrate(self, reviews, note):
+        """Validate every approval before writing. A failed check leaves applied work visible."""
+        require(1 <= len(reviews) <= 2 and note.strip(), "Review one or two patches")
+        pending = []
+        for name, sha in reviews:
+            row = self.latest(name)
+            require(row and row[0] == "review", "Expected pending review")
+            job = json.loads(row[1])
+            require(job["kind"] != "audit" and len(sha) >= 12 and row[2].startswith(sha)
+                    and digest(proposal(job).read_bytes()) == row[2], "Review hash mismatch")
+            batch.inspect_patch(proposal(job).parent, job, job["_base"])
+            pending.append(job)
+        for (spec,) in self.db.execute("SELECT spec FROM events WHERE state='review' "
+                "AND seq IN (SELECT max(seq) FROM events GROUP BY job)"):
+            audit = json.loads(spec)
+            if audit["kind"] == "audit":
+                require(all(set(j["write"]).isdisjoint(inputs(audit)) for j in pending),
+                        "Close overlapping audit first")
+        if len(pending) == 2:
+            independent(*pending)
+        for name, sha in reviews:
+            self.advance(name, "apply", note, sha)
+        if len(pending) == 2:
+            self.check_together(*(j["id"] for j in pending))
+        else:
+            self.advance(reviews[0][0], "check")
+
+    def draft(self, name):
+        state, spec, _, note = self.latest(name)
+        job = json.loads(spec)
+        if state != "rejected" or job.get("corrects"):
+            return "escalate"
+        job.update(id=name[:33] + "-r-" + digest(name.encode())[:8], corrects=name,
+                   task=job["task"] + "\nDiagnose and correct this failure. Preserve passing behavior. "
+                        + note)
+        plan = dict(base=job.pop("_base"), jobs=[job])
+        path = HOME / (name + ".draft.json")
+        path.write_text(json.dumps(plan, indent=2), encoding="utf8")
+        return "review " + path.name
+
     def check_together(self, first, second):
         require(first != second, "Supply two different applied jobs")
         pending = []
@@ -139,9 +186,7 @@ class Crew:
             require(snapshot(inputs(job)) == row[2], "Assigned files changed. Review before continuing")
             pending.append((job, row[2]))
         a, b = (job for job, _ in pending)
-        require(a["_base"] == b["_base"] and
-                not set(a["write"]).intersection(inputs(b)) and
-                not set(b["write"]).intersection(inputs(a)), "Require independent jobs at one base")
+        independent(a, b)
         result = check_code(dict(id=first + "-and-" + second, write=a["write"] + b["write"]))
         require(all(snapshot(inputs(job)) == stamp for job, stamp in pending), "Inputs changed during check")
         for job, stamp in pending:
@@ -187,9 +232,62 @@ class Crew:
         self.record(job, "complete", stamp, note)
 
 
+def independent(a, b):
+    require(a["id"] != b["id"] and a["_base"] == b["_base"] and
+            set(a["write"]).isdisjoint(inputs(b)) and
+            set(b["write"]).isdisjoint(inputs(a)), "Require independent jobs at one base")
+
+
+def execute(crew, args):
+    gate(args.action)
+    target = args.target
+    names = [target]
+    extra = ""
+    if args.action in ("plan", "send"):
+        path = Path(target)
+        plan = json.loads(path.read_text(encoding="utf8"))
+        jobs = [dict(job, _base=plan["base"]) for job in plan["jobs"]]
+        crew.dispatch(path, jobs, args.action == "send")
+        if args.action == "plan":
+            return f"offline preflight OK ({len(jobs)} jobs)"
+        names = [j["id"] for j in jobs]
+    elif args.action == "integrate":
+        reviews = [item.split(":", 1) for item in target.split(",")]
+        crew.integrate(reviews, args.note)
+        names = [name for name, _ in reviews]
+    elif args.with_job:
+        crew.check_together(target, args.with_job)
+        names.append(args.with_job)
+    else:
+        previous = crew.latest(target)
+        crew.advance(target, args.action, args.note, args.sha)
+        if args.action == "reject" and previous[0] in ("review","applied","checked"):
+            extra = crew.draft(target)
+    return " | ".join(f"{name} {state} {stamp[:12]}" for name in names
+                      for state, _, stamp, _ in [crew.latest(name)]) + " " + extra
+
+
+def compact(crew, args):
+    log = HOME / "operations.log"
+    with log.open("a+", encoding="utf8") as out, redirect_stdout(out), redirect_stderr(out):
+        start = out.tell()
+        print(args.action, args.target)
+        try:
+            result = execute(crew, args).strip()
+            if args.action == "send":
+                out.seek(start)
+                charges = re.findall(r"accounted=\$([\d.]+) holds=(\d+)", out.read())
+                if charges:
+                    result += f" | ${sum(float(c) for c,_ in charges):.6f} holds={sum(int(h) for _,h in charges)}"
+            return result[:300]
+        except Exception as exc:
+            print(repr(exc))
+            raise ValueError(" ".join(str(exc).split())[:180] + " | see .round5/crew2/operations.log") from None
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["status","plan","send","reject","apply","check","finish"])
+    p.add_argument("action", choices=["status","plan","send","reject","integrate","check","finish"])
     p.add_argument("target", nargs="?")
     p.add_argument("--note", default="")
     p.add_argument("--sha", default="")
@@ -205,20 +303,14 @@ def main():
             rows = db.execute("SELECT job,state,substr(fingerprint,1,12),substr(evidence,1,100) FROM events "
                               "WHERE seq IN (SELECT max(seq) FROM events GROUP BY job) ORDER BY seq").fetchall()
             print("Crew 2 |", batch.git("rev-parse", "--short", "HEAD"), "|", len(rows), "jobs")
-            for row in rows:
-                if args.all or row[1] not in ("complete", "rejected"):
-                    print(*row)
+            active = [r for r in rows if r[1] not in ("complete", "rejected")]
+            for row in (rows if args.all else active[-6:]):
+                print(*(row if args.all else row[:3]))
+            if not args.all and len(active) > 6:
+                print(len(active)-6, "older active jobs")
             return
         require(args.target, "Supply a plan path or job ID")
-        if args.with_job:
-            crew.check_together(args.target, args.with_job)
-        elif args.action in ("plan", "send"):
-            path = Path(args.target)
-            plan = json.loads(path.read_text(encoding="utf8"))
-            jobs = [dict(job, _base=plan["base"]) for job in plan["jobs"]]
-            crew.dispatch(path, jobs, args.action == "send")
-        else:
-            crew.advance(args.target, args.action, args.note, args.sha)
+        print(compact(crew, args))
 
 
 if __name__ == "__main__":
