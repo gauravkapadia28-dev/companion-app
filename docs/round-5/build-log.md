@@ -763,6 +763,8 @@ Completed the launcher exception. Three concurrent Flash proposals ran under the
 
 ### B06.2 and B06.3 · Offline provider checks · 30 Dec 2026
 
+Recent calls debug assembly passed with b06-visible-history 2bfb02908464. Failure label omits stored error text, including older records. Device evidence still open.
+
 EvolutionTest 27/27 and InitiativeAndEvolutionTest 2/2 passed offline with b06-studio-contrast-r-4d22f398 63e36d4a660d. Explicit edited character retained its distinct sandbox. Subsequent plain sample excluded that edit.
 
 EmptyKeyTest 2/2 passed offline with b06-empty-key 5169d2872d96. Blank chat keys made zero calls and a fictional nonblank credential reached local transport.

@@ -323,7 +323,7 @@ fun RecentCallsScreen(app: CompanionApp, onBack: () -> Unit) {
                             Note("Job: ${c.job}")
                             Note("Provider: ${c.provider ?: "unknown"}")
                             Note("Tokens: ${c.promptTokens} in, ${c.completionTokens} out")
-                            Note("Took ${c.latencyMs} ms" + if (!c.ok) " \u00b7 failed: ${c.error}" else "")
+                            Note("Took ${c.latencyMs} ms" + if (!c.ok) " · call failed" else "")
                         }
                     }
                 }
