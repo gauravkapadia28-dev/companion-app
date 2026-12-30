@@ -51,7 +51,7 @@ Use one fresh Flash or Claude review at each boundary below. Review the relevant
 
 > Review only this change against the attached rule. Try an interruption, a stale result and a nearby valid control. Return at most three concrete defects with severity, file and symbol, triggering sequence, expected versus actual outcome, and the smallest regression test. Separate hypotheses from observed failures. If none, say what remains untested. Ignore style. Do not edit files.
 
-Astra verifies findings locally. Delegate eligible regressions and repairs through Crew 2. Close the audit against its pinned inputs before integrating changes. Follow the checkpoint for local-only work and the single writer.
+Workers verify findings or Astra invokes existing checks. AGENTS.md requires explicit owner approval for any non-orchestration work by ChatGPT. Delegate eligible regressions and repairs through Crew 2. Close the audit against its pinned inputs before integrating changes. Follow the checkpoint for local-only work and the single writer.
 
 ### Local commands
 

@@ -13,7 +13,7 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 ### Standing execution protocol
 
 1. Deliver one complete personal version. Keep interim builds and reviews internal. Continue through the agreed scope without routine owner sign-offs. Ask only for a genuine decision, missing authorization or blocker. Keep release-only checks tracked separately.
-2. Delegate executable tests and isolated fixes first when eligible. Astra owns scope, privacy decisions, review, integration and verification. Record the actual blocker before taking over eligible implementation. No prose-only round when a code deliverable is possible.
+2. Delegate executable tests and isolated fixes first when eligible. Astra coordinates only under AGENTS.md. Explicit, scoped owner approval is required before any other ChatGPT action, including manual checks, audits or repair. Failed delegation never grants approval. No prose-only round when a code deliverable is possible.
 3. Review serially. Give a failed proposal one focused supervised correction using the actual failing assertion. Stop on transport failures and diagnose before spending again. No automatic retries.
 4. Group work by screen or journey. Reuse current evidence. Follow the [risk-based checks](build-process.md#work-by-journey) and combine builds and tests. Verify distinct routes and every high-risk outcome.
 5. Keep one short evidence entry per integrated batch. Update this checkpoint at a pause, blocker or change of assignment. Keep unsupported items unchecked.

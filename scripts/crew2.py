@@ -81,6 +81,26 @@ def check_code(job):
     return " ".join(cmd[1:])
 
 
+OWNER_REQUIRED = "STOP: explicit owner approval required for any ChatGPT takeover"
+
+
+def check_scope(jobs):
+    grouped = set()
+    for job in jobs:
+        journey = job.get("journey", "")
+        require(isinstance(journey, str) and journey.strip(), "Group jobs by journey before dispatch")
+        risk = job.get("risk", "routine")
+        if risk == "routine":
+            key = (" ".join(journey.casefold().split()), job["kind"])
+            require(key not in grouped, "Combine routine work of the same kind and journey")
+            require(job["kind"] != "audit", "Independent audits need a specific risk")
+            grouped.add(key)
+        else:
+            require(risk in ("privacy", "data-loss", "persistence", "safety", "distinct-path",
+                             "failure", "acceptance") and str(job.get("reason") or "").strip(),
+                    "Detailed checks require a named risk and reason")
+
+
 class Crew:
     def __init__(self, db):
         self.db = db
@@ -100,6 +120,8 @@ class Crew:
         print(job["id"], state, fingerprint[:12], evidence[:120])
 
     def dispatch(self, path, jobs, send):
+        if send or any("journey" in j or "risk" in j for j in jobs):
+            check_scope(jobs)
         if not send:
             batch.run(path)
         for job in jobs:
@@ -134,7 +156,7 @@ class Crew:
         finally:
             for job in started:
                 if job["id"] not in ready:
-                    self.record(job, "blocked", evidence="Inspect transport, budget and report. No retry.")
+                    self.record(job, "blocked", evidence=OWNER_REQUIRED + ". No retry.")
 
     def integrate(self, reviews, note):
         """Validate every approval before writing. A failed check leaves applied work visible."""
@@ -167,7 +189,7 @@ class Crew:
         state, spec, _, note = self.latest(name)
         job = json.loads(spec)
         if state != "rejected" or job.get("corrects"):
-            return "escalate"
+            return OWNER_REQUIRED
         job.update(id=name[:33] + "-r-" + digest(name.encode())[:8], corrects=name,
                    task=job["task"] + "\nDiagnose and correct this failure. Preserve passing behavior. "
                         + note)
@@ -263,6 +285,8 @@ def execute(crew, args):
         crew.advance(target, args.action, args.note, args.sha)
         if args.action == "reject" and previous[0] in ("review","applied","checked"):
             extra = crew.draft(target)
+        elif args.action == "reject":
+            extra = OWNER_REQUIRED
     return " | ".join(f"{name} {state} {stamp[:12]}" for name in names
                       for state, _, stamp, _ in [crew.latest(name)]) + " " + extra
 

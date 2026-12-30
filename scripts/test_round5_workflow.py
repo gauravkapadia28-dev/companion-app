@@ -14,9 +14,30 @@ class Workflow(unittest.TestCase):
         fixtures.BatchTest.setUp(self)
         self.enterContext(patch.object(crew2, "ROOT", crew2.launcher.ROOT))
         self.crew = crew2.Crew(self.enterContext(closing(sqlite3.connect(":memory:"))))
-        self.jobs = [dict(j, _base=self.base) for j in self.jobs]
+        self.jobs = [dict(j, _base=self.base, journey=route)
+                     for j, route in zip(self.jobs, ("creation", "saved editing"), strict=True)]
         self.worker.side_effect = lambda *args: fixtures.BatchTest.fake(self, *args)
         fixtures.BatchTest.dispatch(self, False)
+
+    def test_routine_grouping_and_exceptions(self):
+        a, b = self.jobs
+        with self.assertRaisesRegex(ValueError, "Combine"):
+            self.crew.dispatch(self.path, [a, dict(b, journey=" Creation ")], True)
+        with self.assertRaisesRegex(ValueError, "Group jobs"):
+            crew2.check_scope([dict(a, journey="")])
+        with self.assertRaisesRegex(ValueError, "named risk"):
+            crew2.check_scope([dict(a, risk="privacy")])
+        with self.assertRaisesRegex(ValueError, "audits"):
+            crew2.check_scope([dict(a, kind="audit")])
+        crew2.check_scope([a, dict(b, journey="creation", risk="persistence",
+                                   reason="Different write path on restart")])
+        self.worker.assert_not_called()
+
+    def test_rejected_correction_stops_without_takeover(self):
+        job = dict(self.jobs[0], corrects="b05-original")
+        self.crew.record(job, "rejected")
+        self.assertEqual(self.crew.draft(job["id"]), crew2.OWNER_REQUIRED)
+        self.worker.assert_not_called()
 
     def test_checkpoint_and_compact_output(self):
         from types import SimpleNamespace
@@ -116,7 +137,8 @@ class Workflow(unittest.TestCase):
     def test_parallel_test_repair_and_audit_with_serial_review(self):
         self.jobs[1].update(kind="fix", reproduced="Fictional failure", profile="split",
                             write=["scripts/fiction.py", "scripts/test_fiction_b.py"])
-        self.jobs.append(dict(self.jobs[0], id="b05-audit", kind="audit", write=[]))
+        self.jobs.append(dict(self.jobs[0], id="b05-audit", kind="audit", write=[],
+                              risk="privacy", reason="Check excluded fictional data"))
         fixtures.BatchTest.dispatch(self, False)
         barrier = threading.Barrier(3, timeout=10)
 

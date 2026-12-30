@@ -21,7 +21,7 @@ Creation starts at Character. **Edit details** opens its topic list. After activ
 | Custom fields and values | Add a detail and Manage fields | Same controls plus links to existing people and stories | Check all parent types. Unfiled, duplicates, removal and moves have targeted evidence. |
 | Proposed wording | Suggest and choice previews where available | Same controls and draft review | Creation Bio passed offline selection, edit, cancellation, append and replace. Editing persisted privately until Apply. Event People passed a delayed reply and second duplicate replacement. Triggers uses the same control. |
 
-The implementation starts in `FirstRunScreen.kt`, `WhoTheyAreScreen.kt` and `TopicContent.kt`. `EditorFields.kt`, `SharedFields.kt` and `OptionPicker.kt` define the common controls. For each field test typing, applicable choices, skipping, restarting and cancelling a second edit. Compare the stored identifiers and unrelated fields. Keep provider tests offline.
+The implementation starts in `FirstRunScreen.kt`, `WhoTheyAreScreen.kt` and `TopicContent.kt`. `EditorFields.kt`, `SharedFields.kt` and `OptionPicker.kt` define the common controls. Group controls by shared behavior and storage route. Check typing, choices, skipping, restart and cancellation once per applicable route. Follow Crew 2 for justified exceptions. Compare the stored identifiers and unrelated fields. Keep provider tests offline.
 
 ### Scope of the shared checks
 
