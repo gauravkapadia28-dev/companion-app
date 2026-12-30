@@ -734,3 +734,7 @@ Completed the launcher exception. Crew 2 Flash uses doubled rates at peak and ac
 At f0ee388 two parallel Flash jobs finished in 18.8 seconds. b05-saved-detail-rotation returned 235be13db786. b05-creation-detail-paste omitted scripts/test_b051_creation_paste.py and was rejected. Independent rotation audit blocked on invalid citation (proposal instead of @proposal). Three calls, $0.009759 accounted, zero holds. No integration, device acceptance or retry.
 
 30 Dec 2026 · Owner requested essential checks only. Rejected both malformed audits without replay. Rotation proposal rejected for the reported wrong-dialog false positive. Supervised correction b05-saved-detail-rotation-r-30f597d5 failed Python syntax in test_b051_saved_rotation.py line 6 (unterminated string). One call, $0.007566 accounted, zero holds. No application or device changes. Stopped under Crew 2.
+
+### B05.1 · Saved voice history · 30 Dec 2026
+
+Two parallel Flash proposals at 1458085 and one supervised correction cost $0.008446, zero holds. Integrated b05-saved-voice-history b7ef3b8c4c85 unchanged. Offline SavedVoiceHistoryTest passed 1/1 with zero skips. The saved card retained maxBubbles 5 → 2 across engine reopen with sibling values and schedule intact. Undo restored the original card across another reopen. The creation correction still threw an exception instead of exercising Boolean refusal and was rejected. No device or creation acceptance claimed.

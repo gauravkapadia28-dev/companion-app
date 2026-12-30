@@ -19,7 +19,9 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Owner pricing decision · 30 Dec 2026** · Crew 2 Flash may run at any hour under the cumulative $2 pilot. This supersedes off-peak scheduling for Crew 2 only. Preserve all other safeguards.
 
-**Creation** · Group numeric and schedule edits into one draft return. Numeric proposal d14a16e0b905 remains unaccepted with a field pairing concern. Schedule correction exhausted with no edit. Both remain open.
+**Saved voice** · SavedVoiceHistoryTest passed for direct bubble limit save, reopen and undo. Reuse this core evidence.
+
+**Creation** · Group numeric and schedule edits into one draft return. Numeric proposal d14a16e0b905 remains unaccepted with a field pairing concern. Schedule correction exhausted with no edit. The separate creation activation test exhausted its correction on a mismatched refusal fixture. All remain open.
 
 **Detail checks blocked** · Saved dialog rotation needs retained values and focus. Its one correction failed Python syntax. Actual 241-character paste with notice remains distinct from typed input. Paste proposal lacked the assigned controls. Both malformed audits closed as rejected. Stop pending owner direction. No device evidence or replay.
 
