@@ -10,6 +10,8 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Current assignment** · B06.2. Check installed adapters at fake endpoints with fictional data. Reuse [B06.1 evidence](build-log.md#b061--role-replacement--30-dec-2026). RunThree is on saved How they text for fictional Mina.
 
+**B06.2–3 dispatch blocked** · At 248e3fc existing offline ProviderRolesTest 12, OpenRouterAuditTest 5, ImageGenTest 13 and SpendLedgerTest 11 passed without skips. Local .round5/crew2/b062.json passed preflight. Automatic approval review stopped both jobs before launch pending explicit authorization for paid DeepSeek Flash source export. Keep both stages open.
+
 **Standing dispatch decision** · Owner approved fresh supervised crew work after a failed correction without a repeat approval request for equivalent work. Close the failed job, preserve passing siblings, and give a fresh assignment the actual failure and revised acceptance context. Use independent slots together. Only workers refine outputs. Keep one correction per job, no automatic retries, no replay and all existing budget, privacy and verification gates. Escalate genuine blockers.
 
 **Dispatch scope · 30 Dec 2026** · Owner requested essential checks only. No routine peer audits, repeated device walks or field-by-field checks. Use one representative change and negative control per shared path. Keep scope, privacy, hash and budget gates, executable controls and explicit acceptance requirements. Request a separate audit only for a named unresolved risk that the existing checks cannot settle or a required review.
