@@ -4,6 +4,8 @@ Open the companion-app folder in VS Code. Use Codex with Astra Medium throughout
 
 ## Supervisor procedure
 
+**Owner dispatch update · 30 Dec 2026** · Use the [checkpoint](handoff.md) for current pricing and rework authorization. Run independent jobs and unrelated offline checks together. Stop a failed correction on its job. For an ordinary worker error, preserve successful siblings and use the standing approval for a fresh supervised assignment with changed evidence or scope. No routine owner prompt, automatic retry, replay or ChatGPT refinement. Transport failures, unresolved holds, privacy and budget gates still stop dispatch.
+
 The [owner approval rule](../../AGENTS.md) applies to every batch. ChatGPT coordinates only. Use existing automation for checks and unchanged integration. Workers own substantive work including review, diagnosis, tests, implementation and corrections. A failed correction or unavailable worker leaves the item open. Only the owner can grant ChatGPT a specific exception in chat. Record the approval, affected artifacts, allowed action and completion in the build log. There is no self-approval flag.
 
 Every new job requires a `journey` naming the actual shared route, never a field name. Default `risk` is `routine`. Combine all routine controls of each kind on that route. Run a representative check with a negative control once. Reuse equivalent evidence. Preserve explicit acceptance obligations.
