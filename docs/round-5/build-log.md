@@ -761,6 +761,10 @@ Owner reply “Approve those two local changes and offline tests” permits Astr
 
 Completed the launcher exception. Three concurrent Flash proposals ran under the shared ledger. Flash delivered variable-width integration and budget and workflow tests. The offline fixture at 65f1655 failed the plan drift guard and the worker corrected the fictional plan. Restored the existing legacy limit message after its test failed. Final offline Round 5 suite passed 57/57 including three proposals with one shared check and the $3 cumulative reservation boundaries. Capacity work cost $0.043591 with zero holds. No app changes.
 
+### B07 · Guest correction and separation · 31 Dec 2026
+
+At cac3785 plus b07-outing-links 9324ba5f3957 and b07-separation-reopen 321c929e1780, OutingLinksTest and SplitRecoveryTest passed offline. Covered correction of one guest after reopen and interrupted split in both join orders, with one unresolved note excluded from replies. Residence fixture rejected for mismatched wording after correct Delhi context. Batch and correction $0.008224 with no holds. Android editor behavior remains open.
+
 ### B07.1–2 · Shared records and bond history · 30 Dec 2026
 
 At 2479a77 plus b07-bond-reopen eb590ee279f4, BondReopenTest passed 2/2 offline with same-store reopen and Undo. Reused 29 passing PeopleTest, BondHistoryTest and HomesTest cases. Scope review b07-nested-boundary 8b1e5ef36893 located free-text story names at LifeScreen.kt 754 and occurrence dismissal at VisitsScreen.kt 136. Device draft loss unconfirmed. Two guest proposals and corrections rejected for compile or fixture failures. Preserve B07.1 and rotation gaps. Flash $0.021246 with zero holds.

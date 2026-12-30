@@ -12,6 +12,8 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Owner authorization through B17** · “I authorize all remaining Round 5 Crew 2 DeepSeek Flash work through B17, including implementation, tests, corrections, fresh assignments and reviews, using reviewed private source excerpts and fictional fixtures within the existing $3 cumulative budget. Preserve all existing safeguards.”
 
+**Local resume exception · 31 Dec 2026 IST** · Responding to the unattended-work restriction, the owner directed “Then fix it. Budget cap already exists.” and “Just keep going, don't stop. Schedule the next continue at 6 am IST”. One local resume attempt at 06:00 IST on 31 Dec only, including fresh Crew 2 dispatches under the existing cumulative $3 limit. Skip if another writer is active. No unattended paid retries, replays, remote paid calls or ChatGPT takeover. All remaining safeguards apply. This exception expires with that run.
+
 **Owner authorization through B06** · “I authorize all remaining B06 Crew 2 DeepSeek Flash dispatches, including B06.2 corrections, B06.4 and B06.5, implementation, tests, supervised corrections and fresh assignments, using reviewed private source excerpts and fictional fixtures within the existing $3 cumulative budget. Continue until B07, preserving all existing privacy and operational safeguards.”
 
 B06 offline checks and debug assembly passed. Keep on-device wrapping, Back timing and selection across restart open. No live calls from the app. Do not replay worker jobs.
