@@ -28,6 +28,9 @@ MODELS = {
     "pro": ("deepseek-v4-pro", 660, 22, 1980, 770_000, 900_000),
 }
 MAX_OUTPUT = 8192
+# Crew 2 sends only a text prompt, without tools. Even one token per
+# UTF-8 byte plus 16k framing tokens and 8192 output costs < $0.18 at peak.
+PEAK_PROMPT_BYTES = 540_000
 
 
 def output_limit(model, phase):
@@ -45,13 +48,13 @@ def off_peak(now):
     return True
 
 
-def price(model, usage, *, phase=None):
+def price(model, usage, *, phase=None, peak=False):
     _, uncached, cached, output, reserve, _ = MODELS[model]
     i, o = usage["input_tokens"], usage["output_tokens"]
     c = (usage.get("input_tokens_details") or {}).get("cached_tokens", 0)
     if not (0 <= c <= i <= 1_100_000 and i > 0 and 0 <= o <= output_limit(model, phase)):
         raise ValueError("Invalid usage")
-    cost = ((i-c)*uncached + c*cached + o*output + 999)//1000
+    cost = (((i-c)*uncached + c*cached + o*output) * (2 if peak else 1) + 999)//1000
     if cost > reserve:
         raise ValueError("Usage exceeded reservation")
     return cost
@@ -68,10 +71,14 @@ def total(db):
     return db.execute("SELECT coalesce(sum(amount),0) FROM calls").fetchone()[0]
 
 
-def reserve_call(db, job, model, limit, now):
+def reserve_call(db, job, model, limit, now, *, crew2_prompt=None):
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if not off_peak(now):
+        if crew2_prompt is not None:
+            if (model != "flash" or limit > PILOT or not isinstance(crew2_prompt, str)
+                    or not 0 < len(crew2_prompt.encode()) <= PEAK_PROMPT_BYTES):
+                raise ValueError("Invalid Crew 2 reservation")
+        elif not off_peak(now):
             raise ValueError("Peak period or safety margin")
         reserve, cap = MODELS[model][-2:]
         count, spent = db.execute(
@@ -131,7 +138,12 @@ class Relay(BaseHTTPRequestHandler):
             stop = getattr(s.args, "batch_stop", None)
             if stop is not None and stop.is_set():
                 raise ValueError("Sibling stopped before reservation")
-            row = reserve_call(db, s.args.job, s.args.model, s.limit, dt.datetime.now(dt.timezone.utc))
+            now = dt.datetime.now(dt.timezone.utc)
+            crew2 = getattr(s.args, "crew2", False)
+            if crew2 and not s.patch_prompt:
+                raise ValueError("Crew 2 requires a frozen prompt")
+            row = reserve_call(db, s.args.job, s.args.model, s.limit, now,
+                               crew2_prompt=s.patch_prompt if crew2 else None)
             usage = None
             incomplete = False
             connected = True
@@ -153,9 +165,11 @@ class Relay(BaseHTTPRequestHandler):
                             connected = False
             if not usage:
                 raise ValueError("No final usage returned")
+            # Use the higher rate across a boundary, including the safety margin.
+            peak = crew2 and not (off_peak(now) and off_peak(dt.datetime.now(dt.timezone.utc)))
             with db:
                 db.execute("UPDATE calls SET amount=?, usage=? WHERE id=?",
-                           (price(s.args.model, usage, phase=s.phase), json.dumps(usage), row))
+                           (price(s.args.model, usage, phase=s.phase, peak=peak), json.dumps(usage), row))
             if not connected:
                 s.failure = "CLI disconnected"
             elif incomplete:
@@ -189,7 +203,7 @@ def stage(folder, paths):
 
 
 def run(args, path, limit, *, phase=None):
-    if not off_peak(dt.datetime.now(dt.timezone.utc)):
+    if not getattr(args, "crew2", False) and not off_peak(dt.datetime.now(dt.timezone.utc)):
         sys.exit("Outside the allowed window")
     if not os.getenv("DEEPSEEK_API_KEY") or not shutil.which("codex"):
         sys.exit("Requires DEEPSEEK_API_KEY and Codex CLI")

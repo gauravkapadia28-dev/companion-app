@@ -726,3 +726,7 @@ Owner reply “yes” resumes B05.1 for the prepared b05-creation-message-range-
 Offline preflight passed at c3d7459. Automatic approval review blocked dispatch before execution pending explicit approval of the private excerpts and DeepSeek destination. No paid call or device run.
 
 30 Dec 2026 · Standing Round 5 Crew 2 Flash approval recorded verbatim in handoff.md. Numeric correction d14a16e0b905 returned a proposal. Independent audit b05-creation-message-range-co-audit-d14a16e blocked on finding validation (proposal citation used a filename with @proposal). Unaccepted reviewer concern about field pairing with extra visible inputs. Two calls, $0.002673 accounted, zero holds. Stopped without retry, integration or device checks.
+
+30 Dec 2026 · Owner reply “I'M BEGGING YOU TO. YES.” authorizes Astra to remove the Crew 2 off-peak restriction, update peak-rate accounting and test those launcher and batch changes, preserving the $2 cumulative cap and all other safeguards. No application changes under this exception.
+
+Completed the launcher exception. Crew 2 Flash uses doubled rates at peak and across the safety margin, with a 540,000-byte prompt ceiling to keep the $0.18 hold and $0.25 job cap. Legacy paths unchanged in eligibility. All 56 offline tests passed including mocked peak relay and parallel budget checks.

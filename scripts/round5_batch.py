@@ -19,7 +19,7 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=launcher.ROOT).decode("utf8").strip()
 
 
-def validate(plan):
+def validate(plan, *, crew2=False):
     base, jobs = plan["base"], plan["jobs"]
     if git("branch", "--show-current") != "work/round-5-integration":
         raise ValueError("Wrong integration branch")
@@ -74,7 +74,10 @@ def validate(plan):
         with tempfile.TemporaryDirectory() as folder:
             launcher.stage(Path(folder), files)
             parts = round5_patch.parts(job)
-            size = sum(len(round5_patch.prepare(Path(folder), part)[0].encode()) for part in parts)
+            sizes = [len(round5_patch.prepare(Path(folder), part)[0].encode()) for part in parts]
+            if crew2 and max(sizes) > launcher.PEAK_PROMPT_BYTES:
+                raise ValueError("Narrow the Crew 2 prompt to fit the peak reservation")
+            size = sum(sizes)
             print(f"  Flash {job.get('profile','direct')} | requests={len(parts)} | prompt bytes={size}")
         print(f"{name} {job['kind']} -> {', '.join(targets) or 'report.md'}\n  check: {job['verify']}")
     for job in jobs:
@@ -102,11 +105,11 @@ def inspect_audit(folder, job, base):
         raise ValueError("Audit inputs changed")
 
 
-def propose(job, base, ledger, stop):
+def propose(job, base, ledger, stop, crew2):
     name = job["id"]
     folder = launcher.WORK / name
     args = argparse.Namespace(job=name, model="flash", edit=False, files=job["files"],
-                              task=job["task"], patch_job=job, batch_stop=stop)
+                              task=job["task"], patch_job=job, batch_stop=stop, crew2=crew2)
     try:
         launcher.run(args, ledger, launcher.PILOT)
         if job["kind"] == "audit":
@@ -123,10 +126,10 @@ def propose(job, base, ledger, stop):
         return f"blocked: {str(exc)[:180]}"
 
 
-def run(path, *, send=False, on_start=None, on_ready=None, on_failure=None):
+def run(path, *, send=False, on_start=None, on_ready=None, on_failure=None, crew2=False):
     plan = json.loads(Path(path).read_text(encoding="utf8"))
     try:
-        validate(plan)
+        validate(plan, crew2=crew2)
     except (KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as exc:
         raise ValueError(f"Invalid plan or unavailable revision: {exc}") from exc
     if not send:
@@ -134,7 +137,9 @@ def run(path, *, send=False, on_start=None, on_ready=None, on_failure=None):
         return
     ledger = launcher.WORK / "usage.sqlite"
     jobs = plan["jobs"]
-    if not launcher.off_peak(dt.datetime.now(dt.timezone.utc)) or not ledger.is_file():
+    if not ledger.is_file():
+        raise ValueError("Existing pilot ledger required")
+    if not crew2 and not launcher.off_peak(dt.datetime.now(dt.timezone.utc)):
         raise ValueError("Off-peak window and existing pilot ledger required")
     with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
         if launcher.total(db) + len(jobs) * launcher.MODELS["flash"][-2] > launcher.PILOT:
@@ -148,7 +153,7 @@ def run(path, *, send=False, on_start=None, on_ready=None, on_failure=None):
         stop = Event()
         failures = []
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-            futures = {pool.submit(propose, j, plan["base"], ledger, stop): j["id"] for j in jobs}
+            futures = {pool.submit(propose, j, plan["base"], ledger, stop, crew2): j["id"] for j in jobs}
             for future in as_completed(futures):
                 name, status = futures[future], future.result()
                 calls, cost, holds = db.execute(

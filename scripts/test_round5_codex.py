@@ -63,6 +63,30 @@ class BudgetTests(unittest.TestCase):
                 book("over", 100000000)
             db.close()
 
+    def test_peak_flash_reservations(self):
+        usage = dict(input_tokens=10000, input_tokens_details=dict(cached_tokens=5000),
+                     output_tokens=1000)
+        self.assertEqual(runner.price("flash", usage, peak=True), 2730)
+        self.assertEqual(runner.price("flash", dict(input_tokens=1, output_tokens=0), peak=True), 1)
+        worst = dict(input_tokens=runner.PEAK_PROMPT_BYTES + 16000, output_tokens=8192)
+        self.assertLessEqual(runner.price("flash", worst, peak=True), 180000)
+        db = runner.ledger(":memory:")
+        self.addCleanup(db.close)
+        def book(name, prompt="fiction", model="flash", limit=runner.PILOT):
+            runner.reserve_call(db, name, model, limit, utc(2), crew2_prompt=prompt)
+        for args in [("big", "é" * 270001), ("pro", "fiction", "pro"),
+                     ("limit", "fiction", "flash", runner.LIMIT)]:
+            with self.assertRaises(ValueError):
+                book(*args)
+        book("first")
+        with self.assertRaises(ValueError):
+            book("first")
+        for i in range(10):
+            book(str(i))
+        with self.assertRaises(ValueError):
+            book("over")
+        self.assertEqual(runner.total(db), 1980000)
+
     def test_recheck_on_every_dispatch(self):
         db = runner.ledger(":memory:")
         with self.assertRaises(ValueError):

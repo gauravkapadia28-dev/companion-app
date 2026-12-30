@@ -159,7 +159,7 @@ class Crew:
         if send or any("journey" in j or "risk" in j for j in jobs):
             check_scope(jobs)
         if not send:
-            batch.run(path)
+            batch.run(path, crew2=True)
         for job in jobs:
             require(not self.latest(job["id"]), "Existing job. Inspect status before a correction")
             parent = job.get("corrects")
@@ -205,7 +205,7 @@ class Crew:
             self.record(job, state, evidence=detail)
             ready.add(name)
         try:
-            batch.run(path, send=True, on_start=start, on_ready=reviewable, on_failure=failed)
+            batch.run(path, send=True, on_start=start, on_ready=reviewable, on_failure=failed, crew2=True)
         finally:
             for job in started:
                 if job["id"] not in ready:

@@ -225,9 +225,19 @@ class Workflow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Patch changed"):
             self.crew.advance(job["id"], "apply", "Reviewed", stamp)
 
-    def test_no_send_on_budget_or_window_block(self):
+    @patch.object(crew2, "gate")
+    def test_crew2_peak_parallel_dispatch(self, gate):
         self.window.return_value = False
-        with self.assertRaises(ValueError):
+        self.crew.dispatch(self.path, self.jobs, True)
+        self.assertEqual(self.worker.call_count, 2)
+        self.assertTrue(all(call.args[0].crew2 for call in self.worker.call_args_list))
+
+    @patch.object(crew2, "gate")
+    def test_no_send_on_budget_block(self, gate):
+        self.window.return_value = False
+        with closing(crew2.launcher.ledger(self.ledger)) as db, db:
+            db.execute("INSERT INTO calls(amount) VALUES(1700000)")
+        with self.assertRaisesRegex(ValueError, "headroom"):
             self.crew.dispatch(self.path, self.jobs, True)
         self.assertIsNone(self.crew.latest(self.jobs[0]["id"]))
         self.worker.assert_not_called()

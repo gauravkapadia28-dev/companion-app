@@ -15,6 +15,8 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 **Standing owner approval · 30 Dec 2026**
 > I authorize all Crew 2 DeepSeek Flash dispatches for Round 5, including implementation, tests, corrections and independent reviews, using relevant private repository source excerpts and fictional test data, within the existing $2 pilot budget. Use parallel workers whenever permitted. This approval persists across sessions until revoked. Preserve all existing privacy, spending, branch and orchestration restrictions. Do not export credentials, personal data, real app data or raw device logs. No full access or ChatGPT takeover is authorized.
 
+**Owner pricing decision · 30 Dec 2026** · Crew 2 Flash may run at any hour under the cumulative $2 pilot. This supersedes off-peak scheduling for Crew 2 only. Preserve all other safeguards.
+
 **B05.1 blocked** · Numeric correction d14a16e0b905 awaits review. Crew 2 rejected the independent audit format (b05-creation-message-range-co-audit-d14a16e). Stop pending owner direction. No replay or integration. Schedule correction exhausted with no edit. Both checks remain open. No RunThree changes.
 
 **Independent work prepared** · Offline preflight passed for two parallel tests in `.round5/crew2/b051-detail-gaps.json` (saved editor rotation and creation clipboard paste). No dispatch before the 11:30 IST session deadline. No device evidence yet.

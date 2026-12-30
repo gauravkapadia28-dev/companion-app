@@ -108,11 +108,14 @@ class PatchTest(unittest.TestCase):
     def test_missing_usage_keeps_reservation(self):
         self.run_relay("response.completed", missing=True)
 
-    def run_relay(self, kind, missing=False):
+    def test_crew2_peak_relay(self):
+        self.run_relay("response.completed", peak=True)
+
+    def run_relay(self, kind, missing=False, peak=False):
         work = self.root / "scratch"
         work.mkdir()
         args = argparse.Namespace(job="b05-fiction", model="flash", edit=False, files=[self.src],
-                                  task="fiction", patch_job=self.job)
+                                  task="fiction", patch_job=self.job, crew2=peak)
         usage = dict(input_tokens=100, output_tokens=50)
         event = dict(type=kind, response=dict(usage=None if missing else usage))
         ledger = work / "usage.sqlite"
@@ -138,7 +141,7 @@ class PatchTest(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0)
 
         with patch.object(runner, "ROOT", self.root), patch.object(runner, "WORK", work), \
-                patch.object(runner, "off_peak", return_value=True), \
+                patch.object(runner, "off_peak", return_value=not peak), \
                 patch.dict(os.environ, DEEPSEEK_API_KEY="fiction"), \
                 patch.object(runner.shutil, "which", return_value="codex"), \
                 patch.object(subprocess, "run", side_effect=fake_cli), \
@@ -156,7 +159,7 @@ class PatchTest(unittest.TestCase):
             self.assertEqual(payload, dict(model="deepseek-flash", input=self.prompt, stream=True,
                                            reasoning=dict(effort="none"), store=False, max_output_tokens=8192))
         with closing(sqlite3.connect(ledger)) as db:
-            expected = runner.MODELS["flash"][-2] if missing else runner.price("flash", usage)
+            expected = runner.MODELS["flash"][-2] if missing else runner.price("flash", usage, peak=peak)
             self.assertEqual(runner.total(db), expected)
             self.assertEqual(db.execute("SELECT count(*) FROM calls WHERE usage IS NULL").fetchone()[0],
                              int(missing))
