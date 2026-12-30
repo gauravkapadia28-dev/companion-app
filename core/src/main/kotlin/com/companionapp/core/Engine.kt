@@ -1828,9 +1828,17 @@ class CompanionEngine(
      * With [cardOverride] it writes as an edited character would: the studio's sandbox.
      */
     suspend fun preview(text: String, model: String, cardOverride: CharacterCard? = null): List<String> {
-        // Preview is an isolated probe: only the exact user sample is sent. No stored history,
-        // character card, live state, calendar, memory, clock, or private markers are included.
-        val messages = listOf(ChatMessage("user", text))
+        // Preview is an isolated probe: only the exact user sample is sent unless an explicit
+        // edited character is supplied for the sandbox. No stored history, character card, live
+        // state, calendar, memory, clock, or private markers are included.
+        val messages = if (cardOverride == null) {
+            listOf(ChatMessage("user", text))
+        } else {
+            val system = "You are ${name(cardOverride)}, writing as this character.\n" +
+                "Character card:\n${cardText(cardOverride)}\n" +
+                "Voice:\n${voiceText(cardOverride)}"
+            listOf(ChatMessage("system", system), ChatMessage("user", text))
+        }
         val result = router.call("compose", messages, modelOverride = model)
         return result.text.trim().takeIf { it.isNotEmpty() }?.let { listOf(it) }
             ?: listOf("(no reply)")

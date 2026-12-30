@@ -390,9 +390,22 @@ class EvolutionTest {
         val client = FakeClient(replies())
         val (e, _) = engine(client)
         val before = e.store.recentMessages(10).size
-        val out = e.preview("what are you up to", "z-ai/glm-5.3-flash", e.character().copy(work = "baker at Crumb and Co"))
+        val edited = e.character().copy(work = "baker at Crumb and Co")
+        val out = e.preview("what are you up to", "z-ai/glm-5.3-flash", edited)
         assertTrue(out.isNotEmpty())
         assertTrue(client.calls.last().second.first().content.contains("baker at Crumb and Co"))
+        assertEquals(before, e.store.recentMessages(10).size)
+        assertEquals("designer at Studio Kiln", e.character().work)
+
+        val normal = e.preview("what are you up to", "z-ai/glm-5.3-flash")
+        assertTrue(normal.isNotEmpty())
+        val normalMessages = client.calls.last().second
+        assertEquals(1, normalMessages.size)
+        assertEquals("user", normalMessages.single().role)
+        assertEquals("what are you up to", normalMessages.single().content)
+        val sent = normalMessages.single().content
+        assertFalse(sent.contains("baker at Crumb and Co"))
+        assertFalse(sent.contains("Riya"))
         assertEquals(before, e.store.recentMessages(10).size)
         assertEquals("designer at Studio Kiln", e.character().work)
     }
