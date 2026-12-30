@@ -228,19 +228,52 @@ class Workflow(unittest.TestCase):
     @patch.object(crew2, "gate")
     def test_crew2_peak_parallel_dispatch(self, gate):
         self.window.return_value = False
+        self.assertEqual(len(self.jobs), 2)
         self.crew.dispatch(self.path, self.jobs, True)
         self.assertEqual(self.worker.call_count, 2)
         self.assertTrue(all(call.args[0].crew2 for call in self.worker.call_args_list))
+        for job in self.jobs:
+            self.assertEqual(self.crew.latest(job["id"])[0], "review")
 
     @patch.object(crew2, "gate")
     def test_no_send_on_budget_block(self, gate):
         self.window.return_value = False
         with closing(crew2.launcher.ledger(self.ledger)) as db, db:
-            db.execute("INSERT INTO calls(amount) VALUES(1700000)")
+            db.execute("INSERT INTO calls(amount) VALUES(2700000)")
         with self.assertRaisesRegex(ValueError, "headroom"):
             self.crew.dispatch(self.path, self.jobs, True)
         self.assertIsNone(self.crew.latest(self.jobs[0]["id"]))
         self.worker.assert_not_called()
+
+    @patch.object(crew2, "gate")
+    def test_crew2_peak_parallel_dispatch_three_independent_proposals(self, gate):
+        self.window.return_value = False
+        self.jobs = [
+            dict(self.jobs[0], id="b05-a", write=["scripts/test_fiction_a.py"],
+                 _base=self.base, journey="creation"),
+            dict(self.jobs[1], id="b05-b", write=["scripts/test_fiction_b.py"],
+                 _base=self.base, journey="saved editing"),
+            dict(self.jobs[0], id="b05-c", write=["scripts/test_fiction_c.py"],
+                 _base=self.base, journey="refactor"),
+        ]
+        self.assertEqual(len({j["id"] for j in self.jobs}), 3)
+        self.assertEqual(len({j["write"][0] for j in self.jobs}), 3)
+        self.crew.dispatch(self.path, self.jobs, True)
+        self.assertEqual(self.worker.call_count, 3)
+        self.assertTrue(all(call.args[0].crew2 for call in self.worker.call_args_list))
+        pending = []
+        for job in self.jobs:
+            self.assertFalse((crew2.launcher.ROOT / job["write"][0]).exists())
+            self.assertEqual(self.crew.latest(job["id"])[0], "review")
+            pending.append(job["id"])
+        self.assertEqual(len(pending), 3)
+        reviews = [(name, self.crew.latest(name)[2]) for name in pending]
+        with patch.object(crew2, "check_code", wraps=crew2.check_code) as runner:
+            self.crew.integrate(reviews, "Reviewed fictional proposals")
+            runner.assert_called_once()
+            self.assertEqual(runner.call_args.args[0]["write"],
+                             [j["write"][0] for j in self.jobs])
+        self.assertEqual([self.crew.latest(n)[0] for n in pending], ["checked"] * 3)
 
     def test_parallel_test_repair_and_audit_with_serial_review(self):
         self.jobs[1].update(kind="fix", reproduced="Fictional failure", profile="split",
