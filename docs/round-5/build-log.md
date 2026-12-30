@@ -720,3 +720,7 @@ Rejected b05-creation-hours-confirm-r-4641dc79. Flash reported insufficient pick
 Owner reply “Yes. I've been begging you to do this repeatedly.” approves Astra investigation, redesign, implementation and testing of Crew 2 infrastructure only, including supervisor scripts, workflow tests and operating instructions. No application or journey implementation.
 
 Completed the infrastructure exception on d99615d plus this change. Added interface preflight, distinct missing-context and syntax outcomes, hash-bound worker review and correction drafts, and opt-in offline unittest controls. All 53 Round 5 tests passed with fictional fixtures and a local mock relay. No paid calls, application changes or device checks. Live worker performance remains unverified. B05.1 stays open. The Astra infrastructure exception ends here.
+
+Owner reply “yes” resumes B05.1 for the prepared b05-creation-message-range-correction alone under existing export and pilot limits. Schedule verification stays open.
+
+Offline preflight passed at c3d7459. Automatic approval review blocked dispatch before execution pending explicit approval of the private excerpts and DeepSeek destination. No paid call or device run.
