@@ -12,6 +12,8 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **B06.2 correction blocked** · See build-log.md for owner approval and passing B06.3 offline evidence. Automatic approval review rejected the supervised Flash correction as an unattended retry. The failed test is isolated locally. The reviewed b06-transport.draft.json passed preflight and has not been sent. Do not replay either initial job.
 
+**B06.4–5 blocked** · Independent b06-models.json passed preflight. Automatic approval review declined the new source export before dispatch because it recognized approval only for B06.2–3. Reuse the 23 passing offline checks at 83f9711. Keep adapter coverage, model history and comparison privacy open.
+
 **Standing dispatch decision** · Owner approved fresh supervised crew work after a failed correction without a repeat approval request for equivalent work. Close the failed job, preserve passing siblings, and give a fresh assignment the actual failure and revised acceptance context. Use independent slots together. Only workers refine outputs. Keep one correction per job, no automatic retries, no replay and all existing budget, privacy and verification gates. Escalate genuine blockers.
 
 **Dispatch scope · 30 Dec 2026** · Owner requested essential checks only. No routine peer audits, repeated device walks or field-by-field checks. Use one representative change and negative control per shared path. Keep scope, privacy, hash and budget gates, executable controls and explicit acceptance requirements. Request a separate audit only for a named unresolved risk that the existing checks cannot settle or a required review.
