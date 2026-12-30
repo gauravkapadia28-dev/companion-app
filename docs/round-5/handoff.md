@@ -10,6 +10,8 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Current assignment** · B06.1. Provider role changes, cancellation and failed-save recovery with fictional offline data. B05.1 shared routes complete. RunThree is on saved How they text for fictional Mina. [Evidence](build-log.md#b051--shared-field-routes-complete--30-dec-2026).
 
+**B06.1 progress** · RoleDelayTest passed offline. The failed-save worker correction exhausted its attempt on a write-count assertion (expected 1, observed 3 including setup). Failed file preserved outside the build. Await owner direction before reopening. No production failure established.
+
 **Dispatch scope · 30 Dec 2026** · Owner requested essential checks only. No routine peer audits, repeated device walks or field-by-field checks. Use one representative change and negative control per shared path. Keep scope, privacy, hash and budget gates, executable controls and explicit acceptance requirements. Request a separate audit only for a named unresolved risk that the existing checks cannot settle or a required review.
 
 ### Standing execution protocol
