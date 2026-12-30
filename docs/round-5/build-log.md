@@ -763,6 +763,8 @@ Completed the launcher exception. Three concurrent Flash proposals ran under the
 
 ### B06.2 and B06.3 · Offline provider checks · 30 Dec 2026
 
+TwoRecipientsTest passed offline with b06-seed-integrity-r-871de2c6 93bcaa1ae9d6. Verified actual seeded message retention and removed dependence on mock response order.
+
 Comparison preflight assembled offline with b06-before-comparison 418960c5f84c. Editable starter, recipient IDs and estimated USD before sending. Separate application and device verification pending.
 
 EstimateTest passed offline with b06-estimate-core 179bc39ed2af. Preflight reservation changes with the sample and recipient count without a provider request.
