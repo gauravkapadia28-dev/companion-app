@@ -670,6 +670,18 @@ class Router private constructor(
         return (input * (maxPrice?.prompt ?: 10.0) + maxTokens.coerceAtLeast(0) * (maxPrice?.completion ?: 30.0)) / 1_000_000.0
     }
 
+    /** Approximate reservation for sending [sample] once to each of [recipients]. Read-only: no requests or ledger writes. */
+    fun estimatePreview(sample: String, recipients: Int): Double {
+        if (recipients <= 0) return 0.0
+        val cfg = jobConfig("compose")
+        val model = modelOverrideOrDefault(cfg.model)
+        val messages = listOf(ChatMessage("user", sample))
+        return chatEstimate(messages, cfg.maxTokens, behaviour().models.provider.maxPrice) * recipients
+    }
+
+    /** Sample chat estimate against chat admission for the chosen recipient count. */
+    private fun modelOverrideOrDefault(base: String): String = base
+
     /** What an attempt is reserved as; the ledger fills in how it ended. */
     private fun quote(job: String, model: String, estimate: Double, keyId: String?) = CostEntry(at = clock.now(), job = job, model = model,
         provider = null, promptTokens = 0, completionTokens = 0, cachedTokens = 0, costUsd = estimate, latencyMs = 0, ok = false,

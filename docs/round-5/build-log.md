@@ -763,6 +763,8 @@ Completed the launcher exception. Three concurrent Flash proposals ran under the
 
 ### B06.2 and B06.3 · Offline provider checks · 30 Dec 2026
 
+EstimateTest passed offline with b06-estimate-core 179bc39ed2af. Preflight reservation changes with the sample and recipient count without a provider request.
+
 PreviewRefusalTest passed offline with b06-allowance-refusal b95481f81664. Insufficient positive allowance refused comparison before transport.
 
 ProviderReturnTest 3/3 passed offline with b06-abandon-r-53b01024 afb497152bff. Abandon before late completion performed zero checks or writes. B06.2 combines these controls with SharedWireTest, ProviderRolesTest, ScoutTest, PoolTest, MemoryTest, ImageGenTest and EmptyKeyTest. Back simulated at the verification boundary.
