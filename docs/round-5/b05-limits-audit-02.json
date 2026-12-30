@@ -1,0 +1,29 @@
+{
+  "base": "ef5e9227bd1c16c20cc946b339e16b4a218ba9d3a2384105e9ec78587db6a412",
+  "jobs": [
+    {
+      "id": "b05-limits-audit-02",
+      "kind": "audit",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/VoiceLimits.kt": [
+          [21, 30]
+        ],
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [
+          [239, 245]
+        ],
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [254, 264]
+        ]
+      },
+      "write": [],
+      "task": "Correction for b05-limits-audit-01. Expected a comparison. Prior response missed that creation TopicContent shows neverWords and neverDo while saved NeverFields also calls NeverCallMeField. Report this discrepancy with a fictional failing case, successful control and exact source line. State which properties receive edits. Under 130 words.",
+      "verify": "Inspect routing independently, reproduce missing or misdirected controls locally. No sign-off on storage from a static review.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/VoiceLimits.kt",
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ],
+      "corrects": "b05-limits-audit-01"
+    }
+  ]
+}

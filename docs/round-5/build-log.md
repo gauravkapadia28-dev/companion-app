@@ -647,6 +647,12 @@ Their past uses a single-item review for People and What brings it up. Add anoth
 
 API 37 temporary debug APK f01d2c443b52fc2bea19430c63ae3eb86ca5f190edaa51d2556880a78322f010 replaced the event suggestion response with a six-second delayed fake. Editing Ash,Ash to Ash,AshX while waiting prevented the late Rowan suggestion appearing. With the original twins restored, the next request offered Rowan and Cedar. Preview showed Ash,Ash, Rowan. Replace 2 showed Ash,Rowan and confirmation put exactly that in People. This tested the edit before saving the event. Restored the normal source and rebuilt standard debug.
 
+## 29 Dec 2026 · B05.1 · d3d75c0
+
+Offline FirstRunTest 12/12 and ProfileEditSessionTest 20/20. In a fresh session on the same store, the unknown Interests ID and free prose survived adding cycling and removing tea. Apply kept the exact card and discarding yoga restored it. A backwards selection of the last repeated word produced 2,001 words. The private draft reopened intact. The Save guard reported one excess word. Correction to 2,000 passed review and Apply. These are core checks.
+
+RunThree API 37, normal debug SHA-256 5d933969a287a0a4783be4a8b99612d427020384bff35a2e07054e5c394f885f. Replaced an older installed APK before testing. Character restored 31, nonbinary and they after force-stop. In review skipped Age, Family and Bio and applied Gender and Pronouns. Stopped database retained Mina, empty Age and Family and the prior Sea glass Bio. Restart showed both accepted values. Entered 42 in Age, backed out twice and chose Discard. Restart showed empty Age and both accepted values again. With a collapsed caret inside Bio the ready-made review offered append and replace only.
+
 ### B05.1 · Crew 2 · 29 Dec 2026 · 03b96a1
 
 Both initial test jobs hit max_output_tokens without patches. The detail correction exhausted 16 requests on Windows patch formatting and produced no applicable file. Astra takes over that test after its one correction, using the reviewed field-position check and removing the incorrect onboarding sequence.
@@ -687,3 +693,8 @@ Audit b05-voice-save-audit-01 misread the unconditional reloads. The corrected b
 ### B05.1 · voice write · 29 Dec 2026 · ef5e922
 
 The save excerpt at 003474e matched the approved audit lines at e3c1455. Rejected b05-voice-write-fix-01 when the extracted branch returned Saved after a null result. Accepted b05-voice-write-fix-02. Two requests, estimated $0.000932, zero holds. Cumulative pilot $1.198294. The compiled Kotlin probe exercised the actual direct branch with fictional dependencies. It passed thrown and null writes, retry, settings-only failure, partial success, newer edits and cancellation. These were injected failures in isolation. Offline debug APK a8cb6cf4f7341d3f53de2c9777703f2040e704627fdcafe6cfa2e2235d20ba3a on RunThree API 37 changed only voice, preserved all sibling voice values and retained the saved laugh after cold restart. The unrelated effects and applyDraft paths were not changed. Scrolled to Samples in saved How they text and confirmed no Suggest before Never call me.
+
+### B05.1 · Samples and limits · 30 Dec 2026
+
+RunThree baseline ef5e922 failed b05-sample-test-01 between Samples and Never call me. b05-limits-audit-01 missed the omitted creation control. Closed b05-limits-audit-02 against the pinned inputs after checking both callers. b05-sample-fix-01 returned no edits and b05-sample-fix-02 closed the test class too early. Astra takes over the sample integration after one correction.
+RunThree passed creation limits. Saved How they text showed separate Captain, Quartz and Skipping values under address, words and guidance. The shared NeverFields replaces the incomplete creation controls. Offline debug build passed (b05-limits-fix-01).

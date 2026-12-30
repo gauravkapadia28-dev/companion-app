@@ -236,11 +236,6 @@ internal fun HowTheyTextFields(app: CompanionApp, card: CharacterCard, onCard: (
         Section("Sample messages (optional)")
         Note("A dozen is a fine start, one per line. Add [banter], [comfort], [annoyed] and the like to show when each one fits.")
         Field("Sample messages", card.samples, { onCard(card.copy(samples = it)) }, minLines = 6)
-        Section("Words they never use")
-        Note("Any sentence holding one of these words is dropped before it's sent. One per line.")
-        Field("Words they never use", card.neverWords, { onCard(card.copy(neverWords = it)) }, minLines = 2)
-        Section("Things they don't do")
-        Note("Guidance they follow, never a filter. One per line.")
-        Field("Things they don't do", card.neverDo, { onCard(card.copy(neverDo = it)) }, minLines = 3)
+        NeverFields(card, onCard)
     }
 }
