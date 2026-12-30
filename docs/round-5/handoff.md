@@ -6,11 +6,15 @@ Crew execution active
 
 Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned.
 
-**Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
+**Crew 2 · GPT-6.2 Sol Medium.** The owner directed “Continue Round 5 from the shared checkpoint using 6.2 Sol Medium instead of Astra. Preserve all other safeguards and my authorization through B17.” Follow [the supervisor procedure](crew2.md) for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**Current assignment** · B07.1, shared people, meetings and places. Reuse B07 evidence in build-log.md including B07.2 BondReopenTest. Fresh guest work must address the failed ProfileLink fixture without replay. Confirm story ID persistence and nested visit return. RunThree was last left on saved How they text for fictional Mina.
+**Current assignment** · B07.1, shared people, meetings and places. Reuse OutingLinksTest for guest correction after reopen, SplitRecoveryTest for interrupted separation and BondReopenTest for bond history. Confirm story ID persistence and nested visit return. RunThree was last left on saved How they text for fictional Mina.
+
+**Verification blocker · 31 Dec 2026 IST** · Crew 2 applied `b07-story-created-id-reopen` (`a28a0048c5e0`). The test awaits the offline check and is outside the commit. The checkout-local Gradle cache lacks the pinned 8.11.1 distribution. Automatic approval review rejected a wrapper download under the offline safeguard. Resume with `crew2.py check b07-story-created-id-reopen` once an offline cache is available. `b07-residence-structured-reopen` was rejected in review for inconsistent person IDs and date assertions. Its supervised correction passed offline preflight and awaits dispatch. The batch accounted for $0.003474 with zero holds. B07 device acceptance remains open.
 
 **Owner authorization through B17** · “I authorize all remaining Round 5 Crew 2 DeepSeek Flash work through B17, including implementation, tests, corrections, fresh assignments and reviews, using reviewed private source excerpts and fictional fixtures within the existing $3 cumulative budget. Preserve all existing safeguards.”
+
+**Owner continuation · 31 Dec 2026 IST** · “Consider approvals granted. Continue work, including after the limits reset.” “Stay within E:\GitHub\companion-app.” Continue under the standing B17 scope, cumulative spending cap and local supervision safeguards.
 
 **Local resume exception · 31 Dec 2026 IST** · Responding to the unattended-work restriction, the owner directed “Then fix it. Budget cap already exists.” and “Just keep going, don't stop. Schedule the next continue at 6 am IST”. One local resume attempt at 06:00 IST on 31 Dec only, including fresh Crew 2 dispatches under the existing cumulative $3 limit. Skip if another writer is active. No unattended paid retries, replays, remote paid calls or ChatGPT takeover. All remaining safeguards apply. This exception expires with that run.
 
@@ -32,7 +36,7 @@ B06 offline checks and debug assembly passed. Keep on-device wrapping, Back timi
 **B05.1 closed** · Reuse the shared route evidence. Retire superseded numeric automation. Do not replay the blocked scripts. Track incomplete rapid synthetic input separately under B04.3.
 
 1. Deliver one complete personal version. Keep interim builds and reviews internal. Continue through the agreed scope without routine owner sign-offs. Ask only for a genuine decision, missing authorization or blocker. Keep release-only checks tracked separately.
-2. Delegate executable tests and isolated fixes first when eligible. Astra coordinates only under AGENTS.md. Explicit, scoped owner approval is required before any other ChatGPT action, including manual checks, audits or repair. Failed delegation never grants approval. No prose-only round when a code deliverable is possible.
+2. Delegate executable tests and isolated fixes first when eligible. Codex coordinates only under AGENTS.md. Explicit, scoped owner approval is required before any other ChatGPT action, including manual checks, audits or repair. Failed delegation never grants approval. No prose-only round when a code deliverable is possible.
 3. Review serially. Give a failed proposal one focused supervised correction using the actual failing assertion. Stop on transport failures and diagnose before spending again. No automatic retries.
 4. Group work by screen or journey. Reuse current evidence. Follow the [risk-based checks](build-process.md#work-by-journey) and combine builds and tests. Verify distinct routes and every high-risk outcome.
 5. Keep one short evidence entry per integrated batch. Update this checkpoint at a pause, blocker or change of assignment. Keep unsupported items unchecked.

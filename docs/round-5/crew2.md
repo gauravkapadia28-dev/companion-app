@@ -1,6 +1,6 @@
 # Crew 2 · Companion
 
-Open the companion-app folder in VS Code. Use Codex with Astra Medium throughout. Android Studio can stay open for the emulator. Keep one writing session. In **Terminal → Run Task**, type **Companion** for status, checkpoint, both plan previews and offline self-tests. None of these tasks dispatches paid work. The owner never needs to run shell commands.
+Open the companion-app folder in VS Code. Use the Codex supervisor model specified in the [checkpoint](handoff.md). Android Studio can stay open for the emulator. Keep one writing session. In **Terminal → Run Task**, type **Companion** for status, checkpoint, both plan previews and offline self-tests. None of these tasks dispatches paid work. The owner never needs to run shell commands.
 
 ## Supervisor procedure
 
