@@ -19,7 +19,7 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 **Standing owner approval · 30 Dec 2026**
 > I authorize all Crew 2 DeepSeek Flash dispatches for Round 5, including implementation, tests, corrections and independent reviews, using relevant private repository source excerpts and fictional test data, within the existing $2 pilot budget. Use parallel workers whenever permitted. This approval persists across sessions until revoked. Preserve all existing privacy, spending, branch and orchestration restrictions. Do not export credentials, personal data, real app data or raw device logs. No full access or ChatGPT takeover is authorized.
 
-**Owner pricing decision · 30 Dec 2026** · Crew 2 Flash may run at any hour under the cumulative $2 pilot. This supersedes off-peak scheduling for Crew 2 only. Preserve all other safeguards.
+**Owner pricing decision · 30 Dec 2026** · Owner instruction “Add +$1 to the budget.” raises the approved cumulative pilot from $2 to $3 including prior spend and holds. Crew 2 Flash may run at any hour. Use as many independent implementations as available work and budget allow. Preserve all other safeguards.
 
 **B05.1 closed** · Reuse the shared route evidence. Retire superseded numeric automation. Do not replay the blocked scripts. Track incomplete rapid synthetic input separately under B04.3.
 

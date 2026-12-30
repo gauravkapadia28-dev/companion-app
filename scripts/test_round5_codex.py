@@ -55,9 +55,10 @@ class BudgetTests(unittest.TestCase):
             db.close()
             db = runner.ledger(path)
             self.assertEqual(runner.total(db), 1540000)
+            book("third")
             with self.assertRaises(ValueError):
-                book("c")
-            for i in range(9):
+                book("fourth")
+            for i in range(8):
                 book(str(i), runner.LIMIT)
             with self.assertRaises(ValueError):
                 book("over", 100000000)
@@ -81,11 +82,11 @@ class BudgetTests(unittest.TestCase):
         book("first")
         with self.assertRaises(ValueError):
             book("first")
-        for i in range(10):
+        for i in range(15):
             book(str(i))
         with self.assertRaises(ValueError):
             book("over")
-        self.assertEqual(runner.total(db), 1980000)
+        self.assertEqual(runner.total(db), 2880000)
 
     def test_recheck_on_every_dispatch(self):
         db = runner.ledger(":memory:")

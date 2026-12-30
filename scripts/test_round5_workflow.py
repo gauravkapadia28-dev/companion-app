@@ -258,6 +258,7 @@ class Workflow(unittest.TestCase):
         ]
         self.assertEqual(len({j["id"] for j in self.jobs}), 3)
         self.assertEqual(len({j["write"][0] for j in self.jobs}), 3)
+        self.path.write_text(__import__("json").dumps(dict(base=self.base, jobs=self.jobs)), encoding="utf8")
         self.crew.dispatch(self.path, self.jobs, True)
         self.assertEqual(self.worker.call_count, 3)
         self.assertTrue(all(call.args[0].crew2 for call in self.worker.call_args_list))

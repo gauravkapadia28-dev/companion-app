@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".round5" / "codex"
 # USD millionths, including the per-request reserve. Rates per million tokens.
 LIMIT = 8_500_000
-PILOT = 2_000_000
+PILOT = 3_000_000
 MODELS = {
     "flash": ("deepseek-flash", 150, 3, 600, 180_000, 250_000),
     "pro": ("deepseek-v4-pro", 660, 22, 1980, 770_000, 900_000),

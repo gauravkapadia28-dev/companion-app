@@ -213,9 +213,12 @@ class Crew:
 
     def integrate(self, reviews, note):
         """Validate every approval before writing. A failed check leaves applied work visible."""
-        require(1 <= len(reviews) <= 2 and note.strip(), "Review one or two patches")
+        require(len(reviews) >= 1 and note.strip(), "Review one or more patches")
+        seen = set()
         pending = []
         for name, sha in reviews:
+            require(name not in seen, "Supply each approved job once")
+            seen.add(name)
             row = self.latest(name)
             require(row and row[0] == "review", "Expected pending review")
             job = json.loads(row[1])
@@ -230,14 +233,15 @@ class Crew:
                 require(all(set(j["write"]).isdisjoint(inputs(audit))
                             and audit.get("proposal", {}).get("job") != j["id"] for j in pending),
                         "Close overlapping audit first")
-        if len(pending) == 2:
-            independent(*pending)
+        for index, left in enumerate(pending):
+            for right in pending[index + 1:]:
+                independent(left, right)
         for name, sha in reviews:
             self.advance(name, "apply", note, sha)
-        if len(pending) == 2:
-            self.check_together(*(j["id"] for j in pending))
-        else:
+        if len(pending) == 1:
             self.advance(reviews[0][0], "check")
+        else:
+            self.check_together(*(j["id"] for j in pending))
 
     def review_packet(self, job):
         row = self.db.execute("SELECT fingerprint FROM events WHERE job=? AND state='review' "
@@ -280,18 +284,22 @@ class Crew:
                         + note)
         return self.write_plan(name + ".draft", job.pop("_base"), job)
 
-    def check_together(self, first, second):
-        require(first != second, "Supply two different applied jobs")
+    def check_together(self, *names):
+        require(len(set(names)) == len(names) and len(names) >= 2,
+                "Supply at least two different applied jobs")
         pending = []
-        for name in (first, second):
+        for name in names:
             row = self.latest(name)
-            require(row and row[0] == "applied", "Both jobs must be applied")
+            require(row and row[0] == "applied", "Every job must be applied")
             job = json.loads(row[1])
             require(snapshot(inputs(job)) == row[2], "Assigned files changed. Review before continuing")
             pending.append((job, row[2]))
-        a, b = (job for job, _ in pending)
-        independent(a, b)
-        result = check_code(dict(id=first + "-and-" + second, write=a["write"] + b["write"]), [a, b])
+        for index, (left, _) in enumerate(pending):
+            for right, _ in pending[index + 1:]:
+                independent(left, right)
+        log_id = hashlib.sha256("\0".join(names).encode("utf-8")).hexdigest()[:12]
+        combined = dict(id=log_id, write=[path for job, _ in pending for path in job["write"]])
+        result = check_code(combined, [job for job, _ in pending])
         require(all(snapshot(inputs(job)) == stamp for job, stamp in pending), "Inputs changed during check")
         for job, stamp in pending:
             self.record(job, "checked", stamp, result)

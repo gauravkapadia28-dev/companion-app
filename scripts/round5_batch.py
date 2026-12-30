@@ -26,8 +26,9 @@ def validate(plan, *, crew2=False):
     if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", base) or git("merge-base", base, "HEAD") != base:
         raise ValueError("Reconcile the plan with current HEAD before dispatch")
     audits = sum(job["kind"] == "audit" for job in jobs)
-    if not jobs or audits > 1 or len(jobs) - audits > 2:
-        raise ValueError("Up to two independent proposals and one read-only audit")
+    if not jobs or audits > 1 or (not crew2 and len(jobs) - audits > 2):
+        raise ValueError("Require independent jobs and at most one read-only audit" if crew2 else
+                         "Up to two independent proposals and one read-only audit")
     if len(jobs) > 1 and any(j.get("corrects") for j in jobs):
         raise ValueError("A supervised correction runs alone")
     names, writes = set(), set()
