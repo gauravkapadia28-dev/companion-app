@@ -149,7 +149,8 @@ open class OpenRouterClient(
         provider: JsonObject,
         reasoning: JsonObject?,
     ): LlmResult = withContext(Dispatchers.IO) {
-        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val key = apiKey()?.trim().orEmpty()
+        if (key.isEmpty()) throw LlmException("No OpenRouter key is set")
         val body = buildJsonObject {
             put("model", model)
             put("messages", buildJsonArray {

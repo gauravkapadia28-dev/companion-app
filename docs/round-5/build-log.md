@@ -763,6 +763,8 @@ Completed the launcher exception. Three concurrent Flash proposals ran under the
 
 ### B06.2 and B06.3 · Offline provider checks · 30 Dec 2026
 
+EmptyKeyTest 2/2 passed offline with b06-empty-key 5169d2872d96. Blank chat keys made zero calls and a fictional nonblank credential reached local transport.
+
 PinIsolationTest 2/2 passed offline with b06-pin-isolation 823b75447a1d. Failed and successful explicit selections attempted only the pinned model. Blank credential and unavailable UI checks open.
 
 TwoRecipientsTest 1/1 passed offline with b06-two-recipients 562452105c09. Two mock recipients received only the edited user sample, no private marker, with unchanged Chat. Comparison UI and broader compatibility remain open.
