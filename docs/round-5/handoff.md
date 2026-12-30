@@ -12,7 +12,10 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 ### Standing execution protocol
 
-**B05.1 blocker at c3d7459** · Owner resumed the numeric correction alone. Offline preflight passed (.round5/crew2/b05-creation-message-range-correction.json). Automatic approval review blocked dispatch pending explicit consent for the private source excerpts sent to DeepSeek. Schedule correction exhausted with no edit. Both checks remain open. No RunThree changes.
+**Standing owner approval · 30 Dec 2026**
+> I authorize all Crew 2 DeepSeek Flash dispatches for Round 5, including implementation, tests, corrections and independent reviews, using relevant private repository source excerpts and fictional test data, within the existing $2 pilot budget. Use parallel workers whenever permitted. This approval persists across sessions until revoked. Preserve all existing privacy, spending, branch and orchestration restrictions. Do not export credentials, personal data, real app data or raw device logs. No full access or ChatGPT takeover is authorized.
+
+**B05.1 blocked** · Numeric correction d14a16e0b905 awaits review. Crew 2 rejected the independent audit format (b05-creation-message-range-co-audit-d14a16e). Stop pending owner direction. No replay or integration. Schedule correction exhausted with no edit. Both checks remain open. No RunThree changes.
 
 1. Deliver one complete personal version. Keep interim builds and reviews internal. Continue through the agreed scope without routine owner sign-offs. Ask only for a genuine decision, missing authorization or blocker. Keep release-only checks tracked separately.
 2. Delegate executable tests and isolated fixes first when eligible. Astra coordinates only under AGENTS.md. Explicit, scoped owner approval is required before any other ChatGPT action, including manual checks, audits or repair. Failed delegation never grants approval. No prose-only round when a code deliverable is possible.
