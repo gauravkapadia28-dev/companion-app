@@ -1828,19 +1828,12 @@ class CompanionEngine(
      * With [cardOverride] it writes as an edited character would: the studio's sandbox.
      */
     suspend fun preview(text: String, model: String, cardOverride: CharacterCard? = null): List<String> {
-        val card = cardOverride ?: character()
-        val now = clock.now()
-        val history = store.recentMessages(30).filter { it.visibleAt(now) && it.kind != Message.KIND_NOTICE }
-        val incoming = listOf(Message(role = Role.USER, text = text, createdAt = now))
-        val recalled = runCatching { memory.recallFor(text, history.takeLast(18).firstOrNull()?.id ?: Long.MAX_VALUE, embed = false) }
-            .onFailure { it.rethrowIfCancellation() }.getOrDefault(emptyList())
-        val memories = recalled.joinToString("\n") { it.line }.ifBlank { "(nothing that seems relevant)" }
-        // The try-a-message sandbox deliberately uses the full card: it exists to show the edited character.
-        val full = ContextSelection("full", cardText(card), emptyList(), emptyList(), emptyList(), emptyList(), false)
-        val composed = compose(card, liveState(now), history, incoming, ReadResult(), "", model, memories, selection = full)
-        return polisher.polish(composed.bubbles, card, isTired(card, now)).ifEmpty {
-            listOfNotNull(composed.reaction?.let { "(reacts $it)" } ?: "(no reply)")
-        }
+        // Preview is an isolated probe: only the exact user sample is sent. No stored history,
+        // character card, live state, calendar, memory, clock, or private markers are included.
+        val messages = listOf(ChatMessage("user", text))
+        val result = router.call("compose", messages, modelOverride = model)
+        return result.text.trim().takeIf { it.isNotEmpty() }?.let { listOf(it) }
+            ?: listOf("(no reply)")
     }
 
     // ---- pieces the outreach planner shares ----

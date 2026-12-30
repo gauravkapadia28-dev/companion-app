@@ -763,6 +763,8 @@ Completed the launcher exception. Three concurrent Flash proposals ran under the
 
 ### B06.2 and B06.3 · Offline provider checks · 30 Dec 2026
 
+TwoRecipientsTest 1/1 passed offline with b06-two-recipients 562452105c09. Two mock recipients received only the edited user sample, no private marker, with unchanged Chat. Comparison UI and broader compatibility remain open.
+
 SafeCostsTest 4/4 passed offline with b06-safe-costs-r-3e7edacd 93a368a65e15. Checked safe reasons, refusal, unresolved charge and successful billing. Existing records and UI remain unverified.
 
 SharedWireTest 4/4 passed offline at f7b20d1 plus b06-shared-wire-r-1959b536 3c8d8d74ae3c. Shared Chat and Help, decoded request and independent fetch credential with missing-key denial. Reused earlier adapter and cancellation checks. Device Back and unlisted job coverage remain open. Flash also reproduced a competing model after pin failure, a persisted marker on failure, daily context in comparison and one request for a blank key. Failed proposals isolated locally.
