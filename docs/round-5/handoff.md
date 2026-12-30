@@ -17,6 +17,8 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **B05.1 blocked** · Numeric correction d14a16e0b905 awaits review. Crew 2 rejected the independent audit format (b05-creation-message-range-co-audit-d14a16e). Stop pending owner direction. No replay or integration. Schedule correction exhausted with no edit. Both checks remain open. No RunThree changes.
 
+**Independent work prepared** · Offline preflight passed for two parallel tests in `.round5/crew2/b051-detail-gaps.json` (saved editor rotation and creation clipboard paste). No dispatch before the 11:30 IST session deadline. No device evidence yet.
+
 1. Deliver one complete personal version. Keep interim builds and reviews internal. Continue through the agreed scope without routine owner sign-offs. Ask only for a genuine decision, missing authorization or blocker. Keep release-only checks tracked separately.
 2. Delegate executable tests and isolated fixes first when eligible. Astra coordinates only under AGENTS.md. Explicit, scoped owner approval is required before any other ChatGPT action, including manual checks, audits or repair. Failed delegation never grants approval. No prose-only round when a code deliverable is possible.
 3. Review serially. Give a failed proposal one focused supervised correction using the actual failing assertion. Stop on transport failures and diagnose before spending again. No automatic retries.
