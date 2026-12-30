@@ -714,3 +714,9 @@ At 3a7f947, b05-creation-message-range returned no edits and Crew 2 blocked retr
 Owner reply “Yes” approves supervised DeepSeek corrections and independent review calls for both creation checks using the same scoped excerpts and proposals within the existing $2 pilot.
 
 Rejected b05-creation-hours-confirm-r-4641dc79. Flash reported insufficient picker and invocation details and returned no edits. One call, estimated $0.000411, zero holds. Crew 2 stop after failed correction. Numeric correction passed offline preflight only. No reviewable output or device runs. Both checks remain open.
+
+### Crew 2 infrastructure · 30 Dec 2026
+
+Owner reply “Yes. I've been begging you to do this repeatedly.” approves Astra investigation, redesign, implementation and testing of Crew 2 infrastructure only, including supervisor scripts, workflow tests and operating instructions. No application or journey implementation.
+
+Completed the infrastructure exception on d99615d plus this change. Added interface preflight, distinct missing-context and syntax outcomes, hash-bound worker review and correction drafts, and opt-in offline unittest controls. All 53 Round 5 tests passed with fictional fixtures and a local mock relay. No paid calls, application changes or device checks. Live worker performance remains unverified. B05.1 stays open. The Astra infrastructure exception ends here.

@@ -42,6 +42,12 @@ def validate(plan):
             raise ValueError("Each independent repair needs a reproduced failure")
         if not isinstance(targets, list) or (job["kind"] == "audit") != (not targets):
             raise ValueError("Only read-only audits must have an empty write list")
+        if "controls" in job:
+            controls = job["controls"]
+            if (not isinstance(controls, list) or not controls or job.get("profile", "direct") != "direct"
+                    or not all(isinstance(f, str) and f in targets and re.fullmatch(r"scripts/test_\w+\.py", f)
+                               for f in controls) or len(set(controls)) != len(controls)):
+                raise ValueError("Controls must name distinct assigned Python tests in a direct job")
         if not files or not all(job[k].strip() for k in ("task", "verify")):
             raise ValueError("Supply inputs, output paths, a task and a verification step")
         if re.search(r"sk-[a-zA-Z0-9_-]{16,}|-----BEGIN .*PRIVATE KEY", job["task"]):
@@ -108,12 +114,16 @@ def propose(job, base, ledger, stop):
         else:
             inspect_patch(folder, job, base)
         return "review"
+    except (round5_patch.ContextNeeded, round5_patch.InvalidProposal) as exc:
+        stop.set()
+        state = "context" if isinstance(exc, round5_patch.ContextNeeded) else "invalid"
+        return f"{state}: {exc}"
     except (SystemExit, ValueError, OSError, subprocess.SubprocessError) as exc:
         stop.set()
         return f"blocked: {str(exc)[:180]}"
 
 
-def run(path, *, send=False, on_start=None, on_ready=None):
+def run(path, *, send=False, on_start=None, on_ready=None, on_failure=None):
     plan = json.loads(Path(path).read_text(encoding="utf8"))
     try:
         validate(plan)
@@ -136,7 +146,7 @@ def run(path, *, send=False, on_start=None, on_ready=None):
         if on_start:
             on_start(plan)
         stop = Event()
-        blocked = False
+        failures = []
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
             futures = {pool.submit(propose, j, plan["base"], ledger, stop): j["id"] for j in jobs}
             for future in as_completed(futures):
@@ -144,12 +154,19 @@ def run(path, *, send=False, on_start=None, on_ready=None):
                 calls, cost, holds = db.execute(
                     "SELECT count(*), coalesce(sum(amount),0), count(*)-count(usage) FROM calls WHERE job=?",
                     (name,)).fetchone()
-                print(f"{name}: {status} | requests={calls} accounted=${cost/1e6:.6f} holds={holds}", flush=True)
+                state, _, detail = status.partition(": ")
+                print(f"{name}: {state} | requests={calls} accounted=${cost/1e6:.6f} holds={holds}", flush=True)
                 if status != "review" or holds:
                     stop.set()
-                    blocked = True
+                    if holds:
+                        state, detail = "blocked", "Usage hold. Reconcile before any further spending."
+                    if on_failure:
+                        on_failure(name, state, detail)
+                    failures.append(f"{name} {state}")
+                    if state == "blocked":
+                        print(detail[:180])
                 elif on_ready:
                     on_ready(name)
-        if blocked:
-            raise ValueError("Stop and diagnose. Successful proposals remain available. No automatic retry.")
+        if failures:
+            raise ValueError("Stop and diagnose. " + ", ".join(failures) + ". No automatic retry.")
     print("Review patches one at a time. Nothing applied or executed.")

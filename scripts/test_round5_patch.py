@@ -37,6 +37,45 @@ class PatchTest(unittest.TestCase):
     def answer(self):
         return json.dumps(dict(report="fictional", edits=self.edits))
 
+    def test_interface_preflight_never_widens_reviewed_lines(self):
+        self.job["requires"] = {self.src: ["x = 1", "excluded"]}
+        with self.assertRaisesRegex(ValueError, "Required interface missing"):
+            proposal.prepare(self.root, self.job)
+        self.job["requires"][self.src] = ["x = 1", "y = 2"]
+        prompt, _ = proposal.prepare(self.root, self.job)
+        self.assertNotIn("excluded", prompt)
+
+    def test_context_request_is_distinct_from_partial_output(self):
+        for extra in ({}, {"needs": ["picker semantics"]}):
+            reply = json.dumps(dict(report="picker semantics", edits=[], **extra))
+            with self.assertRaisesRegex(proposal.ContextNeeded, "picker semantics"):
+                proposal.materialize(self.root, self.job, self.sources, reply)
+        self.edits = self.edits[:1]
+        with self.assertRaisesRegex(ValueError, "Missing assigned edit"):
+            proposal.materialize(self.root, self.job, self.sources, self.answer())
+        self.assertFalse((self.root / self.dst).exists())
+
+    def test_syntax_failure_before_any_scratch_write_or_execution(self):
+        self.edits[0]["text"] = "def broken("
+        with self.assertRaisesRegex(proposal.InvalidProposal, "test_example.py line 1"):
+            proposal.materialize(self.root, self.job, self.sources, self.answer())
+        self.assertEqual(self.file.read_bytes(), self.original)
+        self.assertFalse((self.root / self.dst).exists())
+
+    def test_review_citations_cover_only_forwarded_lines(self):
+        job = dict(self.job, kind="audit", write=[], proposal={"lines": {"6": "+assert True"}})
+        prompt, sources = proposal.prepare(self.root, job)
+        finding = dict(path="@proposal", line=6, claim="vacuous", check="mutate", control="restore")
+        reply = dict(report="finding", findings=[finding])
+        self.assertIn("vacuous", proposal.audit_report(reply, sources))
+        self.assertNotIn("excluded", prompt)
+        finding["line"] = 5
+        with self.assertRaisesRegex(ValueError, "reviewed line"):
+            proposal.audit_report(reply, sources)
+        job["proposal"]["lines"]["6"] = "+sk-" + "x" * 20
+        with self.assertRaisesRegex(ValueError, "secret"):
+            proposal.prepare(self.root, job)
+
     def test_original_coordinates_and_line_endings(self):
         self.assertNotIn("excluded", self.prompt)
         proposal.materialize(self.root, self.job, self.sources, self.answer())

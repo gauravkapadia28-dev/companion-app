@@ -1,6 +1,7 @@
 """Offline Crew 2 transition checks against a private fictional git checkout."""
 import sqlite3
 import threading
+from types import SimpleNamespace
 from contextlib import closing
 from unittest.mock import patch
 
@@ -19,6 +20,74 @@ class Workflow(unittest.TestCase):
         self.worker.side_effect = lambda *args: fixtures.BatchTest.fake(self, *args)
         fixtures.BatchTest.dispatch(self, False)
 
+    def test_context_request_to_supervised_correction_and_stop(self):
+        self.enterContext(patch.object(crew2, "HOME", crew2.ROOT))
+        self.enterContext(patch.object(crew2, "gate"))
+        a, b = self.jobs
+        def worker(args, *rest):
+            if args.job == b["id"]:
+                return fixtures.BatchTest.fake(self, args, *rest)
+            raise crew2.batch.round5_patch.ContextNeeded("fictional picker label")
+        self.worker.side_effect = worker
+        with self.assertRaisesRegex(ValueError, "b05-a context"):
+            self.crew.dispatch(self.path, self.jobs, True)
+        self.assertEqual(self.crew.latest(a["id"])[0::3], ("context", "fictional picker label"))
+        self.assertEqual(self.crew.latest(b["id"])[0], "review")
+        args = SimpleNamespace(action="reject", target=a["id"], note="Expected label is Day",
+                               sha="", with_job=None)
+        self.assertIn("draft.json", crew2.execute(self.crew, args))
+        path = crew2.ROOT / "b05-a.draft.json"
+        self.assertNotIn("fictional picker label", path.read_text())
+        self.assertIn(args.note, path.read_text())
+        self.assertEqual(self.worker.call_count, 2)
+        crew2.execute(self.crew, SimpleNamespace(action="plan", target=str(path)))
+        with self.assertRaisesRegex(ValueError, "Stop and diagnose"):
+            crew2.execute(self.crew, SimpleNamespace(action="send", target=str(path)))
+        child = crew2.json.loads(path.read_text())["jobs"][0]["id"]
+        self.assertEqual(self.crew.latest(child)[0], "blocked")
+        args.target = child
+        self.assertIn(crew2.OWNER_REQUIRED, crew2.execute(self.crew, args))
+        self.assertFalse((crew2.ROOT / (child + ".draft.json")).exists())
+        self.assertEqual(self.worker.call_count, 3)
+
+    def test_review_is_offline_hash_bound_and_blocks_integration(self):
+        self.enterContext(patch.object(crew2, "HOME", crew2.ROOT))
+        self.crew.dispatch(self.path, self.jobs, True)
+        a = self.jobs[0]
+        name = a["id"]
+        reason = "Check that the fictional draft survives return"
+        with self.assertRaisesRegex(ValueError, "risk"):
+            self.crew.review_draft(name, "routine", reason)
+        self.crew.review_draft(name, "persistence", reason)
+        path = crew2.ROOT / "b05-a.review.json"
+        job = dict(crew2.json.loads(path.read_text())["jobs"][0], _base=self.base)
+        self.crew.dispatch(path, [job], False)
+        self.assertEqual(self.worker.call_count, 2)
+        stamp = self.crew.latest(name)[2]
+        self.assertEqual(job["proposal"]["sha256"], stamp)
+        self.assertIn("+assert True", job["proposal"]["lines"].values())
+        self.crew.record(job, "review")
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            self.crew.integrate([(name, stamp)], reason)
+        job["id"] = "b05-tamper"
+        job["proposal"]["lines"]["6"] = "+assert False"
+        with self.assertRaisesRegex(ValueError, "modified"):
+            self.crew.dispatch(path, [job], True)
+        self.assertEqual(self.worker.call_count, 2)
+
+    def test_review_packet_omits_unselected_source_and_rejects_drift(self):
+        job = self.jobs[0]
+        path = crew2.proposal(job)
+        path.parent.mkdir()
+        path.write_bytes(b"@@ -2,2 +2,2 @@ private signature\n private context\n-private\n+public\n")
+        stamp = crew2.digest(path.read_bytes())
+        packet = crew2.review_data(job, stamp)
+        self.assertNotIn("private", str(packet))
+        self.assertEqual(packet["lines"]["4"], "+public")
+        path.write_bytes(b"+mutated")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            crew2.review_data(job, stamp)
+
     def test_routine_grouping_and_exceptions(self):
         a, b = self.jobs
         with self.assertRaisesRegex(ValueError, "Combine"):
@@ -33,6 +102,35 @@ class Workflow(unittest.TestCase):
                                    reason="Different write path on restart")])
         self.worker.assert_not_called()
 
+    def test_controls_only_accept_assigned_tests(self):
+        self.jobs[0]["controls"] = ["scripts/example.py"]
+        with self.assertRaisesRegex(ValueError, "assigned Python tests"):
+            fixtures.BatchTest.dispatch(self, False)
+        self.worker.assert_not_called()
+
+    def test_offline_controls_require_real_pass_and_block_live_dependencies(self):
+        self.enterContext(patch.object(crew2, "HOME", self.work))
+        job = self.jobs[0]
+        job["controls"] = job["write"]
+        fixtures.BatchTest.dispatch(self, False)
+        path = crew2.ROOT / job["write"][0]
+        code = ("import unittest, os, example\n"
+                "class Fake(unittest.TestCase):\n"
+                "    def test_control(self):\n"
+                "        self.assertNotIn('FICTIONAL_TOKEN', os.environ)\n"
+                "        self.assertTrue(example.example)\n")
+        path.write_text(code)
+        with patch.dict(crew2.os.environ, FICTIONAL_TOKEN="private"):
+            self.assertIn("Offline unittest", crew2.check_code(job))
+        for sample in ("pass", code + "        self.fail('wrong value')",
+                       code + "        self.skipTest('missing')",
+                       code + "        import socket\n        socket.socket()",
+                       code + "        import subprocess\n        subprocess.run(['fiction'])"):
+            with self.subTest(sample=sample), self.assertRaisesRegex(ValueError, "Offline controls failed"):
+                path.write_text(sample)
+                crew2.check_code(job)
+        self.worker.assert_not_called()
+
     def test_rejected_correction_stops_without_takeover(self):
         job = dict(self.jobs[0], corrects="b05-original")
         self.crew.record(job, "rejected")
@@ -40,7 +138,6 @@ class Workflow(unittest.TestCase):
         self.worker.assert_not_called()
 
     def test_checkpoint_and_compact_output(self):
-        from types import SimpleNamespace
         self.enterContext(patch.object(crew2, "HOME", crew2.ROOT))
         path = crew2.ROOT / "docs/round-5/handoff.md"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -58,6 +155,7 @@ class Workflow(unittest.TestCase):
         self.crew.draft(name)
         plan = crew2.json.loads((crew2.ROOT / (name + ".draft.json")).read_text())
         self.assertEqual(plan["jobs"][0]["corrects"], name)
+        self.assertIn("+assert True", plan["jobs"][0]["proposal"]["lines"].values())
         self.assertEqual(plan["jobs"][0]["write"], self.jobs[0]["write"])
 
     def test_integrate_validates_both_before_one_check(self):
@@ -112,7 +210,7 @@ class Workflow(unittest.TestCase):
         names = [j["id"] for j in self.jobs]
         for name in names:
             self.crew.advance(name, "apply", "Reviewed fixture", self.crew.latest(name)[2])
-        def drift(job):
+        def drift(job, members):
             (crew2.ROOT / job["write"][-1]).write_text("changed")
         with patch.object(crew2, "check_code", side_effect=drift):
             with self.assertRaisesRegex(ValueError, "Inputs changed"):

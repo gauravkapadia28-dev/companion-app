@@ -7,6 +7,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from contextlib import closing, redirect_stdout, redirect_stderr
 from pathlib import Path
 
@@ -51,14 +52,49 @@ def proposal(job):
     return launcher.WORK / job["id"] / artifact
 
 
-def check_code(job):
+def review_data(job, stamp):
+    """Forward worker additions only. Git context may include unapproved source lines."""
+    raw = proposal(job).read_bytes()
+    require(digest(raw) == stamp, "Proposal changed after dispatch")
+    lines = {}
+    for n, line in enumerate(raw.decode("utf8").split("\n"), 1):
+        if line.startswith("+"):
+            lines[str(n)] = line
+        elif line.startswith("-") and not line.startswith("--- "):
+            lines[str(n)] = "-"
+        elif line.startswith("@@ "):
+            # Hunk headings can contain an unreviewed function signature.
+            lines[str(n)] = line.partition(" @@")[0] + " @@"
+    return dict(job=job["id"], sha256=stamp, lines=lines)
+
+
+def run_controls(job):
+    targets = job["controls"]
+    require(targets and all(f in job["write"] and re.fullmatch(r"scripts/test_\w+\.py", f)
+                            for f in targets), "Expected assigned Python tests")
+    log = HOME / (job["id"] + ".controls.log")
+    runner = Path(__file__).resolve().with_name("crew2_unittest.py")
+    env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "TMP", "TEMP")}
+    with tempfile.TemporaryDirectory(dir=HOME) as folder, log.open("wb") as out:
+        for f in set(inputs(job)):
+            if re.fullmatch(r"scripts/\w+\.py", f):
+                (Path(folder) / Path(f).name).write_bytes((ROOT / f).read_bytes())
+        result = subprocess.run([sys.executable, "-I", "-B", "-S", "-X", "utf8", str(runner),
+                                 *(Path(f).stem for f in targets)], cwd=folder, env=env,
+                                stdout=out, stderr=subprocess.STDOUT, timeout=90)
+    require(result.returncode == 0, f"Offline controls failed. Inspect {log.name} locally")
+    return "Offline unittest " + ", ".join(targets)
+
+
+def check_code(job, members=None):
     """Only fixed local checks, never commands supplied by a worker."""
     files = job["write"]
     python_files = [f for f in files if f.endswith(".py")]
     for f in python_files:
         compile((ROOT / f).read_bytes(), f, "exec")
+    results = [run_controls(item) for item in members or [job] if item.get("controls")]
     if len(python_files) == len(files):
-        return "Python syntax"
+        return " + ".join(["Python syntax", *results])
     tests = [Path(f).stem for f in files if f.startswith("core/src/test/") and f.endswith("Test.kt")]
     app = any(f.startswith("app/") for f in files)
     require(tests or app, "Supply an affected test in the patch or add a reviewed check profile")
@@ -78,7 +114,7 @@ def check_code(job):
     with log.open("wb") as out:
         result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, timeout=1200)
     require(result.returncode == 0, f"Check failed. Inspect {log} locally")
-    return " ".join(cmd[1:])
+    return " + ".join([*results, " ".join(cmd[1:])])
 
 
 OWNER_REQUIRED = "STOP: explicit owner approval required for any ChatGPT takeover"
@@ -127,6 +163,17 @@ class Crew:
         for job in jobs:
             require(not self.latest(job["id"]), "Existing job. Inspect status before a correction")
             parent = job.get("corrects")
+            if "proposal" in job:
+                data = job["proposal"]
+                require(isinstance(data, dict), "Expected a pinned worker proposal")
+                original = self.latest(data.get("job"))
+                require(original, "Unknown proposal")
+                source = json.loads(original[1])
+                require(source["kind"] != "audit" and source["_base"] == job["_base"]
+                        and ((parent == source["id"] and original[0] == "rejected")
+                             or (job["kind"] == "audit" and original[0] == "review")),
+                        "Proposal must belong to the reviewed job or rejected parent")
+                require(data == self.review_packet(source), "Stale or modified proposal")
             if parent:
                 row = self.latest(parent)
                 require(row and row[0] == "rejected", "Record the specific failure first")
@@ -151,8 +198,14 @@ class Crew:
             job = next(j for j in started if j["id"] == name)
             self.record(job, "review", digest(proposal(job).read_bytes()))
             ready.add(name)
+        def failed(name, state, detail):
+            job = next(j for j in started if j["id"] == name)
+            if job.get("corrects") or job.get("profile") == "split":
+                state = "blocked"
+            self.record(job, state, evidence=detail)
+            ready.add(name)
         try:
-            batch.run(path, send=True, on_start=start, on_ready=reviewable)
+            batch.run(path, send=True, on_start=start, on_ready=reviewable, on_failure=failed)
         finally:
             for job in started:
                 if job["id"] not in ready:
@@ -174,7 +227,8 @@ class Crew:
                 "AND seq IN (SELECT max(seq) FROM events GROUP BY job)"):
             audit = json.loads(spec)
             if audit["kind"] == "audit":
-                require(all(set(j["write"]).isdisjoint(inputs(audit)) for j in pending),
+                require(all(set(j["write"]).isdisjoint(inputs(audit))
+                            and audit.get("proposal", {}).get("job") != j["id"] for j in pending),
                         "Close overlapping audit first")
         if len(pending) == 2:
             independent(*pending)
@@ -185,18 +239,46 @@ class Crew:
         else:
             self.advance(reviews[0][0], "check")
 
+    def review_packet(self, job):
+        row = self.db.execute("SELECT fingerprint FROM events WHERE job=? AND state='review' "
+                              "ORDER BY seq DESC LIMIT 1", (job["id"],)).fetchone()
+        require(row, "No reviewed proposal")
+        return review_data(job, row[0])
+
+    def review_draft(self, name, risk, reason):
+        row = self.latest(name)
+        require(row and row[0] == "review", "Expected a pending worker proposal")
+        job = json.loads(row[1])
+        require(job["kind"] != "audit", "Cannot review an audit as a patch")
+        packet = self.review_packet(job)
+        audit = dict(id=name[:29] + "-audit-" + packet["sha256"][:7], kind="audit",
+                     files=job["files"], lines=job.get("lines", {}), write=[], proposal=packet,
+                     journey=job["journey"], risk=risk, reason=reason,
+                     task="Independently review the proposal for this risk: " + reason +
+                          ". Check the requested behavior, negative control, scope and safety. "
+                          "Identify specific failures or missing evidence. Original assignment follows.\n"
+                          + job["task"], verify=job["verify"])
+        check_scope([audit])
+        return self.write_plan(name + ".review", job["_base"], audit)
+
+    def write_plan(self, stem, base, job):
+        path = HOME / (stem + ".json")
+        with path.open("x", encoding="utf8") as out:
+            json.dump(dict(base=base, jobs=[job]), out, indent=2)
+        return "review " + path.name
+
     def draft(self, name):
         state, spec, _, note = self.latest(name)
         job = json.loads(spec)
         if state != "rejected" or job.get("corrects"):
             return OWNER_REQUIRED
+        if job["kind"] != "audit" and self.db.execute(
+                "SELECT 1 FROM events WHERE job=? AND state='review'", (name,)).fetchone():
+            job["proposal"] = self.review_packet(job)
         job.update(id=name[:33] + "-r-" + digest(name.encode())[:8], corrects=name,
                    task=job["task"] + "\nDiagnose and correct this failure. Preserve passing behavior. "
                         + note)
-        plan = dict(base=job.pop("_base"), jobs=[job])
-        path = HOME / (name + ".draft.json")
-        path.write_text(json.dumps(plan, indent=2), encoding="utf8")
-        return "review " + path.name
+        return self.write_plan(name + ".draft", job.pop("_base"), job)
 
     def check_together(self, first, second):
         require(first != second, "Supply two different applied jobs")
@@ -209,7 +291,7 @@ class Crew:
             pending.append((job, row[2]))
         a, b = (job for job, _ in pending)
         independent(a, b)
-        result = check_code(dict(id=first + "-and-" + second, write=a["write"] + b["write"]))
+        result = check_code(dict(id=first + "-and-" + second, write=a["write"] + b["write"]), [a, b])
         require(all(snapshot(inputs(job)) == stamp for job, stamp in pending), "Inputs changed during check")
         for job, stamp in pending:
             self.record(job, "checked", stamp, result)
@@ -220,7 +302,7 @@ class Crew:
         state, spec, stamp, _ = row
         job = json.loads(spec)
         if action == "reject":
-            require(state in ("blocked","dispatching","review","applied","checked"), "Already closed")
+            require(state in ("context","invalid","blocked","dispatching","review","applied","checked"), "Already closed")
             require(len(note.strip()) >= 12, "Record failure and expected behavior")
             return self.record(job, "rejected", stamp, note)
         if job["kind"] == "audit":
@@ -273,6 +355,8 @@ def execute(crew, args):
         if args.action == "plan":
             return f"offline preflight OK ({len(jobs)} jobs)"
         names = [j["id"] for j in jobs]
+    elif args.action == "review":
+        return crew.review_draft(target, args.risk, args.note)
     elif args.action == "integrate":
         reviews = [item.split(":", 1) for item in target.split(",")]
         crew.integrate(reviews, args.note)
@@ -283,7 +367,7 @@ def execute(crew, args):
     else:
         previous = crew.latest(target)
         crew.advance(target, args.action, args.note, args.sha)
-        if args.action == "reject" and previous[0] in ("review","applied","checked"):
+        if args.action == "reject" and previous[0] in ("context","invalid","review","applied","checked"):
             extra = crew.draft(target)
         elif args.action == "reject":
             extra = OWNER_REQUIRED
@@ -311,9 +395,10 @@ def compact(crew, args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["status","plan","send","reject","integrate","check","finish"])
+    p.add_argument("action", choices=["status","plan","send","review","reject","integrate","check","finish"])
     p.add_argument("target", nargs="?")
     p.add_argument("--note", default="")
+    p.add_argument("--risk", default="routine", help="Named risk for an independent review draft")
     p.add_argument("--sha", default="")
     p.add_argument("--with-job", help="Check two independent applied proposals together")
     p.add_argument("--all", action="store_true", help="Include closed jobs in status")
@@ -329,7 +414,7 @@ def main():
             print("Crew 2 |", batch.git("rev-parse", "--short", "HEAD"), "|", len(rows), "jobs")
             active = [r for r in rows if r[1] not in ("complete", "rejected")]
             for row in (rows if args.all else active[-6:]):
-                print(*(row if args.all else row[:3]))
+                print(*(row if args.all or row[1] in ("context","invalid","blocked") else row[:3]))
             if not args.all and len(active) > 6:
                 print(len(active)-6, "older active jobs")
             return
