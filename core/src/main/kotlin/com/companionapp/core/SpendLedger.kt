@@ -143,7 +143,7 @@ class SpendLedger(
     }
 
     private fun failed(id: Long, quote: CostEntry, attempt: CallAttempt, e: Throwable) = synchronized(lock) {
-        val entry = quote.copy(costUsd = 0.0, latencyMs = clock.now() - quote.at, ok = false, error = e.message)
+        val entry = quote.copy(costUsd = 0.0, latencyMs = clock.now() - quote.at, ok = false, error = safeReason(e))
         val billed = attempt.billedUsd
         val status = (e as? LlmException)?.status ?: (e as? WebException)?.status
         val refused = status != null && if (status == 0) attempt.sent != true else status !in 200..299
@@ -208,5 +208,22 @@ class SpendLedger(
         const val KEY_NEXT = "spend.next_id"
         const val NO_ANSWER = "No answer came back, so the charge isn't known yet"
         const val NEVER_CONFIRMED = "No answer came back, and the charge was never confirmed"
+        const val REFUSED = "Request was refused"
+        const val FAILED = "Request failed"
+        const val CANCELLED = "Request was cancelled"
+
+        /** Maps an arbitrary exception to a short, credential-free reason safe to persist. */
+        internal fun safeReason(e: Throwable): String = when (e) {
+            is kotlinx.coroutines.CancellationException -> CANCELLED
+            is LlmException -> when (e.status) {
+                in 400..499 -> REFUSED
+                else -> FAILED
+            }
+            is WebException -> when (e.status) {
+                in 400..499 -> REFUSED
+                else -> FAILED
+            }
+            else -> FAILED
+        }
     }
 }
