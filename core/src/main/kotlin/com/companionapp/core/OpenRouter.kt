@@ -577,6 +577,7 @@ class Router private constructor(
             return tries.distinct()
         }
         val pick = if (pinned.isNullOrBlank()) cyclePick(job) else null
+        if (!pinned.isNullOrBlank()) return listOf(Try(pinned, false))
         return (listOfNotNull(pick) + own).filter { it.isNotBlank() }.distinct().map { Try(it, false) }
     }
 
