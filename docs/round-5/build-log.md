@@ -704,3 +704,9 @@ RunThree passed creation limits. Saved How they text showed separate Captain, Qu
 After the two sample proposals failed, local integration wired the shared multiline suggestion control into both hosts. SuggestContextTest passed offline including prompt isolation. Debug build passed. RunThree API 37 showed Suggest below Samples in both hosts without a live request. Saved multiline text and Quick/Often survived cold restart. The first typed letter was absent before saving, so this verifies persistence of the displayed text only. After resetting the disposable fixture, cancelling the creation wake picker kept 07:30 and 23:45. Saved routines use a separate screen.
 
 Parallel Flash helpers and two supervised corrections cost an estimated $0.001520 with zero holds. Pace ignored the second choice and its correction supplied no edit. Schedule used a partial wait then passed a node to a label API. Local integration adapted the checks after both corrections, including the explicit Cancel button. Device checks passed. Numeric edits and schedule changes remain open.
+
+### B05.1 · Creation numeric and schedule checks · 30 Dec 2026
+
+Owner reply “go ahead” approves the requested Flash export of relevant TopicContent.kt, Common.kt, FirstRunScreen.kt and fictional b05_verify.py excerpts and resulting test proposals for independent review within the $2 pilot. For this batch only, Astra may run reviewed worker checks on disposable RunThree and verify results. No Astra code changes or debugging. Logs and app data stay local.
+
+At 3a7f947, b05-creation-message-range returned no edits and Crew 2 blocked retry. Rejected b05-creation-hours-confirm (0eff1603d000) for navigation outside scope and missing separate readback. Two parallel calls, estimated $0.001021, zero holds. Automatic approval review blocked the additional external audit before dispatch. No patches applied or RunThree verification performed. Both checks remain open.

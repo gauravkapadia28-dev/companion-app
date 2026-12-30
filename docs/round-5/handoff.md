@@ -12,6 +12,8 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 ### Standing execution protocol
 
+**B05.1 blocker at 3a7f947** · Both creation checks remain open. Numeric worker returned no edit and was blocked. Schedule correction draft is local. Obtain explicit approval for additional external correction and review calls before dispatch. See the latest build log. No RunThree changes.
+
 1. Deliver one complete personal version. Keep interim builds and reviews internal. Continue through the agreed scope without routine owner sign-offs. Ask only for a genuine decision, missing authorization or blocker. Keep release-only checks tracked separately.
 2. Delegate executable tests and isolated fixes first when eligible. Astra coordinates only under AGENTS.md. Explicit, scoped owner approval is required before any other ChatGPT action, including manual checks, audits or repair. Failed delegation never grants approval. No prose-only round when a code deliverable is possible.
 3. Review serially. Give a failed proposal one focused supervised correction using the actual failing assertion. Stop on transport failures and diagnose before spending again. No automatic retries.
