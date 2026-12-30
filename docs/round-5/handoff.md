@@ -8,11 +8,11 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**Current assignment** · B06.2. Check installed adapters at fake endpoints with fictional data. Reuse [B06.1 evidence](build-log.md#b061--role-replacement--30-dec-2026). RunThree is on saved How they text for fictional Mina.
+**Current assignment** · B07.1, shared people, meetings and places. Owner requested a stop at B07. No B07 dispatch yet. Reuse [B06 offline evidence](build-log.md#b0645--model-choice-and-comparison--30-dec-2026). RunThree was last left on saved How they text for fictional Mina.
 
 **Owner authorization through B06** · “I authorize all remaining B06 Crew 2 DeepSeek Flash dispatches, including B06.2 corrections, B06.4 and B06.5, implementation, tests, supervised corrections and fresh assignments, using reviewed private source excerpts and fictional fixtures within the existing $3 cumulative budget. Continue until B07, preserving all existing privacy and operational safeguards.”
 
-Reuse B06.3 and the 23 offline checks at 83f9711. B06.2 correction and B06.4–5 plans passed preflight. Do not replay the initial jobs.
+B06 offline checks and debug assembly passed. Keep on-device wrapping, Back timing and selection across restart open. No live calls from the app. Do not replay worker jobs.
 
 **Standing dispatch decision** · Owner approved fresh supervised crew work after a failed correction without a repeat approval request for equivalent work. Close the failed job, preserve passing siblings, and give a fresh assignment the actual failure and revised acceptance context. Use independent slots together. Only workers refine outputs. Keep one correction per job, no automatic retries, no replay and all existing budget, privacy and verification gates. Escalate genuine blockers.
 
@@ -39,7 +39,7 @@ Reuse B06.3 and the 23 offline checks at 83f9711. B06.2 correction and B06.4–5
 
 **Claude Code Web** The read-only review of `fa30f25` is complete. Both search findings are fixed and checked on API 37. No repeat review needed. See [build evidence](build-log.md). The 12-step report above describes the earlier combined build.
 
-**Next local task** Start B06.2. Reuse the [field inventory](editor-inventory.md). Keep nested story creation and return in B07. Event list suggestions passed duplicate replacement and delayed reply checks. Creation and saved Bio passed offline suggestion review. Saved story links passed on API 37 at 4393a20. All 38 installed guide destinations and Help selection passed at 514f6ab. See [device and search evidence](build-log.md) for individual builds, joined people and remaining checks. At 45f7e90 the [22-step suite](b05-editor-verify.json) passed. Later focused checks covered search position and Settings attachment removal. Combined search and twin persistence passed on API 37. B05.4 passed the offline HTTP check at 1f243bd. Keep the same-name card import concern tracked for B16. Check B06–B16 against the existing code before adding features. Owner priority (28 Dec 2026) is a personal build they are happy with first, then Companion 2, then consider wider release for either. Keep B17, real-phone and performance checks open. Defer TalkBack to wider release review.
+**Next local task** After owner continuation, start B07.1. Reuse the [field inventory](editor-inventory.md). Keep nested story creation and return in B07. Event list suggestions passed duplicate replacement and delayed reply checks. Creation and saved Bio passed offline suggestion review. Saved story links passed on API 37 at 4393a20. All 38 installed guide destinations and Help selection passed at 514f6ab. See [device and search evidence](build-log.md) for individual builds, joined people and remaining checks. At 45f7e90 the [22-step suite](b05-editor-verify.json) passed. Later focused checks covered search position and Settings attachment removal. Combined search and twin persistence passed on API 37. B05.4 passed the offline HTTP check at 1f243bd. Keep the same-name card import concern tracked for B16. Check B06–B16 against the existing code before adding features. Owner priority (28 Dec 2026) is a personal build they are happy with first, then Companion 2, then consider wider release for either. Keep B17, real-phone and performance checks open. Defer TalkBack to wider release review.
 
 ## Frozen inputs and evidence
 

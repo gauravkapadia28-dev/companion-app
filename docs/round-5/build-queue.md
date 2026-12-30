@@ -40,8 +40,9 @@ Use the [checkpoint](handoff.md) to select the next journey. Group related unche
 - [x] Connect and replace roles independently. Cancel during verification and fail a save. Preserve old assignments, search-only keys and the unsent draft after restart. [Offline reopen evidence](build-log.md#b061--role-replacement--30-dec-2026).
 - [x] Capture each adapter at a fake endpoint. Check credential, host, purpose, privacy and final payload even for shared keys. No fallback across services or call on return. [Offline checks](build-log.md#b062-and-b063--offline-provider-checks--30-dec-2026).
 - [x] Reserve per attempt. Race two requests for one allowance. Refused requests make zero calls. Settle late bills once, keep uncertain charges visible and prevent automatic reruns. [Offline evidence](build-log.md#b062-and-b063--offline-provider-checks--30-dec-2026).
-- [ ] Wire model choice and redacted call history. Check long labels, unavailable pins, pool refresh and privacy limits. Keep keys and private text out.
-- [ ] Run a previewed sample comparison. Only the displayed sample leaves. Chat, learning, plans and current choice stay unchanged until a separate choice is made.
+- [x] Wire model choice and redacted call history. Check long labels, unavailable pins, pool refresh and privacy limits. Keep keys and private text out. [Offline evidence](build-log.md#b0645--model-choice-and-comparison--30-dec-2026).
+- [x] Run a previewed sample comparison. Only the displayed sample leaves. Chat, learning, plans and current choice stay unchanged until a separate choice is made. [Offline evidence](build-log.md#b0645--model-choice-and-comparison--30-dec-2026).
+- [ ] Device follow-up for B06.4–5. Verify long-label wrapping, Back during navigation and saved model after restart on the disposable build.
 
 ## B07 · People, events and places
 

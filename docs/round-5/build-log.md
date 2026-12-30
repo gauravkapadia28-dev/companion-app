@@ -761,6 +761,10 @@ Owner reply “Approve those two local changes and offline tests” permits Astr
 
 Completed the launcher exception. Three concurrent Flash proposals ran under the shared ledger. Flash delivered variable-width integration and budget and workflow tests. The offline fixture at 65f1655 failed the plan drift guard and the worker corrected the fictional plan. Restored the existing legacy limit message after its test failed. Final offline Round 5 suite passed 57/57 including three proposals with one shared check and the $3 cumulative reservation boundaries. Capacity work cost $0.043591 with zero holds. No app changes.
 
+### B06.4–5 · Model choice and comparison · 30 Dec 2026
+
+At cca0e8c the debug build and 80 focused offline tests in 15 suites passed without skips. PoolLossTest 1/1 passed separately with b06-pool-loss 9ddaf64aeeb3 for the same long model ID before and after losing eligible endpoints. The selected route review b06-ui-privacy 83c39cb4b8f8 reported no actionable privacy issues in sample dispatch, explicit selection or visible call details. The review was static. Device wrapping, Back timing and saved selection across restart are open. No live app requests or real data. Supervised Flash work from the B06.2 correction through this check accounted for $0.239742, zero holds. Rejected and incomplete proposals remain local.
+
 ### B06.2 and B06.3 · Offline provider checks · 30 Dec 2026
 
 Trial selection debug assembly passed with b06-accept-trial 1d11d8da9fe1. Separate action for successful replies only. Device persistence not exercised.
