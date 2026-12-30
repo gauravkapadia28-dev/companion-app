@@ -28,4 +28,19 @@ class ProviderReturnTest {
         assertIs<KeyPromotion.Outcome.Promoted>(outcome)
         assertEquals(1, calls)
     }
+
+    @Test fun abandonedBeforeCheckDoesNotVerifyOrWriteOnLateCompletion() = runBlocking {
+        var checks = 0
+        var writes = 0
+        val promotion = KeyPromotion(
+            check = { checks += 1; KeyCheck.KeyOk(null, null, null) },
+            write = { writes += 1; true },
+        )
+        val attempt = promotion.begin("fictional-abandoned-key")
+        promotion.abandon(attempt)
+        val outcome = promotion.complete(attempt)
+        assertIs<KeyPromotion.Outcome.Abandoned>(outcome)
+        assertEquals(0, checks)
+        assertEquals(0, writes)
+    }
 }

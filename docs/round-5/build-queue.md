@@ -38,7 +38,7 @@ Use the [checkpoint](handoff.md) to select the next journey. Group related unche
 ## B06 · Provider roles and spending
 
 - [x] Connect and replace roles independently. Cancel during verification and fail a save. Preserve old assignments, search-only keys and the unsent draft after restart. [Offline reopen evidence](build-log.md#b061--role-replacement--30-dec-2026).
-- [ ] Capture each adapter at a fake endpoint. Check credential, host, purpose, privacy and final payload even for shared keys. No fallback across services or call on return.
+- [x] Capture each adapter at a fake endpoint. Check credential, host, purpose, privacy and final payload even for shared keys. No fallback across services or call on return. [Offline checks](build-log.md#b062-and-b063--offline-provider-checks--30-dec-2026).
 - [x] Reserve per attempt. Race two requests for one allowance. Refused requests make zero calls. Settle late bills once, keep uncertain charges visible and prevent automatic reruns. [Offline evidence](build-log.md#b062-and-b063--offline-provider-checks--30-dec-2026).
 - [ ] Wire model choice and redacted call history. Check long labels, unavailable pins, pool refresh and privacy limits. Keep keys and private text out.
 - [ ] Run a previewed sample comparison. Only the displayed sample leaves. Chat, learning, plans and current choice stay unchanged until a separate choice is made.

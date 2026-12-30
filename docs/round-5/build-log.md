@@ -763,6 +763,8 @@ Completed the launcher exception. Three concurrent Flash proposals ran under the
 
 ### B06.2 and B06.3 · Offline provider checks · 30 Dec 2026
 
+ProviderReturnTest 3/3 passed offline with b06-abandon-r-53b01024 afb497152bff. Abandon before late completion performed zero checks or writes. B06.2 combines these controls with SharedWireTest, ProviderRolesTest, ScoutTest, PoolTest, MemoryTest, ImageGenTest and EmptyKeyTest. Back simulated at the verification boundary.
+
 TwoRecipientsTest 1/1 and ProviderReturnTest 2/2 passed offline with b06-seeded b6ba6046607d and b06-return 27784f91d6c6. Seeded fictional Bio, Chat, pinned memory and plan markers excluded. Verified unlisted default and non-chat classifications, positive verification count. Reuse AD3 abandonment evidence.
 
 Offline debug assembly passed for b06-sample-gate 30c08cb3449f and b06-current-choice 671340c3451e. Waiting edits require a separate preview. Chooser labels the current model and failed pool checks. No device interaction claimed.
