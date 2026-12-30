@@ -12,6 +12,10 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Verification follow-up · 31 Dec 2026 IST** · The owner replied “Approved.” to the one-time dependency download into this checkout. The ignored `.round5/gradle-user` cache now supports the core check. `b07-residence-structured-reopen` and its correction were rejected for inconsistent fixture assertions. Keep B07.4 open and reuse HomesTest for the existing dated coverage. B07 device acceptance remains open.
 
+**Next device and picture checks** · Neither B07.1 nested-visit worker assignment produced a runnable device check. The final correction failed Python syntax before controls. No device result is recorded. B08.1 review identified that a post-keep stop can retain the temporary outfit in the next preview. Reproduce that outcome with a fictional offline control before routing a repair.
+
+**B08.2 local search blocker** · `InterestLocalSearchReopenTest` is applied locally and remains outside the commit. It compiles and reproduces missing local results for a saved interest excluded from web. Both repair assignments ended after their supervised corrections failed review. Keep existing search and outbound exclusion behavior, repair the local result and then rerun both the baseline regression and B05SearchTest offline. No device or fake-web acceptance is recorded.
+
 **Owner authorization through B17** · “I authorize all remaining Round 5 Crew 2 DeepSeek Flash work through B17, including implementation, tests, corrections, fresh assignments and reviews, using reviewed private source excerpts and fictional fixtures within the existing $3 cumulative budget. Preserve all existing safeguards.”
 
 **Owner continuation · 31 Dec 2026 IST** · “Consider approvals granted. Continue work, including after the limits reset.” “Stay within E:\GitHub\companion-app.” Continue under the standing B17 scope, cumulative spending cap and local supervision safeguards.
