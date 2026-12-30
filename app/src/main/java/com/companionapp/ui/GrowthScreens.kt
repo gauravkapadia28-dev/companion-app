@@ -45,12 +45,15 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
     val open = remember(version) { ev.drafts().firstOrNull { it.status == "open" && it.edits.isNotEmpty() } }
     val trial = remember { app.behaviour.models.replyTrialModels }
     val model = app.engine.settings().replyModel ?: app.behaviour.models.jobs["compose"]?.model ?: "z-ai/glm-5.3-flash"
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf("Hi, it was nice meeting you at the reading club. Want to grab a coffee this weekend?") }
     var compare by remember { mutableStateOf(compareInitially) }
     var running by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf<String?>(null) }
     var after by remember { mutableStateOf<String?>(null) }
     var compared by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    val recipients: List<String> = if (compare) trial else listOf(model)
+    val estimatedUsd: Double = remember(text, recipients, version) { app.router.estimatePreview(text, recipients.size) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Try a message", onBack = onBack)
@@ -59,6 +62,8 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
             Field("Your message", text, { text = it }, minLines = 2)
             SwitchRow("Compare models", compare) { if (it && !compare) { after = null }; compare = it }
             if (compare) Note("One answer from each trial model: " + trial.joinToString(", ") { ModelNames.friendly(it) } + ".")
+            Note("Recipients: " + recipients.joinToString(", ") + ".")
+            Note("Estimated cost for this sample: $" + String.format("%.4f", estimatedUsd) + " USD. This is only an estimate shown before sending; it has not been charged or reserved.")
             Button(enabled = text.isNotBlank() && !running, modifier = Modifier.padding(top = 8.dp), onClick = {
                 val t = text
                 running = true
