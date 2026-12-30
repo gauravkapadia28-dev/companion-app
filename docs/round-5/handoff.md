@@ -8,7 +8,9 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**Current assignment** · B05.1. Samples, limits and pace are integrated. RunThree is in creation How they text with optional fields expanded. Continue with numeric edits and schedule changes as a grouped journey. Reuse [evidence](build-log.md) and [field inventory](editor-inventory.md). Do not repeat closed checks. Saved detail rotation and clipboard paste remain open. Keep domain work in B07/B08.
+**Current assignment** · B05.1. RunThree is in creation How they text with optional fields expanded. Reuse [evidence](build-log.md) for samples, limits, pace, restart and typed input. Keep domain work in B07/B08.
+
+**Dispatch scope · 30 Dec 2026** · Owner requested essential checks only. No routine peer audits, repeated device walks or field-by-field checks. Use one representative change and negative control per shared path. Keep scope, privacy, hash and budget gates, executable controls and explicit acceptance requirements. Request a separate audit only for a named unresolved risk that the existing checks cannot settle or a required review.
 
 ### Standing execution protocol
 
@@ -17,9 +19,9 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Owner pricing decision · 30 Dec 2026** · Crew 2 Flash may run at any hour under the cumulative $2 pilot. This supersedes off-peak scheduling for Crew 2 only. Preserve all other safeguards.
 
-**B05.1 blocked** · Numeric correction d14a16e0b905 awaits review. Crew 2 rejected the independent audit format (b05-creation-message-range-co-audit-d14a16e). Stop pending owner direction. No replay or integration. Schedule correction exhausted with no edit. Both checks remain open. No RunThree changes.
+**Creation** · Group numeric and schedule edits into one draft return. Numeric proposal d14a16e0b905 remains unaccepted with a field pairing concern. Schedule correction exhausted with no edit. Both remain open.
 
-**Independent work blocked** · Parallel peak dispatch completed. Rotation proposal 235be13db786 preserved pending valid review. Audit b05-saved-detail-rotation-audit-235be13 blocked on a proposal citation. Paste worker omitted the assigned controls file, rejected with no correction draft. Stop pending owner direction. No device evidence or replay.
+**Detail checks blocked** · Saved dialog rotation needs retained values and focus. Its one correction failed Python syntax. Actual 241-character paste with notice remains distinct from typed input. Paste proposal lacked the assigned controls. Both malformed audits closed as rejected. Stop pending owner direction. No device evidence or replay.
 
 1. Deliver one complete personal version. Keep interim builds and reviews internal. Continue through the agreed scope without routine owner sign-offs. Ask only for a genuine decision, missing authorization or blocker. Keep release-only checks tracked separately.
 2. Delegate executable tests and isolated fixes first when eligible. Astra coordinates only under AGENTS.md. Explicit, scoped owner approval is required before any other ChatGPT action, including manual checks, audits or repair. Failed delegation never grants approval. No prose-only round when a code deliverable is possible.
