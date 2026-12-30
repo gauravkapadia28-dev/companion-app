@@ -763,6 +763,8 @@ Completed the launcher exception. Three concurrent Flash proposals ran under the
 
 ### B06.2 and B06.3 · Offline provider checks · 30 Dec 2026
 
+Trial selection debug assembly passed with b06-accept-trial 1d11d8da9fe1. Separate action for successful replies only. Device persistence not exercised.
+
 TwoRecipientsTest passed offline with b06-seed-integrity-r-871de2c6 93bcaa1ae9d6. Verified actual seeded message retention and removed dependence on mock response order.
 
 Comparison preflight assembled offline with b06-before-comparison 418960c5f84c. Editable starter, recipient IDs and estimated USD before sending. Separate application and device verification pending.

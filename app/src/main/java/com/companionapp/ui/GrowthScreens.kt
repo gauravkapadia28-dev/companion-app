@@ -50,7 +50,7 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
     var running by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf<String?>(null) }
     var after by remember { mutableStateOf<String?>(null) }
-    var compared by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var compared by remember { mutableStateOf<List<Triple<String, String, String?>>>(emptyList()) }
 
     val recipients: List<String> = if (compare) trial else listOf(model)
     val estimatedUsd: Double = remember(text, recipients, version) { app.router.estimatePreview(text, recipients.size) }
@@ -69,13 +69,16 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
                 running = true
                 answer = null; after = null; compared = emptyList()
                 app.scope.launch {
-                    suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): String =
+                    suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): String? =
                         runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse {
                             if (it is CancellationException) throw it
-                            com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer."
+                            null
                         }
                     try {
-                        if (compare) compared = trial.map { m -> m to ask(m) } else answer = ask(model)
+                        if (compare) compared = trial.map { m ->
+                            val got = ask(m)
+                            Triple(m, got ?: "", if (got == null) "Couldn't get an answer." else null)
+                        } else answer = ask(model) ?: "Couldn't get an answer."
                     } catch (e: CancellationException) {
                         throw e
                     } finally {
@@ -104,9 +107,17 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
             }
             answer?.let { Section(if (compared.isEmpty()) "As it is now" else "As it is now, on " + ModelNames.friendly(model)); Text(it) }
             after?.let { Section("After the waiting change"); Text(it) }
-            compared.forEach { (m, got) ->
+            compared.forEach { (m, got, problem) ->
                 Section(ModelNames.friendly(m))
-                Text(got)
+                if (problem != null) Text(problem) else {
+                    Text(got)
+                    if (got.isNotBlank()) {
+                        Button(onClick = {
+                            val current = app.settings()
+                            app.saveSettings(current.copy(replyModel = m))
+                        }) { Text("Use this reply model") }
+                    }
+                }
             }
         }
     }
