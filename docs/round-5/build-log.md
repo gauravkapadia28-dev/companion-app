@@ -710,3 +710,7 @@ Parallel Flash helpers and two supervised corrections cost an estimated $0.00152
 Owner reply “go ahead” approves the requested Flash export of relevant TopicContent.kt, Common.kt, FirstRunScreen.kt and fictional b05_verify.py excerpts and resulting test proposals for independent review within the $2 pilot. For this batch only, Astra may run reviewed worker checks on disposable RunThree and verify results. No Astra code changes or debugging. Logs and app data stay local.
 
 At 3a7f947, b05-creation-message-range returned no edits and Crew 2 blocked retry. Rejected b05-creation-hours-confirm (0eff1603d000) for navigation outside scope and missing separate readback. Two parallel calls, estimated $0.001021, zero holds. Automatic approval review blocked the additional external audit before dispatch. No patches applied or RunThree verification performed. Both checks remain open.
+
+Owner reply “Yes” approves supervised DeepSeek corrections and independent review calls for both creation checks using the same scoped excerpts and proposals within the existing $2 pilot.
+
+Rejected b05-creation-hours-confirm-r-4641dc79. Flash reported insufficient picker and invocation details and returned no edits. One call, estimated $0.000411, zero holds. Crew 2 stop after failed correction. Numeric correction passed offline preflight only. No reviewable output or device runs. Both checks remain open.
