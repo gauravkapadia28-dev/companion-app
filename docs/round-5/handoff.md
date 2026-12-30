@@ -8,7 +8,7 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 
 **Crew 2 · Astra Medium throughout.** Follow [the supervisor procedure](crew2.md). Use Crew 2 for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
 
-**Current assignment** · B07.1, shared people, meetings and places. Owner requested a stop at B07. No B07 dispatch yet. Reuse [B06 offline evidence](build-log.md#b0645--model-choice-and-comparison--30-dec-2026). RunThree was last left on saved How they text for fictional Mina.
+**Current assignment** · B07.1, shared people, meetings and places. Owner resumed after B06. At ff56c8f offline PeopleTest 14, BondHistoryTest 7 and HomesTest 8 passed without skips. Local b07-shared.json passed preflight for three jobs. Automatic approval review stopped dispatch before launch because the explicit approval ended at B07. Keep B07 open. RunThree was last left on saved How they text for fictional Mina.
 
 **Owner authorization through B06** · “I authorize all remaining B06 Crew 2 DeepSeek Flash dispatches, including B06.2 corrections, B06.4 and B06.5, implementation, tests, supervised corrections and fresh assignments, using reviewed private source excerpts and fictional fixtures within the existing $3 cumulative budget. Continue until B07, preserving all existing privacy and operational safeguards.”
 
