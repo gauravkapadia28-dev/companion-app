@@ -30,7 +30,7 @@ Use the [checkpoint](handoff.md) to select the next journey. Group related unche
 
 ## B05 · Common editor and search
 
-- [ ] Walk the [inventory](technical-planning.md#character-field-inventory) by field type. Share typed choices, written suggestions, free entry, skip and custom fields across creation and editing.
+- [x] Walk the [inventory](technical-planning.md#character-field-inventory) by field type. Share typed choices, written suggestions, free entry, skip and custom fields across creation and editing. [Shared route evidence](build-log.md#b051--shared-field-routes-complete--30-dec-2026).
 - [x] Search locally by text, tag and person. Keep identical labels distinct. Open the exact passage and return to the same position after a move or deletion.
 - [x] Register installed guide destinations. Handle renamed or unknown links safely. Offer both Routines and Reply pace for ambiguous help without changing either.
 - [x] Route Help from a field, Chat and Settings. Back restores the selection or draft. Key entry has local instructions only.

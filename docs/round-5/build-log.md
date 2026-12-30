@@ -738,3 +738,13 @@ At f0ee388 two parallel Flash jobs finished in 18.8 seconds. b05-saved-detail-ro
 ### B05.1 · Saved voice history · 30 Dec 2026
 
 Two parallel Flash proposals at 1458085 and one supervised correction cost $0.008446, zero holds. Integrated b05-saved-voice-history b7ef3b8c4c85 unchanged. Offline SavedVoiceHistoryTest passed 1/1 with zero skips. The saved card retained maxBubbles 5 → 2 across engine reopen with sibling values and schedule intact. Undo restored the original card across another reopen. The creation correction still threw an exception instead of exercising Boolean refusal and was rejected. No device or creation acceptance claimed.
+
+Owner reply “Approved.” · B05.1 only. Reopen exhausted checks with fresh supervised DeepSeek assignments and run remaining device checks on disposable RunThree including navigation, rotation and isolated fictional paste. DeepSeek owns code and repairs. Preserve privacy safeguards and cumulative $2 cap.
+
+### B05.1 · Shared field routes complete · 30 Dec 2026
+
+RunThree API 37, installed debug APK SHA-256 629accea3bceb4c4464d38fcf025c591cc16744ac81f10d09828859f59a8605f matched the local APK. Changed minimum words 2 → 5 and wake 07:30 → 08:30 in one creation draft. Cold restart retained 08:30 and 23:45. Returning to How they text showed 5 and 16. Activated fictional Mina and reopened saved How they text with 5 and 16 intact.
+
+Creation Interests → Add a detail. Long bursts of simulated keystrokes produced partial text, so the fixture was completed in short chunks and checked exactly before cutting. Android Cut emptied the field. Android Paste restored all 241 fictional characters exactly and showed a one-character excess notice. Cancelled. In saved Interests the unconfirmed Finch and coast survived portrait → landscape → portrait with tag focus throughout. Restored automatic rotation and cancelled. Fast synthetic typing remains a separate observation.
+
+Reused the recorded create/rename/cancel, Unfiled move and removal, choice, unknown ID, skip, prose and suggestion checks, including FirstRunTest 13 and ProfileEditSessionTest 20 with local pending edits. Two parallel Flash tests and one compiler correction cost $0.004460, zero holds. DraftRecoveryTest passed refusal, recovery and activation. PrivateDetailBoundaryTest passed private reopen, selection, correction and cancellation. The B05.1 device exception ends here. Nested record work remains in B07/B08 and comprehensive Helper coverage in B11.
