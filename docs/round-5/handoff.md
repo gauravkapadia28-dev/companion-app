@@ -6,7 +6,7 @@ Crew execution active
 
 Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned.
 
-**Crew 2 · GPT-6.2 Sol Medium.** The owner directed “Continue Round 5 from the shared checkpoint using 6.2 Sol Medium instead of Astra. Preserve all other safeguards and my authorization through B17.” Follow [the supervisor procedure](crew2.md) for dispatch, review, checks and closure. VS Code tasks are offline. No effort switching or owner CLI steps.
+**Crew 2 · GPT-6.2 Astra.** On 31 Dec the owner confirmed the supervisor change was intentional and requested continued work until morning without another permission request. Use the existing 06:00 IST checkpoint for the morning handoff. Follow [the supervisor procedure](crew2.md) and the standing B17 scope and budget. Keep a single local writer and preserve the ban on unattended paid retries.
 
 **Current assignment** · B07.1, shared people, meetings and places. The offline story ID regression passed. Reuse OutingLinksTest for guest correction after reopen, SplitRecoveryTest for interrupted separation and BondReopenTest for bond history. Verify nested visit Cancel, Save and return on the disposable device. RunThree was last left on saved How they text for fictional Mina.
 
@@ -17,6 +17,8 @@ Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No
 **B08.2 local search blocker** · `InterestLocalSearchReopenTest` is applied locally and remains outside the commit. It compiles and reproduces missing local results for a saved interest excluded from web. Both repair assignments ended after their supervised corrections failed review. Keep existing search and outbound exclusion behavior, repair the local result and then rerun both the baseline regression and B05SearchTest offline. No device or fake-web acceptance is recorded.
 
 **Owner authorization through B17** · “I authorize all remaining Round 5 Crew 2 DeepSeek Flash work through B17, including implementation, tests, corrections, fresh assignments and reviews, using reviewed private source excerpts and fictional fixtures within the existing $3 cumulative budget. Preserve all existing safeguards.”
+
+**Morning handoff · 31 Dec 2026, 06:12 IST** · At 5aaa88c, 264 selected offline core tests passed across 25 suites. Reuse the [morning evidence](build-log.md#morning-handoff--31-dec-2026). B07.1 still needs device evidence. B08.2 still has the failing interest-search regression applied locally. Its fresh repair produced an unchanged edit. B08.3 and B15.3 have rejected fixture proposals and offline correction drafts. B10.1 produced invalid patch JSON. No paid retries ran overnight. Keep the standing B17 scope for the next supervised run.
 
 **Owner continuation · 31 Dec 2026 IST** · “Consider approvals granted. Continue work, including after the limits reset.” “Stay within E:\GitHub\companion-app.” Continue under the standing B17 scope, cumulative spending cap and local supervision safeguards.
 
