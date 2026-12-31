@@ -9,6 +9,7 @@ import com.companionapp.core.CardExport
 import com.companionapp.core.CardImport
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.ChatExport
+import com.companionapp.core.ForgottenCarry
 import com.companionapp.core.RestoreRecovery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -19,7 +20,7 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.system.exitProcess
 
@@ -30,7 +31,7 @@ import kotlin.system.exitProcess
 object Backup {
     private const val DB_ENTRY = "companion.db"
     private const val IMAGES = "images/"
-    private const val MAX_ENTRIES = 2_000
+    private const val MAX_ENTRIES = 20_000
     private const val MAX_ENTRY_BYTES = 50L * 1024 * 1024
     private const val MAX_BACKUP_BYTES = 500L * 1024 * 1024
     private const val MAX_CARD_BYTES = 5L * 1024 * 1024
@@ -39,10 +40,16 @@ object Backup {
         val out = app.contentResolver.openOutputStream(uri) ?: error("Couldn't open the file to write")
         var photos = 0
         ZipOutputStream(out.buffered()).use { zip ->
-            zip.putNextEntry(ZipEntry(DB_ENTRY))
+            val database = ZipEntry(DB_ENTRY)
+            zip.putNextEntry(database)
             app.store.backupTo(zip)
             zip.closeEntry()
-            Images.dir(app).listFiles()?.filter { it.isFile }?.forEach { f ->
+            val files = Images.dir(app).listFiles()?.filter { it.isFile }.orEmpty()
+            // A backup that Restore would refuse is no backup, so say so now.
+            check(files.size < MAX_ENTRIES && database.size + files.sumOf { it.length() } <= MAX_BACKUP_BYTES) {
+                "There's more here than one backup can hold, so it can't be used."
+            }
+            files.forEach { f ->
                 zip.putNextEntry(ZipEntry(IMAGES + f.name))
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
@@ -58,6 +65,8 @@ object Backup {
         val databaseOk: Boolean,
         val photoCount: Int,
         val missingPhotos: List<String>,
+        /** False when what was forgotten since the backup can't be read, so the backup may bring it back. */
+        val keepsForgotten: Boolean = true,
     )
 
     /**
@@ -112,7 +121,8 @@ object Backup {
                 .let { check(it.ok) { it.message ?: "Not enough free space to restore this backup." } }
             val photos = paths.recoveryStagePhotos.listFiles()?.count { it.isFile } ?: 0
             StagedRestore(txId, databaseOk = true, photoCount = photos,
-                missingPhotos = missingPhotos(paths.recoveryStageDb, paths.recoveryStagePhotos))
+                missingPhotos = missingPhotos(paths.recoveryStageDb, paths.recoveryStagePhotos),
+                keepsForgotten = ForgottenCarry.file(paths).isFile)
         } catch (failure: Throwable) {
             runCatching { RestoreRecovery.cancelRecoveryPreview(paths) }
             throw failure
@@ -177,13 +187,16 @@ object Backup {
                 .let { check(it.ok) { it.message ?: "Not enough free space to restore this backup." } }
             RestoreRecovery.prepare(paths, staged.txId, RestoreRecovery.hasPriorDb(paths), RestoreRecovery.hasPriorPhotos(paths))
             var installed = false
+            var storeClosed = false
             withContext(NonCancellable) {
                 try {
                     app.backgroundJobs.stopForRestore {
                         runCatching { androidx.work.WorkManager.getInstance(app).cancelAllWork().result.get(30, TimeUnit.SECONDS) }
                         OutreachAlarm.cancelAll(app)
                         synchronized(app.store) {
+                            ForgottenCarry.save(app.store, ForgottenCarry.file(paths))
                             app.store.close()
+                            storeClosed = true
                             // Don't discard a recovery journal or a WAL that might still hold live data.
                             for (suffix in listOf("-wal", "-journal", "-shm")) {
                                 val sidecar = File(paths.dbLive.path + suffix)
@@ -202,13 +215,16 @@ object Backup {
                         restart(app)
                         return@withContext
                     }
-                    // Before commit the original pair is back; resume the original schedules.
-                    runCatching {
-                        app.engine.dueAt()?.let { app.scheduler.schedule(it) }
-                        app.engine.pendingDelete()?.let { app.scheduler.scheduleDeleteCommit(it.second) }
-                        app.memoryScheduler.schedule()
-                        OutreachAlarm.schedule(app)
-                    }.exceptionOrNull()?.let { failure.addSuppressed(it) }
+                    // Before commit the original pair is back; resume the original schedules only if the store is still open.
+                    if (outcome is RestoreRecovery.Outcome.RolledBack) runCatching { ForgottenCarry.file(paths).delete() }
+                    if (!storeClosed) {
+                        runCatching {
+                            app.engine.dueAt()?.let { app.scheduler.schedule(it) }
+                            app.engine.pendingDelete()?.let { app.scheduler.scheduleDeleteCommit(it.second) }
+                            app.memoryScheduler.schedule()
+                            OutreachAlarm.schedule(app)
+                        }.exceptionOrNull()?.let { failure.addSuppressed(it) }
+                    }
                     throw failure
                 }
             }
@@ -228,9 +244,9 @@ object Backup {
         val referenced = mutableSetOf<String>()
         runCatching {
             SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { staged ->
-                staged.rawQuery("SELECT key, value FROM kv WHERE key LIKE 'image.path.%'", null).use { rows ->
+                staged.rawQuery("SELECT value FROM kv WHERE key LIKE 'image.path.%' OR key LIKE 'picture\\_kept.%' ESCAPE '\\'", null).use { rows ->
                     while (rows.moveToNext()) {
-                        val value = rows.getString(1) ?: continue
+                        val value = rows.getString(0) ?: continue
                         val name = value.substringAfterLast('/').substringAfterLast('\\')
                         if (name.isNotBlank()) referenced += name
                     }
@@ -242,31 +258,45 @@ object Backup {
 
     private fun unpack(app: CompanionApp, uri: Uri, db: File, photos: File) {
         val input = app.contentResolver.openInputStream(uri) ?: error("Couldn't open the file")
-        var entries = 0
-        var remaining = MAX_BACKUP_BYTES
+        val tempZip = File(db.parentFile ?: app.cacheDir, "restore-archive.zip")
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        ZipInputStream(input.buffered()).use { zip ->
-            while (true) {
-                val e = zip.nextEntry ?: break
-                require(++entries <= MAX_ENTRIES) { "This backup contains too many entries." }
-                val name = e.name
-                val target = when {
-                    e.isDirectory || name.contains("..") -> null
-                    name == DB_ENTRY -> db
-                    name.startsWith(IMAGES) && name.count { it == '/' } == 1 -> File(photos, name.removePrefix(IMAGES))
-                    else -> null
-                }
-                val limit = minOf(MAX_ENTRY_BYTES, remaining)
-                val tooLarge = "This backup expands beyond the restore size limit."
-                require(e.size <= limit) { tooLarge }
-                // Count ignored entries too: advancing the ZIP stream would otherwise inflate them unbounded.
-                remaining -= if (target == null) {
-                    copyBounded(zip, null, limit, buffer, tooLarge)
-                } else {
-                    require(!target.exists()) { "This backup contains duplicate files." }
-                    target.outputStream().use { copyBounded(zip, it, limit, buffer, tooLarge) }
+        try {
+            input.buffered().use { src ->
+                tempZip.outputStream().use { dst ->
+                    copyBounded(src, dst, MAX_BACKUP_BYTES, buffer, "This backup exceeds the restore size limit.")
                 }
             }
+            var entries = 0
+            var remaining = MAX_BACKUP_BYTES
+            // ZipFile validates the ZIP End-of-Central-Directory and Central Directory, rejecting entry-boundary truncation.
+            ZipFile(tempZip).use { zip ->
+                val list = zip.entries()
+                while (list.hasMoreElements()) {
+                    val e = list.nextElement()
+                    require(++entries <= MAX_ENTRIES) { "This backup contains too many entries." }
+                    val name = e.name
+                    val fileName = name.removePrefix(IMAGES)
+                    val target = when {
+                        e.isDirectory || name.contains("..") -> null
+                        name == DB_ENTRY -> db
+                        name.startsWith(IMAGES) && name.count { it == '/' } == 1 && fileName.isNotEmpty() -> File(photos, fileName)
+                        else -> null
+                    }
+                    val limit = if (target == db) remaining else minOf(MAX_ENTRY_BYTES, remaining)
+                    val tooLarge = "This backup expands beyond the restore size limit."
+                    require(e.size >= -1L && e.size <= limit) { tooLarge }
+                    remaining -= zip.getInputStream(e).use { entryStream ->
+                        if (target == null) {
+                            copyBounded(entryStream, null, limit, buffer, tooLarge)
+                        } else {
+                            require(!target.exists()) { "This backup contains duplicate files." }
+                            target.outputStream().use { copyBounded(entryStream, it, limit, buffer, tooLarge) }
+                        }
+                    }
+                }
+            }
+        } finally {
+            runCatching { tempZip.delete() }
         }
     }
 
@@ -324,13 +354,7 @@ object Backup {
         CardImport.preview(text, app.behaviour.tags.tags)
     }
 
-    /**
-     * Applies a previewed card to an existing person only through the intentional replace path:
-     * their chat and life stay. Returns the line to show.
-     */
-    suspend fun applyImportedCard(app: CompanionApp, card: CharacterCard): String = withContext(Dispatchers.IO) {
-        require(card.name.isNotBlank()) { "No character found in that file." }
-        // Round 4, A-D3 (D12): duplicate detail identities are refused explicitly, never guessed past.
+    private fun validateCardIds(card: CharacterCard) {
         val duplicates = com.companionapp.core.SupplementalDetails.duplicateIds(card)
         require(duplicates.isEmpty()) {
             "That card has more than one detail with the same ID (" + duplicates.joinToString(", ") + "), so it wasn't loaded."
@@ -339,41 +363,70 @@ object Backup {
         require(activityDuplicates.isEmpty()) {
             "That card has more than one activity with the same ID (" + activityDuplicates.joinToString(", ") + "), so it wasn't loaded."
         }
-        val before = runCatching { app.engine.character() }.getOrNull()
-        // A different card is a new person (A7 ownership): retire the old link identity and grant.
-        // A rename of the same card keeps its id. Round 4, A-D1 (D10): the replacement, the new link
-        // identity and the clear of the old person's tag ledger, kept conflicts, editing draft and pending
-        // composer text commit in one transaction, so a refused save leaves the old person fully intact.
-        if (before != null && before.name.trim() != card.name.trim()) {
-            val replaced = try {
-                app.store.transaction {
-                    check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
-                    com.companionapp.core.WeekLinks.write(app.store, com.companionapp.core.WeekLinks())
-                    com.companionapp.core.LinkState.replaceForNewPerson(app.store)
-                }
-                true
-            } catch (_: Exception) {
-                false
-            }
-            check(replaced) { "The saved companion couldn't be read, so it wasn't replaced." }
-            // External resources are retired only after the successful replacement.
-            com.companionapp.share.LinkProviderStreams.closeAll()
-            app.linkStaging.clear()
-        } else {
-            // Round 4, A-D3 (D12): the card and its reserved detail-ID counter commit together.
-            val saved = try {
-                app.store.transaction {
-                    check(app.engine.saveCharacter(card)) { "The saved companion couldn't be read, so it wasn't replaced." }
-                    com.companionapp.core.WeekLinks.write(app.store, com.companionapp.core.WeekLinks())
-                }
-                true
-            } catch (_: Exception) {
-                false
-            }
-            check(saved) { "The saved companion couldn't be read, so it wasn't replaced." }
+        val profileDuplicates = com.companionapp.core.ProfileDetails.duplicateIds(card)
+        require(profileDuplicates.isEmpty()) {
+            "That card has more than one saved detail with the same ID (" + profileDuplicates.joinToString(", ") + "), so it wasn't loaded."
         }
-        if (before != null) app.engine.evolution.recordStudioEdit(before, card)
-        "Loaded ${card.name}. The old card can be put back from History."
+        val bondDuplicates = com.companionapp.core.BondHistory.duplicateIds(card)
+        require(bondDuplicates.isEmpty()) {
+            "That card has more than one bond period with the same ID (" + bondDuplicates.joinToString(", ") + "), so it wasn't loaded."
+        }
+        val interestDuplicates = card.interestEntries.groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys
+        require(interestDuplicates.isEmpty()) {
+            "That card has more than one interest with the same ID (" + interestDuplicates.joinToString(", ") + "), so it wasn't loaded."
+        }
+    }
+
+    /**
+     * Applies a previewed card with an explicit [mode] (UPDATE or FRESH_START).
+     * FRESH_START cancels prior workers/alarms, closes sharing streams/staging, wipes local Chat/Memory/Life/photos,
+     * revokes background permission, bumps store generation, and writes a fresh identity with zero inherited history.
+     */
+    suspend fun applyImportedCard(app: CompanionApp, card: CharacterCard, mode: com.companionapp.core.Evolution.ImportMode): String =
+        withContext(Dispatchers.IO) {
+            require(card.name.isNotBlank()) { "No character found in that file." }
+            validateCardIds(card)
+            if (mode == com.companionapp.core.Evolution.ImportMode.FRESH_START) {
+                val filesToDelete = mutableListOf<String>()
+                app.backgroundJobs.stopForRestore {
+                    runCatching { androidx.work.WorkManager.getInstance(app).cancelAllWork().result.get(30, TimeUnit.SECONDS) }
+                    OutreachAlarm.cancelAll(app)
+                    com.companionapp.share.LinkProviderStreams.closeAll()
+                    app.linkStaging.clear()
+                    app.store.transaction {
+                        com.companionapp.core.DataWiper.wipe(app.store, com.companionapp.core.DataWiper.CHAT, deleteFile = { filesToDelete += it })
+                        com.companionapp.core.DataWiper.wipe(app.store, com.companionapp.core.DataWiper.MEMORY, deleteFile = { filesToDelete += it })
+                        com.companionapp.core.DataWiper.wipe(app.store, com.companionapp.core.DataWiper.LIFE, deleteFile = { filesToDelete += it })
+                        app.store.put(com.companionapp.core.Entry.KEY_BACKGROUND_OPTIN, null)
+                        com.companionapp.core.Readiness.bumpStoreGeneration(app.store)
+                        app.engine.adoptStoreGeneration()
+                        app.engine.evolution.importCard(card, com.companionapp.core.Evolution.ImportMode.FRESH_START)
+                    }
+                }
+                filesToDelete.forEach { runCatching { Images.delete(app, it) } }
+                runCatching { Images.dir(app).listFiles()?.filter { it.isFile }?.forEach { it.delete() } }
+                return@withContext "Started fresh with ${card.name}."
+            }
+            try {
+                app.engine.evolution.importCard(card, com.companionapp.core.Evolution.ImportMode.UPDATE)
+            } catch (failure: IllegalStateException) {
+                throw failure
+            } catch (failure: Exception) {
+                throw IllegalStateException("The card couldn't be saved, so nothing was changed.", failure)
+            }
+            "Updated ${card.name}. The old card can be put back from History."
+        }
+
+    /**
+     * Backward-compatible overload mapping [sameCharacter] to explicit [Evolution.ImportMode].
+     */
+    suspend fun applyImportedCard(app: CompanionApp, card: CharacterCard, sameCharacter: Boolean? = null): String {
+        val evolution = app.engine.evolution
+        val same = sameCharacter ?: !evolution.importAsksAboutLink(card)
+        val sameName = app.engine.character().name.trim() == card.name.trim()
+        val mode = if (same && sameName) com.companionapp.core.Evolution.ImportMode.UPDATE
+        else com.companionapp.core.Evolution.ImportMode.FRESH_START
+        return applyImportedCard(app, card, mode)
     }
 
     /** Reads a character card (this app's own, or a chara_card_v2 from another app) into the studio. */
@@ -398,7 +451,8 @@ object Backup {
         listOf("", "-wal", "-shm", "-journal").forEach { File(live.path + it).delete() }
         Images.dir(app).deleteRecursively()
         app.cacheDir.deleteRecursively()
-        app.vault.set(null); app.webVault.set(null); app.githubVault.set(null)
+        Notifier.clear(app)
+        app.roles.forgetAll(); app.githubVault.set(null)
         androidx.work.WorkManager.getInstance(app).cancelAllWork()
         OutreachAlarm.cancelAll(app)
         // A fresh install has a new generation: no saved route, old grant or restore stage survives.
@@ -406,6 +460,7 @@ object Backup {
             val paths = app.recoveryPaths
             RestoreRecovery.cancelPreview(paths)
             RestoreRecovery.clearRestored(paths)
+            ForgottenCarry.file(paths).delete()
             RestoreRecovery.cancelRecoveryPreview(paths)
             // Delete everything also removes preserved quarantine copies: they hold old chat and photos.
             paths.quarantineRoot.deleteRecursively()

@@ -16,17 +16,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
-import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.EditStyle
 import com.companionapp.core.Tag
 import com.companionapp.core.TagText
 import com.companionapp.core.VoiceProfile
+import com.companionapp.core.suggestVoiceStyle
+import com.companionapp.core.suggestSample
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -49,6 +50,7 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
     var saving by remember { mutableStateOf<String?>(null) }
     val v = c.voice
     val tags = remember { engine.behaviour().tags.tags }
+    val tagLedger = remember(version) { com.companionapp.core.TagEffects.read(app.store) }
     fun changed(update: (VoiceProfile) -> VoiceProfile) { c = c.copy(voice = update(v)) }
 
     fun save() {
@@ -58,13 +60,31 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
         val ev = engine.evolution
         val edits = ev.bibleEdits(before, after)
         val saveSettings = { if (teach != savedTeach) app.saveSettings(app.settings().copy(editsTeachStyle = teach)) }
-        if (edits.isEmpty()) {
-            val cs = runCatching { ev.saveCardAndRoutine(after, null, "", "How they text") }.getOrNull()
-            saveSettings()
-            c = engine.character()
-            messages.show(if (cs == null) "Nothing to save." else "Saved", if (cs == null) null else "See history") { onHistory() }
-            return
+        fun saveDirect() {
+            val changed = after != before
+            if (changed) {
+                try {
+                    checkNotNull(ev.saveCardAndRoutine(after, null, "", "How they text"))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    messages.show("Couldn't save. Your changes are still here. Try again.")
+                    return
+                }
+            }
+            try {
+                saveSettings()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.show(if (changed) "Card saved. Try saving settings again." else "Couldn't save settings. Try again.")
+                return
+            }
+            if (c == after) c = engine.character()
+            if (changed) messages.show("Saved", "See history") { onHistory() }
+            else messages.show("Settings saved")
         }
+        if (edits.isEmpty()) { saveDirect(); return }
         saving = "Working out what else this touches…"
         app.scope.launch {
             val result = try {
@@ -78,14 +98,8 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
             saving = null
             when {
                 // Round 4, A5a: failed consequence analysis is not a silent unconditional save.
-                result.isFailure -> messages.show("Couldn't check what this changes. Nothing was saved.", "Retry") { save() }
-                draft == null -> {
-                    val cs = runCatching { ev.saveCardAndRoutine(after, null, "", "How they text") }.getOrNull()
-                    saveSettings()
-                    c = engine.character()
-                    if (cs == null) messages.show("Couldn't save that. Try again.")
-                    else messages.show("Saved", "See history") { onHistory() }
-                }
+                result.isFailure -> messages.show((result.exceptionOrNull()?.let(com.companionapp.core.RoleText::callProblem) ?: "Couldn't check what this changes.") + " Nothing was saved.", "Retry") { save() }
+                draft == null -> saveDirect()
                 draft.effects.isNotEmpty() -> { saveSettings(); onCheck() }
                 else -> {
                     val cs = runCatching { ev.applyDraft(draft.id) }.getOrNull()
@@ -123,8 +137,15 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                 { t -> t.toIntOrNull()?.let { n -> changed { it.copy(usualWordsMax = n.coerceIn(1, 120)) } } })
             Field("Most bubbles in a row", v.maxBubbles.toString(),
                 { t -> t.toIntOrNull()?.let { n -> changed { it.copy(maxBubbles = n.coerceIn(1, 10)) } } })
-            Field("How they laugh in text", v.laugh, { changed { p -> p.copy(laugh = it) } }, hint = "haha, lol, hahaha, 😂")
-            Field("Emoji they use", v.emoji, { changed { p -> p.copy(emoji = it) } })
+            val suggestionScope = rememberCoroutineScope()
+            SuggestField("How they laugh in text", v.laugh, { changed { p -> p.copy(laugh = it) } },
+                hint = "haha, lol, hahaha, 😂", scope = suggestionScope) { shown ->
+                engine.suggestVoiceStyle(laugh = true, current = v.laugh, shown = shown)
+            }
+            SuggestField("Emoji they use", v.emoji, { changed { p -> p.copy(emoji = it) } },
+                scope = suggestionScope) { shown ->
+                engine.suggestVoiceStyle(laugh = false, current = v.emoji, shown = shown)
+            }
             Text("How often they use emoji: " + TagText.shareText(v.emojiRate), style = MaterialTheme.typography.labelLarge)
             Slider(
                 value = (v.emojiRate * 100).toFloat().coerceIn(0f, 100f),
@@ -137,7 +158,8 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
 
             Section("Sample messages")
             Note("Forty to sixty is ideal; a dozen is a fine start. One per line. Tag a line with its situation, like [banter], [comfort], [annoyed], [affection], [busy], [goodnight].")
-            Field("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8)
+            SuggestField("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8,
+                scope = suggestionScope) { shown -> engine.suggestSample(c.samples, shown) }
             NeverFields(c) { c = it }
 
             Section("Their pace")
@@ -147,16 +169,16 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                     FilterChip(selected = c.replyPace.ifBlank { "steady" } == key, onClick = { c = c.copy(replyPace = key) }, label = { Text(label) })
                 }
             }
-            SetBy("replyPace", c, tags)
+            SetBy("replyPace", c, tags, tagLedger)
             Text("How often they text first", style = MaterialTheme.typography.labelLarge)
             ChipGroup {
                 listOf("rarely" to "Rarely", "sometimes" to "Sometimes", "often" to "Often").forEach { (key, label) ->
                     FilterChip(selected = c.textsFirst.ifBlank { "sometimes" } == key, onClick = { c = c.copy(textsFirst = key) }, label = { Text(label) })
                 }
             }
-            SetBy("textsFirst", c, tags)
+            SetBy("textsFirst", c, tags, tagLedger)
             SwitchRow("Fix their own typos", c.fixTypos.ifBlank { "on" } != "off") { on -> c = c.copy(fixTypos = if (on) "on" else "off") }
-            SetBy("fixTypos", c, tags)
+            SetBy("fixTypos", c, tags, tagLedger)
             Note("These are their habits. The app's limits (pacing on or off, quiet hours, at most this many a day) stay in Settings.")
             Text("Edits teach their style", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
             ChipGroup {
@@ -164,6 +186,7 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                     FilterChip(selected = teach == strength, onClick = { teach = strength }, label = { Text(strength.label) })
                 }
             }
+            LearningFromFeedback(app, version)
             MonthlyCheck(app, version)
         }
     }
@@ -204,10 +227,8 @@ private fun MonthlyCheck(app: CompanionApp, version: Long) {
                 if (ev.checkConsistency() == null) "Not enough of their messages yet." else "Checked."
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: CapReachedException) {
-                "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
-            } catch (_: Exception) {
-                "Couldn't check right now. Try again."
+            } catch (e: Exception) {
+                com.companionapp.core.RoleText.callProblem(e) ?: "Couldn't check right now. Try again."
             } finally {
                 running = false
             }
@@ -228,14 +249,15 @@ private fun CheckScore(label: String, value: Double, meaning: String) {
 
 /** "Set by: Night owl" under a pace value, or nothing when no picked tag sets it. */
 @Composable
-internal fun SetBy(key: String, card: CharacterCard, tags: List<Tag>) {
-    val setter = TagText.tagSetting(card, key, tags)
+internal fun SetBy(key: String, card: CharacterCard, tags: List<Tag>, ledger: com.companionapp.core.TagLedger? = null) {
+    val setter = TagText.tagSetting(card, key, tags, ledger)
     if (setter != null) Note("Set by: $setter")
 }
 
 /** Words they never use and Things they don't do, each with its one-line explanation. */
 @Composable
 internal fun NeverFields(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
+    NeverCallMeField(card, onChange)
     Section("Words they never use")
     Note("Any sentence holding one of these words is dropped before it's sent. One per line.")
     Field("Words they never use", card.neverWords, { onChange(card.copy(neverWords = it)) }, minLines = 2)

@@ -74,8 +74,16 @@ object TagText {
             .mapNotNull { byLabel[it.lowercase()] }.map { setsLine(it) }.filter { it.isNotBlank() }
     }
 
-    /** The picked tag that sets [key] on [card], or null: the last picked one wins, as in applyTagSets. */
-    fun tagSetting(card: CharacterCard, key: String, tags: List<Tag>): String? {
+    /**
+     * The picked tag that sets [key] on [card], or null. When [ledger] is supplied, attribution reflects accepted
+     * provenance only and clears automatically when the user overrides the value or kept the tag without its change.
+     */
+    fun tagSetting(card: CharacterCard, key: String, tags: List<Tag>, ledger: TagLedger? = null): String? {
+        if (ledger != null) {
+            val state = ledger.keys[key] ?: return null
+            if (TagEffects.value(card, key) != state.current) return null
+            return state.applied.lastOrNull()?.tag
+        }
         val byLabel = tags.associateBy { it.label.trim().lowercase() }
         var found: String? = null
         for (label in card.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {

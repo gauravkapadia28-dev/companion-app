@@ -1,0 +1,18 @@
+{
+  "base": "03b96a125ec70872a4fb94b5e636df0849894d7c0fa8a84e20d9fbc4ee0eb8bc",
+  "jobs": [
+    {
+      "id": "b05-detail-suggest-test-02",
+      "kind": "test",
+      "files": [
+        "scripts/b05_verify.py"
+      ],
+      "write": [
+        "scripts/test_detail_suggest.py"
+      ],
+      "task": "Correction for b05-detail-suggest-test-01: max_output_tokens left empty patch instead of callable test. Write the short file immediately using apply_patch. No exploration needed. From b05_verify import fields(root), find(root,label), centre(node), require(condition,message) as needed. j.wait(label) returns node; j.tap(label), j.type(0,words), j.hide_keyboard(), j.screen() available. Use j.tap('Add a detail'), wait The detail. Check Suggest between first and second EditText by vertical centre after hiding keyboard. Close button text Close. Exact filing text 'This detail will go in Unfiled.'. Implement a callable Python device regression detail_suggest(j) using b05_verify.Journey. Start on the Who they are topic list for fictional Mina, no keys. Open Add a detail and type Finch. Require a Suggest control specifically for The detail, then open it, verify Ask AI is available without tapping it, close suggestions, prove Finch and Unfiled are intact, then Cancel. The current build lacks this control and must fail for that reason. Avoid fixed coordinates, raw logs, reset, imports with side effects and test auto-execution. Include the smallest UI fix proposal in your report.",
+      "verify": "On disposable RunThree, require a missing control on the baseline and preserved text and filing after the repair. Never tap Ask AI.",
+      "corrects": "b05-detail-suggest-test-01"
+    }
+  ]
+}

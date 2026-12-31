@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,6 +54,7 @@ fun phoneSetupStepsLeft(app: CompanionApp): Int {
 fun SettingsScreen(
     app: CompanionApp, onBack: () -> Unit, onChat: () -> Unit, onMessages: () -> Unit,
     onLooking: () -> Unit, onPictures: () -> Unit, onModels: () -> Unit, onData: () -> Unit, onDeveloper: () -> Unit,
+    onHelp: () -> Unit = {},
 ) {
     val version by app.store.changes.collectAsState()
     val s = remember(version) { app.settings() }
@@ -77,7 +79,7 @@ fun SettingsScreen(
     val lastShared = remember(version) { com.companionapp.core.LinkState.result(app.store).lastFullSuccessAt.takeIf { it > 0 }?.let { SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(it)) } }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("Settings", onBack = onBack)
+        TopBar("Settings", onBack = onBack) { TextButton(onClick = onHelp) { Text("Help") } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             // Round 4, A1.2: background life needs an explicit enable for this installation generation.
             if (!app.backgroundAllowed()) {

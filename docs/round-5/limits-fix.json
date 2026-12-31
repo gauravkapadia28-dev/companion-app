@@ -1,0 +1,40 @@
+{
+  "base": "ef5e9227bd1c16c20cc946b339e16b4a218ba9d3a2384105e9ec78587db6a412",
+  "jobs": [
+    {
+      "id": "b05-limits-fix-01",
+      "kind": "fix",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/VoiceLimits.kt": [
+          [
+            21,
+            30
+          ]
+        ],
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [
+          [
+            239,
+            245
+          ]
+        ],
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [
+            254,
+            264
+          ]
+        ]
+      },
+      "write": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt"
+      ],
+      "task": "Resolve the audited discrepancy in creation. Replace only TopicContent.kt lines 239 through 244 inclusive with one indented call NeverFields(card, onCard) using the existing same-package composable. Preserve line 245. No other edits.",
+      "verify": "Check all three controls in creation and saved editing. Verify address and word limits stay distinct.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/VoiceLimits.kt",
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ],
+      "reproduced": "Creation duplicates two fields while saved NeverFields also includes NeverCallMeField. Confirmed via both callers."
+    }
+  ]
+}

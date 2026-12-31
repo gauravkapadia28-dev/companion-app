@@ -436,4 +436,4 @@ All seven fixes from the checklist are on `claude/round-2-cline`; `behaviour/VER
 
 
 ## Behaviour version 24 (Dec 18)
-behaviour/VERSION 23 -> 24 and behaviour/MIN_APP_BUILD 149 -> 191 (the build this push makes), with Gaurav's yes on Dec 18. BehaviourVersionPinnedTest moved to 24. Not merged into main.
+behaviour/VERSION 23 -> 24 and behaviour/MIN_APP_BUILD 149 -> 191 (the build this push makes), with the owner's yes on Dec 18. BehaviourVersionPinnedTest moved to 24. Not merged into main.

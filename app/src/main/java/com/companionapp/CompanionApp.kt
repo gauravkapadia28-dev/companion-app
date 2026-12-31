@@ -15,23 +15,37 @@ import com.companionapp.core.CompanionEngine
 import com.companionapp.core.DeepSeekWeb
 import com.companionapp.core.LinkPreviewer
 import com.companionapp.core.OpenRouterClient
+import com.companionapp.core.ProviderRole
+import com.companionapp.core.ProviderRoles
 import com.companionapp.core.Router
 import com.companionapp.core.UserSettings
 import com.companionapp.core.Readiness
+import com.companionapp.core.ReminderPhone
 import com.companionapp.core.lenientJson
 import com.companionapp.core.BackgroundJobs
 import com.companionapp.core.Entry
+import com.companionapp.core.ForgottenCarry
 import com.companionapp.core.KeyPromotion
 import com.companionapp.core.LinkSender
 import com.companionapp.core.LinkStaging
 import com.companionapp.core.RestoreRecovery
+import com.companionapp.core.Startup
+import com.companionapp.core.StartupRun
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 class CompanionApp : Application() {
     lateinit var store: SqliteStore
-    lateinit var vault: KeyVault
+    /** The key from before there were roles; [roles] decides what it is used for. */
+    private lateinit var vault: KeyVault
+    /** Which service and key handle Chat and In-app help. */
+    lateinit var roles: ProviderRoles
+        private set
     /** The separate DeepSeek key for web search, if you added one. */
     lateinit var webVault: KeyVault
     /** A read-only GitHub token for pulling behaviour releases from the repo, if you added one. */
@@ -54,13 +68,10 @@ class CompanionApp : Application() {
     /**
      * Round 4, A-D3 (D7): validates a candidate OpenRouter key without touching the working key, and
      * promotes only the latest matching attempt after its check and durable save both succeed.
+     * The one-key screens use it for both roles.
      */
     val keyPromotion: KeyPromotion by lazy {
-        KeyPromotion(
-            check = { candidate -> router.checkCandidate(candidate) },
-            write = { key -> vault.set(key) },
-            read = { vault.get() },
-        )
+        roles.promotion(ProviderRole.entries.toSet(), replace = true) { router.checkCandidate(it) }
     }
     lateinit var recoveryPaths: RestoreRecovery.Paths
         private set
@@ -72,8 +83,11 @@ class CompanionApp : Application() {
     /** Set when a restore marker could not be resolved: nothing on the live store is touched. */
     var startupProblem: String? = null
         private set
+    private lateinit var startup: StartupRun
     /** Set when a supported data conversion failed; Retry must explicitly clear and retry it. */
-    var migrationProblem: String? = null
+    val migrationProblem: String? get() = if (::startup.isInitialized) startup.migrationProblem else null
+    /** True while an interrupted restore is retried with the store closing; no screen may read it then. */
+    var restoreBusy by mutableStateOf(false)
         private set
     var initialized: Boolean = false
         private set
@@ -102,9 +116,8 @@ class CompanionApp : Application() {
             return
         }
         // Round 4, A-D3: a restore that completed before the process restarted (normal or from the
-        // unverifiable state) left a one-shot marker. It makes this start the restore boundary on the
-        // freshly reopened store: old grant, pending work and background permission are invalidated.
-        val completed = RestoreRecovery.consumeRestored(recoveryPaths)
+        // unverifiable state) leaves a durable marker until initialize() finishes applying the boundary.
+        val completed = RestoreRecovery.peekRestored(recoveryPaths)
         recoveryOutcome = if (outcome is RestoreRecovery.Outcome.Clean && completed != null) {
             RestoreRecovery.Outcome.Committed(completed)
         } else outcome
@@ -118,7 +131,12 @@ class CompanionApp : Application() {
             runStartupRecovery()
             return initialized && startupProblem == null
         }
-        if (startupProblem != null) return false
+        if (startupProblem != null) {
+            // Only what the restore still has to keep to can be tried again without a restart.
+            if (RestoreRecovery.hasPendingRecord(recoveryPaths) || !ForgottenCarry.file(recoveryPaths).isFile) return false
+            startupProblem = null
+            if (keepForgotten() == null) return false
+        }
         retryMigration()
         return startupProblem == null && migrationProblem == null
     }
@@ -127,30 +145,36 @@ class CompanionApp : Application() {
      * A restore marker can appear after the store has already opened. File replacement is not safe
      * against that open store: stop its jobs, close it, recover the files, and restart so ordinary
      * startup verifies the outcome before opening the live store again.
+     * Returns true when it finished at once; otherwise [restoreBusy] shows until it is done.
      */
     fun retryInterruptedRestore(): Boolean {
-        if (!RestoreRecovery.hasPendingRecord(recoveryPaths)) return retryStartupRecovery()
-        if (initialized) {
-            try {
-                runBlocking {
-                    backgroundJobs.stopForRestore {
+        if (restoreBusy) return false
+        if (!initialized || !RestoreRecovery.hasPendingRecord(recoveryPaths)) return retryStartupRecovery()
+        restoreBusy = true
+        MainScope().launch {
+            val result = withContext(Dispatchers.IO) {
+                Startup.handOver(
+                    backgroundJobs,
+                    quiet = {
                         runCatching { androidx.work.WorkManager.getInstance(this@CompanionApp).cancelAllWork() }
                         OutreachAlarm.cancelAll(this@CompanionApp)
+                    },
+                    close = {
+                        initialized = false
                         store.close()
-                    }
-                }
-            } catch (failure: Throwable) {
-                startupProblem = failure.message ?: "The live store could not be closed for recovery."
-                return false
+                    },
+                    // A failure here is found again by the recovery that runs at the next start.
+                    recover = { runCatching { RestoreRecovery.recover(recoveryPaths) } },
+                )
             }
-            initialized = false
+            when (result) {
+                is Startup.Handover.Restart -> restartAfterRecovery()
+                is Startup.Handover.KeptOpen -> {
+                    startupProblem = result.reason
+                    restoreBusy = false
+                }
+            }
         }
-        val outcome = runCatching { RestoreRecovery.recover(recoveryPaths) }.getOrElse {
-            RestoreRecovery.Outcome.Unverifiable(it.message ?: "The restore couldn't be recovered.")
-        }
-        recoveryOutcome = outcome
-        startupProblem = if (outcome is RestoreRecovery.Outcome.Unverifiable) outcome.reason else null
-        restartAfterRecovery()
         return false
     }
 
@@ -189,11 +213,21 @@ class CompanionApp : Application() {
         }
     }
 
+    /** Holds restored data to what was forgotten since that backup. Null, with [startupProblem] set, when it failed. */
+    private fun keepForgotten(): ForgottenCarry.Result? =
+        runCatching { ForgottenCarry.apply(store, ForgottenCarry.file(recoveryPaths), clock) }.getOrElse {
+            android.util.Log.e("CompanionApp", "Forgotten details not carried over", it)
+            startupProblem = "The backup is in place, but what you've asked them to forget since then couldn't be applied yet. Nothing has been sent."
+            null
+        }
+
     private fun initialize() {
         if (initialized) return
         store = SqliteStore(this)
         linkStaging = LinkStaging(java.io.File(noBackupFilesDir, "link-stage"))
         vault = KeyVault(this)
+        webVault = KeyVault(this, "companion-deepseek", "deepseek.")
+        roles = ProviderRoles(PhoneKeySafe(this, vault, webVault), store)
         githubVault = KeyVault(this, "companion-github", "github.")
         val bundled: (String) -> String? = { path -> runCatching { assets.open(path).bufferedReader().use { it.readText() } }.getOrNull() }
         val server = ServerBehaviourSource({ updateServer() }, { updateKeys })
@@ -209,23 +243,26 @@ class CompanionApp : Application() {
             }
         }
         behaviour = runCatching { sync.current() }.getOrElse { Behaviour.load(bundled) }
-        client = OpenRouterClient({ vault.get() })
-        router = Router(client, store, { behaviour }, { settings() }, clock)
+        // The shared client has no key of its own: a call that skipped the roles would go nowhere.
+        client = OpenRouterClient({ null })
+        router = Router(client, store, { behaviour }, { settings() }, clock, roles)
         engine = CompanionEngine(store, router, { behaviour }, { settings() }, clock)
+        engine.reminderPhone = {
+            ReminderPhone(backgroundAllowed(), OutreachAlarm.canExact(this), Notifier.canNotify(this))
+        }
         // A1: with a corrupt persisted card nothing may migrate, recover, schedule or dispatch; the card
         // bytes stay untouched and the recovery screen takes over. A key check during healthy setup is
         // unaffected (it never goes through this gate).
-        val startupReadiness = engine.readiness()
-        if (startupReadiness.allowsWork) {
-            // Move saved data to the new card shape once, before anything that reads the card is scheduled.
-            // A restore restarts the app, so a restored older backup is moved here too.
-            try {
-                engine.migrateData()
-            } catch (failure: Throwable) {
-                migrationProblem = failure.message ?: "The data conversion failed."
-                android.util.Log.e("CompanionApp", "Data move failed", failure)
-            }
-        }
+        startup = StartupRun(
+            engine, store,
+            restoreInterrupted = { startupProblem != null || RestoreRecovery.hasPendingRecord(recoveryPaths) },
+            onFailure = { android.util.Log.e("CompanionApp", "Data move failed", it) },
+            afterUpdate = { afterDataUpdate() },
+        )
+        val forgotten = keepForgotten()
+        // Move saved data to the new card shape once, before anything that reads the card is scheduled.
+        // A restore restarts the app, so a restored older backup is moved here too.
+        startup.convert()
         val restored = recoveryOutcome is RestoreRecovery.Outcome.Committed
         installationGeneration = RestoreRecovery.ensureGeneration(recoveryPaths.generationFile)
         if (restored) {
@@ -238,17 +275,13 @@ class CompanionApp : Application() {
             // The wider link permission requires a fresh Allow; old streams, staging and receipts go.
             com.companionapp.share.LinkProviderStreams.closeAll()
             LinkSender.onRestoredOrReset(store, linkStaging)
-            if (engine.unresolvedWork()) Entry.markReviewPending(store)
-        } else if (migrationProblem == null && engine.readiness().allowsWork) {
-            val hadExisting = store.get(CompanionEngine.KEY_CHARACTER) != null || store.get(CompanionEngine.KEY_SETTINGS) != null
-            val legacyAllowed = settings().outreach || settings().imagesEnabled == true
-            Entry.migrateLegacyBackground(store, installationGeneration, hadExisting && legacyAllowed)
-            // Expired staged bytes are removed; an interrupted attempt keeps its small unknown-delivery marker.
-            runCatching { LinkSender.cleanupOnStartup(store, linkStaging, clock.now()) }
+            if (engine.unresolvedWork() || forgotten == ForgottenCarry.Result.LOST) Entry.markReviewPending(store)
+            RestoreRecovery.clearRestored(recoveryPaths)
+        } else {
+            startup.resume()
         }
         // A2 (URI lifecycle): revoking access ends new reads and any active delivery from this app.
         LinkSender.accessControl = com.companionapp.share.AndroidLinkAccess(this)
-        webVault = KeyVault(this, "companion-deepseek", "deepseek.")
         val web = DeepSeekWeb({ webVault.get() })
         engine.web = { if (webVault.hasKey()) web else null }
         previewer = LinkPreviewer(store, clock)
@@ -256,6 +289,9 @@ class CompanionApp : Application() {
         engine.imageBytes = { path -> Images.read(this, path) }
         engine.deleteImageFile = { path -> Images.delete(this, path) }
         engine.saveGeneratedImage = { bytes -> Images.saveGenerated(this, bytes, "gen_chat_") }
+        engine.stageGeneratedImage = { id, index, _, bytes -> Images.stageGenerated(this, id, index, bytes) }
+        engine.readStagedImage = { path -> Images.readStaged(this, path) }
+        engine.deleteStagedImage = { path -> Images.deleteStaged(this, path) }
         scheduler = ExchangeScheduler(this)
         memoryScheduler = MemoryScheduler(this)
         val nm = getSystemService(NotificationManager::class.java)
@@ -267,18 +303,29 @@ class CompanionApp : Application() {
         finishStartup()
     }
 
-    /** Retry only the data conversion and the scheduling boundary; never reopen a quarantined store. */
+    /** The start-up steps that need updated data; [StartupRun] runs them once, after a Retry too. */
+    private fun afterDataUpdate() {
+        if (recoveryOutcome is RestoreRecovery.Outcome.Committed) return
+        val hadExisting = store.get(CompanionEngine.KEY_CHARACTER) != null || store.get(CompanionEngine.KEY_SETTINGS) != null
+        val legacyAllowed = settings().outreach || settings().imagesEnabled == true
+        Entry.migrateLegacyBackground(store, installationGeneration, hadExisting && legacyAllowed)
+        // Expired staged bytes are removed; an interrupted attempt keeps its small unknown-delivery marker.
+        runCatching { LinkSender.cleanupOnStartup(store, linkStaging, clock.now()) }
+    }
+
+    /**
+     * The readiness the screens open on. An older save that turned up since start-up (an imported card
+     * with no version marker) is updated here, before review or Chat.
+     */
+    fun openingReadiness(): Readiness {
+        if (initialized && startup.step() == Startup.Step.CONVERT) startup.convert()
+        return readiness()
+    }
+
+    /** Retry only the data conversion and what waited on it; never reopen a quarantined store. */
     private fun retryMigration() {
-        if (!::engine.isInitialized) return
-        migrationProblem = null
-        if (engine.generationIsCurrent()) {
-            try {
-                engine.migrateData()
-            } catch (failure: Throwable) {
-                migrationProblem = failure.message ?: "The data conversion failed."
-                android.util.Log.e("CompanionApp", "Data move retry failed", failure)
-            }
-        }
+        if (!::startup.isInitialized) return
+        if (engine.generationIsCurrent()) startup.retry()
         finishStartup()
     }
 
@@ -348,8 +395,7 @@ class CompanionApp : Application() {
         ?.let { runCatching { lenientJson.decodeFromString(UserSettings.serializer(), it) }.getOrNull() }
         ?: UserSettings()
 
-    fun saveSettings(s: UserSettings) =
-        store.put(CompanionEngine.KEY_SETTINGS, lenientJson.encodeToString(UserSettings.serializer(), s))
+    fun saveSettings(s: UserSettings) = engine.outreach.saveSettings(s)
 
     fun isForeground(): Boolean =
         ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)

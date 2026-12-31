@@ -1,0 +1,40 @@
+{
+  "base": "e3c1455cb53c4c5621c53b03582c72dcad550a165042700f962d74949f8fc711",
+  "jobs": [
+    {
+      "id": "b05-voice-fix-02",
+      "kind": "fix",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [
+          [12, 41],
+          [205, 244]
+        ],
+        "app/src/main/java/com/companionapp/ui/Common.kt": [
+          [82, 87]
+        ],
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt": [
+          [185, 216]
+        ],
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt": [
+          [1, 27],
+          [136, 150]
+        ]
+      },
+      "write": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ],
+      "reproduced": "API 37 How they text in creation has plain Emoji they use and How they laugh with no Suggest.",
+      "task": "Correction for b05-voice-fix-01. Unchanged import caused rejection. Return exactly THREE edits on existing files. No imports already present or 0-0 ranges. TopicContent.kt 231-232 only: change both to SuggestField, preserving hints callbacks labels; add scope = rememberCoroutineScope() inside each argument list. Trailing lambda { shown -> app.engine.suggestVoiceStyle(false, v.emoji, shown) } and true, v.laugh respectively. Import com.companionapp.core.suggestVoiceStyle by FOURTH edit replacing line 41 with original import plus new import. SuggestContext.kt replace blank line 192 only with suspend fun CompanionEngine.suggestVoiceStyle(laugh: Boolean, current: String, shown: List<String>): List<String> = requestOptions(null, if (laugh) \"how they laugh\" else \"emoji they use\", current, shown, emptyList()). SuggestContextTest.kt replace ONLY blank line 150 with FakeClient runTest covering both fields, asserting current value, shown, returned options and absence of saved HiddenName and HiddenBio. Keep old test closing brace intact. Four edits total.",
+      "verify": "Offline debug and SuggestContextTest. Check both hosts, free text, Close, no tone or numeric changes.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/Common.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ],
+      "corrects": "b05-voice-fix-01"
+    }
+  ]
+}

@@ -38,14 +38,14 @@ object OutreachAlarm {
         context.getSystemService(AlarmManager::class.java).cancel(intent(context))
     }
 
-    /** Sets the alarm for the next opening, or clears it when nothing is waiting. */
-    fun schedule(app: CompanionApp) {
+    /** Sets the alarm for the next opening or reminder, or clears it when nothing is waiting. Never before [notBefore]. */
+    fun schedule(app: CompanionApp, notBefore: Long = 0L) {
         if (!app.backgroundAllowed() || !app.readiness().allowsWork) { cancelAll(app); return }
         val am = app.getSystemService(AlarmManager::class.java)
         val next = app.engine.outreach.nextAt()
         val pi = intent(app)
         if (next == null) { am.cancel(pi); return }
-        val at = maxOf(next, app.clock.now() + 1_000L)
+        val at = maxOf(next, app.clock.now() + 1_000L, notBefore)
         try {
             if (canExact(app)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
@@ -63,7 +63,21 @@ object OutreachAlarm {
             app.store.put(Outreach.KEY_LAST, "${app.clock.now()}|sent ${r.sent.size}|dropped ${r.dropped.size}")
             if (!fg) r.sent.sortedBy { it.deliverAt }.forEach { Notifier.show(app, it) }
         }
-        schedule(app)
+        // A save that failed left everything as it was. Give it a minute rather than trying every second.
+        schedule(app, notBefore = if (r == null) app.clock.now() + 60_000L else 0L)
+    }
+
+    /**
+     * The app was opened: a reminder held while background work was off, or whose alarm never came, shows now if it is
+     * still useful and is marked missed if not. Nothing here makes a call.
+     */
+    fun opened(app: CompanionApp) {
+        if (!app.initialized || !app.readiness().allowsWork) return
+        app.scope.launch {
+            if (!app.readiness().allowsWork) return@launch
+            runCatching { app.engine.outreach.deliverReminders() }
+            schedule(app)
+        }
     }
 
     /** The midday replan, at the behaviour layer's time each day. */

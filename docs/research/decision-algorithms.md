@@ -1,6 +1,6 @@
 # Deciding first, writing second: methods for the companion's decisions
 
-December 2026, item 1 of round 2 (research only, nothing built). Gaurav's ask: decisions made by deterministic
+December 2026, item 1 of round 2 (research only, nothing built). The owner's ask: decisions made by deterministic
 processes, helped by small decision models where useful, then a reply model that writes from the result. This
 report lays out the methods and their trade-offs so he can choose; it deliberately does not pick one.
 

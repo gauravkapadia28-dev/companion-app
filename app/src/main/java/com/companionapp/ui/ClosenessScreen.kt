@@ -17,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -43,10 +44,10 @@ fun ClosenessScreen(app: CompanionApp, onBack: () -> Unit) {
     val settings = remember(version) { app.settings() }
     val card = remember(version) { app.engine.character() }
     val closeness = settings.maxDailyCloseness ?: app.behaviour.evolution.maxDailyGain
-    var asking by remember { mutableStateOf<String?>(null) }
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
     var editingNote by remember { mutableStateOf<UsNote?>(null) }
     var removingNote by remember { mutableStateOf<UsNote?>(null) }
-    var noteText by remember { mutableStateOf("") }
+    var noteText by rememberSaveable { mutableStateOf("") }
     ChoicesScreen("Closeness", onBack) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Section("How close you are: $stage")

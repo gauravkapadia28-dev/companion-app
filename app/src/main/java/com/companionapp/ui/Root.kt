@@ -13,22 +13,29 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.companionapp.CompanionApp
 import com.companionapp.core.Entry
+import com.companionapp.core.GuideContext
 import com.companionapp.core.Readiness
 import com.companionapp.core.RestoreRecovery
 
@@ -46,6 +53,9 @@ object Screens {
     const val ROUTINE_HOURS = "routine_hours"
     const val PEOPLE = "people"
     const val PLACES = "places"
+    const val INTERESTS = "interests"
+    const val BOND = "bond"
+    const val VISITS = "visits"
     const val STORYLINES = "storylines"
     const val THEIR_PAST = "their_past"
     const val DIARY = "diary"
@@ -79,6 +89,7 @@ object Screens {
     const val PICTURES = "pictures"
     const val PICTURE_SETTINGS = "picture_settings"
     const val POOL_STATUS = "pool_status"
+    const val GUIDE = "guide"
 }
 
 /** Where a row on their page opens. */
@@ -87,6 +98,8 @@ private fun pageRoute(target: PageTarget): Route = when (target) {
     PageTarget.ROUTINE_HOURS -> Route(Screens.ROUTINE_HOURS)
     PageTarget.PEOPLE -> Route(Screens.PEOPLE)
     PageTarget.PLACES -> Route(Screens.PLACES)
+    PageTarget.INTERESTS -> Route(Screens.INTERESTS)
+    PageTarget.BOND -> Route(Screens.BOND)
     PageTarget.STORYLINES -> Route(Screens.STORYLINES)
     PageTarget.THEIR_PAST -> Route(Screens.THEIR_PAST)
     PageTarget.DIARY -> Route(Screens.DIARY)
@@ -144,11 +157,11 @@ fun Root(app: CompanionApp) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val readiness = remember(destTick) { app.readiness() }
+    val readiness = remember(destTick) { app.openingReadiness() }
     val destination = remember(destTick) {
         Entry.decideFor(
             app.store,
-            hasKey = app.vault.hasKey(),
+            hasKey = app.roles.ready(com.companionapp.core.ProviderRole.CHAT),
             restoreMarker = RestoreRecovery.hasPendingRecord(app.recoveryPaths),
             hasStoredCard = app.engine.hasCharacter(),
             cardUnreadable = app.engine.storedCardUnreadable(),
@@ -162,14 +175,13 @@ fun Root(app: CompanionApp) {
     }
     val personExists = app.engine.hasCharacter() && (readiness.allowsWork || readiness is Readiness.PendingReview)
     val personKey = remember(destTick) { runCatching { if (personExists) app.engine.character().name else "" }.getOrDefault("") }
-    val meta = "meta:${app.installationGeneration}:${personKey}"
-    // Keep only the ID across child routes. Never carry a reply into another installation or person.
-    val replyOwner = remember(destTick, personExists) {
+
+    // An unsent message is read again from storage for another installation or person, never carried over on screen.
+    val draftOwner = remember(destTick, personExists) {
         if (personExists) com.companionapp.core.LinkState.person(app.store) else null
     }
-    var replyTarget by remember(app.installationGeneration, personExists, replyOwner) {
-        mutableStateOf<Long?>(null)
-    }
+    val meta = "meta:${app.installationGeneration}:${draftOwner ?: personKey}"
+    val probeQuote = LocalEditorProbe.current?.quote?.takeIf { first.screen == Screens.CHAT }
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Route>, String>(
         save = { list -> listOf(meta) + list.map { it.encode() } },
         restore = { saved ->
@@ -180,12 +192,19 @@ fun Root(app: CompanionApp) {
             val sanitized = when {
                 !current || restored.isEmpty() -> listOf(first)
                 personExists -> restored.map { if (it.screen == Screens.FIRST_RUN) Route(Screens.CHAT) else it }
-                restored.any { it.screen !in setOf(Screens.FIRST_RUN, Screens.RECOVERY) } -> listOf(first)
+                restored.any { it.screen !in setOf(Screens.FIRST_RUN, Screens.RECOVERY, Screens.GUIDE) } -> listOf(first)
                 else -> restored
             }
             sanitized.toMutableStateList()
         },
-    )) { mutableStateListOf(first) }
+    )) {
+        mutableStateListOf(first).apply {
+            if (probeQuote != null) {
+                add(Route(Screens.THEIR_PAGE))
+                add(Route(Screens.WHO_ARE))
+            }
+        }
+    }
     val scrollMemory = rememberSaveable(saver = listSaver<PageScrollMemory, String>(
         save = { m -> m.offsets.map { "${it.key}|${it.value}" } },
         restore = { saved ->
@@ -197,10 +216,17 @@ fun Root(app: CompanionApp) {
             }
         },
     )) { PageScrollMemory() }
+    // Save search and topic state only for the lifetime of this editor stack entry.
+    val editors = rememberSaveableStateHolder()
+    fun editorKey(index: Int) = "$meta:editor:$index"
+    fun removeLast() {
+        if (stack.last().screen == Screens.WHO_ARE) editors.removeState(editorKey(stack.lastIndex))
+        stack.removeAt(stack.lastIndex)
+    }
     val messages = remember { BottomMessages() }
     fun push(route: Route) { stack.add(route) }
-    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun reset(route: Route) { stack.clear(); stack.add(route) }
+    fun pop() { if (stack.size > 1) removeLast() }
+    fun reset(route: Route) { while (stack.isNotEmpty()) removeLast(); stack.add(route) }
     // Leaving recovery or first run whenever the readiness result changes (person created, import, retry).
     LaunchedEffect(destination) {
         val currentScreen = stack.last().screen
@@ -216,16 +242,27 @@ fun Root(app: CompanionApp) {
     // After a draft is applied or dropped: back to their page, wherever Check was opened from.
     fun popToPage() {
         val idx = stack.indexOfLast { it.screen == Screens.THEIR_PAGE }
-        if (idx >= 0) while (stack.size > idx + 1) stack.removeAt(stack.lastIndex) else pop()
+        if (idx >= 0) while (stack.size > idx + 1) removeLast() else pop()
     }
     val current = stack.last()
+    var quickGuide by rememberSaveable { mutableStateOf(false) }
+    val guideState = rememberSaveableStateHolder()
+    val focus = LocalFocusManager.current
+    fun help(context: GuideContext) {
+        if (context != GuideContext.EDITOR) focus.clearFocus()
+        guideState.removeState(Screens.GUIDE)
+        push(Route(Screens.GUIDE, text = context.name))
+    }
+    // Help lies over the screen it was opened from, so what is half typed or attached there survives.
+    val helpOpen = current.screen == Screens.GUIDE && stack.size > 1
+    val shown = if (helpOpen) stack[stack.lastIndex - 1] else current
     // Back (the gesture and every screen's arrow) goes up exactly one screen; on the chat it leaves the app.
     BackHandler(enabled = stack.size > 1) { pop() }
     CompositionLocalProvider(LocalBottomMessages provides messages) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                when (current.screen) {
-                    Screens.FIRST_RUN -> FirstRunScreen(app, onDone = { reset(Route(Screens.CHAT)) })
+                Box(if (helpOpen) Modifier.clearAndSetSemantics {} else Modifier) { when (shown.screen) {
+                    Screens.FIRST_RUN -> FirstRunScreen(app, onDone = { destTick++; reset(Route(Screens.CHAT)) })
                     Screens.RECOVERY -> when (val currentReadiness = app.readiness()) {
                         is Readiness.UnsupportedVersion -> UnsupportedVersionScreen(app, currentReadiness,
                             onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.DATA)) })
@@ -239,11 +276,17 @@ fun Root(app: CompanionApp) {
                     Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) },
                         initialScroll = scrollMemory.offsets[Screens.THEIR_PAGE] ?: 0,
                         onScroll = { scrollMemory.offsets[Screens.THEIR_PAGE] = it })
-                    Screens.WHO_ARE -> WhoTheyAreScreen(app, onBack = { pop() },
-                        onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) },
-                        onShaping = { push(Route(Screens.THEIR_PAST)) },
-                        initialScroll = scrollMemory.offsets[Screens.WHO_ARE] ?: 0,
-                        onScroll = { scrollMemory.offsets[Screens.WHO_ARE] = it })
+                    Screens.WHO_ARE -> editors.SaveableStateProvider(editorKey(stack.lastIndex - if (helpOpen) 1 else 0)) {
+                        var whoTopic by rememberSaveable { mutableStateOf("") }
+                        WhoTheyAreScreen(app, onBack = { pop() },
+                            onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) },
+                            onShaping = { push(Route(Screens.THEIR_PAST)) },
+                            onHowTheyText = { push(Route(Screens.HOW_THEY_TEXT)) }, onRoutine = { push(Route(Screens.ROUTINE_HOURS)) },
+                            initialSearch = shown.text == "profile_search", initialTopic = whoTopic, onTopic = { whoTopic = it },
+                            scrollOf = { scrollMemory.offsets["${Screens.WHO_ARE}:$it"] ?: 0 },
+                            onScroll = { topic, offset -> scrollMemory.offsets["${Screens.WHO_ARE}:$topic"] = offset },
+                            onHelp = { help(GuideContext.EDITOR) })
+                    }
                     Screens.PROFILE -> ProfileScreen(app, onBack = { pop() }, onCheck = { push(Route(Screens.CHECK)) })
                     Screens.HOW_THEY_TEXT -> HowTheyTextScreen(app, onBack = { pop() },
                         onCheck = { push(Route(Screens.CHECK)) }, onHistory = { push(Route(Screens.HISTORY)) })
@@ -254,7 +297,7 @@ fun Root(app: CompanionApp) {
                         onCheck = { push(Route(Screens.CHECK)) })
                     Screens.CHECK -> CheckDraftScreen(app, onBack = { pop() },
                         onHistory = { push(Route(Screens.HISTORY)) }, onApplied = { popToPage() })
-                    Screens.TRY_MESSAGE -> TryMessageScreen(app, onBack = { pop() }, compareInitially = current.arg == 1L)
+                    Screens.TRY_MESSAGE -> TryMessageScreen(app, onBack = { pop() }, compareInitially = shown.arg == 1L)
                     Screens.BIG_CHANGES -> BigChangesScreen(app, onBack = { pop() })
                     Screens.TOGETHER -> YoursTogetherScreen(app, onBack = { pop() })
                     Screens.HISTORY -> HistoryScreen(app, onBack = { pop() })
@@ -265,11 +308,13 @@ fun Root(app: CompanionApp) {
                         onPictures = { push(Route(Screens.PICTURE_SETTINGS)) },
                         onModels = { push(Route(Screens.MODELS)) },
                         onData = { push(Route(Screens.DATA)) },
-                        onDeveloper = { push(Route(Screens.DEVELOPER)) })
+                        onDeveloper = { push(Route(Screens.DEVELOPER)) },
+                        onHelp = { help(GuideContext.SETTINGS) })
                     Screens.CHAT_SETTINGS -> ChatSettingsScreen(app, onBack = { pop() })
                     Screens.MESSAGES_SETTINGS -> MessagesStartSettingsScreen(app, onBack = { pop() },
                         onPhone = { push(Route(Screens.PHONE)) })
-                    Screens.LOOKING_SETTINGS -> LookingThingsUpScreen(app, onBack = { pop() })
+                    Screens.LOOKING_SETTINGS -> LookingThingsUpScreen(app, onBack = { pop() },
+                        onMessage = { id -> reset(Route(Screens.CHAT, arg = id)) })
                     Screens.PICTURE_SETTINGS -> PictureSettingsScreen(app, onBack = { pop() })
                     Screens.MODELS -> ModelsSpendingScreen(app, onBack = { pop() },
                         onReplyModel = { push(Route(Screens.REPLY_MODEL)) },
@@ -278,49 +323,81 @@ fun Root(app: CompanionApp) {
                         onKeys = { push(Route(Screens.KEYS)) },
                         onRecentCalls = { push(Route(Screens.RECENT_CALLS)) },
                         onPool = { push(Route(Screens.POOL_STATUS)) },
-                        focus = current.text)
+                        focus = shown.text)
                     Screens.REPLY_MODEL -> ModelChooserScreen(app, onBack = { pop() }, readModel = false,
                         onTry = { push(Route(Screens.TRY_MESSAGE, arg = 1)) })
                     Screens.READ_MODEL -> ModelChooserScreen(app, onBack = { pop() }, readModel = true, onTry = {})
-                    Screens.KEYS -> KeysScreen(app, onBack = { pop() })
+                    Screens.KEYS -> KeysScreen(app, onBack = { pop() }, onHelp = { help(GuideContext.KEYS) })
                     Screens.RECENT_CALLS -> RecentCallsScreen(app, onBack = { pop() })
                     Screens.POOL_STATUS -> PoolStatusScreen(app, onBack = { pop() })
                     Screens.SHARE -> ShareScreen(app, onBack = { pop() })
                     Screens.DATA -> YourDataScreen(app, onBack = { pop() }, onShare = { push(Route(Screens.SHARE)) })
                     Screens.DEVELOPER -> DeveloperScreen(app, onBack = { pop() })
                     Screens.PHONE -> PhoneSetupScreen(app, onBack = { pop() })
-                    Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = current.text,
+                    Screens.MEMORY -> MemoryScreen(app, onBack = { pop() }, focus = shown.text,
                         onOpen = { id -> push(Route(Screens.MEMORY_ITEM, arg = id)) },
                         onSummaries = { push(Route(Screens.MEMORY_SUMMARIES)) },
                         onForgotten = { push(Route(Screens.MEMORY_FORGOTTEN)) },
                         onHow = { push(Route(Screens.MEMORY_HOW)) })
-                    Screens.MEMORY_ITEM -> current.arg?.let { id ->
+                    Screens.MEMORY_ITEM -> shown.arg?.let { id ->
                         MemoryItemScreen(app, memoryId = id, onBack = { pop() },
-                            onMessage = { msgId -> reset(Route(Screens.CHAT, arg = msgId)) })
+                            onMessage = { msgId -> push(Route(Screens.CHAT, arg = msgId)) })
                     }
                     Screens.MEMORY_SUMMARIES -> MemorySummariesScreen(app, onBack = { pop() })
                     Screens.MEMORY_FORGOTTEN -> MemoryForgottenScreen(app, onBack = { pop() })
                     Screens.MEMORY_HOW -> HowTheyRememberScreen(app, onBack = { pop() })
                     Screens.TODAY -> TodayScreen(app, onBack = { pop() })
-                    Screens.ROUTINE_HOURS -> RoutineHoursScreen(app, onBack = { pop() })
+                    Screens.ROUTINE_HOURS -> RoutineHoursScreen(app, onBack = { pop() }, onVisits = { push(Route(Screens.VISITS)) })
+                    Screens.VISITS -> VisitsScreen(app, onBack = { pop() })
+                    Screens.INTERESTS -> InterestsScreen(app, onBack = { pop() })
+                    Screens.BOND -> BondScreen(app, onBack = { pop() })
                     Screens.PEOPLE -> PeopleScreen(app, onBack = { pop() })
                     Screens.PLACES -> PlacesScreen(app, onBack = { pop() }, onWho = { push(Route(Screens.WHO_ARE)) })
                     Screens.STORYLINES -> StorylinesScreen(app, onBack = { pop() })
                     Screens.THEIR_PAST -> TheirPastScreen(app, onBack = { pop() })
                     Screens.DIARY -> DiaryScreen(app, onBack = { pop() })
                     Screens.SEASONS -> SeasonsScreen(app, onBack = { pop() })
-                    Screens.FOLLOW_UPS -> FollowUpsScreen(app, onBack = { pop() })
-                    Screens.WHY -> current.arg?.let { id ->
+                    Screens.FOLLOW_UPS -> FollowUpsScreen(app, onBack = { pop() },
+                        onMessageSettings = { push(Route(Screens.MESSAGES_SETTINGS)) },
+                        onBackgroundSettings = { push(Route(Screens.SETTINGS)) })
+                    Screens.WHY -> shown.arg?.let { id ->
                         WhyScreen(app, messageId = id, onBack = { pop() },
-                            onMemory = { text -> push(Route(Screens.MEMORY, text = text)) })
+                            onMemory = { text -> push(Route(Screens.MEMORY, text = text)) },
+                            onPlans = { push(Route(Screens.FOLLOW_UPS)) })
                     }
-                    else -> ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
-                        onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
-                        onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
-                        onCap = { push(Route(Screens.MODELS, text = "cap")) },
-                        onConnect = { push(Route(Screens.KEYS)) },
-                        focusMessage = current.arg, replyTarget = replyTarget, onReplyTarget = { replyTarget = it })
+                    else -> key(app.installationGeneration, personExists, draftOwner) {
+                        ChatScreen(app, onTheirPage = { push(Route(Screens.THEIR_PAGE)) },
+                            onSettings = { push(Route(Screens.SETTINGS)) }, onPhone = { push(Route(Screens.PHONE)) },
+                            onWhy = { id -> push(Route(Screens.WHY, arg = id)) },
+                            onCap = { push(Route(Screens.MODELS, text = "cap")) },
+                            onConnect = { push(Route(Screens.KEYS)) },
+                            onHelp = { quickGuide = true },
+                            focusMessage = shown.arg,
+                            onPlans = { push(Route(Screens.FOLLOW_UPS)) },
+                            onForgotten = { push(Route(Screens.MEMORY_FORGOTTEN)) })
+                    }
+                } }
+                if (helpOpen) {
+                    // A first visit has no companion yet, and key entry gets instructions only: no links there.
+                    val context = GuideContext.entries.firstOrNull { it.name == current.text } ?: GuideContext.CHAT
+                    // Give guide searches their own input window without clearing an editor selection.
+                    Dialog(onDismissRequest = { pop() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                            guideState.SaveableStateProvider(Screens.GUIDE) {
+                                GuideScreen(context, links = personExists && context != GuideContext.KEYS, onBack = { pop() },
+                                    onOpen = { destination ->
+                                        val route = guideRoute(destination)
+                                        if (route.screen == shown.screen) pop() else push(route)
+                                    })
+                            }
+                        }
+                    }
                 }
+                if (quickGuide) GuideDialog(onDismiss = { quickGuide = false }, onOpen = { d ->
+                    quickGuide = false
+                    if (d.id == "profile_search") push(Route(Screens.WHO_ARE, text = d.id))
+                    else if (shown.screen != d.id) push(Route(d.id))
+                }, onMore = { quickGuide = false; help(GuideContext.CHAT) })
                 BottomMessageHost(messages, Modifier.align(Alignment.BottomCenter))
             }
         }

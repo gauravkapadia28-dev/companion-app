@@ -133,6 +133,51 @@ class SuggestContextTest {
         assertEquals("field_suggest", e.store.recentCosts(10).single().job)
     }
 
+    @Test fun detailUsesOnlyCurrentWordsAndShownIdeas() = runTest {
+        val client = FakeClient { _, _ -> """{"options":["Robin","Sparrow"]}""" }
+        val e = engine(client, saved = CharacterCard(name = "HiddenName", biography = "HiddenBio"))
+        val edit = DetailEdit("", text = "Finch", tags = "HiddenTag",
+            filing = DetailFiling(note = "HiddenNote", fieldId = "HiddenField",
+                links = listOf(ProfileLink(LinkKind.EVENT, "HiddenEvent"))))
+        assertEquals(listOf("Sparrow"), e.suggestDetail(edit.text, listOf("Robin")))
+        val messages = client.calls.single().second
+        assertTrue("CURRENT VALUE: Finch" in messages.last().content)
+        assertTrue("FIELD: detail" in messages.last().content)
+        assertTrue("Robin" in messages.last().content)
+        assertFalse(messages.any { "Hidden" in it.content || "THE CARD" in it.content })
+        assertEquals("field_suggest", e.store.recentCosts(10).single().job)
+    }
+    @Test fun voiceStyleSuggestsBothFieldsWithoutSavedCard() = runTest {
+        val client = FakeClient { _, _ -> """{"options":["Sparrow"]}""" }
+        val e = engine(client, saved = CharacterCard(name = "HiddenName", biography = "HiddenBio"))
+        assertEquals(listOf("Sparrow"), e.suggestVoiceStyle(false, "Finch", listOf("Robin")))
+        val emoji = client.calls.single().second
+        assertTrue("FIELD: emoji they use" in emoji.last().content)
+        assertTrue("CURRENT VALUE: Finch" in emoji.last().content)
+        assertTrue("Robin" in emoji.last().content)
+        assertFalse(emoji.any { "Hidden" in it.content || "THE CARD" in it.content })
+        assertEquals(listOf("Sparrow"), e.suggestVoiceStyle(true, "Hee", listOf("Ha")))
+        val laugh = client.calls.last().second
+        assertTrue("FIELD: how they laugh" in laugh.last().content)
+        assertTrue("CURRENT VALUE: Hee" in laugh.last().content)
+        assertTrue("Ha" in laugh.last().content)
+        assertFalse(laugh.any { "Hidden" in it.content || "THE CARD" in it.content })
+    }
+
+    @Test fun samplePromptIsPrivate() = runTest {
+        val client = FakeClient { _, _ -> """{"options":["Robin","Sparrow"]}""" }
+        val e = engine(client, saved = CharacterCard(name = "HiddenName", biography = "HiddenBio",
+            samples = "HiddenSample", neverCallMe = "HiddenLimit"))
+        val current = "[banter] Finch\n[comfort] Here"
+        assertEquals(listOf("Sparrow"), e.suggestSample(current, listOf("Robin")))
+        val messages = client.calls.single().second
+        assertTrue("FIELD: sample message" in messages.last().content)
+        assertTrue("CURRENT VALUE: $current" in messages.last().content)
+        assertTrue("Robin" in messages.last().content)
+        assertFalse(messages.any { "Hidden" in it.content || "THE CARD" in it.content })
+        assertEquals("field_suggest", e.store.recentCosts(10).single().job)
+    }
+
     @Test fun sixIdeasComeBackDifferentFromTheSeedsAndShown() = runTest {
         val client = FakeClient { _, _ ->
             """{"options":["Warm and steady","Quietly funny","Sharp-eyed","Late-night cook","Old-film fan","Reads comics","Sits quietly","Drops by"]}"""
@@ -166,6 +211,8 @@ class SuggestContextTest {
                 OptionItem("w_blocked", "a", "Blocked", "Hidden.", far = listOf("w_b1")),
             ))
         val lines = seedOptions(mapOf("work" to file), "work", setOf("w_b1"), 30, "close friend")
+        val ready = seedOptions(mapOf("work" to file), "work", setOf("w_b1"), 30, "close friend", textOnly = true)
+        assertEquals(lines.map { it.substringAfter(": ") }, ready)
         // Round 4, A4: a legacy far edge no longer hides an option, so the far-linked one is still a seed.
         assertEquals(7, lines.size)
         assertTrue(lines.any { "Hidden." in it }, "a legacy far edge only ranks lower; it never hides a seed: $lines")

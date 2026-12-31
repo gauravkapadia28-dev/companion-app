@@ -48,6 +48,7 @@ data class Message(
     }
 }
 
+@Serializable
 data class CostEntry(
     val id: Long = 0,
     val at: Long,
@@ -61,6 +62,11 @@ data class CostEntry(
     val latencyMs: Long,
     val ok: Boolean,
     val error: String? = null,
+    /** What the call was for, a [ProviderUse] ID; blank in older logs. */
+    val purpose: String = "",
+    /** The service it went to, a [ProviderService] ID, and the ID of the saved key it used. Never the key. */
+    val service: String = "",
+    val keyId: String? = null,
 )
 
 /** The character as the studio edits it. Phase 1 keeps it as one record; later phases split it up. */
@@ -87,6 +93,8 @@ data class CharacterCard(
     val values: String = "",
     val interests: String = "",
     val biography: String = "",
+    /** How the two of them met, in the user's words. */
+    val meeting: String = "",
     /**
      * How they look (round 2, item 7): a short physical description, built from picks or typed. Pictures are grounded
      * on it. Not in SuggestFields.NAMES, so cards saved before it existed keep their profile hash and empty-field list.
@@ -103,6 +111,8 @@ data class CharacterCard(
      * (legacy) until edited. Never generated into the catalogue.
      */
     val interestFrequency: Map<String, String> = emptyMap(),
+    /** One entry per interest; see [Interests]. Not shared with Companion 2. */
+    val interestEntries: List<Interest> = emptyList(),
     /**
      * Round 4, A4: topics the editor chose not to answer ("Prefer not to say"). A local editing
      * preference only: never a character fact, never in prose, and it suppresses the completion reminder
@@ -116,6 +126,8 @@ data class CharacterCard(
      * are referenced from outside this structure.
      */
     val week: WeekPlan? = null,
+    /** Where they live and have lived; see [Homes]. Empty means [city] is all that's known. Not shared with Companion 2. */
+    val homes: List<Home> = emptyList(),
     /**
      * Round 4, A5a: provenance for field prose that was accepted from a "Write from choices" preview.
      * Keyed by field name (work, interests, ...). A present entry means the field's text is a presentation
@@ -128,6 +140,14 @@ data class CharacterCard(
      * Keyed by topic (work, personality, ...). Each has its own ID; never a replacement or a command.
      */
     val additionalDetails: Map<String, List<SupplementalDetail>> = emptyMap(),
+    /** The person's own fields and saved details; see [ProfileDetails]. Not shared with Companion 2. */
+    val profileFields: List<ProfileField> = emptyList(),
+    val profileEntries: List<ProfileEntry> = emptyList(),
+    /** What deleted details said, so organising the Bio never brings them back. Left out of shared copies. */
+    val profileRemoved: List<RemovedDetail> = emptyList(),
+    /** How the bond got here and what else they call the user; see [BondHistory]. Not shared with Companion 2. */
+    val bondPeriods: List<BondPeriod> = emptyList(),
+    val userNicknames: List<UserNickname> = emptyList(),
     /** Display text for the studio header and sharing; AI-drafted, user-edited. */
     val profileText: String = "",
     /** A hash of the fields the profile was drafted from, so it can tell when it is out of date. Blank until drafted. */
@@ -141,6 +161,8 @@ data class CharacterCard(
     val samples: String = "",
     /** Words and phrases it never uses, one per line: a word-for-word filter on what it sends. */
     val neverWords: String = "",
+    /** What it must never call the person, one per line. Unlike [neverWords] it may still quote an old message. */
+    val neverCallMe: String = "",
     /** Things it doesn't do, one per line: guidance for the prompt, never a filter. */
     val neverDo: String = "",
     /** How fast it notices and answers: quick, steady, slow or patchy. */
@@ -152,6 +174,8 @@ data class CharacterCard(
     /** Where its mood rests: bright, even, low-key or changeable. */
     val usualMood: String = "even",
     val schedule: SimpleSchedule = SimpleSchedule(),
+    /** Optional self-description, independent of pronouns. */
+    val gender: String = "",
 )
 
 /**
@@ -180,6 +204,8 @@ data class SupplementalDetail(
     val version: Int = 0,
     /** companion2 for a returned detail, blank for a locally added one. */
     val source: String = "",
+    /** B05: the person's own words for finding this entry again. A tag changes no setting. */
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable

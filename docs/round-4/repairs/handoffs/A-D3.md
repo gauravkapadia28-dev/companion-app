@@ -74,11 +74,7 @@ Tests (new): `core/src/test/kotlin/com/companionapp/core/AD3ImportTest.kt` (5), 
 # BUILD SUCCESSFUL — 917 tests, 0 failures, 0 errors, 1 skipped (pre-existing gated LiveProbeTest)
 # Per-suite XML: AD3ImportTest 5, AD3KeyPromotionTest 7, AD3RecoveryTest 9 (21 new; A-D2 baseline 896 + 21 = 917)
 
-<<<<<<< HEAD
-$env:ANDROID_HOME='C:\Users\Chinmay\AppData\Local\Android\Sdk'
-=======
 $env:ANDROID_HOME='C:\Users\user\AppData\Local\Android\Sdk'
->>>>>>> 8cfa323aeaea73d8976e5ed3e6c5d985bd62ddc215a7aa422ba1304109dc8a56
 .\gradlew.bat -PwithApp=true :app:assembleDebug --offline --console=plain --no-daemon
 # BUILD SUCCESSFUL
 ```

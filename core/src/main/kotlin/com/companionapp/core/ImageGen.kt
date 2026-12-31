@@ -251,6 +251,8 @@ class ImageMaker(
         stop()?.let { return ImagePicture(emptyList(), notTried = stopNotice(it)) }
         val takes = mutableListOf<ImageTake>()
         for (model in c.models.filter { it.isNotBlank() }.distinct().take(c.takes.coerceAtLeast(1))) {
+            // Switched off, or stopped by another picture, while the last take was being made.
+            if (takes.isNotEmpty() && (!config().enabled || stop() != null)) break
             val listed = listedPrice(model, c)
             if (listed == null) { takes += ImageTake(model, null, null, "its price couldn't be checked"); continue }
             if (listed > c.maxUsdPerImage + 1e-9) {
@@ -279,7 +281,7 @@ class ImageMaker(
         return ImagePicture(takes)
     }
 
-    private fun count(asked: Boolean, takes: List<ImageTake>) {
+    internal fun count(asked: Boolean, takes: List<ImageTake>) {
         if (takes.none { it.bytes != null }) return
         store.put(countKey(asked), (sentToday(asked) + 1).toString())
     }

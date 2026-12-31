@@ -1,0 +1,48 @@
+{
+  "base": "ef5e9227bd1c16c20cc946b339e16b4a218ba9d3a2384105e9ec78587db6a412",
+  "jobs": [
+    {
+      "id": "b05-sample-fix-01",
+      "kind": "fix",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [
+          [12, 42],
+          [207, 212],
+          [232, 244]
+        ],
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [12, 31],
+          [40, 52],
+          [139, 160]
+        ],
+        "app/src/main/java/com/companionapp/ui/Common.kt": [
+          [82, 87],
+          [183, 202]
+        ],
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt": [
+          [189, 215]
+        ],
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt": [
+          [1, 27],
+          [150, 166]
+        ]
+      },
+      "write": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ],
+      "reproduced": "RunThree API 37 at ef5e922 shows plain Samples immediately followed by Never call me, no Suggest. Creation also uses Field for Sample messages.",
+      "task": "Add SuggestField for sample messages in both hosts with existing callbacks, multiline layout and private preview. Use composition scope. Add CompanionEngine.suggestSample(current: String, shown: List<String>) calling requestOptions(null, \"sample message\", current, shown, emptyList()). Reuse the field_suggest route on explicit Ask AI only. Exclude saved card and unrelated voice data. Do not change limits, permissions, other controls or suggestion behavior. Add FakeClient prompt exclusion and positive controls. Replace only exact existing numbered lines.",
+      "verify": "Offline debug and SuggestContextTest. Confirm both hosts retain line breaks, Close and Cancel preserve text, prompts exclude unrelated fields and no AI request starts automatically.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt",
+        "app/src/main/java/com/companionapp/ui/Common.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ]
+    }
+  ]
+}

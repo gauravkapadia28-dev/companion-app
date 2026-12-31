@@ -1,0 +1,18 @@
+{
+  "base": "03b96a125ec70872a4fb94b5e636df0849894d7c0fa8a84e20d9fbc4ee0eb8bc",
+  "jobs": [
+    {
+      "id": "b05-fields-typo-test-02",
+      "kind": "test",
+      "files": [
+        "scripts/b05_verify.py"
+      ],
+      "write": [
+        "scripts/test_field_typo.py"
+      ],
+      "task": "Correction for b05-fields-typo-test-01: max_output_tokens left empty patch instead of callable test. Write the short file immediately using PowerShell Set-Content -Encoding ASCII with a here-string. Do not invoke apply_patch (Windows terminator fails). Start already on Who they are, no setup. No exploration needed. From b05_verify import fields(root), find(root,label), centre(node), require(condition,message) as needed. j.wait(label) returns node; j.tap(label), j.type(0,words), j.hide_keyboard(), j.screen() available. Both Done buttons close dialog to Manage fields launcher. Meado is exact label. Rename field then j.tap_node(fields(j.screen())[0]), j.shell('input keyevent KEYCODE_MOVE_END'), j.shell('input text w'), hide keyboard. Cancel returns to field view with Rename field. List has Close. Implement callable Python device regression field_typo(j) using b05_verify.Journey. Start at Who they are for fictional Mina with no custom fields. Manage fields, create Meado, open it and rename by appending w at the end with Correct a typo selected. Cancel first and verify Meado survives. Repeat and confirm Meadow. Close and reopen Manage fields to check exactly one renamed field. Keep changes private. No Apply, clears, keys, hardcoded coordinates or automatic execution. Fail with concise control-specific assertions. State what still needs storage verification in the report.",
+      "verify": "Run only this journey on an isolated fictional draft. Compare field ID and aliases before and after. Cancel must preserve the original and typo correction must not add an alias.",
+      "corrects": "b05-fields-typo-test-01"
+    }
+  ]
+}

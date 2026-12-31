@@ -31,6 +31,7 @@ data class ContextSelection(
     val ambiguous: Boolean,
     internal val name: String = "",
     internal val age: String = "",
+    internal val gender: String = "",
     internal val pronouns: String = "",
     internal val city: String = "",
     internal val personality: String = "",
@@ -45,6 +46,8 @@ data class ContextSelection(
     internal val offered: List<String> = emptyList(),
     /** Names/city/companion-user tokens that must never leave the phone in a decision payload or reason. */
     internal val blocked: Set<String> = emptySet(),
+    /** Labelled lines about the two of them, kept when a decision model narrows the facts. */
+    internal val relationshipLines: List<String> = emptyList(),
 ) {
     val selectedFacts: List<ContextFact> get() = candidates.filter { it.id in included }
 }
@@ -57,6 +60,7 @@ object SelectiveContext {
     val FIELDS = listOf(
         "work" to "Work", "home" to "Home", "family" to "Family", "friends" to "Friends",
         "values" to "Values", "interests" to "Interests", "biography" to "Life so far", "appearance" to "How you look",
+        ProfileReplies.OTHER to "Details",
     )
 
     /** Most shortlisted facts kept for one reply; ranking stays bounded (repair F-03). */
@@ -69,6 +73,11 @@ object SelectiveContext {
         "good", "how", "whats", "lol", "haha", "ok", "okay", "fine", "cool", "nice", "great", "thanks", "thank",
         "bye", "see", "later", "what", "s", "doing", "everything", "much", "nothin", "nothing",
     )
+
+    /** Words that ask about how the two of them met, whatever the answer says. */
+    private val MEETING_WORDS = setOf("meet", "met", "together", "anniversary")
+    /** Words that ask how things got to be as they are between the two of them. */
+    private val BOND_WORDS = Words.tokens("together anniversary dating dated relationship").toSet()
 
     private val CLUSTERS = listOf(
         setOf("exam", "test", "paper", "course", "college", "student", "university",
@@ -136,15 +145,15 @@ object SelectiveContext {
     }
 
     private fun render(
-        mode: String, name: String, age: String, pronouns: String, city: String, personality: String, tagLine: String,
+        mode: String, name: String, age: String, gender: String, pronouns: String, city: String, personality: String, tagLine: String,
         facts: List<ContextFact>, castLine: String, correctionLines: List<String>, shapingLines: List<String>,
         reasons: List<String>, candidates: List<ContextFact>, included: List<String>, excluded: List<String>,
         ambiguous: Boolean, topicHints: String, offered: List<String> = emptyList(), blocked: Set<String> = emptySet(),
-        categories: List<String> = emptyList(), relationshipNotes: List<String> = emptyList(),
+        categories: List<String> = emptyList(), relationshipLines: List<String> = emptyList(),
     ): ContextSelection {
         val text = buildString {
             fun line(l: String, v: String) { if (v.isNotBlank()) appendLine("$l: ${v.trim()}") }
-            line("Name", name); line("Age", age); line("Pronouns", pronouns); line("Lives in", city)
+            line("Name", name); line("Age", age); line("Gender", gender); line("Pronouns", pronouns); line("Lives in", city)
             fun fieldLine(field: String, label: String) {
                 val s = facts.filter { it.field == field }.joinToString(" ") { it.sentence }
                 line(label, s)
@@ -160,13 +169,14 @@ object SelectiveContext {
             fieldLine("interests", "Interests")
             fieldLine("biography", "Life so far")
             fieldLine("appearance", "How you look")
+            fieldLine(ProfileReplies.OTHER, "Details")
             for (c in correctionLines) appendLine("Correction: $c")
-            for (n in relationshipNotes) appendLine("About us: $n")
+            for (n in relationshipLines) appendLine(n)
             if (shapingLines.isNotEmpty()) appendLine("What shaped you, as it shows now:\n" + shapingLines.joinToString("\n"))
         }.trim()
-        return ContextSelection(mode, text, reasons, candidates, included, excluded, ambiguous, name, age, pronouns, city,
+        return ContextSelection(mode, text, reasons, candidates, included, excluded, ambiguous, name, age, gender, pronouns, city,
             personality, tagLine, castLine, correctionLines, shapingLines, topicHints,
-            topicCategories = categories, offered = offered, blocked = blocked)
+            topicCategories = categories, offered = offered, blocked = blocked, relationshipLines = relationshipLines)
     }
 
     /**
@@ -183,7 +193,7 @@ object SelectiveContext {
         relationshipNotes: List<String> = emptyList(),
         keptConflicts: Set<String> = emptySet(),
     ): ContextSelection {
-        val name = card.name; val age = card.age; val pronouns = card.pronouns; val city = card.city
+        val name = card.name; val age = card.age; val gender = card.gender; val pronouns = card.pronouns; val city = card.city
         val personality = safePersonality(card, options, weekContent, keptConflicts)
         val userText = incoming.joinToString(" ") { it.text }
         val userTokens = Words.tokens(userText).toSet()
@@ -191,24 +201,26 @@ object SelectiveContext {
         val greeting = read.topics.isEmpty() && read.query.isBlank() && userTokens.all { it in GREETING_WORDS }
 
         if (read.crisis || read.tone in setOf("serious", "heavy") || read.situation in setOf("comfort", "distress")) {
-            return render("sensitive", name, age, pronouns, city, personality, tagLine, emptyList(), "", emptyList(),
+            return render("sensitive", name, age, gender, pronouns, city, personality, tagLine, emptyList(), "", emptyList(),
                 emptyList(), listOf("Sensitive moment: kept only identity and voice."), emptyList(), emptyList(), emptyList(), false, "")
         }
         if (greeting) {
-            return render("greeting", name, age, pronouns, city, personality, tagLine, emptyList(), "", emptyList(),
+            return render("greeting", name, age, gender, pronouns, city, personality, tagLine, emptyList(), "", emptyList(),
                 emptyList(), listOf("Greeting: kept only identity and voice."), emptyList(), emptyList(), emptyList(), false, "")
         }
         if (read.picture) {
             // Round 4, A5a: the one resolver read gives appearance picks (and their custom answers) as well
             // as authored notes; every other field stays out of a photo request.
+            val outdated = ProfileReplies.outdatedWording(card)
             val appearance = Facts.fieldFacts(card, "appearance", options, weekContent,
-                keptConflicts = keptConflicts).filter { it.active }
+                keptConflicts = keptConflicts).filter { it.active && Facts.normalize(it.text) !in outdated }
                 .mapIndexed { i, f ->
                     val id = if (f.origin == FactOrigin.NOTE) "appearance:$i" else f.sourceId
                     ContextFact(id, "appearance", "How you look", f.text, Words.tokens(f.text).toSet(), 1,
                         fromPick = f.origin != FactOrigin.NOTE)
-                }
-            return render("photo", name, age, pronouns, city, personality, tagLine, appearance, "", emptyList(),
+                } + ProfileReplies.facts(card).filter { it.field == "appearance" }
+                .map { ContextFact(it.id, it.field, "How you look", it.text, Words.tokens(it.text).toSet(), 1) }
+            return render("photo", name, age, gender, pronouns, city, personality, tagLine, appearance, "", emptyList(),
                 emptyList(), listOf("Photo request: kept appearance only."), appearance, appearance.map { it.id }, emptyList(), false,
                 displayHint(read.topics + read.query, Words.tokens(card.userName).toSet()))
         }
@@ -237,7 +249,7 @@ object SelectiveContext {
         options: Map<String, OptionFile>, weekContent: WeekContent = WeekContent.EMPTY,
         relationshipNotes: List<String> = emptyList(), keptConflicts: Set<String> = emptySet(),
     ): ContextSelection {
-        val name = card.name; val age = card.age; val pronouns = card.pronouns; val city = card.city
+        val name = card.name; val age = card.age; val gender = card.gender; val pronouns = card.pronouns; val city = card.city
         val personality = safePersonality(card, options, weekContent, keptConflicts)
         val noteTokens = if (read.note.contains("correct", ignoreCase = true)) Words.tokens(read.note) else emptyList()
         val priority = readTokens + noteTokens
@@ -247,9 +259,9 @@ object SelectiveContext {
         val allQuery = priority + userTokens
         val recencyTokens = history.takeLast(2).flatMap { Words.tokens(it.text) }.toSet()
         val loopTokens = loops.flatMap { Words.tokens(it.what + " " + it.dueText) }.toSet()
-        val castTokens = cast.flatMap { Words.tokens(it.name) }.toSet()
+        val castTokens = cast.flatMap { p -> People.names(p).flatMap { Words.tokens(it) } }.toSet()
         val personTokens = castTokens.filter { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }.toSet()
-        val corrections = memories.filter { it.source == Memory.SOURCE_YOU || it.pinned || it.neverForget }
+        val corrections = memories.filter { it.source == Memory.SOURCE_YOU || (it.pinned || it.neverForget) && !it.isGuess }
             .map { it.text.trim() }.filter { it.isNotEmpty() }
         val relevantCorrections = corrections.filter { c ->
             val ct = Words.tokens(c).toSet(); ct.any { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }
@@ -259,9 +271,17 @@ object SelectiveContext {
         val relevantNotes = relationshipNotes.map { it.trim() }.filter { it.isNotEmpty() }.filter { n ->
             val nt = Words.tokens(n).toSet()
             nt.any { it in allQuery || it in expanded || it in expandedUser || it in loopTokens }
-        }.take(2).map { it.replace(Regex("\\s+"), " ").take(240) }
+        }.take(2).map { "About us: " + it.replace(Regex("\\s+"), " ").take(240) }
+        val meeting = card.meeting.trim().replace(Regex("\\s+"), " ")
+        val meetingTokens = Words.tokens(meeting).toSet() + MEETING_WORDS
+        val meetingLines = if (meeting.isNotEmpty() && meetingTokens.any { it in allQuery || it in expanded })
+            listOf("How you met them: $meeting") else emptyList()
 
-        val blockedNames = (listOf(card.name, card.userName, card.city) + cast.map { it.name })
+        val bond = BondHistory.line(card)
+        val bondLines = if (bond.isNotEmpty() && (card.bondPeriods.flatMap { Words.tokens(it.words) } + BOND_WORDS).any { it in allQuery })
+            listOf("What you two have been to each other: $bond") else emptyList()
+
+        val blockedNames = (listOf(card.name, card.userName, card.city) + cast.flatMap(People::names))
             .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val blockedTokens = blockedNames.flatMap { Words.tokens(it) }.toSet()
         val hide = Words.tokens(card.userName).toSet() + blockedTokens
@@ -269,6 +289,8 @@ object SelectiveContext {
 
         val allFacts = mutableListOf<ContextFact>()
         val supersededIds = mutableListOf<String>()
+        val details = ProfileReplies.facts(card, cast.flatMap { p -> p.allIds.map { it to p.name } }.toMap())
+        val outdated = ProfileReplies.outdatedWording(card)
         for ((field, label) in FIELDS) {
             // Round 4, A5a: the one resolver read gives authored notes and picks (F-03), grouped week facts
             // for work, excludes a stale generated draft, and flags superseded facts for correction supersession.
@@ -281,15 +303,20 @@ object SelectiveContext {
                 if (f.superseded) { supersededIds += id; continue }
                 // Round 4, A-D1 (D4): a disputed fact (either side of an unresolved contradiction) is not
                 // active and never reaches the prompt context.
-                if (!f.active) continue
+                if (!f.active || Facts.normalize(f.text) in outdated) continue
                 allFacts += ContextFact(id, field, label, f.text, Words.tokens(f.text).toSet(),
                     fromPick = f.origin != FactOrigin.NOTE)
+            }
+            for (d in details.filter { it.field == field }) {
+                if (Facts.isSuperseded(d.text, relevantCorrections, nameTokens)) supersededIds += d.id
+                else allFacts += ContextFact(d.id, field, label, d.text, Words.tokens(d.matchText).toSet())
             }
         }
         val shapingAll = events.mapNotNull { e -> e.effectNow.trim().takeIf { it.isNotBlank() }?.let { "- $it" } }
         val shapingFacts = shapingAll.mapIndexed { i, line ->
             ContextFact("shaping:$i", "shaping", "Shaped", line.removePrefix("- "), Words.tokens(line).toSet())
         }
+        allFacts.removeAll { it.field == "interests" && Interests.blocked(card, it.sentence) }
         val scored = allFacts.map { f ->
             val s = f.tokens.count { it in expanded } * 2 + f.tokens.count { it in expandedUser } +
                 f.tokens.count { it in loopTokens } * 2 + f.tokens.count { it in recencyTokens } +
@@ -306,17 +333,16 @@ object SelectiveContext {
 
         val fieldsIncluded = selected.map { it.field }.distinct()
         val fieldsExcluded = FIELDS.map { it.first }.filter { it !in fieldsIncluded &&
-            (fieldValue(card, it).isNotBlank() || card.picks[it].orEmpty().isNotEmpty()) }
-        val people = cast.mapNotNull { m ->
-            val n = m.name.trim()
-            when { n.isEmpty() -> null; m.relation.isBlank() -> n; else -> "$n, ${m.relation.trim()}" }
-        }
+            (fieldValue(card, it).isNotBlank() || card.picks[it].orEmpty().isNotEmpty() || details.any { d -> d.field == it }) }
+        val people = cast.zip(People.forReplies(cast)).filter { it.first.name.isNotBlank() }
         val wantedPeople = if (personTokens.isNotEmpty()) {
-            people.filter { p -> cast.any { c -> c.name.isNotBlank() && p.startsWith(c.name.trim()) && Words.tokens(c.name).any { it in personTokens } } }
+            people.filter { (p, _) -> People.names(p).any { n -> Words.tokens(n).any { it in personTokens } } }
         } else if (fieldsIncluded.any { it in setOf("family", "friends", "home") }) {
-            people.filter { p -> selected.any { f -> Words.tokens(p).any { t -> t in f.tokens } } }
+            people.filter { (p, _) -> selected.any { f -> Words.tokens("${p.name} ${p.relation}").any { t -> t in f.tokens } } }
         } else emptyList()
-        val castLine = if (wantedPeople.isEmpty()) "" else "Their people: " + wantedPeople.joinToString("; ")
+        val castLine = if (wantedPeople.isEmpty()) "" else "Their people: " + wantedPeople.joinToString("; ") { (_, m) ->
+            if (m.relation.isBlank()) m.name.trim() else "${m.name.trim()}, ${m.relation.trim()}"
+        }
 
         val topicWords = displayHint(read.topics + read.query, hide)
         val reasons = mutableListOf<String>()
@@ -339,10 +365,10 @@ object SelectiveContext {
         // R-03: record every fact left out, including score-1, superseded and unselected shaping facts.
         val excluded = (allFacts.filter { it.id !in selectedIds }.map { it.id } + supersededIds +
             shapingFacts.filter { f -> "- ${f.sentence}" !in shapingLines }.map { it.id }).distinct()
-        return render("topics", name, age, pronouns, city, personality, tagLine, selected, castLine, correctionLines,
+        return render("topics", name, age, gender, pronouns, city, personality, tagLine, selected, castLine, correctionLines,
             shapingLines, reasons.distinct(), selected, selected.map { it.id }, excluded, ambiguous, topicWords,
             blocked = (blockedNames + Privacy.detectProperNames(selected.joinToString(" ") { it.sentence })).toSet(),
-            categories = topicCategories(read.topics + listOf(read.query), hide), relationshipNotes = relevantNotes)
+            categories = topicCategories(read.topics + listOf(read.query), hide), relationshipLines = meetingLines + bondLines + relevantNotes)
     }
 
     /** Short, locally derived topic words for the Why view: no contact data, user name, city or names. */
@@ -392,10 +418,11 @@ object SelectiveContext {
         val reasons = sel.reasons.filterNot { it.startsWith("Kept ") && " for " in it } +
             "Kept $fields for " + sel.topicHints.ifBlank { "the conversation" } + "."
         val chosenSet = chosen.map { it.id }.toSet()
-        return render(sel.mode, sel.name, sel.age, sel.pronouns, sel.city, sel.personality, sel.tagLine, chosen, sel.castLine,
+        return render(sel.mode, sel.name, sel.age, sel.gender, sel.pronouns, sel.city, sel.personality, sel.tagLine, chosen, sel.castLine,
             sel.correctionLines, sel.shapingLines, reasons.distinct(), sel.candidates,
             chosen.map { it.id }, (sel.excluded + sel.candidates.filter { it.id !in chosenSet }.map { it.id }).distinct(), false, sel.topicHints,
-            offered = sel.offered, blocked = sel.blocked, categories = sel.topicCategories)
+            offered = sel.offered, blocked = sel.blocked, categories = sel.topicCategories,
+            relationshipLines = sel.relationshipLines)
     }
 
     /**
@@ -442,7 +469,7 @@ fun CompanionEngine.selectiveContextLocal(
     val tagLine = if (labels.isEmpty()) "" else "How it shows: " + tagVocab.phrases(labels).joinToString(" ")
     return SelectiveContext.select(
         card, read, incoming, history,
-        cast = runCatching { life.records.cast() }.getOrDefault(emptyList()),
+        cast = runCatching { life.records.people() }.getOrDefault(emptyList()),
         events = runCatching { shaping.all() }.getOrDefault(emptyList()),
         loops = runCatching { loops.open().take(8) }.getOrDefault(emptyList()),
         memories = store.memories(),

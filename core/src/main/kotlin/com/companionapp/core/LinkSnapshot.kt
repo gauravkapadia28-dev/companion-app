@@ -1,6 +1,8 @@
 package com.companionapp.core
 
 import java.security.MessageDigest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Round 4, A7.1/A2: builds one coherent forward snapshot. Everything is captured at one visibility cutoff
@@ -17,6 +19,9 @@ import java.security.MessageDigest
  * acknowledged record only when a matching accepted result arrives. Bounded source churn yields [BuildResult.Busy].
  */
 object LinkSnapshot {
+    /** Card fields that never go to Companion 2. */
+    private val UNSHARED_CARD_FIELDS = setOf("profileFields", "profileEntries", "profileRemoved", "bondPeriods", "userNicknames", "homes", "interestEntries")
+
     data class Built(
         val bytes: ByteArray,
         val fingerprint: String,
@@ -42,8 +47,10 @@ object LinkSnapshot {
     private class View(
         val memories: List<Memory>,
         val messages: List<Message>,
+        /** What could be shared: forgotten rows aren't counted, so leaving them out isn't an omission. */
         val totalMem: Int,
         val totalMsg: Int,
+        val guard: ExclusionGuard,
         val facts: List<Fact>,
         val fieldVersions: Map<String, Long>,
     )
@@ -124,13 +131,22 @@ object LinkSnapshot {
             cursorId = last.id
             if (page.size < PAGE) break
         }
+        // The other app sends what it is given to a service of its own, so forgotten things stay out of this too.
+        val guard = Exclusions.guard(store)
+        fun forgotten(text: String) = text.isNotBlank() && guard.usable(text) == null
+        // Newest first, so the one before it in the chat comes next in the list.
+        val left = messages.mapIndexed { i, m ->
+            guard.usable(m.text, before = messages.getOrNull(i + 1)?.text.orEmpty(), after = messages.getOrNull(i - 1)?.text.orEmpty())
+        }
         val versions = LinkCapabilities.TRACKED_FIELDS.associateWith { LinkState.fieldVersion(store, it) }
         return View(
-            memories = memories,
-            messages = messages,
-            totalMem = memories.size,
-            totalMsg = store.countSharedMessages(now),
-            facts = collectFacts(card, store, options, weekContent),
+            memories = memories.mapNotNull { m -> guard.usable(m.text)?.let { if (it == m.text) m else m.copy(text = it) } },
+            messages = messages.zip(left).mapNotNull { (m, text) -> text?.let { if (it == m.text) m else m.copy(text = it) } },
+            totalMem = memories.count { !forgotten(it.text) },
+            totalMsg = store.countSharedMessages(now) - messages.zip(left).count { (m, text) -> m.text.isNotBlank() && text == null },
+            guard = guard,
+            facts = collectFacts(ProfileReplies.current(card), store, options, weekContent)
+                .filterNot { it.field == "interests" && Interests.blocked(card, it.text) }.mapNotNull { f -> guard.usable(f.text)?.let { if (it == f.text) f else f.copy(text = it) } },
             fieldVersions = versions,
         )
     }
@@ -191,7 +207,12 @@ object LinkSnapshot {
     ): String {
         val d = Digest()
         // The card and every capability dependency (eligibility, content signatures and versions).
-        d.str("card", runCatching { lenientJson.encodeToString(CharacterCard.serializer(), card) }.getOrDefault(""))
+        // Details added after the first link format are never shared, or are left out while blank, so older cards
+        // keep their digest and editing them doesn't call for a new snapshot.
+        d.str("card", runCatching {
+            val json = lenientJson.parseToJsonElement(lenientJson.encodeToString(CharacterCard.serializer(), card)).jsonObject
+            JsonObject(json.filterKeys { it !in UNSHARED_CARD_FIELDS && (it != "meeting" || card.meeting.isNotEmpty()) }).toString()
+        }.getOrDefault(""))
         val caps = LinkCapabilities.current(card, options, weekContent, tags)
         for (field in LinkCapabilities.TOKEN_FIELDS) {
             val (eligible, fingerprint) = caps.getValue(field)
@@ -199,7 +220,14 @@ object LinkSnapshot {
             d.str("$field.fingerprint", fingerprint)
             d.num("$field.version", view.fieldVersions[field] ?: 0L)
         }
-        for ((k, v) in LinkCapabilities.forwardFields(card)) d.str("field:$k", v)
+        val current = LinkCapabilities.forwardFields(ProfileReplies.current(card))
+        for ((k, v) in LinkCapabilities.forwardFields(card)) {
+            d.str("field:$k", v)
+            // Forgetting or correcting something can change what is sent without changing the field.
+            val left = current[k]?.let(view.guard::usable)
+            if (left != v) d.str("left:$k", left)
+        }
+        view.guard.usable(card.name).let { if (it != card.name && card.name.isNotBlank()) d.str("left:name", it) }
         // Active fact sources as rendered into the packet.
         for (f in view.facts) {
             d.str("fact.field", f.field)
@@ -271,9 +299,15 @@ object LinkSnapshot {
         card: CharacterCard, caps: LinkCapabilities.Current, view: View,
         person: String, grant: String, transfer: String, seq: Long, now: Long,
     ): String {
+        val current = LinkCapabilities.forwardFields(ProfileReplies.current(card))
+        val shared = caps.fields.keys.mapNotNull { k ->
+            current[k]?.let(view.guard::usable)?.let { k to it }
+        }.toMap(LinkedHashMap())
+        // A field sent only in part gets no token: a replacement would overwrite what Companion 2 never saw.
+        val partial = caps.fields.keys.filter { shared[it] != caps.fields[it] }.toSet()
         val fields = buildString {
             append('{')
-            caps.fields.entries.forEachIndexed { i, (k, v) ->
+            shared.entries.forEachIndexed { i, (k, v) ->
                 if (i > 0) append(',')
                 append(jsonStr(k)); append(':'); append(jsonStr(v))
             }
@@ -281,7 +315,7 @@ object LinkSnapshot {
         }
         val edit = buildString {
             append('{')
-            caps.edit.entries.forEachIndexed { i, (k, v) ->
+            caps.edit.filterKeys { it !in partial }.entries.forEachIndexed { i, (k, v) ->
                 if (i > 0) append(',')
                 append(jsonStr(k)); append(':'); append(jsonStr(v))
             }
@@ -304,7 +338,7 @@ object LinkSnapshot {
             append(",\"transfer\":").append(jsonStr(transfer))
             append(",\"seq\":").append(seq)
             append(",\"at\":").append(now)
-            append(",\"name\":").append(jsonStr(card.name))
+            append(",\"name\":").append(jsonStr(view.guard.usable(card.name).orEmpty()))
             append(",\"fields\":").append(fields)
             append(",\"facts\":").append(factsJson)
             append(",\"edit\":").append(edit)
@@ -349,7 +383,11 @@ object LinkSnapshot {
                 val phone = if (b.phone.isBlank()) "" else " (phone ${b.phone})"
                 val tail = if (place.isBlank()) "" else " at $place"
                 add("routine", "routine:${b.id.ifBlank { "b$i" }}",
-                    "${b.days} ${b.start}-${b.end}: ${b.what.ifBlank { "regular commitment" }}$tail$phone.")
+                    (if (Occurrences.isExtra(b)) b.firstDay else b.days) + (if (b.start.isBlank()) " until ${b.end}" else " ${b.start}-${b.end}") +
+                        ": ${b.what.ifBlank { "regular commitment" }}$tail$phone." +
+                        (if (b.check) " These hours have changed and the new ones aren't known yet." else "") +
+                        (if (Occurrences.isExtra(b)) "" else
+                            (if (b.firstDay.isBlank()) "" else " First day ${b.firstDay}.") + (if (b.lastDay.isBlank()) "" else " Last day ${b.lastDay}.")))
             }
         } else {
             val s = card.schedule
@@ -360,7 +398,7 @@ object LinkSnapshot {
                 add("routine", "routine:work", "${s.workDays} ${s.workStart}-${s.workEnd}: regular commitment.")
             }
         }
-        runCatching { life.cast() }.getOrDefault(emptyList()).forEach { m ->
+        runCatching { life.people() }.getOrDefault(emptyList()).forEach { m ->
             if (m.name.isNotBlank()) {
                 val text = listOf(m.name, m.relation, m.traits).filter { it.isNotBlank() }.joinToString(", ")
                 add("people", "people:${m.id}", text)

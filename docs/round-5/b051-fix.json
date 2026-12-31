@@ -1,0 +1,23 @@
+{
+  "base": "03b96a125ec70872a4fb94b5e636df0849894d7c0fa8a84e20d9fbc4ee0eb8bc",
+  "jobs": [
+    {
+      "id": "b05-detail-suggest-fix-01",
+      "kind": "fix",
+      "reproduced": "API 37 at 03b96a1. Add a detail displayed The detail, Note, Tags and field selection with no Suggest.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/ProfileDetailActions.kt",
+        "app/src/main/java/com/companionapp/ui/Common.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ],
+      "write": [
+        "app/src/main/java/com/companionapp/ui/ProfileDetailActions.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ],
+      "task": "API 37 reproduced a missing Suggest beside The detail in the shared ProfileDetailDialog. Propose the smallest patch for this value only. Preserve both existing caller signatures. CompanionApp is com.companionapp.CompanionApp via LocalContext.current.applicationContext and exposes engine. Reuse SuggestField and the existing field_suggest route. No request on open, typing, Close or Cancel. Only explicit Ask AI may request. Scope coroutine lifetime to the dialog. Keep preview private and update only edit.text on acceptance. Never send filing notes, tags, linked records or IDs from this dialog. Keep existing built-in field behavior. Add a fake-client test for current text and excluded sibling data. No live calls, new dependencies or routing changes.",
+      "verify": "Inspect the prompt and actual assembly in both hosts. Run SuggestContextTest and debug build together offline. Run detail_suggest on the repaired APK, checking no automatic request and no filing changes."
+    }
+  ]
+}

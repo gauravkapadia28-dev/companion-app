@@ -18,6 +18,72 @@ class FirstRunTest {
         return CompanionEngine(store, router, { b }, { UserSettings() }, FixedClock(clock), Random(1))
     }
 
+    @Test fun interestChoicesSurviveCreationRetryWithoutReplacingProseOrUnknownIds() {
+        val store = InMemoryStore()
+        val options = listOf("tea", "cycling").map { OptionItem(it, "activity", it, it) }
+        val catalog = mapOf("interests" to OptionFile("interests", options = options))
+        val original = FirstRun.State().card.copy(name = "Mina", interests = "Finch",
+            picks = mapOf("interests" to listOf("legacy", "tea")))
+        val added = OptionFit.togglePick(original.picks, "cycling", catalog)
+        val changed = original.copy(picks = OptionFit.togglePick(added, "tea", catalog))
+        val expected = original.copy(picks = mapOf("interests" to listOf("legacy", "cycling")))
+        FirstRun.write(store, FirstRun.State(card = changed, screen = FirstRun.SCREEN_TOPIC,
+            topic = Entry.Topic.INTERESTS.name, field = "interests"))
+        val reopened = FirstRun.read(store)
+        assertEquals(Entry.Topic.INTERESTS, FirstRun.place(reopened).topic)
+        assertEquals("interests", reopened.field)
+        assertEquals(expected, reopened.card)
+        assertFalse(FirstRun.finish(store, { false }, reopened.card))
+        assertEquals(reopened, FirstRun.read(store))
+        val e = engine(store)
+        assertTrue(FirstRun.finish(store, { e.saveCharacter(it) }, reopened.card))
+        assertEquals(expected, engine(store).character())
+    }
+
+    @Test fun typedNameAndExplicitNewFieldStayDistinctAcrossRestart() {
+        val store = InMemoryStore()
+        for (create in listOf(false, true)) {
+            val edit = DetailEdit("", text = "Finch", filing = DetailFiling(query = "Meadow", create = create))
+            FirstRun.write(store, FirstRun.State(screen = FirstRun.SCREEN_TOPICS, detail = edit))
+            val restored = FirstRun.read(store)
+            val filing = assertNotNull(restored.detail?.filing)
+            assertEquals(create, filing.resolved(restored.card))
+            if (create) {
+                val next = ProfileDetails.addFromDraft(store, restored.card, assertNotNull(restored.detail), clock)
+                assertEquals("Meadow", next.profileFields.single().label)
+                assertEquals(next.profileFields.single().id, next.profileEntries.single().fieldId)
+            }
+        }
+    }
+
+    @Test fun customDetailResumesBeforeActivationAndUsesOnlyTheSelectedFieldId() {
+        val store = InMemoryStore()
+        val e = engine(store)
+        val card = FirstRun.State().card.copy(name = "Mina", profileFields = listOf(
+            ProfileField("a", "Work"), ProfileField("b", "Work")))
+        val edit = DetailEdit("", text = "Long account\n".repeat(100) + "unfinished",
+            tags = "rail trips, train journeys, rail trips",
+            filing = DetailFiling(note = "Keep this", query = "Work", fieldId = "b"))
+        FirstRun.write(store, FirstRun.State(card = card, screen = FirstRun.SCREEN_TOPICS, detail = edit))
+        val reopened = FirstRun.readDraft(store).state
+        assertEquals(FirstRun.SCREEN_TOPICS, FirstRun.place(reopened).screen)
+        assertEquals(edit, reopened.detail)
+        assertFalse(e.hasCharacter())
+        val next = ProfileDetails.addFromDraft(store, reopened.card, assertNotNull(reopened.detail), clock)
+        assertEquals(card.profileFields, next.profileFields)
+        val saved = next.profileEntries.single()
+        assertEquals("b", saved.fieldId)
+        assertEquals(edit.text, saved.text)
+        assertEquals("Keep this", saved.note)
+        assertEquals(listOf("rail trips", "train journeys"), saved.tags)
+        val last = ProfileDetails.addFromDraft(store, next, DetailEdit("", text = "Sketch", filing = DetailFiling()), clock)
+        FirstRun.write(store, reopened.copy(card = last, detail = null))
+        assertFalse(e.hasCharacter())
+        assertTrue(FirstRun.finish(store, { e.saveCharacter(it) }, FirstRun.read(store).card))
+        assertEquals(last.profileEntries, e.character().profileEntries)
+        assertEquals("Sketch", ProfileDetails.unfiled(e.character()).single().text)
+    }
+
     @Test fun stepsGoForwardAndBackAndSkipPhoneSetupWhenTextingFirstIsOff() {
         assertEquals(1, FirstRun.characterStepNumber(FirstRun.STEP_BASICS))
         assertEquals(5, FirstRun.characterStepNumber(FirstRun.STEP_HOURS))
@@ -40,7 +106,7 @@ class FirstRunTest {
         assertEquals("Asha", back.card.name)
         assertEquals("Pune", back.card.city)
         assertEquals("", back.card.relationship, "a fresh card keeps its own words empty")
-        assertEquals("close friend", back.card.relationshipKind)
+        assertEquals("", back.card.relationshipKind, "no relationship starts selected")
     }
 
     @Test fun aNewCardCarriesTheCurrentDataVersionFromTheStartAndLifeSetupIsNotNeeded() {
@@ -52,7 +118,7 @@ class FirstRunTest {
         assertEquals("Asha", e.character().name)
         assertEquals("partner", e.character().relationshipKind)
         assertFalse(e.migrateData(), "the one-time data move never runs on a card made from scratch")
-        assertEquals(CharacterCard(relationship = "", relationshipKind = "close friend"), FirstRun.read(store).card)
+        assertEquals(CharacterCard(relationship = ""), FirstRun.read(store).card)
     }
 
     @Test fun aNightOwlTagShiftsTheSeedHoursInFirstRun() {
@@ -84,7 +150,7 @@ class FirstRunTest {
 
     @Test fun anExistingCompanionIsNeverBuiltAgainInFirstRun() {
         val fresh = FirstRun.State()
-        val atBasics = FirstRun.State(step = FirstRun.STEP_BASICS)
+        val atBasics = FirstRun.State(step = FirstRun.STEP_BASICS, card = CharacterCard(name = "Asha", relationship = ""))
         val atPhone = FirstRun.State(step = FirstRun.STEP_PHONE)
         // A new install opens Welcome with or without a key: a saved key never skips Welcome (A1.1).
         assertEquals(FirstRun.STEP_WELCOME, FirstRun.resumeStep(fresh, hasKey = false, hasCharacter = false))
@@ -115,12 +181,13 @@ class FirstRunTest {
         val corrupt = FirstRun.readDraft(store)
         assertTrue(corrupt.present && corrupt.corrupt && !corrupt.real)
         assertEquals("{not json", store.get(FirstRun.KEY), "the corrupt draft is preserved until explicit replacement")
+        val typed = FirstRun.State().card.copy(city = "Pune")
         // Old saved steps map to their topics so drafts keep resuming in place (A1.1).
         assertEquals(FirstRun.STEP_WELCOME, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_KEY), hasKey = false, hasCharacter = false))
         assertEquals(FirstRun.STEP_BASICS, FirstRun.resumeStep(
             FirstRun.State(FirstRun.STEP_KEY, FirstRun.State().card.copy(name = "Asha")), hasKey = false, hasCharacter = false))
-        assertEquals(FirstRun.STEP_STORY, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_STORY), hasKey = true, hasCharacter = false))
-        assertEquals(FirstRun.STEP_HOW_TEXT, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_HOW_TEXT), hasKey = false, hasCharacter = false))
+        assertEquals(FirstRun.STEP_STORY, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_STORY, typed), hasKey = true, hasCharacter = false))
+        assertEquals(FirstRun.STEP_HOW_TEXT, FirstRun.resumeStep(FirstRun.State(FirstRun.STEP_HOW_TEXT, typed), hasKey = false, hasCharacter = false))
     }
 
     @Test fun aRefusedSaveRollsBackTheCardTheVersionAndTheDraftTogether() {

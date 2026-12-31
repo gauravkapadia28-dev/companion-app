@@ -11,12 +11,12 @@ object SuggestFields {
         "personality", "values", "interests", "biography", "home", "family", "friends")
 
     fun value(card: CharacterCard, field: String): String = when (field) {
-        "name" -> card.name; "age" -> card.age; "pronouns" -> card.pronouns
+        "name" -> card.name; "age" -> card.age; "gender" -> card.gender; "pronouns" -> card.pronouns
         "relationship" -> card.relationship; "userName" -> card.userName; "city" -> card.city
         "work" -> card.work; "personality" -> card.personality; "values" -> card.values
         "interests" -> card.interests; "biography" -> card.biography
         "home" -> card.home; "family" -> card.family; "friends" -> card.friends
-        "appearance" -> card.appearance
+        "appearance" -> card.appearance; "meeting" -> card.meeting
         else -> ""
     }
 
@@ -37,13 +37,13 @@ object SuggestFields {
      * is still empty before calling). An unknown field returns the card unchanged.
      */
     fun apply(card: CharacterCard, field: String, value: String): CharacterCard = when (field) {
-        "name" -> card.copy(name = value); "age" -> card.copy(age = value); "pronouns" -> card.copy(pronouns = value)
+        "name" -> card.copy(name = value); "age" -> card.copy(age = value); "gender" -> card.copy(gender = value); "pronouns" -> card.copy(pronouns = value)
         "relationship" -> card.copy(relationship = value); "userName" -> card.copy(userName = value)
         "city" -> card.copy(city = value); "work" -> card.copy(work = value)
         "personality" -> card.copy(personality = value); "values" -> card.copy(values = value)
         "interests" -> card.copy(interests = value); "biography" -> card.copy(biography = value)
         "home" -> card.copy(home = value); "family" -> card.copy(family = value); "friends" -> card.copy(friends = value)
-        "appearance" -> card.copy(appearance = value)
+        "appearance" -> card.copy(appearance = value); "meeting" -> card.copy(meeting = value)
         else -> card
     }
 }
@@ -62,8 +62,9 @@ fun suggestContext(
     card: CharacterCard, tags: List<Tag>, cast: List<CastMember>, events: List<ShapingEvent>,
     options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
     canonicalOrder: Boolean = false, keptConflicts: Set<String> = emptySet(),
+    maxTokens: Int = CONTEXT_TOKENS,
 ): String {
-    val c = card
+    val c = ProfileReplies.current(card)
     val lines = mutableListOf<String>()
     fun flat(v: String) = v.trim().replace(Regex("\\s+"), " ")
     fun line(label: String, v: String) { if (v.isNotBlank()) lines += "$label: ${flat(v)}" }
@@ -88,7 +89,7 @@ fun suggestContext(
             fieldFacts.isEmpty() && Facts.draftState(c, name, options, weekContent) == DraftState.NONE -> line(label, raw)
         }
     }
-    line("Name", c.name); line("Age", c.age); line("Pronouns", c.pronouns)
+    line("Name", c.name); line("Age", c.age); line("Gender", c.gender); line("Pronouns", c.pronouns)
     line("What they call you", c.userName); line("Lives in", c.city); fieldLine("Work", "work", c.work)
     fieldLine("Home", "home", c.home); fieldLine("Family", "family", c.family); fieldLine("Friends", "friends", c.friends)
     fieldLine("Personality", "personality", c.personality); fieldLine("Values", "values", c.values)
@@ -97,7 +98,8 @@ fun suggestContext(
     // Only when set, so the context (and the profile hash built from it) is unchanged for cards without it.
     fieldLine("How they look", "appearance", c.appearance)
     line("What they are to you", c.relationship)
-    val kind = c.relationshipKind.trim().lowercase(Locale.ROOT).ifBlank { "close friend" }
+    line("How the two of you met", c.meeting)
+    val kind = BondWords.kind(c).lowercase(Locale.ROOT).ifBlank { "warm, no particular bond given" }
     val stage = c.stage.trim().lowercase(Locale.ROOT).ifBlank { "middle" }
     lines += "Talks like: $kind, $stage stage"
     lines += "How they text: " + voiceSummary(c)
@@ -120,12 +122,12 @@ fun suggestContext(
         val shows = flat(e.effectNow)
         if (shows.isBlank()) "- $title" else "- $title: How it shows now: $shows"
     }
-    val emptyFields = SuggestFields.empty(c)
+    val emptyFields = SuggestFields.empty(card)
     val tail = if (emptyFields.isEmpty()) emptyList() else listOf("Empty fields: " + emptyFields.joinToString(", "))
 
     fun block(e: List<String>) = lines + (if (e.isEmpty()) emptyList() else listOf("Past events:") + e) + tail
     fun chars(l: List<String>) = l.joinToString("\n").length
-    val cap = CONTEXT_TOKENS * 4
+    val cap = maxTokens * 4
     // Past events give way first, from the last one back.
     while (pastEvents.isNotEmpty() && chars(block(pastEvents)) > cap) pastEvents = pastEvents.dropLast(1)
     var all: List<String> = block(pastEvents)
@@ -165,7 +167,7 @@ private fun voiceSummary(c: CharacterCard): String {
 /** The context block for [card] with the engine's own tag vocabulary, its people, its past events and its facts. */
 fun CompanionEngine.suggestContext(card: CharacterCard, canonicalOrder: Boolean = false): String = suggestContext(
     card, behaviour().tags.tags,
-    runCatching { life.records.cast() }.getOrDefault(emptyList()),
+    runCatching { life.records.people() }.getOrDefault(emptyList()),
     runCatching { shaping.all() }.getOrDefault(emptyList()),
     runCatching { behaviour().options }.getOrDefault(emptyMap()),
     runCatching { behaviour().weekContent }.getOrDefault(WeekContent.EMPTY),
@@ -181,15 +183,31 @@ fun CompanionEngine.suggestContext(card: CharacterCard, canonicalOrder: Boolean 
  * the screen to show.
  */
 suspend fun CompanionEngine.suggestField(draft: CharacterCard, field: String, shown: List<String> = emptyList(),
-                                         seeds: List<String> = emptyList()): List<String> {
-    val f = field.trim()
-    val system = fill(behaviour().prompt("field_suggest_system"), mapOf("name" to name(draft), "user" to userName(draft)))
+                                         seeds: List<String> = emptyList()): List<String> =
+    requestOptions(draft, field.trim(), SuggestFields.value(draft, field.trim()), shown, seeds)
+
+/** A supplemental detail has no card context. Only its text and previously shown ideas leave the dialog. */
+suspend fun CompanionEngine.suggestDetail(text: String, shown: List<String>): List<String> =
+    requestOptions(null, "detail", text, shown, emptyList())
+suspend fun CompanionEngine.suggestVoiceStyle(laugh: Boolean, current: String, shown: List<String>): List<String> = requestOptions(null, if (laugh) "how they laugh" else "emoji they use", current, shown, emptyList())
+
+suspend fun CompanionEngine.suggestSample(current: String, shown: List<String>): List<String> =
+    requestOptions(null, "sample message", current, shown, emptyList())
+
+private suspend fun CompanionEngine.requestOptions(draft: CharacterCard?, f: String, current: String,
+                                                   shown: List<String>, seeds: List<String>): List<String> {
+    val system = fill(behaviour().prompt("field_suggest_system"),
+        mapOf("name" to (draft?.let { name(it) } ?: "the character"),
+            "user" to (draft?.let { userName(it) } ?: "the user")))
     val user = buildString {
-        appendLine("THE CARD")
-        appendLine(suggestContext(draft))
-        appendLine()
+        if (draft != null) {
+            appendLine("THE CARD")
+            appendLine(suggestContext(draft))
+            appendLine()
+        }
         appendLine("FIELD: $f")
-        appendLine("CURRENT VALUE: " + SuggestFields.value(draft, f).ifBlank { "(empty)" })
+        if (f == "gender") appendLine("Offer optional examples only. Never infer gender from names, photos or pronouns.")
+        appendLine("CURRENT VALUE: " + current.ifBlank { "(empty)" })
         if (seeds.isNotEmpty()) {
             appendLine("OPTIONS ALREADY ON THE PICKER (for inspiration, suggest different things):")
             seeds.forEach { appendLine(it.trim()) }
@@ -214,6 +232,8 @@ suspend fun CompanionEngine.suggestField(draft: CharacterCard, field: String, sh
         throw e
     } catch (e: CapReachedException) {
         throw e
+    } catch (e: NoProviderException) {
+        throw e
     } catch (_: Exception) {
         emptyList()
     }
@@ -228,7 +248,7 @@ private const val SEED_LINES = 12
  * Empty when there is no catalogue for the field.
  */
 internal fun seedOptions(options: Map<String, OptionFile>, field: String, picked: Set<String>, age: Int?,
-                         relationshipKind: String): List<String> {
+                         relationshipKind: String, textOnly: Boolean = false): List<String> {
     val file = options[field] ?: return emptyList()
     val fitting = OptionFit.fitting(file, picked, age, relationshipKind, allOptions = options)
     val byPart = file.parts.map { p -> fitting.filter { it.part == p.id } }
@@ -238,7 +258,7 @@ internal fun seedOptions(options: Map<String, OptionFile>, field: String, picked
         for (list in byPart) {
             if (out.size >= SEED_LINES) break
             val o = list.getOrNull(round) ?: continue
-            out += "- ${o.label}: ${o.text}"
+            out += if (textOnly) o.text else "- ${o.label}: ${o.text}"
         }
         round++
     }
@@ -246,9 +266,9 @@ internal fun seedOptions(options: Map<String, OptionFile>, field: String, picked
 }
 
 /** The [seedOptions] lines for a screen's Suggest box, counting every pick on [draft] across all catalogues. */
-fun CompanionEngine.optionSeeds(draft: CharacterCard, field: String): List<String> =
+fun CompanionEngine.optionSeeds(draft: CharacterCard, field: String, textOnly: Boolean = false): List<String> =
     seedOptions(behaviour().options, field, draft.picks.values.flatten().toSet(),
-        ImageSanitiser.ageOf(draft.age), draft.relationshipKind)
+        ImageSanitiser.ageOf(draft.age), draft.relationshipKind, textOnly)
 
 /**
  * A draft for every field of [draft] that is still empty, keyed by the [SuggestFields] field name, so a
@@ -279,6 +299,8 @@ suspend fun CompanionEngine.fillRest(draft: CharacterCard): Map<String, String> 
     } catch (e: CancellationException) {
         throw e
     } catch (e: CapReachedException) {
+        throw e
+    } catch (e: NoProviderException) {
         throw e
     } catch (_: Exception) {
         emptyMap()

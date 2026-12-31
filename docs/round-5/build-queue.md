@@ -2,7 +2,7 @@
 
 [Start or resume](build-process.md) · [Full acceptance criteria](implementation-briefs.md) · [Section checks](technical-planning.md#section-by-section-checks)
 
-Use one unchecked line as the next assignment. Follow the full brief and PRD for that task. These lines suggest an order, never a scope limit. Split a large line further if needed. Record evidence in [build log](build-log.md) before ticking it. A blocked check stays open. Close each B number only after its combined checks pass.
+Use the [checkpoint](handoff.md) to select the next journey. Group related unchecked lines whose prerequisites have passed. Treat each line as an acceptance requirement. Follow the full brief and PRD. Link shared [evidence](build-log.md) once and tick only proven outcomes. Close each B number after its combined checks pass.
 
 ## B01 · Profile version guard
 
@@ -25,23 +25,24 @@ Use one unchecked line as the next assignment. Follow the full brief and PRD for
 ## B04 · Start locally
 
 - [ ] Compare both [editor options](technical-planning.md#which-android-parts-to-reuse) on device with the same name, unnamed Bio, 150 picks, custom entry and unsent quote. Record focus, latency, lost state, effort and choice before extending.
-- [ ] Wire First visit through Character to Chat. Skip keys, start with just a name or resume an unnamed Bio. Activate once without a greeting.
+- [x] Wire First visit through Character to Chat. Skip keys, start with just a name or resume an unnamed Bio. Activate once without a greeting. [Verified with no assumed bond](b05-integration-verify.json).
 - [ ] Interrupt a nested edit and a Settings detour. Reopen the exact topic, field or unsent text, quoted message and photo. Verify Back, restart and one authoritative draft.
 
 ## B05 · Common editor and search
 
-- [ ] Walk the [inventory](technical-planning.md#character-field-inventory) by field type. Share typed choices, written suggestions, free entry, skip and custom fields across creation and editing.
-- [ ] Search locally by text, tag and person. Keep identical labels distinct. Open the exact passage and return to the same position after a move or deletion.
-- [ ] Register installed guide destinations. Handle renamed or unknown links safely. Offer both Routines and Reply pace for ambiguous help without changing either.
-- [ ] Route Help from a field, Chat and Settings. Back restores the selection or draft. Key entry has local instructions only.
+- [x] Walk the [inventory](technical-planning.md#character-field-inventory) by field type. Share typed choices, written suggestions, free entry, skip and custom fields across creation and editing. [Shared route evidence](build-log.md#b051--shared-field-routes-complete--30-dec-2026).
+- [x] Search locally by text, tag and person. Keep identical labels distinct. Open the exact passage and return to the same position after a move or deletion.
+- [x] Register installed guide destinations. Handle renamed or unknown links safely. Offer both Routines and Reply pace for ambiguous help without changing either.
+- [x] Route Help from a field, Chat and Settings. Back restores the selection or draft. Key entry has local instructions only.
 
 ## B06 · Provider roles and spending
 
-- [ ] Connect and replace roles independently. Cancel during verification and fail a save. Preserve old assignments, search-only keys and the unsent draft after restart.
-- [ ] Capture each adapter at a fake endpoint. Check credential, host, purpose, privacy and final payload even for shared keys. No fallback across services or call on return.
-- [ ] Reserve per attempt. Race two requests for one allowance. Refused requests make zero calls. Settle late bills once, keep uncertain charges visible and prevent automatic reruns.
-- [ ] Wire model choice and redacted call history. Check long labels, unavailable pins, pool refresh and privacy limits. Keep keys and private text out.
-- [ ] Run a previewed sample comparison. Only the displayed sample leaves. Chat, learning, plans and current choice stay unchanged until a separate choice is made.
+- [x] Connect and replace roles independently. Cancel during verification and fail a save. Preserve old assignments, search-only keys and the unsent draft after restart. [Offline reopen evidence](build-log.md#b061--role-replacement--30-dec-2026).
+- [x] Capture each adapter at a fake endpoint. Check credential, host, purpose, privacy and final payload even for shared keys. No fallback across services or call on return. [Offline checks](build-log.md#b062-and-b063--offline-provider-checks--30-dec-2026).
+- [x] Reserve per attempt. Race two requests for one allowance. Refused requests make zero calls. Settle late bills once, keep uncertain charges visible and prevent automatic reruns. [Offline evidence](build-log.md#b062-and-b063--offline-provider-checks--30-dec-2026).
+- [x] Wire model choice and redacted call history. Check long labels, unavailable pins, pool refresh and privacy limits. Keep keys and private text out. [Offline evidence](build-log.md#b0645--model-choice-and-comparison--30-dec-2026).
+- [x] Run a previewed sample comparison. Only the displayed sample leaves. Chat, learning, plans and current choice stay unchanged until a separate choice is made. [Offline evidence](build-log.md#b0645--model-choice-and-comparison--30-dec-2026).
+- [ ] Device follow-up for B06.4–5. Verify long-label wrapping, Back during navigation and saved model after restart on the disposable build.
 
 ## B07 · People, events and places
 

@@ -1,6 +1,6 @@
 # Feedback round 2: plan
 
-18 Dec 2026. Written by Claude (Opus) from Gaurav's seven feedback items and the code on `claude/round-1-cline`
+18 Dec 2026. Written by Claude (Opus) from the owner's seven feedback items and the code on `claude/round-1-cline`
 at 036fef6 (PR 27, unmerged; behaviour version 23, build 149). Everything in this round is built on top of that
 branch, so if PR 27 changes after his on-device test, those changes are merged into the round 2 branches first.
 

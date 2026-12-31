@@ -119,6 +119,15 @@ object SupplementalDetails {
         return card.copy(additionalDetails = card.additionalDetails + (topic to updated))
     }
 
+    /** Sets one entry's own tags from comma-separated words. Its wording and revision stay as they were. */
+    fun tag(card: CharacterCard, topic: String, id: String, typed: String): CharacterCard {
+        val tags = typed.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val list = all(card, topic)
+        if (list.none { it.id == id && it.tags != tags }) return card
+        return card.copy(additionalDetails = card.additionalDetails +
+            (topic to list.map { if (it.id == id) it.copy(tags = tags) else it }))
+    }
+
     /** Removes exactly one detail by its exact ID; a duplicate (if one ever existed) is never touched. */
     fun remove(card: CharacterCard, topic: String, id: String): CharacterCard {
         val list = all(card, topic)
@@ -176,6 +185,7 @@ object LinkReturn {
         "usualMood" -> card.usualMood
         "fixTypos" -> card.fixTypos
         "relationshipKind" -> card.relationshipKind
+        "relationship" -> card.relationship
         else -> ""
     }
 
@@ -197,6 +207,7 @@ object LinkReturn {
         "usualMood" -> card.copy(usualMood = value)
         "fixTypos" -> card.copy(fixTypos = value)
         "relationshipKind" -> card.copy(relationshipKind = value)
+        "relationship" -> card.copy(relationship = value)
         else -> card
     }
 
@@ -317,6 +328,12 @@ object LinkReturn {
             updated = withRawField(updated, "relationshipKind", relationship.kind)
             undoFields += LinkUndoField("relationshipKind", before, relationship.kind)
             lines += "relationshipKind changed"
+            // Only a one-word label reaches here (a custom one gets no token), and the old one would contradict the kind.
+            val label = card.relationship.trim()
+            if (label.isNotBlank() && !label.equals(relationship.kind, ignoreCase = true)) {
+                updated = withRawField(updated, "relationship", relationship.kind)
+                undoFields += LinkUndoField("relationship", card.relationship, relationship.kind)
+            }
         }
         if (updated != card) {
             // A refused Boolean save is an error, never an empty successful change.

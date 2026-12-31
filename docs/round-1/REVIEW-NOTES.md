@@ -216,7 +216,7 @@ CI: run 136, commit 7586ed3 (steps 26 and 27 and these notes), `result: success`
 
 ### Review 3 outcome (reviewer)
 
-Verdict: steps 12 to 27 match the change plan, the UI plan and the spec, and steps 1 to 27 hold together as one build. With the fixes below, the branch is ready for the on-device end test. Step 28 (raising the behaviour version) is not done and waits for Gaurav's yes.
+Verdict: steps 12 to 27 match the change plan, the UI plan and the spec, and steps 1 to 27 hold together as one build. With the fixes below, the branch is ready for the on-device end test. Step 28 (raising the behaviour version) is not done and waits for the owner's yes.
 
 Checked across the whole branch:
 - Protected code is unchanged since the risky steps: `CardMigration`, the save guard against a blank card, the retry lines in `exchange()`, `CardMigrationTest`, `RetryTest`, `BehaviourVersionPinnedTest`, `EditStyleFeedback`, `Decision`, and `.github/`. The one change near retry is step 15's `immediate` flag on `schedule()`, which only changes timing (the crisis branch still runs first). `behaviour/VERSION` is still 22.
@@ -261,7 +261,7 @@ Plan: `docs/round-1/audit-plan.md`. Checklist (81 items, expanded by MiMo) and D
 Each finding was checked against the code before fixing. All fixes are in commit af8e231 on this branch.
 
 - **A-4 (Critical) held up.** Undo of a change that touched the card restored it onto `character()`, which hands out a blank when the stored card can't be read, so undo could write a near-blank card over the real one (the step 1 guard only covered `saveCharacter`). Undo now leaves an unreadable card alone and reports the change's fields as kept. New test `EvolutionUndoTest.undoNeverWritesOverACardThatCantBeRead`; new `Engine.storedCardUnreadable()`.
-- **C-9 (Critical) held up.** After a failed retry, a new message sent before the retry ran made the next exchange treat every message since the retry point as new, so friction, loops, feelings and memory capture counted the earlier messages a second time. The read for side effects now covers only the messages after the retry point, with the earlier ones as context, and a mixed exchange never sends the quiet acknowledgement. This touches the retry lines in `exchange()` that step 2 protects; it was changed at Gaurav's request ("can you fix both?") and `RetryTest` is unchanged and passes. New test `RetryNewMessageTest.aNewMessageAfterAFailedRetryCountsOnlyTheNewMessage`, which fails without the fix.
+- **C-9 (Critical) held up.** After a failed retry, a new message sent before the retry ran made the next exchange treat every message since the retry point as new, so friction, loops, feelings and memory capture counted the earlier messages a second time. The read for side effects now covers only the messages after the retry point, with the earlier ones as context, and a mixed exchange never sends the quiet acknowledgement. This touches the retry lines in `exchange()` that step 2 protects; it was changed at the owner's request ("can you fix both?") and `RetryTest` is unchanged and passes. New test `RetryNewMessageTest.aNewMessageAfterAFailedRetryCountsOnlyTheNewMessage`, which fails without the fix.
 - **B-5 (Medium) held up**, from before round 1: the `vision` job had no backup model. It now uses the same fallback as `companion_image_read`. Behaviour files changed, the version stays 22 until step 28.
 - **D-8 (Low) held up:** keycap and text-symbol emoji (1️⃣, ©️, ↔️) were refused as a single emoji. They now count. Asserts added to `ReactionsTest`.
 - **B-7 (Question).** Answer: yes, a release whose prompt asks for a `{{field}}` the installed app doesn't fill would have reached the model with the braces in it, unless that release also set `MIN_APP_BUILD`. `Sync.validate` now refuses such a release (the app keeps its own copy and tries again later), so this no longer depends on remembering `MIN_APP_BUILD`. Step 28 still sets `MIN_APP_BUILD` as planned. New test `ReleasePlaceholderTest`.
@@ -269,6 +269,6 @@ Each finding was checked against the code before fixing. All fixes are in commit
 
 Tests: full `:core:test` passes on Linux, 461 tests (the 3 `UpdateServerTest` failures on Windows are the known Linux-tools ones).
 
-## Step 28 (release step, with Gaurav's yes on Dec 17)
+## Step 28 (release step, with the owner's yes on Dec 17)
 
 `behaviour/VERSION` raised from 22 to 23, `behaviour/MIN_APP_BUILD` set to 149 (the build this push makes), and `BehaviourVersionPinnedTest` moved to 23 in the same commit. Phones on build 148 or older keep their own behaviour copy; build 149 and later carry version 23 themselves. The sync tests in `FinishTest` and `UpdateServerTest` assumed the app carries 22; they now number their releases from the bundled version, and the update server tests leave out the repo's own `MIN_APP_BUILD`. CI tags `behaviour-v23` from this branch when the build passes. Not merged into `main`.

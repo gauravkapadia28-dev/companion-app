@@ -1,7 +1,6 @@
 """Offline checks. Run python -X utf8 scripts/test_round5_consult.py."""
 import contextlib
 import io
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,7 +15,7 @@ class ConsultantTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name)
         for guard in (patch.object(sol.flash, "WORK", self.work),
-                      patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}),
+                      patch.object(sol, "os", environ={"OPENROUTER_API_KEY": "fake"}),
                       contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
             guard.__enter__()
             self.addCleanup(guard.__exit__, None, None, None)

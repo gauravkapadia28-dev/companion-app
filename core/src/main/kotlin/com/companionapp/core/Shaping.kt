@@ -22,6 +22,8 @@ data class ShapingEvent(
     /** rarely | sometimes | often */
     val showsUp: String = "sometimes",
     val sharedWithUser: Boolean = false,
+    /** What the user says they already knew, in their words. [sharedWithUser] is only for telling it in Chat. */
+    val knownToUser: String = "",
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     /**
@@ -57,9 +59,16 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
 
     fun save(e: ShapingEvent) = store.putRecord(KIND, e.id, lenientJson.encodeToString(ShapingEvent.serializer(), e))
 
+    /** Marks [e] as told in Chat, unless it was corrected or deleted while that reply was being written. */
+    fun told(e: ShapingEvent, at: Long) {
+        val now = get(e.id) ?: return
+        fun story(x: ShapingEvent) = listOf(x.title, x.whenText, x.whatHappened, x.people)
+        if (story(now) == story(e)) save(now.copy(sharedWithUser = true, updatedAt = at))
+    }
+
     fun delete(id: String) = store.putRecord(KIND, id, null)
 
-    fun newId(): String = "se${store.nextId("shaping.next_id")}"
+    fun newId(): String = "se${store.nextId(KEY_NEXT)}"
 
     /** What shaped it, as it shows now: one line per event, no story and no title. */
     fun effectLines(): List<String> =
@@ -104,7 +113,8 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
 
     fun block(e: ShapingEvent, userName: String): String = buildString {
         append("SOMETHING FROM YOUR PAST THIS TOUCHES: ${e.title} (${e.whenText}). ${e.whatHappened}")
-        if (e.people.isNotEmpty()) append(" People: ${e.people.joinToString(", ")}.")
+        val people = People.namesOn(LifeRecords(store).peopleBook(), LinkKind.EVENT, e.id, e.people)
+        if (people.isNotEmpty()) append(" People: ${people.joinToString(", ")}.")
         append("\n")
         append(when (e.processed.trim().lowercase()) {
             "raw" -> "It's still raw: you shy away from it, change the subject or go quiet; you don't explain."
@@ -114,7 +124,10 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
         })
         if (e.processedNotes.isNotBlank()) append(" ${e.processedNotes.trim()}")
         if (!e.sharedWithUser) {
-            append("\nYou have never told $userName this story. You may hint at it; telling it is your call. " +
+            append(if (e.knownToUser.isBlank()) "\nYou have never told $userName this story."
+                else "\nWhat $userName already knows about this, in their words: \"${e.knownToUser.trim()}\" Take that part for granted, " +
+                    "but don't claim you told them. You haven't told them the rest.")
+            append(" You may hint at it; telling it is your call. " +
                 "If you do tell it in this reply, add \"told_story\": true to your JSON.")
         } else {
             append("\n$userName already knows this story.")
@@ -124,6 +137,7 @@ class ShapingEvents(private val store: Store, private val cfg: () -> ShapingConf
 
     companion object {
         const val KIND = "shaping_event"
+        const val KEY_NEXT = "shaping.next_id"
     }
 }
 
@@ -168,6 +182,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
                 ?.filter { it.isNotBlank() }?.take(3) ?: emptyList()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: NoProviderException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }
@@ -186,6 +202,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
             val ev = o["event"] as? JsonObject ?: return null
             parseEvent(ev)
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: NoProviderException) {
             throw e
         } catch (_: Exception) {
             null
@@ -218,6 +236,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
             engine.store.put(KEY_SEEDED, "1")
             events
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: NoProviderException) {
             throw e
         } catch (_: Exception) {
             emptyList()

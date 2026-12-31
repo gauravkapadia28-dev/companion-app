@@ -1,0 +1,46 @@
+{
+  "base": "ef5e9227bd1c16c20cc946b339e16b4a218ba9d3a2384105e9ec78587db6a412",
+  "jobs": [
+    {
+      "id": "b05-sample-test-01",
+      "kind": "test",
+      "lines": {
+        "scripts/b05_verify.py": [
+          [33, 51],
+          [59, 67]
+        ]
+      },
+      "write": [
+        "scripts/test_sample_suggest.py"
+      ],
+      "task": "Write callable sample_suggest(j) for a fictional saved How they text screen scrolled so Samples and Never call me are visible. From b05_verify import centre, fields, find, require. Require exact Samples label and the first Never call me section below it. Require an exact Suggest node vertically between the Samples edit box and that section. Do not count Emoji Suggest above. Use centre(n)[1]. No taps, setup, scrolling or autoexecution.",
+      "verify": "Baseline RunThree saved Samples must fail for missing Suggest. Check both hosts and multiline preservation after the fix.",
+      "files": [
+        "scripts/b05_verify.py"
+      ]
+    },
+    {
+      "id": "b05-limits-audit-01",
+      "kind": "audit",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/VoiceLimits.kt": [
+          [21, 30]
+        ],
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [
+          [239, 245]
+        ],
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt": [
+          [254, 264]
+        ]
+      },
+      "write": [],
+      "task": "Review only the displayed limits across creation and saved editing. Compare reachable fields, multiline behavior and which named card property each callback updates. Report supported gaps with one fictional counterexample and one successful control. Avoid assumptions about unshown routes or engine behavior.",
+      "verify": "Inspect routing independently, reproduce missing or misdirected controls locally. No sign-off on storage from a static review.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/VoiceLimits.kt",
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/HowTheyTextScreen.kt"
+      ]
+    }
+  ]
+}

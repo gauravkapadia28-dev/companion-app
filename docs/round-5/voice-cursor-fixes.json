@@ -1,0 +1,63 @@
+{
+  "base": "e3c1455cb53c4c5621c53b03582c72dcad550a165042700f962d74949f8fc711",
+  "jobs": [
+    {
+      "id": "b04-existing-cursor-fix-01",
+      "kind": "fix",
+      "lines": {
+        "core/src/main/kotlin/com/companionapp/core/EditingDraft.kt": [
+          [1, 18]
+        ],
+        "app/src/main/java/com/companionapp/ui/AdditionalDetailsUi.kt": [
+          [1, 49],
+          [81, 139]
+        ]
+      },
+      "write": [
+        "core/src/main/kotlin/com/companionapp/core/EditingDraft.kt",
+        "app/src/main/java/com/companionapp/ui/AdditionalDetailsUi.kt"
+      ],
+      "reproduced": "API 37 existing Interests edit. After typing K at end and restarting, next P was prepended. Rotation also once moved focus to words.",
+      "task": "Preserve both detail and tag selection ranges and focused field across restart and rotation. Append defaulted selection offsets to serializable DetailEdit for old drafts. Use Compose TextFieldValue with clamped TextRange in AdditionalDetails, preserving IME composition locally. Avoid focus callback races on restoration. Keep cancellation, IDs, limits and save behavior unchanged.",
+      "verify": "Offline debug, core draft tests and existing_cursor on RunThree. Verify both fields, rotation, cancel and single save.",
+      "files": [
+        "core/src/main/kotlin/com/companionapp/core/EditingDraft.kt",
+        "app/src/main/java/com/companionapp/ui/AdditionalDetailsUi.kt"
+      ]
+    },
+    {
+      "id": "b05-voice-fix-01",
+      "kind": "fix",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [
+          [12, 41],
+          [205, 244]
+        ],
+        "app/src/main/java/com/companionapp/ui/Common.kt": [
+          [82, 87]
+        ],
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt": [
+          [185, 216]
+        ],
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt": [
+          [1, 27],
+          [136, 150]
+        ]
+      },
+      "write": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ],
+      "reproduced": "API 37 How they text in creation has plain Emoji they use and How they laugh with no Suggest.",
+      "task": "Change only shared HowTheyTextFields emoji and laugh inputs to SuggestField with composition scope and existing callbacks. Add CompanionEngine.suggestVoiceStyle(laugh: Boolean, current: String, shown: List<String>) delegating to requestOptions(null, if (laugh) \"how they laugh\" else \"emoji they use\", current, shown, emptyList()). Only explicit Ask AI can request. No saved card, samples or other voice values in requests. Add FakeClient prompt exclusion and positive tests. Leave numeric and permission controls unchanged.",
+      "verify": "Offline debug and SuggestContextTest. Check both hosts, free text, Close, no tone or numeric changes.",
+      "files": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/Common.kt",
+        "core/src/main/kotlin/com/companionapp/core/SuggestContext.kt",
+        "core/src/test/kotlin/com/companionapp/core/SuggestContextTest.kt"
+      ]
+    }
+  ]
+}

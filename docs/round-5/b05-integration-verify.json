@@ -1,0 +1,64 @@
+{
+ "revision": "7525b124cb1f10417aa0ee03817c84cbedc5e689dbad358538351da336650f3e",
+ "uncommitted_changes": false,
+ "core_tests_passed": true,
+ "core_counts": {
+  "tests": 1340,
+  "skipped": 1,
+  "errors": 0,
+  "failures": 0
+ },
+ "apk_sha256": "c4e8da8765349e32c6b18959b7b6aff6ef00646606a7726b5043448310318a43",
+ "steps": [
+  {
+   "step": "skip_then_back_leaves_no_work",
+   "passed": true
+  },
+  {
+   "step": "unnamed_bio_offers_continue",
+   "passed": true
+  },
+  {
+   "step": "restart_reopens_the_bio",
+   "passed": true
+  },
+  {
+   "step": "start_chatting_asks_for_the_name",
+   "passed": true
+  },
+  {
+   "step": "activate_with_saved_bio",
+   "passed": true
+  },
+  {
+   "step": "unsent_words_survive_a_restart",
+   "passed": true
+  },
+  {
+   "step": "help_keeps_the_unsent_words",
+   "passed": true
+  },
+  {
+   "step": "search_opens_the_passage_and_returns",
+   "passed": true
+  },
+  {
+   "step": "saved_bio_without_bond_or_greeting",
+   "passed": true
+  },
+  {
+   "step": "name_only_without_bond_or_greeting",
+   "passed": true
+  },
+  {
+   "step": "unfinished_detail_survives_restart",
+   "passed": true
+  },
+  {
+   "step": "overlong_detail_stays_visible",
+   "passed": true
+  }
+ ],
+ "android_api": "37",
+ "not_run": []
+}

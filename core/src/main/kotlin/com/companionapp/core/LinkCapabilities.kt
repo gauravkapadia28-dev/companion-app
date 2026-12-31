@@ -48,7 +48,7 @@ object LinkCapabilities {
     fun forwardFields(card: CharacterCard): Map<String, String> {
         val values = linkedMapOf(
             "age" to card.age, "pronouns" to card.pronouns, "userName" to card.userName, "city" to card.city,
-            "relationship" to card.relationship, "relationshipKind" to resolvedKind(card),
+            "relationship" to card.relationship, "relationshipKind" to (if (card.relationship.isBlank()) BondWords.kind(card) else resolvedKind(card)),
             "stage" to card.stage.ifBlank { "middle" }, "work" to card.work, "home" to card.home,
             "family" to card.family, "friends" to card.friends, "personality" to card.personality,
             "tags" to card.tags, "values" to card.values, "interests" to card.interests,

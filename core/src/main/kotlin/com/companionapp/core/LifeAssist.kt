@@ -17,8 +17,8 @@ import kotlinx.serialization.json.JsonPrimitive
 suspend fun CompanionEngine.suggestPeople(limit: Int = 4): List<CastMember> {
     val card = character()
     val system = fill(behaviour().prompt("people_suggest_system"), mapOf("name" to name(card), "user" to userName(card)))
-    val existing = runCatching { life.records.cast() }.getOrDefault(emptyList())
-    val known = existing.map { it.name.trim().lowercase() }.filter { it.isNotEmpty() }.toMutableSet()
+    val existing = runCatching { life.records.people() }.getOrDefault(emptyList())
+    val known = existing.toMutableList()
     val user = buildString {
         appendLine("THE CARD")
         appendLine(suggestContext(card))
@@ -36,14 +36,17 @@ suspend fun CompanionEngine.suggestPeople(limit: Int = 4): List<CastMember> {
             val o = el as? JsonObject ?: continue
             fun s(k: String) = (o[k] as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim().orEmpty()
             val n = s("name").take(60)
-            if (n.isEmpty() || !known.add(n.lowercase())) continue
-            out += CastMember(id = "", name = n, relation = s("relation").take(60), traits = s("traits").take(200), notes = s("notes").take(300))
+            val relation = s("relation").take(60)
+            if (n.isEmpty() || known.any { People.soundsLike(it, n, relation) }) continue
+            out += CastMember(id = "", name = n, relation = relation, traits = s("traits").take(200), notes = s("notes").take(300)).also { known += it }
             if (out.size >= limit) break
         }
         out
     } catch (e: CancellationException) {
         throw e
     } catch (e: CapReachedException) {
+        throw e
+    } catch (e: NoProviderException) {
         throw e
     } catch (_: Exception) {
         emptyList()
@@ -83,6 +86,8 @@ suspend fun CompanionEngine.suggestStorylines(limit: Int = 3): List<Storyline> {
     } catch (e: CancellationException) {
         throw e
     } catch (e: CapReachedException) {
+        throw e
+    } catch (e: NoProviderException) {
         throw e
     } catch (_: Exception) {
         emptyList()

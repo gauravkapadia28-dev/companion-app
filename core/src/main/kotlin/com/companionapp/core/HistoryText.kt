@@ -7,20 +7,39 @@ package com.companionapp.core
  */
 object HistoryText {
     private val labels = mapOf(
-        "name" to "Name", "age" to "Age", "pronouns" to "Pronouns", "relationship" to "In your own words",
+        "name" to "Name", "age" to "Age", "gender" to "Gender", "pronouns" to "Pronouns", "relationship" to "In your own words",
         "relationshipKind" to "Talks like", "userName" to "What they call you", "city" to "City", "work" to "Work",
         "home" to "Home", "family" to "Family", "friends" to "Friends", "personality" to "Personality",
-        "values" to "Values", "interests" to "Interests", "biography" to "Life so far", "samples" to "Sample messages",
-        "neverWords" to "Words they never use", "neverDo" to "Things they don't do", "neverList" to "Things they don't do",
+        "values" to "Values", "interests" to "Interests", "biography" to "Life so far", "meeting" to "How you met", "samples" to "Sample messages",
+        "neverWords" to "Words they never use", "neverCallMe" to "Never call you", "neverDo" to "Things they don't do", "neverList" to "Things they don't do",
         "profileInReplies" to "Use in replies", "profileText" to "Profile", "profileSource" to "Profile",
         "tags" to "Personality tags", "stage" to "Stage", "schedule" to "Usual hours",
         "appearance" to "How they look", "picks" to "Picks",
         "voiceNotes" to "Texting notes", "petPhrases" to "Pet phrases", "replyPace" to "Reply pace",
         "usualMood" to "Usual mood", "fixTypos" to "Fix typos",
+        "profileFields" to "Your own fields", "profileEntries" to "Saved details", "profileRemoved" to "Saved details",
+        "bondPeriods" to "How you got here", "userNicknames" to "What else they call you",
+        "homes" to "Homes", "interestEntries" to "Each interest",
     )
 
-    /** The screen name of a card field; an unknown key comes back as it is. */
-    fun fieldLabel(key: String): String = labels[key] ?: key
+    const val TAG_LEDGER = "tagLedger"
+    const val WEEK_LINKS = "weekLinks"
+    const val MEMORY = "memory"
+
+    /** What Undo can leave alone besides card fields, by record kind. */
+    private val keptLabels = mapOf(
+        LifeRecords.K_ROUTINE to "Routine and hours", LifeRecords.K_OCCURRENCE to "One-off changes",
+        LifeRecords.K_EVENTS to "Their days", LifeRecords.K_PLAN to "Their days", LifeRecords.K_CAST to "People in their life",
+        LifeRecords.K_JOIN to "Who is the same person", LifeRecords.K_APART to "Who is the same person",
+        LifeRecords.K_PERSON_LINK to "Who was there",
+        LifeRecords.K_STORY to "Storylines", LifeRecords.K_PLACE to "Trips and stays", LifeRecords.K_DIARY to "Their diary",
+        Evolution.K_PROPOSAL to "Big changes",
+        Loops.KIND to "Things to follow up", ShapingEvents.KIND to "What shaped them",
+        MEMORY to "Memories", TAG_LEDGER to "What their tags set", WEEK_LINKS to "Activity hours links", "week" to "Their week",
+    )
+
+    /** The screen name of a card field or of something else Undo kept; an unknown key comes back as it is. */
+    fun fieldLabel(key: String): String = labels[key] ?: keptLabels[key] ?: key
 
     /** A History line with its field name in plain words and any line breaks flattened. */
     fun line(text: String): String {

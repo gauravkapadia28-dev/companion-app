@@ -1,0 +1,67 @@
+{
+  "base": "1d85596b0d90f02044924564747f75609359949fd464f18d42022e018b4358ad",
+  "jobs": [
+    {
+      "kind": "fix",
+      "profile": "split",
+      "lines": {
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt": [
+          [
+            12,
+            41
+          ],
+          [
+            59,
+            80
+          ],
+          [
+            99,
+            108
+          ],
+          [
+            162,
+            179
+          ]
+        ],
+        "app/src/main/java/com/companionapp/ui/FirstRunScreen.kt": [
+          [
+            31,
+            36
+          ],
+          [
+            44,
+            47
+          ],
+          [
+            60,
+            63
+          ],
+          [
+            669,
+            703
+          ]
+        ],
+        "app/src/main/java/com/companionapp/ui/Common.kt": [
+          [
+            82,
+            87
+          ]
+        ]
+      },
+      "files": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/FirstRunScreen.kt",
+        "app/src/main/java/com/companionapp/ui/Common.kt"
+      ],
+      "write": [
+        "app/src/main/java/com/companionapp/ui/TopicContent.kt",
+        "app/src/main/java/com/companionapp/ui/FirstRunScreen.kt"
+      ],
+      "reproduced": "API 37 at 1d85596: Relationship shows Suggest only for What they call you. No control for bond or meeting.",
+      "task": "Correction for b05-relationship-fix-01. Static checks failed. Both TopicContent Field calls remained, direct requests were in composition, FirstRun used nonexistent mention. RunThree missing bond Suggest. Make EXACTLY these replacements, no other edits. In FirstRunScreen.kt replace ONLY line 699 with the same line changing Field to SuggestField and ending minLines = 2, scope = scope) { shown -> app.engine.suggestField(latest, \"meeting\", shown) }. In TopicContent.kt replace ONLY lines 104-105 and 166-167. Keep the original callbacks labels hints minLines and indentation, change Field to SuggestField. For 104-105 end after hint with , scope = scope) { shown -> engine.suggestField(latest, \"meeting\", shown) }. For 166-167 include a new line immediately before SuggestField declaring val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as CompanionApp within FocusField. End the SuggestField after hint with , scope = rememberCoroutineScope()) { shown -> app.engine.suggestField(card, \"relationship\", shown) }. No other variables or changes. No requests outside these lambdas.",
+      "verify": "Run offline debug build and focused host tests. Verify bond and meeting suggestions open and close without altering answers, tone or draft in both hosts.",
+      "id": "b05-relationship-fix-02",
+      "corrects": "b05-relationship-fix-01"
+    }
+  ]
+}

@@ -28,15 +28,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
+import com.companionapp.core.Exclusions
 import com.companionapp.core.Memory
+import com.companionapp.core.MemoryEditDraft
 import com.companionapp.core.MemoryText
 import com.companionapp.core.Role
 import com.companionapp.core.Words
+import com.companionapp.core.isGuess
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -119,7 +125,8 @@ fun MemoryScreen(app: CompanionApp, onBack: () -> Unit, focus: String? = null,
                             Note(listOfNotNull(
                                 m.kind,
                                 m.about.takeIf { it.isNotBlank() },
-                                sure,
+                                sure.takeIf { !m.isGuess },
+                                MemoryText.origin(m, app.engine.name(app.engine.character())).takeIf { m.isGuess },
                                 "pinned".takeIf { m.pinned },
                                 "never forget".takeIf { m.neverForget },
                             ).joinToString(" · "))
@@ -148,43 +155,67 @@ fun MemoryItemScreen(app: CompanionApp, memoryId: Long, onBack: () -> Unit, onMe
     val m = remember(version) { app.store.memory(memoryId) }
     LaunchedEffect(Unit) { if (app.store.memory(memoryId) == null) onBack() }
     if (m == null) return
-    var text by remember(m.id) { mutableStateOf(m.text) }
-    var importance by remember(m.id) { mutableIntStateOf(m.importance) }
-    var pinned by remember(m.id) { mutableStateOf(m.pinned) }
-    var never by remember(m.id) { mutableStateOf(m.neverForget) }
+    val claims = keeper.claims
+    // An unfinished edit is kept on the phone, so a source message and back leaves it as it was.
+    val kept = remember(m.id) { MemoryEditDraft.read(app.store, m.id, m.text) }
+    var text by rememberSaveable(m.id, m.text) { mutableStateOf(kept?.text ?: m.text) }
+    var importance by rememberSaveable(m.id, m.text) { mutableStateOf(kept?.importance ?: m.importance) }
+    var pinned by rememberSaveable(m.id, m.text) { mutableStateOf(kept?.pinned ?: m.pinned) }
+    var never by rememberSaveable(m.id, m.text) { mutableStateOf(kept?.neverForget ?: m.neverForget) }
+    var forgetting by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
     val dirty = text != m.text || importance != m.importance || pinned != m.pinned || never != m.neverForget
-    val sources = remember(m.id, version) { m.sourceIds.mapNotNull { app.store.message(it) } }
+    LaunchedEffect(text, importance, pinned, never) {
+        MemoryEditDraft.write(app.store, m.id, if (dirty) MemoryEditDraft(text, importance, pinned, never, m.text) else null)
+    }
+    val sources = remember(m.id, version) { claims.sourcesOf(m) }
+    val past = remember(m.id, version) { claims.pastOf(m.id) }
     val who = app.engine.name(app.engine.character())
+
+    fun leave() {
+        MemoryEditDraft.write(app.store, m.id, null)
+        onBack()
+    }
+    fun finish() {
+        keeper.edit(m.id, text, importance, pinned, never)
+        messages.show("Saved")
+        app.scope.launch { runCatching { keeper.embedMissing() } }
+        leave()
+    }
 
     FormScreen(
         title = "Memory",
-        onBack = onBack,
+        onBack = ::leave,
         dirty = dirty,
         onSave = {
-            keeper.edit(m.id, text, importance, pinned, never)
-            messages.show("Saved")
-            app.scope.launch { runCatching { keeper.embedMissing() } }
-            onBack()
+            when {
+                text.trim() == m.text -> finish()
+                // Correcting a guess: it was never established.
+                m.isGuess -> if (claims.wasWrong(m.id, text) != null) finish() else messages.show("Couldn't save that. Try again.")
+                else -> asking = true
+            }
         },
         saveEnabled = text.isNotBlank(),
-        actions = {
-            OverflowMenu(listOf("Delete" to {
-                val forgotten = keeper.holdForget(m.id)
-                messages.show("Forgotten", "Undo") { if (forgotten != null) keeper.undoForget(forgotten) }
-                onBack()
-            }))
-        },
+        actions = { OverflowMenu(listOf("Forget" to { forgetting = true })) },
     ) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+            if (m.isGuess) {
+                Note("$who worked this out. It stays a guess until you confirm it. To correct it, change the words and save.")
+                OutlinedButton(onClick = { claims.confirm(m.id) }) { Text("Confirm") }
+            }
             Field("What they remember", text, { text = it }, minLines = 3)
             Text("Importance: $importance of 10", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
             Slider(
                 value = importance.toFloat(),
                 onValueChange = { importance = it.roundToInt().coerceIn(1, 10) },
                 valueRange = 1f..10f, steps = 8,
+                modifier = Modifier.semantics { contentDescription = "Importance" },
             )
             SwitchRow("Pin it (always in mind)", pinned) { pinned = it }
             SwitchRow("Never forget this", never) { never = it }
+            OutlinedButton(onClick = { forgetting = true }, modifier = Modifier.padding(top = 8.dp)) { Text("Forget all or part of this") }
+            if (past.isNotEmpty()) Section("Before")
+            past.forEach { Note("Until " + day.format(Date(it.until)) + (if (it.dated) "" else " (when you mentioned it)") + ": " + it.text) }
             Section("Where it came from")
             if (sources.isEmpty()) {
                 Note(when (m.source) {
@@ -193,19 +224,22 @@ fun MemoryItemScreen(app: CompanionApp, memoryId: Long, onBack: () -> Unit, onMe
                     else -> "They learned this from your chat."
                 })
             } else {
-                sources.forEach { msg ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { onMessage(msg.id) }) {
+                sources.forEach { source ->
+                    val excerpt = source.excerpt
+                    if (excerpt == null) Note("Source unavailable")
+                    else Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { onMessage(source.messageId) }) {
                         Column(Modifier.padding(12.dp)) {
-                            Text(msg.text)
-                            Note((if (msg.role == Role.USER) "You" else who) + ", " + timeOfDay.format(Date(msg.createdAt)) +
-                                if (msg.deletedAt != null) " · deleted" else "")
+                            Text(excerpt)
+                            Note((if (source.role == Role.USER) "You" else who) + ", " + timeOfDay.format(Date(source.at ?: 0L)))
                         }
                     }
                 }
-                Note("Tap a message to jump to it in the chat.")
+                Note("Tap a message to read it in the chat.")
             }
         }
     }
+    if (forgetting) ForgetSheet(app, listOf(m), null, onDismiss = { forgetting = false }, onForgotten = ::leave)
+    if (asking) WrongOrChangedDialog(app, m.id, text, onDismiss = { asking = false }, onSaved = { asking = false; finish() })
 }
 
 /** Tell them something to remember (step 22, flow F13): what, who or what it concerns, kind, importance, Save. */
@@ -276,12 +310,14 @@ fun MemoryForgottenScreen(app: CompanionApp, onBack: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val keeper = app.engine.memory
     val tombs = remember(version) { app.store.tombstones().sortedByDescending { it.deletedAt } }
+    val details = remember(version) { Exclusions.all(app.store) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Forgotten on purpose", onBack = onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            if (tombs.isEmpty()) item {
+            items(details, key = { "detail-${it.id}" }) { ForgottenDetail(app, it) }
+            if (tombs.isEmpty() && details.isEmpty()) item {
                 Note("Nothing forgotten. A memory you delete appears here, and they won't learn it again unless you allow it.")
-            } else item {
+            } else if (tombs.isNotEmpty()) item {
                 Note("Things you deleted. They won't learn these, or anything like them, again unless you allow it.")
             }
             items(tombs, key = { it.id }) { t ->

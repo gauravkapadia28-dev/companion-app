@@ -361,4 +361,25 @@ class MemoryTest {
         assertEquals("PrimeIntellect", r.provider)
         server.shutdown()
     }
+
+    @Test fun anUnreadableCaptureWaitsBeforePayingAgain() = runTest {
+        var answer = "no idea"
+        val r = rig { _, msgs -> if (isCapture(msgs)) answer else "{}" }
+        r.say(Role.USER, "my cat is called Mochi", at(day0, 19))
+        r.clock.time = at(day0, 20)
+        r.keeper.capture()
+        val paid = r.client.calls.size
+        assertTrue(paid > 0)
+        val next = assertNotNull(r.keeper.captureDueAt())
+        assertTrue(next > r.clock.now(), "the worker would otherwise run again at once")
+        r.keeper.capture()
+        assertEquals(paid, r.client.calls.size)
+        r.clock.time = next
+        answer = """{"items":[]}"""
+        r.keeper.capture()
+        assertEquals(paid + 1, r.client.calls.size)
+        assertNull(r.keeper.captureDueAt())
+        r.say(Role.USER, "and my dog is Biscuit", r.clock.now())
+        assertEquals(r.clock.now() + 30 * 60_000, r.keeper.captureDueAt(), "a good one clears the wait")
+    }
 }

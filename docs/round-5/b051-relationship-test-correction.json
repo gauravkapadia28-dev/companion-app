@@ -1,0 +1,30 @@
+{
+  "base": "1d85596b0d90f02044924564747f75609359949fd464f18d42022e018b4358ad",
+  "jobs": [
+    {
+      "kind": "test",
+      "lines": {
+        "scripts/b05_verify.py": [
+          [
+            33,
+            51
+          ],
+          [
+            59,
+            67
+          ]
+        ]
+      },
+      "files": [
+        "scripts/b05_verify.py"
+      ],
+      "write": [
+        "scripts/test_relationship_suggest.py"
+      ],
+      "task": "Correction for b05-relationship-test-01. RunThree failed \"'How you met' prompt must appear below its input field\". The label is INSIDE the input. Expected missing bond Suggest. Write a short callable relationship_suggest(j) starting on saved Relationship at top. Import centre, fields, find, require from b05_verify. First require exact Suggest with centre y between first EditText centre and Talks to you like. Then check for exact Suggest below last EditText centre with How you met visible. If missing, scroll once up the screen via j.shell(\"input swipe ...\") using relative coordinates from centre(root.find(\"node\")), then refresh and check meeting again. Middle name Suggest must never count. No label ordering assertions, fixed pixels, unused code, resets, typing, tapping or setup. No auto execution. Under 35 lines.",
+      "verify": "Baseline RunThree must fail for missing bond Suggest. After repair verify both controls and review Close without asking AI.",
+      "id": "b05-relationship-test-02",
+      "corrects": "b05-relationship-test-01"
+    }
+  ]
+}

@@ -17,6 +17,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 
 data class WebResult(
     val title: String,
@@ -42,6 +43,8 @@ class WebException(message: String, val status: Int = 0) : IOException(message)
 interface WebSearch {
     /** Shown in the cost log. */
     val name: String
+    /** The [ProviderService] behind it, for the cost log; blank for one that isn't listed. */
+    val serviceId: String get() = ""
     /** Price per billed request, in dollars. */
     val pricePerRequest: Double
     suspend fun search(query: String, count: Int): List<WebResult>
@@ -56,13 +59,14 @@ class DeepSeekWeb(
     private val http: OkHttpClient = defaultHttp(),
 ) : WebSearch {
     override val name = "deepseek-search"
+    override val serviceId = ProviderServices.DEEPSEEK.id
     override val pricePerRequest = 0.00075
 
-    private fun post(path: String, body: JsonObject): Pair<Int, String> {
-        val key = apiKey() ?: throw WebException("No DeepSeek key is set")
+    private suspend fun post(path: String, body: JsonObject): Pair<Int, String> {
+        val key = apiKey()?.trim()?.takeIf { it.isNotEmpty() } ?: throw WebException("No DeepSeek key is set")
         val req = Request.Builder().url("$baseUrl/$path")
             .header("Authorization", "Bearer $key")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .post(body.toString().toRequestBody("application/json".toMediaType()).trackedBy(coroutineContext[CallAttempt]))
             .build()
         http.newCall(req).execute().use { return it.code to it.body?.string().orEmpty() }
     }

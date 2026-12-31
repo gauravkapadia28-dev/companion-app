@@ -38,7 +38,7 @@ class MemoryScheduler(private val app: CompanionApp) {
         // If last night's life pass didn't happen (phone off, no network), catch up once it's morning.
         val hour = app.clock.zoned(now).hour
         if (!app.engine.life.nightlyDone(now) && hour >= 4) {
-            wm.enqueueUniqueWork(LIFE_CATCH_UP, ExistingWorkPolicy.KEEP,
+            if (app.engine.life.catchUpDue(now)) wm.enqueueUniqueWork(LIFE_CATCH_UP, ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<LifeWorker>().setConstraints(net).build())
         } else {
             // Its day is planned, so the messages it might send first can be planned too.

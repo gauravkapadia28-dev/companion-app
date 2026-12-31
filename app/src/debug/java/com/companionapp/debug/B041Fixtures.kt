@@ -1,133 +1,87 @@
 package com.companionapp.debug
 
+import android.graphics.Bitmap
+import android.os.Build
+import com.companionapp.Images
+import com.companionapp.core.ChatDraft
+import com.companionapp.core.CastMember
+import com.companionapp.core.LinkKind
+import com.companionapp.core.ProfileLink
+import com.companionapp.core.ProfileEntry
+import com.companionapp.core.ProfileField
+import java.io.ByteArrayOutputStream
 import com.companionapp.CompanionApp
+import com.companionapp.core.CardMigration
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.FirstRun
+import com.companionapp.core.LinkState
 import com.companionapp.core.Message
 import com.companionapp.core.Role
-import com.companionapp.core.lenientJson
-import kotlinx.serialization.encodeToString
-import java.util.UUID
+import com.companionapp.core.SupplementalDetail
+import com.companionapp.core.ComposerState
 
-/**
- * B04.1 debug-only fixture seeding. Debug builds only; absent from release.
- * All data is fictional. Emulator-only use.
- */
-object B041Fixtures {
+/** Only seed a blank disposable emulator. Never clear or replace existing user data. */
+internal object B041Fixtures {
+    const val STATE = "debug.b041.fixture"
+    const val COUNT = "debug.b041.count"
+    const val QUOTE = "debug.b041.quote"
 
-    /**
-     * Clear all app data for a clean creation-state fixture.
-     * Leaves no active character; FirstRun Welcome will show.
-     */
-    fun resetCreation(app: CompanionApp) {
-        app.store.put("character", null)
-        app.store.put("firstrun.state", null)
-        app.store.put("companionlink.person", null)
-        app.store.put("character.unreadable_notice", null)
-        app.store.put(com.companionapp.core.CardMigration.KEY_DATA_VERSION, null)
-        // Delete all messages.
-        app.store.transaction {
-            runCatching {
-                app.store.recentMessages(Int.MAX_VALUE).forEach { m ->
-                    app.store.deleteMessage(m.id, app.clock.now())
+    fun seed(app: CompanionApp, fixture: String, count: Int) {
+        require(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        require(fixture in setOf("creation", "editing", "composer", "search"))
+        require(count == 0 || count == 150)
+        check(app.initialized && app.readiness().allowsWork && app.roles.savedKeys().isEmpty())
+        val ids = app.behaviour.options.getValue("interests").options.take(count).map { it.id }
+        check(ids.distinct().size == count)
+        val card = CharacterCard(
+            name = if (fixture == "creation") "" else "Mina",
+            biography = "I grew up by the sea.",
+            relationshipKind = "close friend",
+            profileFields = if (fixture == "search") listOf(
+                ProfileField("east", "Shelf"), ProfileField("west", "Shelf")
+            ) else emptyList(),
+            profileEntries = if (fixture == "search") List(36) { index ->
+                ProfileEntry("book$index", "Lantern $index", fieldId = "east", tags = listOf("amber"),
+                    links = listOf(ProfileLink(LinkKind.PERSON, "reader")))
+            }.toMutableList().apply {
+                for (id in listOf("Slate", "Copper")) add(9,
+                    ProfileEntry("twin$id", "Lantern pair", fieldId = "east", note = id, tags = listOf("amber"),
+                        links = listOf(ProfileLink(LinkKind.PERSON, "reader"))))
+                add(0, ProfileEntry("other", "Lantern distractor", fieldId = "west", tags = listOf("amber")))
+            } else emptyList(),
+            picks = if (count == 0) emptyMap() else mapOf("interests" to ids),
+            additionalDetails = mapOf("interests" to listOf(
+                SupplementalDetail(id = "b041_pressed_leaf", text = "Pressed leaf")
+            )),
+        )
+        val store = app.store
+        store.transaction {
+            check(store.get(STATE) == null && store.get("character") == null)
+            check(store.get(FirstRun.KEY) == null && store.get(ComposerState.KEY_DRAFT) == null)
+            check(store.recentMessages(1).isEmpty())
+            if (fixture == "creation") {
+                FirstRun.write(store, FirstRun.State(step = FirstRun.STEP_BASICS, card = card))
+            } else {
+                check(app.engine.saveCharacter(card))
+                if (fixture == "search") app.engine.life.records.saveCast(CastMember("reader", "Leela"))
+                LinkState.ensurePerson(store)
+                store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
+                val id = store.addMessage(Message(role = Role.COMPANION,
+                    text = "Fictional quoted reply", createdAt = app.clock.now() - 60_000))
+                store.put(QUOTE, id.toString())
+                if (fixture == "composer") {
+                    val photo = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+                    photo.eraseColor(android.graphics.Color.BLUE)
+                    val bytes = ByteArrayOutputStream()
+                    check(photo.compress(Bitmap.CompressFormat.JPEG, 90, bytes))
+                    val path = checkNotNull(Images.saveGenerated(app, bytes.toByteArray(), "fixture_"))
+                    ChatDraft.write(store, ChatDraft("Unsent quote draft", photoPath = path, quotedId = id))
+                } else {
+                    store.put(ComposerState.KEY_DRAFT, "Unsent quote draft")
                 }
             }
+            store.put(STATE, fixture)
+            store.put(COUNT, count.toString())
         }
-    }
-
-    /**
-     * Seed a fictional active Mina character with Chat for the editing state.
-     * Preloads Mina with the given number of interest picks and a fictional quoted reply.
-     */
-    fun seedEditing(app: CompanionApp, pickCount: Int = 150, withQuote: Boolean = true) {
-        resetCreation(app)
-
-        // Load real interest option IDs from the behaviour catalogue.
-        val allInterestIds = app.behaviour.options["interests"]?.options?.map { it.id }.orEmpty()
-        val picks = if (pickCount > 0 && allInterestIds.isNotEmpty()) {
-            mapOf("interests" to allInterestIds.take(pickCount))
-        } else {
-            emptyMap()
-        }
-
-        val mina = CharacterCard(
-            name = "Mina",
-            biography = "",  // unnamed Bio
-            picks = picks,
-            relationship = "close friend",
-            relationshipKind = "close friend",
-        )
-
-        // Save the character through the engine so all side effects run.
-        app.engine.saveCharacter(mina)
-
-        // Set the person link so the app recognizes an active character.
-        val personId = UUID.randomUUID().toString()
-        app.store.put("companionlink.person", personId)
-
-        // Seed the fictional quoted reply message from Mina.
-        if (withQuote) {
-            val now = app.clock.now()
-            val msg = Message(
-                role = Role.COMPANION,
-                text = "Fictional quoted reply",
-                createdAt = now - 60_000,
-                deliverAt = now - 60_000,
-            )
-            app.store.addMessage(msg)
-        }
-
-        // Set the data version marker so the card is recognized as current.
-        app.store.put(com.companionapp.core.CardMigration.KEY_DATA_VERSION,
-            com.companionapp.core.CardMigration.VERSION.toString())
-    }
-
-    /**
-     * Seed a first-run draft for the creation state (no active character).
-     * Preloads the draft with Mina's name, unnamed Bio, and the given pick count.
-     */
-    fun seedCreationDraft(app: CompanionApp, pickCount: Int = 150) {
-        resetCreation(app)
-
-        val allInterestIds = app.behaviour.options["interests"]?.options?.map { it.id }.orEmpty()
-        val picks = if (pickCount > 0 && allInterestIds.isNotEmpty()) {
-            mapOf("interests" to allInterestIds.take(pickCount))
-        } else {
-            emptyMap()
-        }
-
-        val draftCard = CharacterCard(
-            name = "Mina",
-            biography = "",
-            picks = picks,
-            relationship = "",
-            relationshipKind = "close friend",
-        )
-
-        val draftState = com.companionapp.core.FirstRun.State(
-            step = com.companionapp.core.FirstRun.STEP_BASICS,
-            card = draftCard,
-        )
-
-        val json = lenientJson.encodeToString(
-            com.companionapp.core.FirstRun.State.serializer(), draftState)
-        app.store.put("firstrun.state", json)
-    }
-
-    /** Add "Pressed leaf" as a custom additional detail to a card. */
-    fun addPressedLeaf(app: CompanionApp) {
-        val card = app.engine.character()
-        if (card.name.isBlank()) return
-        // Use the SupplementalDetails mechanism for custom entries.
-        // For the comparison, we add it as an additional detail under "interests".
-        val updated = card.copy(
-            additionalDetails = card.additionalDetails + (
-                "interests" to (card.additionalDetails["interests"].orEmpty() + 
-                    com.companionapp.core.SupplementalDetail(
-                        id = "b041_pressed_leaf",
-                        text = "Pressed leaf",
-                    ))
-            )
-        )
-        app.engine.saveCharacter(updated)
     }
 }

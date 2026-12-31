@@ -1,0 +1,29 @@
+{
+  "base": "03b96a125ec70872a4fb94b5e636df0849894d7c0fa8a84e20d9fbc4ee0eb8bc",
+  "jobs": [
+    {
+      "id": "b05-detail-suggest-test-01",
+      "kind": "test",
+      "files": [
+        "scripts/b05_verify.py",
+        "app/src/main/java/com/companionapp/ui/ProfileDetailActions.kt",
+        "app/src/main/java/com/companionapp/ui/Common.kt"
+      ],
+      "write": ["scripts/test_detail_suggest.py"],
+      "task": "Implement a callable Python device regression detail_suggest(j) using b05_verify.Journey. Start on the Who they are topic list for fictional Mina, no keys. Open Add a detail and type Finch. Require a Suggest control specifically for The detail, then open it, verify Ask AI is available without tapping it, close suggestions, prove Finch and Unfiled are intact, then Cancel. The current build lacks this control and must fail for that reason. Avoid fixed coordinates, raw logs, reset, imports with side effects and test auto-execution. Include the smallest UI fix proposal in your report.",
+      "verify": "On disposable RunThree, require a missing control on the baseline and preserved text and filing after the repair. Never tap Ask AI."
+    },
+    {
+      "id": "b05-fields-typo-test-01",
+      "kind": "test",
+      "files": [
+        "scripts/b05_verify.py",
+        "app/src/main/java/com/companionapp/ui/ManageProfileFields.kt",
+        "app/src/main/java/com/companionapp/ui/ProfileDetailActions.kt"
+      ],
+      "write": ["scripts/test_field_typo.py"],
+      "task": "Implement callable Python device regression field_typo(j) using b05_verify.Journey. Start at Who they are for fictional Mina with no custom fields. Manage fields, create Meado, open it and rename by appending w at the end with Correct a typo selected. Cancel first and verify Meado survives. Repeat and confirm Meadow. Close and reopen Manage fields to check exactly one renamed field. Keep changes private. No Apply, clears, keys, hardcoded coordinates or automatic execution. Fail with concise control-specific assertions. State what still needs storage verification in the report.",
+      "verify": "Run only this journey on an isolated fictional draft. Compare field ID and aliases before and after. Cancel must preserve the original and typo correction must not add an alias."
+    }
+  ]
+}

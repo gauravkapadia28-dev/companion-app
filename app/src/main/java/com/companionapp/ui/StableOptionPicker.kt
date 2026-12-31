@@ -18,11 +18,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +46,9 @@ import com.companionapp.core.PickerVisit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.random.Random
+
+/** B04.1: choices of the open question that are composed before the picker is first drawn. */
+private const val FIRST_FRAME_ROWS = 4
 
 /**
  * Round 4, A2: the stable picker used by setup and later editing. Visible rows live in a per-visit
@@ -82,17 +88,22 @@ fun StableOptionPicker(
     if (file == null) return
     val appContext = LocalContext.current.applicationContext as? CompanionApp
     val formScroll = LocalFormScroll.current
+    val trace = LocalEditorProbe.current
     // Round 4, A-D1 (D8): compact picker navigation (query, page, expansion, chosen sheet, scroll offset)
     // is restored by field from private storage, never from a saved-state bundle carrying the card.
     val initialNav = remember(field) {
-        appContext?.let { PickerNavigation.read(it.store, field) } ?: PickerNavigation(field = field)
+        trace.timed("nav_read") {
+            appContext?.let { PickerNavigation.read(it.store, field) } ?: PickerNavigation(field = field)
+        }
     }
     var visit by remember(field, file) {
-        mutableStateOf(PickerVisit.start(file, all, picks, age, relationshipKind, prose))
+        mutableStateOf(trace.timed("visit_start") { PickerVisit.start(file, all, picks, age, relationshipKind, prose) })
     }
     val refreshKey = listOf(field, picks.toString(), age, relationshipKind, prose)
     LaunchedEffect(refreshKey) {
-        visit = visit.withNewEligible(file, all, latestPicks(), age, relationshipKind, prose)
+        visit = trace.timed("refresh") {
+            visit.withNewEligible(file, all, latestPicks(), age, relationshipKind, prose)
+        }
     }
     var query by remember(field, file) { mutableStateOf(initialNav.query) }
     var searchPage by remember(field, file) { mutableStateOf(initialNav.searchPage) }
@@ -107,15 +118,33 @@ fun StableOptionPicker(
     var showAllParts by remember(field, file) { mutableStateOf(initialNav.showAllParts) }
     var openParts by remember(field, file) { mutableStateOf(initialNav.openParts.toSet()) }
     var skippedForNow by remember(field, file) { mutableStateOf(false) }
+    // B04.1: a picker opened on its own first composes only the top of the list (search and the first
+    // choices); everything below follows on the next frame. Forms with several pickers compose them fully.
+    // Never where a scroll position has to survive, because a shorter first frame would clamp it, and never
+    // for a restored search.
+    val mayDefer = LocalDeferPicker.current
+    var complete by remember(field, file) {
+        mutableStateOf(!mayDefer || formScroll == null || query.isNotBlank() ||
+            Snapshot.withoutReadObservation { formScroll.value } != 0)
+    }
+    LaunchedEffect(field, file) {
+        if (!complete) {
+            withFrameNanos { }
+            complete = true
+        }
+    }
+    if (complete && trace != null) SideEffect { trace.full() }
     fun saveNav() {
         val ctx = appContext ?: return
-        val nav = PickerNavigation(
-            field = field, query = query, searchPage = searchPage, showAllParts = showAllParts,
-            openParts = openParts.toList(), chosenOpen = chosenOpen,
-            expandedSections = initialNav.expandedSections, scrollAnchorId = initialNav.scrollAnchorId,
-            scrollOffset = formScroll?.value ?: initialNav.scrollOffset,
-        )
-        if (PickerNavigation.read(ctx.store, field) != nav) PickerNavigation.write(ctx.store, nav)
+        trace.timed("nav_save") {
+            val nav = PickerNavigation(
+                field = field, query = query, searchPage = searchPage, showAllParts = showAllParts,
+                openParts = openParts.toList(), chosenOpen = chosenOpen,
+                expandedSections = initialNav.expandedSections, scrollAnchorId = initialNav.scrollAnchorId,
+                scrollOffset = formScroll?.value ?: initialNav.scrollOffset,
+            )
+            if (PickerNavigation.read(ctx.store, field) != nav) PickerNavigation.write(ctx.store, nav)
+        }
     }
     LaunchedEffect(query, searchPage, showAllParts, openParts, chosenOpen) { saveNav() }
     DisposableEffect(field) { onDispose { saveNav() } }
@@ -221,7 +250,15 @@ fun StableOptionPicker(
             if (skippedForNow) Note("Skipped for this visit only; nothing is hidden for good. Skipped answers can be edited in the family picker during this visit; skipping is not a saved preference.")
         }
         if (!(skippedForNow && field == "family")) {
-        Field(OptionCatalog.searchLabel(field), query, { query = it; searchPage = 0 }, hint = OptionCatalog.searchHint(field))
+        val probe = LocalEditorProbe.current?.takeIf { field == "interests" && it.measuringPicker }
+        val search: @Composable () -> Unit = {
+            Field(OptionCatalog.searchLabel(field), query, {
+                probe?.query()
+                query = it
+                searchPage = 0
+            }, hint = OptionCatalog.searchHint(field))
+        }
+        if (probe == null) search() else Column(probe.search()) { search() }
         if (field == "work") {
             Note("In their own words: write anything in the field above. Picks below are ideas only and never replace your words. Usual hours live on Routine and hours.")
         }
@@ -245,6 +282,7 @@ fun StableOptionPicker(
                     group.hits.forEach { hit ->
                         val checked = hit.option.id in latestPicks()[field].orEmpty()
                         OptionRow(hit.option.label, checked, group.part.label, enabled = true,
+                            measurement = if (probe != null && hit == shownHits.first()) probe.result() else Modifier,
                             detail = if (hit.option.qualify) hit.option.text else null) { tap(hit.option.id) }
                     }
                 }
@@ -264,6 +302,7 @@ fun StableOptionPicker(
             }?.id
             var moreSeen = false
             for (part in partsWithRows) {
+                if (!complete && part.id != firstOpen) continue
                 val hasPicked = pickedNow.any { file.byId(it)?.part == part.id }
                 val open = (showAllParts || part.id == firstOpen || part.id in openParts || (part.folded && hasPicked)) &&
                     (!part.folded || showAllParts || hasPicked)
@@ -285,7 +324,7 @@ fun StableOptionPicker(
                     moreSeen = true
                     Text("More details", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                 }
-                val ids = visit.visible(part.id)
+                val ids = visit.visible(part.id).let { if (complete) it else it.take(FIRST_FRAME_ROWS) }
                 Text(part.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                 if (field == "interests" && part.id == "depth") {
                     Note("Specific details kept from the old list; a frequency is set beside each interest.")
@@ -295,9 +334,14 @@ fun StableOptionPicker(
                 ids.forEach { id ->
                     val cur = latestPicks()
                     val checked = id in cur[field].orEmpty()
-                    val review = PickerActions.needsReview(id, all, cur, age, relationshipKind)
+                    trace?.count("rows")
+                    val review = trace.timed("needs_review") {
+                        PickerActions.needsReview(id, all, cur, age, relationshipKind)
+                    }
                     val option = file.byId(id)
                     OptionRow(option?.label ?: labelOf(id), checked, part.label, enabled = true, review = review,
+                        measurement = if (probe != null && part.id == firstOpen && id == ids.first())
+                            probe.option(id, checked) else Modifier,
                         detail = option?.let { if (it.qualify) it.text else null },
                         legacy = option?.legacy == true) { tap(id) }
                     if (field == "interests" && checked && option != null && option.part != "depth" &&
@@ -326,77 +370,83 @@ fun StableOptionPicker(
                         }
                     }
                 }
+                if (!complete) continue
                 if (!visit.exhausted(part.id)) {
                     TextButton(onClick = { visit = visit.showMore(part.id) }) { Text("Show 8 more") }
                 } else if (ids.isNotEmpty()) Note("That's everything for this question.")
                 // Only a true exclusive state blocks; exact blockers are named and Review opens Replace/Cancel.
                 val curPart = latestPicks()
-                OptionFit.conflicts(file, curPart.values.flatten().toSet(), age, relationshipKind, part = part.id, allOptions = all)
-                    .take(4).forEach { c ->
-                        Note("\u201c${c.option.label}\u201d is exclusive with ${c.blocking.joinToString(" and ") { "\u2018${labelOf(it)}\u2019" }}.")
-                        TextButton(onClick = { conflictId = c.option.id }) { Text("Review") }
-                    }
+                trace.timed("part_conflicts") {
+                    OptionFit.conflicts(file, curPart.values.flatten().toSet(), age, relationshipKind, part = part.id, allOptions = all)
+                }.take(4).forEach { c ->
+                    Note("\u201c${c.option.label}\u201d is exclusive with ${c.blocking.joinToString(" and ") { "\u2018${labelOf(it)}\u2019" }}.")
+                    TextButton(onClick = { conflictId = c.option.id }) { Text("Review") }
+                }
             }
-            if (!showAllParts) {
-                TextButton(onClick = { showAllParts = true }) { Text("Add a detail") }
-            } else {
-                TextButton(onClick = { showAllParts = false; openParts = emptySet() }) { Text("Show fewer details") }
+            if (complete) {
+                if (!showAllParts) {
+                    TextButton(onClick = { showAllParts = true }) { Text("Add a detail") }
+                } else {
+                    TextButton(onClick = { showAllParts = false; openParts = emptySet() }) { Text("Show fewer details") }
+                }
+                TextButton(onClick = {
+                    visit = PickerVisit.start(file, all, latestPicks(), age, relationshipKind, prose, seed = Random.nextLong())
+                }) { Text("Refresh ideas") }
             }
-            TextButton(onClick = {
-                visit = PickerVisit.start(file, all, latestPicks(), age, relationshipKind, prose, seed = Random.nextLong())
-            }) { Text("Refresh ideas") }
         }
         }
 
-        (undoPicks ?: undoFreq)?.let {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Note("Selection changed.")
-                TextButton(onClick = {
-                    undoPicks?.let { previous -> commit(previous) }
-                    undoFreq?.let { previous -> commitFreq(previous) }
-                    undoPicks = null; undoFreq = null
-                }) { Text("Undo") }
-            }
-        }
-        if (inField.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${inField.size} picked", modifier = Modifier.weight(1f))
-                TextButton(onClick = { confirmClear = true }) { Text("Clear") }
-            }
-        }
-        if (ownNotes.isNotEmpty()) {
-            // Round 4, A5a: removing or replacing a choice never touches the field's own words; show them here.
-            val first = ownNotes.first().replace(Regex("\\s+"), " ").take(120)
-            Note("Your own words in this field stay when choices change: \u201c$first\u201d" +
-                (if (ownNotes.size > 1) " (+${ownNotes.size - 1} more)" else ""))
-        }
-        // Round 4, A5a: conflict notes show the exact pair; Keep as written, Edit or Archive are explicit choices.
-        val openConflicts = conflicts.filterNot { conflictKey(it) in acknowledged }
-        if (openConflicts.isNotEmpty()) {
-            Text("Saved words and choices that disagree", style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(top = 8.dp))
-            Note("Keep as written, edit or archive one. Nothing is removed for you.")
-            openConflicts.forEach { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(conflictText(c, ::labelOf), modifier = Modifier.weight(1f))
-                    TextButton(onClick = { activeConflict = c }) { Text("Review") }
+        if (complete) {
+            (undoPicks ?: undoFreq)?.let {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Note("Selection changed.")
+                    TextButton(onClick = {
+                        undoPicks?.let { previous -> commit(previous) }
+                        undoFreq?.let { previous -> commitFreq(previous) }
+                        undoPicks = null; undoFreq = null
+                    }) { Text("Undo") }
                 }
             }
-        }
-        if (onWriteFromPicks != null && inField.isNotEmpty()) {
-            OutlinedButton(
-                onClick = {
-                    if (writing) return@OutlinedButton
-                    writing = true
-                    scope.launch {
-                        try { onWriteFromPicks() }
-                        catch (e: CancellationException) { throw e }
-                        finally { writing = false }
+            if (inField.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${inField.size} picked", modifier = Modifier.weight(1f))
+                    TextButton(onClick = { confirmClear = true }) { Text("Clear") }
+                }
+            }
+            if (ownNotes.isNotEmpty()) {
+                // Round 4, A5a: removing or replacing a choice never touches the field's own words; show them here.
+                val first = ownNotes.first().replace(Regex("\\s+"), " ").take(120)
+                Note("Your own words in this field stay when choices change: \u201c$first\u201d" +
+                    (if (ownNotes.size > 1) " (+${ownNotes.size - 1} more)" else ""))
+            }
+            // Round 4, A5a: conflict notes show the exact pair; Keep as written, Edit or Archive are explicit choices.
+            val openConflicts = conflicts.filterNot { conflictKey(it) in acknowledged }
+            if (openConflicts.isNotEmpty()) {
+                Text("Saved words and choices that disagree", style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 8.dp))
+                Note("Keep as written, edit or archive one. Nothing is removed for you.")
+                openConflicts.forEach { c ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(conflictText(c, ::labelOf), modifier = Modifier.weight(1f))
+                        TextButton(onClick = { activeConflict = c }) { Text("Review") }
                     }
-                },
-                enabled = !writing,
-                modifier = Modifier.padding(vertical = 4.dp),
-            ) { Text(if (writing) "Writing\u2026" else "Write it from my picks") }
+                }
+            }
+            if (onWriteFromPicks != null && inField.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = {
+                        if (writing) return@OutlinedButton
+                        writing = true
+                        scope.launch {
+                            try { onWriteFromPicks() }
+                            catch (e: CancellationException) { throw e }
+                            finally { writing = false }
+                        }
+                    },
+                    enabled = !writing,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                ) { Text(if (writing) "Writing\u2026" else "Write it from my picks") }
+            }
         }
     }
 
@@ -647,9 +697,10 @@ private fun conflictText(c: Facts.Contradiction, labelOf: (String) -> String): S
 @Composable
 internal fun OptionRow(label: String, checked: Boolean, group: String, enabled: Boolean = true,
                        review: Boolean = false, detail: String? = null, legacy: Boolean = false,
+                       measurement: Modifier = Modifier,
                        onToggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onToggle).semantics {
+        measurement.fillMaxWidth().clickable(enabled = enabled, onClick = onToggle).semantics {
             contentDescription = "$label, ${if (checked) "checked" else "not checked"}, $group" +
                 (if (review) ", needs review" else "") + (if (detail != null) ", $detail" else "")
         },

@@ -267,8 +267,11 @@ fun PickedField(
     val clipboard = LocalClipboardManager.current
     val appContext = LocalContext.current.applicationContext as? CompanionApp
     val scope = rememberCoroutineScope()
+    val trace = LocalEditorProbe.current
     val personKey = remember {
-        appContext?.let { runCatching { com.companionapp.core.LinkState.person(it.store) }.getOrNull() }.orEmpty().ifBlank { "local" }
+        trace.timed("person_read") {
+            appContext?.let { runCatching { com.companionapp.core.LinkState.person(it.store) }.getOrNull() }.orEmpty().ifBlank { "local" }
+        }
     }
     // Round 4, A-D1 (D13): previews are bound to the person, the draft revision and a request id captured
     // at the tap. Every card mutation — including edit-away-and-back — advances the revision.
@@ -292,13 +295,15 @@ fun PickedField(
             write(atTap, field)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             when (val done = previewGate.timeout(request)) {
-                is PreviewCompletion.TimedOut -> previewMessage = done.message
+                is PreviewCompletion.TimedOut -> previewMessage = com.companionapp.core.RoleText.callProblem(e) ?: done.message
                 else -> Unit
             }
             return@writeDraft ""
         }
+        // With no service the choices are only joined up on the phone; say why nothing was written.
+        appContext?.roles?.problem(com.companionapp.core.ProviderRole.HELP)?.let { previewMessage = "$it. For now this only joins the choices." }
         val now = latest()
         val valuesChanged = SuggestFields.value(now, field) != typedBefore || now.picks[field].orEmpty() != picksBefore
         when (val done = previewGate.complete(request, text)) {
@@ -318,11 +323,11 @@ fun PickedField(
     }
     // Round 4, A-D1 (D4): conflicts include durable "Keep as written" resolutions from the ledger.
     var keptConflicts by remember(field) {
-        mutableStateOf(appContext?.let { ConflictLedger.read(it.store) } ?: emptySet())
+        mutableStateOf(trace.timed("ledger_read") { appContext?.let { ConflictLedger.read(it.store) } ?: emptySet() })
     }
     val fieldConflicts = remember(field, card, all, keptConflicts, formConflicts) {
         val notes = Facts.sentences(SuggestFields.value(card, field))
-        (formConflicts ?: Facts.contradictions(card, all)).filter { c ->
+        (formConflicts ?: trace.timed("picked_conflicts") { Facts.contradictions(card, all) }).filter { c ->
             Facts.conflictKey(c) !in keptConflicts && when (c.kind) {
                 "exclusive_picks" -> card.picks[field].orEmpty().any { it == c.a || it == c.b } ||
                     c.field == field

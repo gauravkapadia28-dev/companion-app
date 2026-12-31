@@ -217,4 +217,29 @@ class VoiceChecksTest {
         assertTrue(recent.size >= 20, "twenty replies to judge: ${recent.size}")
         assertTrue(share <= 1.5 * 0.2 + 1e-9, "emoji share $share is within 1.5 times the set rate 0.2")
     }
+
+    @Test fun excludedWordAddedAfterPreparingScrubsQueuedBubbleOpeningAndReminderAfterRestart() {
+        val store = InMemoryStore()
+        val b = repoBehaviour()
+        val settings = UserSettings(pacing = false, slipOneIn = 0.0, outreach = true, web = false)
+        val clock = startClock()
+        fun newEngine() = CompanionEngine(store, Router(FakeClient { _, _ -> "{}" }, store, { b }, { settings }, clock), { b }, { settings }, clock, Random(3))
+
+        val first = newEngine()
+        first.saveCharacter(card().copy(neverWords = ""))
+        val queuedId = store.addMessage(Message(role = Role.COMPANION, text = "I love bananas today", createdAt = clock.now(), deliverAt = clock.now() + 60_000))
+        first.outreach.saveOpening(Opening("o1", day.toString(), clock.now(), clock.now() + 60_000, "hi", "bananas", "why", listOf("bananas"), 1.0, clock.now()))
+        store.putRecord(Reminder.KIND, "r1", lenientJson.encodeToString(Reminder.serializer(),
+            Reminder(id = "r1", planId = "p1", about = "bananas", text = "grab bananas", at = clock.now() + 60_000, usefulUntil = clock.now() + 300_000)))
+
+        // Exclude the word after all three were prepared; queued bubble scrubs atomically on saveCharacter.
+        assertTrue(first.saveCharacter(first.character().copy(neverWords = "bananas")))
+        val reopened = newEngine()
+        val queued = store.message(queuedId)
+        assertTrue(queued == null || queued.deletedAt != null || !queued.text.contains("bananas", ignoreCase = true))
+        val gateOpening = reopened.outreach.gate(reopened.outreach.pending().single(), clock.now() + 60_000)
+        assertTrue(gateOpening != null, "excluded opening must be blocked at delivery after restart")
+        clock.time = clock.now() + 60_000
+        assertEquals(0, reopened.reminderDesk.deliverDue(clock.time).size, "excluded reminder must not send after restart")
+    }
 }

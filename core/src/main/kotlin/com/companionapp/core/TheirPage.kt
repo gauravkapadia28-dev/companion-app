@@ -47,7 +47,7 @@ object TheirPage {
     }
 
     fun people(e: CompanionEngine): String {
-        val n = runCatching { e.life.records.cast().size }.getOrDefault(0)
+        val n = runCatching { e.life.records.people().size }.getOrDefault(0)
         return if (n == 0) "No one yet" else plural(n, "person", "people")
     }
 
@@ -72,6 +72,18 @@ object TheirPage {
         val n = runCatching { e.life.records.storylines().count { it.active } }.getOrDefault(0)
         return if (n == 0) "Nothing going on" else "$n going on"
     }
+
+    fun interests(e: CompanionEngine): String {
+        val card = e.character()
+        val now = Interests.of(card)
+        return when {
+            now.isNotEmpty() -> now.joinToString(", ") { it.text }
+            card.interests.isNotBlank() -> "Written about them"
+            else -> "Nothing yet"
+        }
+    }
+
+    fun bond(e: CompanionEngine): String = e.character().relationship.trim().ifBlank { "Not said yet" }
 
     fun theirPast(e: CompanionEngine): String {
         val n = runCatching { e.shaping.all().size }.getOrDefault(0)
@@ -139,7 +151,9 @@ object TheirPage {
 
     fun bigChanges(e: CompanionEngine): String {
         val n = bigChangesWaiting(e)
-        return if (n == 0) "Nothing waiting" else "$n waiting for you"
+        val held = runCatching { e.evolution.needingReview().size }.getOrDefault(0)
+        return listOfNotNull(if (n > 0) "$n waiting for you" else null,
+            if (held > 0) plural(held, "needs review", "need review") else null).joinToString(", ").ifBlank { "Nothing waiting" }
     }
 
     /** "Riya, 29 \u00b7 Pune": their name, age and city. */

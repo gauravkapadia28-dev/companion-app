@@ -1,0 +1,30 @@
+{
+  "base": "e3c1455cb53c4c5621c53b03582c72dcad550a165042700f962d74949f8fc711",
+  "jobs": [
+    {
+      "id": "b04-existing-cursor-fix-02",
+      "kind": "fix",
+      "lines": {
+        "core/src/main/kotlin/com/companionapp/core/EditingDraft.kt": [
+          [1, 18]
+        ],
+        "app/src/main/java/com/companionapp/ui/AdditionalDetailsUi.kt": [
+          [1, 49],
+          [81, 139]
+        ]
+      },
+      "write": [
+        "core/src/main/kotlin/com/companionapp/core/EditingDraft.kt",
+        "app/src/main/java/com/companionapp/ui/AdditionalDetailsUi.kt"
+      ],
+      "reproduced": "API 37 existing Interests edit. After typing K at end and restarting, next P was prepended. Rotation also once moved focus to words.",
+      "task": "Correction for b04-existing-cursor-fix-01. Previous 0-0 and full-file edits rejected. Output ONLY these existing ranges. EditingDraft.kt replace line 15 keeping filing and appending defaulted Int fields textStart,textEnd,tagStart,tagEnd (default 0) to DetailEdit. AdditionalDetailsUi.kt replace line 31 retaining import plus import androidx.compose.ui.text.TextRange and androidx.compose.ui.text.input.TextFieldValue. Replace line 90 retaining latest plus var words by remember { mutableStateOf(TextFieldValue(text, TextRange(edit.textStart.coerceIn(0,text.length),edit.textEnd.coerceIn(0,text.length)))) } and analogous tagValue for tags. Also remember var ready by remember { mutableStateOf(false) }. Replace 97 and 103 only with value=words and tagValue respectively and onValueChange updating the local TextFieldValue and change(latest.copy(...)) storing corresponding text, selection start/end and tagFocus false or true. Replace lines 99 and 106 separately preserving logic but require ready before recording focus. Replace 111 retaining requestFocus then ready=true. Use normal formatting. Preserve everything else. No unrelated lines.",
+      "verify": "Offline debug, core draft tests and existing_cursor on RunThree. Verify both fields, rotation, cancel and single save.",
+      "files": [
+        "core/src/main/kotlin/com/companionapp/core/EditingDraft.kt",
+        "app/src/main/java/com/companionapp/ui/AdditionalDetailsUi.kt"
+      ],
+      "corrects": "b04-existing-cursor-fix-01"
+    }
+  ]
+}

@@ -261,12 +261,14 @@ object LinkState {
         store.put(TagEffects.KEY_LEDGER, null)
         ConflictLedger.clear(store)
         WhoDraftStore.clearAll(store)
+        HelperReviews.clearAll(store)
         PickerNavigation.clearAll(store)
-        store.put(ComposerState.KEY_DRAFT, null)
+        ChatDraft.clear(store)
         UUID.randomUUID().toString().also { store.put(KEY_PERSON, it) }
     }
 
     private fun clearIdentity(store: Store) {
+        store.put(ReplyDraft.KEY, null)
         listOf(KEY_PERSON, KEY_GRANT, KEY_ATTEMPT, KEY_BASE, KEY_RESULT, KEY_EDIT).forEach { store.put(it, null) }
         listOf(KEY_SEQ_PREFIX, KEY_FIELDVER_PREFIX, KEY_RECEIPT_PREFIX).forEach { prefix ->
             store.kvKeys(prefix).forEach { store.put(it, null) }

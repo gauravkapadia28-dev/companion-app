@@ -1,0 +1,98 @@
+{
+ "revision": "45f7e90373885349f004e87f6b8b0564aca0be8e5b7a9679487e53254fdea887",
+ "uncommitted_changes": false,
+ "steps": [
+  {
+   "step": "skip_then_back_leaves_no_work",
+   "passed": true
+  },
+  {
+   "step": "unnamed_bio_offers_continue",
+   "passed": true
+  },
+  {
+   "step": "restart_reopens_the_bio",
+   "passed": true
+  },
+  {
+   "step": "start_chatting_asks_for_the_name",
+   "passed": true
+  },
+  {
+   "step": "activate_with_saved_bio",
+   "passed": true
+  },
+  {
+   "step": "unsent_words_survive_a_restart",
+   "passed": true
+  },
+  {
+   "step": "help_keeps_the_unsent_words",
+   "passed": true
+  },
+  {
+   "step": "help_returns_to_keys_and_settings",
+   "passed": true
+  },
+  {
+   "step": "reply_later_opens_each_destination",
+   "passed": true
+  },
+  {
+   "step": "help_search_stays_closed_after_routines",
+   "passed": true
+  },
+  {
+   "step": "search_opens_the_passage_and_returns",
+   "passed": true
+  },
+  {
+   "step": "meeting_search_focuses_the_private_field",
+   "passed": true
+  },
+  {
+   "step": "save_review_preserves_search",
+   "passed": true
+  },
+  {
+   "step": "saved_bio_without_bond_or_greeting",
+   "passed": true
+  },
+  {
+   "step": "name_only_without_bond_or_greeting",
+   "passed": true
+  },
+  {
+   "step": "editor_help_restores_selection",
+   "passed": true
+  },
+  {
+   "step": "gender_without_pronouns",
+   "passed": true
+  },
+  {
+   "step": "pronouns_without_gender",
+   "passed": true
+  },
+  {
+   "step": "unnamed_bio_help_selection",
+   "passed": true
+  },
+  {
+   "step": "chat_help_keeps_attachments",
+   "passed": true
+  },
+  {
+   "step": "unfinished_detail_survives_restart",
+   "passed": true
+  },
+  {
+   "step": "overlong_detail_stays_visible",
+   "passed": true
+  }
+ ],
+ "core_tests_passed": true,
+ "apk_sha256": "607672a2139afcefb2cc893e75d88fcd44d014178d9d9ea9e1c7bc5c5fdf3a6c",
+ "android_api": "37",
+ "not_run": []
+}

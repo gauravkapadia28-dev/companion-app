@@ -11,20 +11,28 @@ object Entry {
     /** Set after a committed restore when the restored database holds unresolved provider work (A1.2). */
     const val KEY_REVIEW_PENDING = "startup.review_pending"
 
-    /** The editable topics, each mapped to a legacy saved step so old drafts keep resuming in place. */
+    /**
+     * The editable topics in the order they are listed. A draft saves its topic by name; [legacyStep] is what
+     * older drafts saved instead, and the first topic with that step is the one they open.
+     */
     enum class Topic(val legacyStep: Int, val title: String, val example: String) {
-        BASICS(FirstRun.STEP_BASICS, "Basics", "Name, pronouns, what they call you and what they are to you"),
-        WEEK(FirstRun.STEP_BASICS, "Their week", "What fills their week: work, study, caring, looking for work"),
-        LOOKS(FirstRun.STEP_LOOKS, "Looks", "A line or two for their pictures; can be left empty"),
-        PERSONALITY(FirstRun.STEP_PERSONALITY, "Personality and tags", "How they come across and the tags that shape their voice"),
+        BASICS(FirstRun.STEP_BASICS, "Character", "Name, Bio, age, gender and pronouns"),
+        RELATIONSHIP(FirstRun.STEP_BASICS, "Relationship", "Who they are to you, what they call you, how you met"),
+        LOOKS(FirstRun.STEP_LOOKS, "Physical features", "A line or two for their pictures; can be left empty"),
+        LIFE_SO_FAR(FirstRun.STEP_STORY, "Life story", "What has happened to them so far"),
+        HOME(FirstRun.STEP_STORY, "Residence", "Their city, and where and how they live"),
+        PERSONALITY(FirstRun.STEP_PERSONALITY, "Behaviour", "Personality, and the tags that shape their voice"),
         VALUES(FirstRun.STEP_PERSONALITY, "Values", "What matters to them"),
-        INTERESTS(FirstRun.STEP_PERSONALITY, "Interests", "What they are into"),
-        LIFE_SO_FAR(FirstRun.STEP_STORY, "Life so far", "Their story in a few lines"),
-        HOME(FirstRun.STEP_STORY, "Home", "Where and how they live"),
-        FAMILY(FirstRun.STEP_STORY, "Family", "Who is in their family"),
         FRIENDS(FirstRun.STEP_STORY, "Friends", "Names and a line each"),
-        ROUTINE(FirstRun.STEP_HOURS, "Routine and hours", "When they wake, sleep and work, and their phone at work"),
+        FAMILY(FirstRun.STEP_STORY, "Family", "Who is in their family"),
+        INTERESTS(FirstRun.STEP_PERSONALITY, "Interests", "What they are into"),
+        WEEK(FirstRun.STEP_BASICS, "Career and student life", "Work, study, caring, looking for work"),
         HOW_THEY_TEXT(FirstRun.STEP_HOW_TEXT, "How they text", "Casing, usual words, emoji, samples and never-use words"),
+        ROUTINE(FirstRun.STEP_HOURS, "Routines", "When they wake, sleep and work, and their phone at work");
+
+        companion object {
+            fun of(name: String): Topic? = entries.firstOrNull { it.name == name }
+        }
     }
 
     /** Where the app opens, decided once from the stored state. */
@@ -64,7 +72,7 @@ object Entry {
         draft.corrupt -> Destination.Welcome(null, null, corrupt = true, hasKey = hasKey)
         !draft.present || !draft.real -> Destination.Welcome(null, null, corrupt = false, hasKey = hasKey)
         else -> {
-            val topic = Topic.entries.firstOrNull { it.legacyStep == draft.state.step }
+            val topic = Creation.topic(draft.state)
             if (topic != null) Destination.Draft(draft.state, topic)
             else Destination.Welcome(draft.state, Topic.BASICS, corrupt = false, hasKey = hasKey)
         }

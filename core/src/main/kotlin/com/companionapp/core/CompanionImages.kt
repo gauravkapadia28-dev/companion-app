@@ -163,6 +163,8 @@ class CompanionImages(private val engine: CompanionEngine) {
             text
         } catch (e: CancellationException) {
             throw e
+        } catch (e: NoProviderException) {
+            throw e
         } catch (_: Exception) {
             null
         }
@@ -192,6 +194,8 @@ class CompanionImages(private val engine: CompanionEngine) {
             } else text
             unfenced.trim().ifBlank { null }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: NoProviderException) {
             throw e
         } catch (_: Exception) {
             null

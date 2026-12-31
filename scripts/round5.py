@@ -1,5 +1,7 @@
-"""Print a small offline handoff from the Round 5 checklist. No API or git writes."""
+"""Print the current offline checkpoint. Use --queue for the first unchecked item."""
+import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -23,7 +25,7 @@ def tasks():
             yield task, index, mark == " ", text
 
 
-def handoff():
+def queue_item():
     pending = [(task, i, text) for task, i, todo, text in tasks() if todo]
     if not pending:
         return "All boxes checked. Verify evidence and open issues against build-process.md before final audit."
@@ -33,7 +35,9 @@ def handoff():
         brief = briefs.split("## First assignment · B01", 1)[1].split("## How to take", 1)[0].strip()
     else:
         brief = next(line for line in briefs.splitlines() if line.startswith(f"| {task} ·"))
-    return f"""Work in companion-app only. Follow docs/round-5/build-process.md. Resume {task}.{i}.
+    return f"""First unchecked item: {task}.{i}. Check the current assignment before acting.
+Read docs/round-5/handoff.md for current ownership and scope before starting.
+Use build-process.md for checks and off-peak-plan.md for resource rules.
 Check git status and the latest build-log.md entry. Preserve unrelated edits. Check prerequisites.
 Read the matching PRD and technical sections under docs/round-5. Links below are relative to that folder.
 
@@ -44,8 +48,24 @@ Full task boundary
 {brief}
 
 Test the current step with fictional fixtures. Follow the evidence and stop rules in the process.
-Log the result and tick only verified work. Never use live app keys, push, publish or modify companion-2."""
+Log the result and tick only verified work. Commit checkpoints locally. The owner handles GitHub.
+Never use live app keys, publish or modify companion-2."""
+
+
+def handoff():
+    checkpoint = read("handoff")
+    assignment = checkpoint.split("## Resume here\n", 1)[1].split("\n## ", 1)[0].strip()
+    git = subprocess.run(["git", "status", "--short", "--branch", "--untracked-files=normal"],
+                         cwd=DOCS, capture_output=True, text=True, check=True)
+    lines = git.stdout.splitlines()
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=DOCS, text=True).strip()
+    status = f"{lines[0]}\nLocal HEAD {sha}"
+    if len(lines) > 1:
+        status += "\nLocal edits are not in that commit."
+    return f"{status}\nLocal checkpoints only. The owner handles GitHub.\n\n{assignment}"
 
 
 if __name__ == "__main__":
-    print(handoff())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--queue", action="store_true")
+    print(queue_item() if parser.parse_args().queue else handoff())

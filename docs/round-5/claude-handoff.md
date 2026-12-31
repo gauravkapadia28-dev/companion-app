@@ -1,5 +1,7 @@
 # Claude Code Web Handoff — Companion Round 5, B04.1
 
+> Historical handoff. See the [26 December results and outstanding blocker](build-log.md#device-results-and-decision) before resuming. Both candidates now run through MainActivity.
+
 ## Project Objective
 Build Companion Android app following docs/round-5/ PRD and technical planning. Current milestone: B04.1 (compare two editor approaches on device).
 

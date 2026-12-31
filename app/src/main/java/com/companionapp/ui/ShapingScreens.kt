@@ -40,6 +40,7 @@ import com.companionapp.core.Effect
 import com.companionapp.core.HistoryText
 import com.companionapp.core.ShapingDraft
 import com.companionapp.core.TextDiff
+import com.companionapp.core.WhoDraftStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -101,6 +102,9 @@ fun DescribeChangeScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> U
                     } catch (e: CapReachedException) {
                         problem = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
                         false
+                    } catch (e: com.companionapp.core.NoProviderException) {
+                        problem = e.message
+                        false
                     } catch (_: Exception) {
                         problem = "Couldn't work that out. Try again."
                         false
@@ -144,12 +148,6 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
     var problem by remember(d.id) { mutableStateOf<String?>(null) }
     // Round 4, A5a: saved paths that changed since the draft was made must be reviewed again, never overwritten.
     val conflicts = remember(d.id, version) { ev.draftConflicts(d.id) }
-    fun retirePrivateCopy() {
-        if (d.editId.isBlank()) return
-        check(com.companionapp.core.WhoDraftStore.closeByVisit(app.store, d.editId, d.editRevision)) {
-            "The private draft changed; review it again."
-        }
-    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Check what this changes", onBack = onBack) {
@@ -204,9 +202,9 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
                                     problem = null
                                     // The work carries on in the app's scope if you leave the screen.
                                     app.scope.launch {
-                                        val got = try { ev.editDraftField(d.id, field, revised) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                                        val got = try { ev.editDraftField(d.id, field, revised) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = com.companionapp.core.RoleText.callProblem(e); null }
                                         revising = false
-                                        if (got == null) problem = "The draft changed. Try saving again."
+                                        if (got == null) problem = problem ?: "The draft changed. Try saving again."
                                         else editing = null
                                     }
                                 }) { Text(if (revising) "Working…" else "Save") }
@@ -235,7 +233,7 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
         Surface(tonalElevation = 3.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(enabled = ready, onClick = {
-                    val attempt = runCatching { ev.applyDraft(d.id, ::retirePrivateCopy) }
+                    val attempt = runCatching { ev.applyDraft(d.id) { WhoDraftStore.retireApplied(app.store, d) } }
                     val cs = attempt.getOrNull()
                     if (attempt.isFailure) {
                         // A persistence failure is distinct from an unavailable preview: the draft stays.
@@ -259,10 +257,14 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             text = { Text("Nothing in it is applied, and what you described is gone. You can always describe it again.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val attempt = runCatching { ev.dropDraft(d.id, ::retirePrivateCopy) }
+                    var newerKept = false
+                    val attempt = runCatching { ev.dropDraft(d.id) { newerKept = !WhoDraftStore.retireDropped(app.store, d) } }
                     dropping = false
                     if (attempt.isFailure) problem = "Couldn't drop that. Your draft is still here; try again."
-                    else onApplied()
+                    else {
+                        if (newerKept) messages.show("Dropped. What you typed since then is still under Who they are.")
+                        onApplied()
+                    }
                 }) { Text("Drop draft") }
             },
             dismissButton = { TextButton(onClick = { dropping = false }) { Text("Keep it") } },
@@ -298,9 +300,13 @@ private fun EffectCard(app: CompanionApp, d: ShapingDraft, e: Effect, enabled: B
                 onBusy(true)
                 onProblem(null)
                 app.scope.launch {
-                    val got = try { ev.clarify(d.id, e.id, c) } catch (ex: CancellationException) { throw ex } catch (_: Exception) { null }
+                    var why: String? = null
+                    val got = try { ev.clarify(d.id, e.id, c) } catch (ex: CancellationException) { throw ex } catch (ex: Exception) {
+                        why = com.companionapp.core.RoleText.callProblem(ex)
+                        null
+                    }
                     onBusy(false)
-                    if (got == null) onProblem("The draft or effect changed. Your clarification wasn't saved.")
+                    if (got == null) onProblem(why ?: "The draft or effect changed. Your clarification wasn't saved.")
                 }
             }) { Text("Ask again") }
         }
@@ -337,7 +343,7 @@ private fun FieldDiff(before: String, after: String) {
 }
 
 private fun fieldValue(c: CharacterCard, k: String): String = when (k) {
-    "name" -> c.name; "age" -> c.age; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
+    "name" -> c.name; "age" -> c.age; "gender" -> c.gender; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
     "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
     "friends" -> c.friends; "personality" -> c.personality; "values" -> c.values; "interests" -> c.interests
     "biography" -> c.biography; "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
