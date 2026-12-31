@@ -107,7 +107,7 @@ class DecisionTimeoutTest {
         val failed = store.recentCosts(20).filter { it.job == "decide_non_zdr" && !it.ok }
         assertEquals(1, failed.size, "the failed non-ZDR fallback is cost-logged")
         assertFalse("TOPIC CATEGORIES" in (failed.single().error ?: ""), "failed attempts log no payload")
-        assertTrue("fallback provider down" in (failed.single().error ?: ""))
+        assertEquals(SpendLedger.FAILED, failed.single().error)
         assertEquals(3, store.recentCosts(20).count { it.job == "decide" }, "each failed ZDR attempt is logged")
     }
 }

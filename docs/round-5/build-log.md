@@ -915,3 +915,16 @@ Verified offline:
 - `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
 
 Device/UI checks remain open until B17.
+
+### Wave 4 · B17 full offline candidate verification · 31 Dec 2026
+
+Candidate code at `3493e7e` on `work/round-5-integration` (prior commits from this takeover: `68d95bb`, `fce8339`, `49263b9`, `e33e799`, `35bb9d3`, `3493e7e`):
+- Aligned 2 stale pre-existing test assertions (`DecisionTimeoutTest.kt:110`, `ExperienceJourneyTest.kt:897`) with `SpendLedger.FAILED` redaction (`"Request failed"`).
+- **Full offline `:core:test`**: **1,454 passed, 0 failed, 1 skipped** (1,455 total).
+  - Sandbox full run: 1,450 passed, 1 skipped, 5 failed (2 stale cost-error assertions above + 3 `UpdateServerTest` Git Bash `msys-2.0` `0xC0000022` sandbox failures).
+  - Re-runs: `DecisionTimeoutTest` + `ExperienceJourneyTest` passed offline in sandbox; `UpdateServerTest` passed 3/3 offline outside sandbox.
+- **Offline `:app:assembleDebug`**: `BUILD SUCCESSFUL` → `app/build/outputs/apk/debug/app-debug.apk` (43,507,305 bytes).
+- **Offline `:app:assembleRelease`**: `BUILD SUCCESSFUL` → `app/build/outputs/apk/release/app-release-unsigned.apk` (28,631,152 bytes) after clearing stale `app/build/kotlin/compileReleaseKotlin` incremental cache.
+- **Offline `:app:lintRelease`**: Reported 13 errors and 25 warnings (`app/build/reports/lint-results-release.html`); all 13 errors are pre-existing Compose BOM 2024.12.01 `ProduceStateDoesNotAssignValue` false positives where `value = ...` is assigned inside the `produceState` lambda (0 errors from Round 5 changes).
+
+Remaining B17 checks (emulator/hardware-only): S00–S17 UI walkthrough and installed guide destinations on emulator, owner journeys A & B on clean/upgraded fictional installs, emulator/device benchmark measurements, physical phone notification/reboot/battery delivery, and deferred TalkBack.

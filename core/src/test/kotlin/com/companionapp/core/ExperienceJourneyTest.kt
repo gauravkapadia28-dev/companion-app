@@ -894,7 +894,7 @@ class ExperienceJourneyTest {
         eFail.receiveUserMessage("hello")
         assertTrue(eFail.runDueExchange() is ExchangeOutcome.Failed)
         val costs = eFail.store.recentCosts(40)
-        assertTrue(costs.any { !it.ok && (it.error ?: "").contains("provider down") }, costs.toString())
+        assertTrue(costs.any { !it.ok && it.error == SpendLedger.FAILED }, costs.toString())
         assertTrue(costs.filter { !it.ok }.isNotEmpty(), "a failed call is in the recent calls list")
     }
 
