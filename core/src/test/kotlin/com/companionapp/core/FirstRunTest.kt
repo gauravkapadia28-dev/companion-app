@@ -18,6 +18,28 @@ class FirstRunTest {
         return CompanionEngine(store, router, { b }, { UserSettings() }, FixedClock(clock), Random(1))
     }
 
+    @Test fun interestChoicesSurviveCreationRetryWithoutReplacingProseOrUnknownIds() {
+        val store = InMemoryStore()
+        val options = listOf("tea", "cycling").map { OptionItem(it, "activity", it, it) }
+        val catalog = mapOf("interests" to OptionFile("interests", options = options))
+        val original = FirstRun.State().card.copy(name = "Mina", interests = "Finch",
+            picks = mapOf("interests" to listOf("legacy", "tea")))
+        val added = OptionFit.togglePick(original.picks, "cycling", catalog)
+        val changed = original.copy(picks = OptionFit.togglePick(added, "tea", catalog))
+        val expected = original.copy(picks = mapOf("interests" to listOf("legacy", "cycling")))
+        FirstRun.write(store, FirstRun.State(card = changed, screen = FirstRun.SCREEN_TOPIC,
+            topic = Entry.Topic.INTERESTS.name, field = "interests"))
+        val reopened = FirstRun.read(store)
+        assertEquals(Entry.Topic.INTERESTS, FirstRun.place(reopened).topic)
+        assertEquals("interests", reopened.field)
+        assertEquals(expected, reopened.card)
+        assertFalse(FirstRun.finish(store, { false }, reopened.card))
+        assertEquals(reopened, FirstRun.read(store))
+        val e = engine(store)
+        assertTrue(FirstRun.finish(store, { e.saveCharacter(it) }, reopened.card))
+        assertEquals(expected, engine(store).character())
+    }
+
     @Test fun typedNameAndExplicitNewFieldStayDistinctAcrossRestart() {
         val store = InMemoryStore()
         for (create in listOf(false, true)) {

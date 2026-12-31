@@ -6,7 +6,7 @@ package com.companionapp.core
  * Nothing here calls a model or the web.
  */
 object ProfileSearch {
-    enum class Kind { FIELD, DETAIL, PERSON, TAG, CUSTOM_FIELD, SAVED_ENTRY }
+    enum class Kind { FIELD, DETAIL, PERSON, TAG, CUSTOM_FIELD, SAVED_ENTRY, INTEREST }
 
     /**
      * [key] is the field, detail ID, person ID or tag. For a field, [passage] is the sentence and [nth] tells
@@ -75,6 +75,12 @@ object ProfileSearch {
             add(PassageHit(Ref(Kind.PERSON, person.id), person.name, about.joinToString(" \u00b7 ").ifEmpty { "Person" }))
         }
         for (tag in splitTags(card.tags)) add(PassageHit(Ref(Kind.TAG, tag), "Personality tag", tag, listOf(tag)))
+        for (interest in Interests.of(card)) {
+            val snippet = listOf(interest.text, interest.enjoys, interest.often)
+                .filter { it.isNotBlank() }
+                .joinToString(" \u00b7 ")
+            add(PassageHit(Ref(Kind.INTEREST, interest.id), label("interests"), snippet))
+        }
     }
 
     private fun mentions(text: String, name: String): Boolean =
@@ -170,6 +176,12 @@ object ProfileSearch {
         }
         Kind.TAG -> ref.key.takeIf { it in splitTags(card.tags) }?.let {
             Opened("Personality tag", it, 0, it.length, "personality")
+        }
+        Kind.INTEREST -> Interests.of(card).singleOrNull { it.id == ref.key }?.let { interest ->
+            val full = listOf(interest.text, interest.enjoys, interest.often)
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
+            Opened(label("interests"), full, 0, interest.text.length.coerceAtMost(full.length), null)
         }
     }
 

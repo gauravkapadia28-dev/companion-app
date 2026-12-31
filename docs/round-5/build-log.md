@@ -824,3 +824,20 @@ At 5aaa88c, 51 tests passed in WeekTest, TimetableTest, RelationshipDepthTest, T
 Two fresh parallel Flash batches accounted for $0.006112 with zero new holds. `b10-source-reopen-control` returned invalid JSON. `b15-local-save-reopen-control` lacked the intact saved-picture control. `b08-search-stable-records` returned an unchanged edit. `b08-bookshop-siblings` compared incompatible link formats. No worker patch integrated. Keep B07 device acceptance, the B08 repair and unverified B10/B15 behaviors open.
 
 At 1a6a00a three supervised B08.2 assignments and their corrections ended without an integrable patch. `b08-interest-hit-roundtrip` omitted a required file on correction. `b08-search-local-record-kinds` fixed the test fixture but introduced malformed Kotlin. `b08-interest-reopen-passages` changed tag behavior and missed the cross-kind collision in its fixture; its correction returned an unchanged edit. The existing failing regression remains in the working tree. Flash accounted for $0.013843 with zero new holds.
+
+### Conversation handoff · 31 Dec 2026
+
+Owner request: “Backup any context that isn't in the plan or the files already as a handoff document.” Scope is a conversation-only addition to the shared handoff and this approval record.
+Completed the shared handoff entry and verified its presence.
+
+### B08.2 · Local interest search repair · 31 Dec 2026
+
+Owner adopted `docs/round-5/proposed-personal-build-amendment.md` and transferred direct development ownership on `work/round-5-integration` (write, test, and verify directly without Crew 2 / DeepSeek Flash dispatch).
+
+Updated `ProfileSearch.kt` to add `Kind.INTEREST`, index current structured interests via `Interests.of(card)` (leaving tags, filters, and `Interests.searchSignal` unchanged), and open by unique ID (`singleOrNull`, `field = null`) so removed, retired, or duplicate IDs return missing passage. Expanded `InterestLocalSearchReopenTest.kt` to cover reference round-trips, shared-ID collision with `Kind.DETAIL`, retired/ambiguous cases, and a fake-web lookup verifying only the permitted interest reaches outbound prompt/search.
+
+Verified offline at `16cdf67` plus local working-tree changes:
+- `:core:test`: 53/53 passed, 0 failures, 0 skips (`InterestLocalSearchReopenTest` 3, `B05SearchTest` 16, `InterestsTest` 11, `ProfileSearchMatrixTest` 10, `FirstRunTest` 13) using `.round5/gradle-user`.
+- `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors using `C:\Users\Chinmay\.gradle` and `ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk`.
+
+Device/UI checks for B08.2 (editing and searching on Android, verifying missing-passage UI without saved-detail actions) remain open.

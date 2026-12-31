@@ -2,6 +2,10 @@
 
 ## Resume here
 
+**Direct development takeover & B08.2 repair · 31 Dec 2026** · The owner adopted [the proposed personal build amendment](proposed-personal-build-amendment.md) and transferred direct write/test/verify ownership on `work/round-5-integration` (no Crew 2 / DeepSeek Flash dispatch). **B08.2 local interest search is repaired in core**: `ProfileSearch.kt` now indexes and opens `Kind.INTEREST` via `Interests.of(card)` without altering tags, filters, or `Interests.searchSignal`. All 53 offline core tests passed across 5 suites (`InterestLocalSearchReopenTest` 3, `B05SearchTest` 16, `InterestsTest` 11, `ProfileSearchMatrixTest` 10, `FirstRunTest` 13; 0 failures, 0 skips), and offline `:app:compileDebugKotlin` succeeded with 0 errors. B08.2 device/UI checks remain open.
+
+**Conversation handoff · 31 Dec 2026** · The owner requested a context backup only. This conversation added no product decisions, acceptance evidence or Crew 2 authorizations. For the latest recorded B08.2 attempts at `1a6a00a`, see the end of the [morning build log](build-log.md#morning-handoff--31-dec-2026).
+
 Crew execution active
 
 Local Codex alone writes on `work/round-5-integration`. Owner handles GitHub. No remote checks, fetch or push. PRs 29 and 30 stay pinned.
