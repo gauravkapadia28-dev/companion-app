@@ -5,7 +5,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+val buildNumber = (System.getenv("BUILD_NUMBER") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+val appVersionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1.$buildNumber"
 
 android {
     namespace = "com.companionapp"
@@ -16,7 +17,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = buildNumber
-        versionName = "0.1.$buildNumber"
+        versionName = appVersionName
         // Address of the behaviour update server (https://…/behaviour). Empty: the app keeps syncing from GitHub
         // unless someone sets an address in Settings. Set with -PupdateServer=… or the UPDATE_SERVER variable.
         val updateServer = (project.findProperty("updateServer") as String?) ?: System.getenv("UPDATE_SERVER") ?: ""
