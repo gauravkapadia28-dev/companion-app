@@ -36,17 +36,70 @@ object Images {
 
     /**
      * Writes generated JPEG [bytes] into the images folder under a name like [save]'s, so backups carry it too.
+     * Uses a temp sibling and atomic rename so interrupted writes never leave a truncated file in images/.
      * Returns its path, or null when the write failed or there was nothing to write.
      */
     fun saveGenerated(context: Context, bytes: ByteArray, prefix: String = "gen_"): String? {
         if (bytes.isEmpty()) return null
+        var tmp: File? = null
         return runCatching {
-            var f = File(dir(context), "${prefix}${System.currentTimeMillis()}.jpg")
+            val folder = dir(context)
+            var f = File(folder, "${prefix}${System.currentTimeMillis()}.jpg")
             var n = 1
-            while (f.exists()) f = File(dir(context), "${prefix}${System.currentTimeMillis()}_${n++}.jpg")
-            f.outputStream().use { out -> bytes.inputStream().copyTo(out) }
+            while (f.exists()) f = File(folder, "${prefix}${System.currentTimeMillis()}_${n++}.jpg")
+            val temp = File(folder, "${f.name}.tmp")
+            tmp = temp
+            temp.outputStream().use { out ->
+                bytes.inputStream().copyTo(out)
+                out.flush()
+            }
+            if (!temp.renameTo(f)) {
+                temp.delete()
+                return@runCatching null
+            }
             f.absolutePath
-        }.getOrNull()
+        }.getOrElse {
+            tmp?.delete()
+            null
+        }
+    }
+
+    private fun stagingDir(context: Context) = File(context.filesDir, "picture_staging").apply { mkdirs() }
+
+    /** Stages raw generated picture bytes outside images/ with an atomic temp-file rename for restart recovery. */
+    fun stageGenerated(context: Context, id: String, index: Int, bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
+        val safeId = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val folder = stagingDir(context)
+        val target = File(folder, "${safeId}_${index}.bin")
+        val temp = File(folder, "${target.name}.tmp")
+        return runCatching {
+            temp.outputStream().use { out ->
+                bytes.inputStream().copyTo(out)
+                out.flush()
+            }
+            if (target.exists()) target.delete()
+            if (!temp.renameTo(target)) {
+                temp.delete()
+                return@runCatching null
+            }
+            target.absolutePath
+        }.getOrElse {
+            temp.delete()
+            null
+        }
+    }
+
+    fun readStaged(context: Context, path: String): ByteArray? = runCatching {
+        val root = stagingDir(context).canonicalPath + File.separator
+        File(path).canonicalFile.takeIf { it.path.startsWith(root) && it.isFile }?.readBytes()
+    }.getOrNull()
+
+    fun deleteStaged(context: Context, path: String) {
+        runCatching {
+            val root = stagingDir(context).canonicalPath + File.separator
+            File(path).canonicalFile.takeIf { it.path.startsWith(root) && it.isFile }?.delete()
+        }
     }
 
     internal fun fileInDir(context: Context, path: String): File? {

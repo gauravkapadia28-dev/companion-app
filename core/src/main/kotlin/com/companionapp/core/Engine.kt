@@ -135,13 +135,19 @@ class CompanionEngine(
     }
     /** Where generated picture bytes are saved (round 2). Set by the app to Images.saveGenerated; null until then. */
     var saveGeneratedImage: suspend (ByteArray) -> String? = { null }
+    var stageGeneratedImage: suspend (String, Int, String, ByteArray) -> String? = { _, _, _, _ -> null }
+    var readStagedImage: (String) -> ByteArray? = { null }
+    var deleteStagedImage: (String) -> Unit = {}
     /** Pictures in the chat (round 2, step B8): asked-for pictures, the outreach ones, and keeping a take. */
     val pictureMoments by lazy {
         PictureMoments(store, clock, imageMaker, { character() }, { behaviour().options },
             { bytes -> saveGeneratedImage(bytes) }, { path -> deleteImageFile(path) },
             { life.records.personNames() },
             // Round 4, A-D3: a picture provider result that lands after a restore boundary writes nothing.
-            current = { generationIsCurrent() }, allowed = { router.exclusions().usable(it) })
+            current = { generationIsCurrent() }, allowed = { router.exclusions().usable(it) },
+            stage = { id, index, model, bytes -> stageGeneratedImage(id, index, model, bytes) },
+            readStaged = { path -> readStagedImage(path) },
+            deleteStaged = { path -> deleteStagedImage(path) })
     }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */

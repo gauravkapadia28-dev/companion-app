@@ -178,7 +178,7 @@ object DataWiper {
                 for (key in store.kvKeys(CompanionEngine.KEY_IMAGE_PATH)) store.get(key)?.let { if (it !in keep) deleteFile(it) }
                 store.wipe("messages")
                 listOf("exchange.", "image.path.", "image.desc.", "image.request", "image.ask_pending", "link.", "recall.",
-                    "picture_takes.", "picture_kept.", Outreach.KEY_WHY, EditStyleFeedback.PREFIX).forEach { store.deleteKvPrefix(it) }
+                    "picture_takes.", "picture_kept.", PictureMoments.KEY_UNSAVED, Outreach.KEY_WHY, EditStyleFeedback.PREFIX).forEach { store.deleteKvPrefix(it) }
                 listOf(Reactions.K_REACTION, Reactions.K_REPLY, LinkPreviewer.K_PREVIEW).forEach { clear(store, it) }
                 Reminders.chatDeleted(store)
             }

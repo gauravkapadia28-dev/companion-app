@@ -921,16 +921,18 @@ private fun NoticeLine(app: CompanionApp, m: Message, version: Long, trying: Boo
     val canTry = remember(m.id, version) { kind == NoticeKind.FAILED_REPLY && app.engine.canTryAgain(m) }
     var saving by remember(m.id) { mutableStateOf(false) }
     val unsavedPicture = !saving && m.text == PictureMoments.UNSAVED && app.engine.pictureMoments.unsavedChat() != null
+    val unavailablePicture = !saving && m.text == PictureMoments.UNSAVED && !unsavedPicture && app.engine.pictureMoments.hasUnavailableChat()
     Column(
         Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            Notices.title(m), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
+            if (unavailablePicture) PictureMoments.UNAVAILABLE else Notices.title(m),
+            style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-            modifier = Modifier.clickable(enabled = detail.isNotBlank()) { open = !open },
+            modifier = Modifier.clickable(enabled = !unavailablePicture && detail.isNotBlank()) { open = !open },
         )
-        if (open && detail.isNotBlank()) {
+        if (!unavailablePicture && open && detail.isNotBlank()) {
             Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center)
         }

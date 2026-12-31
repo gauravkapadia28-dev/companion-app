@@ -855,3 +855,19 @@ Verified offline:
 - `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
 
 Device/UI verification for B08.1, B06, and full Android Helper review actions/UI (B11.3) remain open.
+
+### Batch 2A · B15.3 durable picture save recovery · 31 Dec 2026
+
+At `fce8339`:
+- **`Images.kt`**: Atomic `.tmp` write + `renameTo` in `saveGenerated` (preventing truncated files in `images/`) plus `stageGenerated`/`readStaged`/`deleteStaged` under `filesDir/picture_staging/`.
+- **`PictureMoments.kt`**: Added `KEY_UNSAVED`, `UnsavedState` (`NONE`/`LOCAL_SAVE_READY`/`UNAVAILABLE`), durable staging metadata, `unsavedState(id)`, `hasUnavailableChat()`, and `UNAVAILABLE` copy. Failed saves stage bytes outside `images/` and recover locally across fresh `PictureMoments` instances with zero regeneration; unrecoverable lost bytes report `UNAVAILABLE` with no automatic paid retry.
+- **`Engine.kt` / `CompanionApp.kt`**: Wired staging callbacks.
+- **`ChatScreen.kt`**: Hid local Save button and displayed `PictureMoments.UNAVAILABLE` when a failed chat picture's bytes did not survive restart.
+- **`Data.kt` / `docs/review/data-inventory.md`**: Registered `picture_unsaved.*` under chat wipe/backup inventory.
+- **`PictureRequestTest.kt`**: Added `stagedFailedSaveRecoversAcrossProcessRestartWithoutRegeneration` and `unstagedFailedSaveShowsUnavailableAfterRestartWithoutRegeneration`.
+
+Verified offline:
+- `:core:test`: 26/26 passed, 0 failures, 0 skips (`DataInventoryTest` 14, `PictureRequestTest` 10, `PictureTakesTest` 2).
+- `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
+
+Device/UI verification for B15.3 process death and storage-full recovery remains open.

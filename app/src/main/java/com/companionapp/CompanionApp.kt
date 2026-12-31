@@ -289,6 +289,9 @@ class CompanionApp : Application() {
         engine.imageBytes = { path -> Images.read(this, path) }
         engine.deleteImageFile = { path -> Images.delete(this, path) }
         engine.saveGeneratedImage = { bytes -> Images.saveGenerated(this, bytes, "gen_chat_") }
+        engine.stageGeneratedImage = { id, index, _, bytes -> Images.stageGenerated(this, id, index, bytes) }
+        engine.readStagedImage = { path -> Images.readStaged(this, path) }
+        engine.deleteStagedImage = { path -> Images.deleteStaged(this, path) }
         scheduler = ExchangeScheduler(this)
         memoryScheduler = MemoryScheduler(this)
         val nm = getSystemService(NotificationManager::class.java)

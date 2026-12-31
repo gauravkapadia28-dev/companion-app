@@ -138,4 +138,80 @@ class PictureRequestTest {
         assertEquals(1, maker.sentToday(true))
         assertEquals(2, files, "each take is written once")
     }
+
+    private fun images(): CompanionImages {
+        val b = repoBehaviour()
+        val s = UserSettings()
+        val e = CompanionEngine(store, Router(FakeClient { _, _ -> "{}" }, store, { b }, { s }, clock), { b }, { s }, clock, Random(1))
+        return CompanionImages(e)
+    }
+
+    @Test fun stagedFailedSaveRecoversAcrossProcessRestartWithoutRegeneration() = runTest {
+        val original = images().add("orig.jpg")
+        assertNotNull(original)
+        val stagedFiles = mutableMapOf<String, ByteArray>()
+        fun newMoments() = PictureMoments(
+            store, clock, maker, { card }, { emptyMap() },
+            save = { if (disk) "take_${++files}.jpg" else null },
+            delete = {},
+            stage = { id, index, _, bytes ->
+                val path = "stage_${id}_$index.bin"
+                stagedFiles[path] = bytes
+                path
+            },
+            readStaged = { path -> stagedFiles[path] },
+            deleteStaged = { path -> stagedFiles.remove(path) },
+        )
+
+        disk = false
+        val moments1 = newMoments()
+        val first = moments1.make("chat_10", "tonight", asked = true)
+        assertEquals(PictureMoments.UNSAVED, moments1.failureNotice(first))
+        assertEquals(2, sent.size)
+        assertEquals(0, maker.sentToday(true))
+        assertEquals(2, stagedFiles.size)
+        assertEquals(listOf("orig.jpg"), images().all().map { it.path })
+
+        // Simulate process death by constructing a fresh PictureMoments over the same store and staged files.
+        val moments2 = newMoments()
+        assertEquals(2, sent.size, "reopen must trigger zero provider calls")
+        assertEquals(PictureMoments.UnsavedState.LOCAL_SAVE_READY, moments2.unsavedState("chat_10"))
+        assertEquals("chat_10", moments2.unsavedChat())
+
+        disk = true
+        assertTrue(moments2.saveWaiting("chat_10"))
+        assertEquals(2, sent.size, "local recovery must not regenerate")
+        assertEquals(2, PictureTakes.load(store, "chat_10").size)
+        assertTrue(stagedFiles.isEmpty(), "staged bytes are cleaned up after save")
+        assertTrue(store.kvKeys(PictureMoments.KEY_UNSAVED).isEmpty())
+        assertEquals(1, maker.sentToday(true))
+        assertEquals(listOf("orig.jpg"), images().all().map { it.path })
+    }
+
+    @Test fun unstagedFailedSaveShowsUnavailableAfterRestartWithoutRegeneration() = runTest {
+        val original = images().add("orig.jpg")
+        assertNotNull(original)
+        fun newMoments() = PictureMoments(
+            store, clock, maker, { card }, { emptyMap() },
+            save = { if (disk) "take_${++files}.jpg" else null },
+            delete = {},
+            stage = { _, _, _, _ -> null },
+            readStaged = { null },
+            deleteStaged = {},
+        )
+
+        disk = false
+        val moments1 = newMoments()
+        val first = moments1.make("chat_11", "tonight", asked = true)
+        assertEquals(PictureMoments.UNSAVED, moments1.failureNotice(first))
+        assertEquals(2, sent.size)
+
+        val moments2 = newMoments()
+        assertEquals(PictureMoments.UnsavedState.UNAVAILABLE, moments2.unsavedState("chat_11"))
+        assertNull(moments2.unsavedChat())
+        assertTrue(moments2.hasUnavailableChat())
+        assertFalse(moments2.saveWaiting("chat_11"))
+        assertEquals(2, sent.size, "no automatic paid regeneration after lost bytes")
+        assertEquals(listOf("orig.jpg"), images().all().map { it.path })
+    }
 }

@@ -10,7 +10,7 @@ Every record the app keeps, and where it goes. `DataInventoryTest` reads this ta
 | Reactions and which message a reply answers: `rec/reaction` `rec/msg_reply` | yes | no | no | chat | no |
 | Photo links and what a photo or link showed: `kv/image.path.*` `kv/image.desc.*` `kv/link.desc.*` `rec/preview` | yes | no | no | chat | no |
 | Photo and picture files: `file/images` | yes | no | no | chat except Their pictures | no |
-| Picture takes in the chat: `kv/picture_takes.*` `kv/picture_kept.*` | yes | no | no | chat | no |
+| Picture takes in the chat: `kv/picture_takes.*` `kv/picture_kept.*` `kv/picture_unsaved.*` | yes | no | no | chat | no |
 | Reply under way: `kv/exchange.due` `kv/exchange.last_answered` `kv/exchange.held` `kv/exchange.force` `kv/exchange.force_turn` `kv/exchange.pending_turn` `kv/exchange.reaction_cue` `kv/exchange.delete_pending` `kv/exchange.retry_up_to` `kv/exchange.retry_note` `kv/exchange.retry_draft` `kv/exchange.stances` `kv/image.request` `kv/image.ask_pending` | yes; after a restore it waits for review | no | no | chat | no |
 | Why they said this: `kv/exchange.decision.*` | yes | no | no | chat | no |
 | What was recalled for a reply: `kv/recall.*` | yes | no | no | chat, memory | no |
