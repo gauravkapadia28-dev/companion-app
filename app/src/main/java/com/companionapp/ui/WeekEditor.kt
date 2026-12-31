@@ -74,9 +74,9 @@ fun WeekSection(
     val routine = remember(version) { runCatching { app.engine.life.records.routine() }.getOrNull() }
     val links = remember(version) { WeekLinks.read(app.store) }
     val saved = remember(version) { app.engine.life.timetable() }
-    // A last day that has gone by makes it past, even when it was saved ahead of time.
-    fun isPast(a: WeekActivity) = a.past || a.lastDay.isNotBlank() &&
-        TimetableEdit.isPastAt(saved, a.id, app.clock.zoned(app.clock.now()).toLocalDateTime())
+    // A last day that has gone by makes it past, even when it was saved ahead of time; an overnight last shift stays active until it ends.
+    fun isPast(a: WeekActivity) = if (a.lastDay.isNotBlank())
+        TimetableEdit.isPastAt(saved, a.id, app.clock.zoned(app.clock.now()).toLocalDateTime()) else a.past
 
     var undoPlan by remember { mutableStateOf<WeekPlan?>(null) }
     var editingId by remember { mutableStateOf<String?>(null) }

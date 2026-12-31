@@ -282,7 +282,7 @@ object People {
     /** A new name on the same person. The old one still finds them unless it was a typo. */
     fun rename(book: PeopleBook, id: String, name: String, correctingTypo: Boolean = false): PeopleBook {
         require(name.isNotBlank()) { "A person needs a name." }
-        val was = book.cast.firstOrNull { it.id == id }?.name
+        val was = book.cast.firstOrNull { it.id == id }?.name ?: book.joins.firstOrNull { it.id == id }?.own?.name
         val out = edit(book, id) { renamed(it, name, correctingTypo) }
         // Renaming the member whose name the joined person shows renames what is shown too.
         return out.copy(stories = if (!correctingTypo) out.stories else out.stories.map {
@@ -415,7 +415,7 @@ object People {
                 part == "notes" -> m.copy(notes = "")
                 part == "nickname" -> m.copy(nickname = "")
                 part == "nicknameForThem" -> m.copy(nicknameForThem = "")
-                else -> m.copy(name = book.cast.first { it.id in membersOf(book, fact.source) }.name)
+                else -> m.copy(name = book.cast.firstOrNull { it.id in membersOf(book, fact.source) }?.name ?: own.name)
             }
         }
         if (person == null) {

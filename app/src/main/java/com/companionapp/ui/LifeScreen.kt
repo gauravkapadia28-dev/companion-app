@@ -168,7 +168,9 @@ fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit, onVisits: () -> Un
                         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(group.title, style = MaterialTheme.typography.titleSmall)
-                                Note(WeekKinds.path(plan.activity(group.activityId)?.kind ?: "") + if (group.past || TimetableEdit.isPastAt(table, group.activityId, app.clock.zoned(app.clock.now()).toLocalDateTime())) " · past period" else "")
+                                Note(WeekKinds.path(plan.activity(group.activityId)?.kind ?: "") + if (plan.activity(group.activityId)?.lastDay?.isNotBlank() == true) {
+                                    if (TimetableEdit.isPastAt(table, group.activityId, app.clock.zoned(app.clock.now()).toLocalDateTime())) " · past period" else ""
+                                } else if (group.past) " · past period" else "")
                                 ChipGroup {
                                     FilterChip(selected = group.mode == WeekKindsHours.REGULAR || group.blocks.isNotEmpty(),
                                         onClick = { blockEdit = null to group.activityId }, label = { Text("Add hours") })
@@ -551,8 +553,10 @@ private fun StorySheet(app: CompanionApp, s: Storyline, messages: BottomMessages
         }) else null,
         onSave = {
             val steps = if (next.isNotBlank()) s.steps + StoryStep(today, s.stage, next.trim()) else s.steps
+            val nextWho = who.trim().ifBlank { "self" }
+            val nextWhoId = if (who.trim() != s.who.trim()) "" else s.whoId
             life.records.saveStory(s.copy(id = s.id.ifBlank { life.records.newId("s") }, title = title.trim(),
-                who = who.trim().ifBlank { "self" }, kind = kind.trim().ifBlank { "other" }, steps = steps))
+                who = nextWho, whoId = nextWhoId, kind = kind.trim().ifBlank { "other" }, steps = steps))
             onDismiss()
         },
     ) {

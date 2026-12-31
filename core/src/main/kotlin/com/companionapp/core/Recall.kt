@@ -176,7 +176,7 @@ class Recall(
         val partly = Exclusions.all(store).flatMap { e -> e.held.map { it.id } }.toSet()
         val mems = store.memories().filter { m ->
             !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT) &&
-                !matchesTombstone(m.text, m.embedding, m.embedModel, tombs) && !guard.states(m.text)
+                !matchesTombstone(m.text, m.embedding, m.embedModel, tombs) && !guard.states("${m.about}: ${m.text}")
         }
         val sums = store.summaries().filter { !it.needsRewrite && !guard.states(it.text) }
         // Summary ids are offset so they share one index with memories.

@@ -6,6 +6,7 @@ import java.time.LocalTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class HurtAndTagTest {
@@ -117,5 +118,40 @@ class HurtAndTagTest {
         assertEquals("often", both.card.textsFirst)
         val removed = e.planTagPick(both.card, both.card.copy(tags = quiet), emptyList(), listOf(chatty), both.ledger)
         assertEquals("sometimes", removed.card.textsFirst)
+    }
+
+    @Test fun tagAttributionClearsAfterManualOverrideAndPreservesRoutineLedger() {
+        val quiet = setting("rarely")
+        val before = e.character()
+        val routineEntry = listOf(TagRoutineEffect(tag = "night_owl", beforeSeed = "s1", afterSeed = "s2"))
+        val withRoutine = TagLedger(routine = routineEntry)
+        val plan = e.planTagPick(before, before.copy(tags = quiet), listOf(quiet), emptyList(), withRoutine)
+        assertEquals(routineEntry, plan.ledger.routine, "TagEffects.apply must preserve ledger.routine")
+        assertEquals(quiet, TagText.tagSetting(plan.card, "textsFirst", tags, plan.ledger))
+        e.evolution.saveCardAndRoutine(plan.card, null, tagLedger = plan.ledger)
+        // Manual override drops provenance from TagLedger, so SetBy must stop attributing the tag.
+        e.evolution.saveCardAndRoutine(e.character().copy(textsFirst = "often"), null)
+        val loadedLedger = TagEffects.read(store)
+        assertEquals("often", e.character().textsFirst)
+        assertEquals(null, TagText.tagSetting(e.character(), "textsFirst", tags, loadedLedger))
+    }
+
+    @Test fun lateApologyReplayedAcrossRestartHelpsOnlyOnceAndKeepsDeadline() {
+        val baseTime = clock.now()
+        hurt(2)
+        val start = assertNotNull(now())
+        val deadline = assertNotNull(e.life.endsAt(start))
+        clock.time = deadline - 3_600_000L
+        val msgId = store.addMessage(Message(role = Role.USER, text = "I'm really sorry about earlier.", createdAt = clock.now()))
+        e.life.applyFriction(level = 0, cause = "", repairQuality = "full", sourceIds = listOf(msgId), now = clock.now())
+        val firstState = assertNotNull(now())
+        assertTrue(e.life.endsAt(firstState) <= deadline)
+        // Simulate restart with a fresh engine over the same store and replay the same message ID.
+        val reopened = CompanionEngine(store, Router(FakeClient { _, _ -> "{}" }, store, { b }, { UserSettings(pacing = false, slipOneIn = 0.0) }, clock),
+            { b }, { UserSettings(pacing = false, slipOneIn = 0.0) }, clock)
+        reopened.life.applyFriction(level = 1, cause = "", repairQuality = "partial", sourceIds = listOf(msgId), now = clock.now())
+        val replayState = assertNotNull(reopened.life.frictionNow(clock.now()))
+        assertEquals(firstState.level, replayState.level)
+        assertEquals(e.life.endsAt(firstState), reopened.life.endsAt(replayState))
     }
 }

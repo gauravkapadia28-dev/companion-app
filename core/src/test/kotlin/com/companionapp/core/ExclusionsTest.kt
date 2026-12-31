@@ -360,4 +360,27 @@ class ExclusionsTest {
             .filter { it.name != "OpenRouter.kt" && direct.containsMatchIn(it.readText()) }.map { it.name }
         assertEquals(emptyList(), found)
     }
+
+    @Test fun keywordRecallExcludesMemoryWhenOnlyAboutContainsForgottenDetail() {
+        val m = store.addMemory(Memory(text = "They usually take the train to work", about = "8:10 train", createdAt = clock.now(), source = Memory.SOURCE_YOU))
+        val piano = store.addMemory(Memory(text = "Their piano lesson is at 8:10 on Saturdays", about = "piano", createdAt = clock.now(), source = Memory.SOURCE_YOU))
+        store.put("memory.exclusion.99", """{"id":99,"kind":"TIME","about":"train","subject":["train"],"values":["490"],"at":${clock.now()}}""")
+        val recall = Recall(store, { engine.behaviour().memory }, Forgetting({ engine.behaviour().memory }, { settings }), clock)
+        val hits = recall.recall("train piano 8:10", null, null, Long.MAX_VALUE, clock.now())
+        assertTrue(hits.none { it.memory?.id == m }, "excluded detail in m.about must block keyword recall")
+        assertTrue(hits.any { it.memory?.id == piano }, "unrelated piano lesson stays recallable")
+    }
+
+    @Test fun undoReviewRemainsHeldAcrossRestartBeforeSettle() = runTest {
+        val id = commute()
+        val f = forgetTime(id)
+        clock.time += 1000
+        assertTrue(engine.editMessage(1, "My train leaves at 8:40. Can we practise my interview on the way?"))
+        val firstReview = assertIs<UndoForget.Review>(keeper.details.undo(f))
+        assertTrue(firstReview.text.contains("8:40"))
+        // Simulate reopen before calling settle().
+        val reopenedEngine = CompanionEngine(store, engine.router, { engine.behaviour() }, { settings }, clock)
+        assertTrue(reopenedEngine.router.exclusions().states("the train leaves at 8:10"), "8:10 must stay blocked across restart")
+        assertIs<UndoForget.Review>(reopenedEngine.memory.details.undo(f))
+    }
 }

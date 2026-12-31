@@ -173,7 +173,7 @@ object TagEffects {
         if (removed.isNotEmpty() && lines.isEmpty() && notes.isEmpty()) {
             notes += "Removing a tag leaves your own settings as they are."
         }
-        return TagEffectResult(out, TagLedger(nextKeys), sleepShift, phoneAway, setBy, lines, notes.joinToString(" "))
+        return TagEffectResult(out, TagLedger(nextKeys, ledger.routine), sleepShift, phoneAway, setBy, lines, notes.joinToString(" "))
     }
 
     /** [ledger] without the settings the person has since chosen for themselves: that choice now stands. */

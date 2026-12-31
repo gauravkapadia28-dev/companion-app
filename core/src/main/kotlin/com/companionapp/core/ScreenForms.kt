@@ -81,6 +81,7 @@ data class VisitForm(
             ))
         }
         if (skipped || undecided) return TimetableResult(problem = "Skipping and Undecided are for just this visit.")
+        if (Occurrences.isExtra(o.usual)) return TimetableResult(problem = "A one-off visit can only be changed on its own.")
         val days = if (day == o.date) o.usual.days else {
             val kept = RoutineCheck.daysOf(o.usual.days) - o.patternDate.dayOfWeek + day.dayOfWeek
             kept.sorted().joinToString(",") { it.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) }

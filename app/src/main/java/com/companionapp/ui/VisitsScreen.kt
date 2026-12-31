@@ -154,7 +154,8 @@ private fun ActivitySheet(app: CompanionApp, table: Timetable, activityId: Strin
     val lastDay = StayPlan.day(last)
     val result = when (kind) {
         "ended" -> lastDay?.let { TimetableEdit.end(table, activityId, it, today, note, keptTimes) }
-        "mistake" -> TimetableEdit.mistake(table, activityId, today, app.engine.character().biography, keptTimes)
+        "mistake" -> TimetableEdit.mistake(table, activityId, today,
+            app.engine.character().let { listOf(it.work, it.biography).filter(String::isNotBlank).joinToString(" ") }, keptTimes)
         "check" -> TimetableEdit.hold(table, activityId)
         else -> null
     }
@@ -212,7 +213,9 @@ private fun VisitSheet(app: CompanionApp, table: Timetable, o: Occurrence, messa
         },
     ) {
         Note("Usually ${WeekRoutine.label(o.usual)}")
-        Choices(listOf(false to "Just this visit", true to "This and future visits"), future) { future = it; error = null }
+        if (!Occurrences.isExtra(o.usual)) {
+            Choices(listOf(false to "Just this visit", true to "This and future visits"), future) { future = it; error = null }
+        }
         Field("Day", on, { on = it }, hint = "2026-12-20")
         Field("Starts", from, { from = it })
         Field("Ends", until, { until = it })
@@ -250,7 +253,7 @@ private fun OnceSheet(app: CompanionApp, table: Timetable, day: LocalDate, messa
             kind = like?.kind.orEmpty()), activity.ifEmpty { null })
     EditSheet(
         title = "One-off visit", onDismiss = onDismiss, saveEnabled = result?.ok == true,
-        dirty = what.isNotBlank() || from.isNotBlank() || until.isNotBlank(),
+        dirty = what.isNotBlank() || from.isNotBlank() || until.isNotBlank() || activity.isNotBlank(),
         onSave = {
             error = saveVisits(app, messages, table, result!!)
             if (error == null) onDismiss()

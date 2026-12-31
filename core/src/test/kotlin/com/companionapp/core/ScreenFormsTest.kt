@@ -133,4 +133,14 @@ class ScreenFormsTest {
         assertEquals("c/d", after.copy(replyModel = "c/d").undoing(before, after).replyModel)
         assertEquals(after, before.undoing(after, before))
     }
+
+    @Test fun movingAOneOffExtraWithFutureFlagIsRejectedWithoutDeletingIt() {
+        val extra = assertNotNull(TimetableEdit.addOnce(table, fri,
+            RoutineBlock(start = "18:00", end = "20:00", what = "One-off coffee", phone = "away"), null).after)
+        val occ = extra.startingOn(fri).first { it.block.what == "One-off coffee" }
+        val rejected = VisitForm.of(occ).copy(on = fri.plusDays(1).toString(), future = true).apply(extra, occ)
+        assertFalse(rejected.ok)
+        assertNotNull(rejected.problem)
+        assertTrue(extra.startingOn(fri).any { it.block.what == "One-off coffee" })
+    }
 }

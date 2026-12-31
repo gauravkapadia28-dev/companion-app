@@ -230,17 +230,17 @@ class CompanionEngine(
             BondHistory.reserveIds(store, c)
             Homes.reserveIds(store, c)
             Interests.reserveIds(store, c)
+            if (before != null && (before.neverWords != c.neverWords || before.neverCallMe != c.neverCallMe)) reviseUnshown(c)
         }
-        if (before != null && (before.neverWords != c.neverWords || before.neverCallMe != c.neverCallMe)) reviseUnshown(c)
         // Round 4, A7.2/A7.3: a local edit bumps the version of the fields whose saved value or dependencies changed.
         runCatching { LinkState.onCardSaved(store, before, c, behaviour().tags.tags) }
         return true
     }
 
     /** Bubbles still waiting to appear are brought inside a new limit; what was already shown stays as sent. */
-    private fun reviseUnshown(card: CharacterCard) = store.transaction {
+    internal fun reviseUnshown(card: CharacterCard) = store.transaction {
         val now = clock.now()
-        for (m in store.recentMessages(100)) {
+        for (m in store.messagesBetween(now, Long.MAX_VALUE)) {
             if (m.role != Role.COMPANION || m.deletedAt != null || m.deliverAt <= now) continue
             if (m.kind == Message.KIND_CRISIS || m.kind == Message.KIND_NOTICE || m.kind == Message.KIND_REACTION) continue
             val text = WordLimits.apply(card, m.text)

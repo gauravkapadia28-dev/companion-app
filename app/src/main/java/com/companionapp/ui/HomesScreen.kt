@@ -51,12 +51,16 @@ fun PlacesScreen(app: CompanionApp, onBack: () -> Unit, onWho: () -> Unit) {
             Homes.linesOn(card, life.awayOn(today), today).forEach { Text(it) }
             Section("Homes")
             if (homes.isEmpty()) Note("No home yet.")
+            val people = remember(version) { life.records.people() }
             homes.forEach { h ->
                 Boxed {
                     val former = h.former || h.end.isNotBlank() && (StayPlan.day(h.end)?.let { it < today } ?: false)
                     Text(h.name + if (former) " (former home)" else "")
+                    val whoNames = h.people.filterNot { it.left }.joinToString(", ") { p ->
+                        people.firstOrNull { p.personId.isNotBlank() && p.personId in it.allIds }?.name ?: p.name
+                    }
                     Note(listOf(h.city.takeIf { it != h.name }.orEmpty(), h.whenText,
-                        h.people.filterNot { it.left }.joinToString(", ") { it.name }.let { if (it.isBlank()) "" else "with $it" },
+                        whoNames.let { if (it.isBlank()) "" else "with $it" },
                         h.details.filter { it.movedTo.isBlank() && !it.unsure }.joinToString("; ") { it.text })
                         .filter { it.isNotBlank() }.joinToString(" · "))
                     ChipGroup {
@@ -145,7 +149,8 @@ private fun HomeSheet(app: CompanionApp, existing: Home?, today: LocalDate, mess
                 if (p.left) Field("Their last day (optional)", p.until, { change(p.copy(until = it)) })
                 if (cast.isNotEmpty()) {
                     Note("A different person?")
-                    Choices(cast.map { it.id to it.name }, p.personId) { id -> change(p.copy(personId = id, name = cast.first { it.id == id }.name)) }
+                    val selectedPersonId = cast.firstOrNull { p.personId.isNotBlank() && p.personId in it.allIds }?.id.orEmpty()
+                    Choices(cast.map { it.id to it.name }, selectedPersonId) { id -> change(p.copy(personId = id, name = cast.first { it.id == id }.name)) }
                 }
                 NamedButton("Never lived here", "$name never lived here") { home = home.copy(people = home.people.filterIndexed { j, _ -> j != i }) }
             }

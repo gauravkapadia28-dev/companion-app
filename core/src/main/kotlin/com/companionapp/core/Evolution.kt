@@ -1572,6 +1572,9 @@ class Evolution(private val engine: CompanionEngine) {
                     restoredCard = restoredCard.copy(city = currentCard.homes.first().city)
                 store.put(CompanionEngine.KEY_CHARACTER, if (restoredCard.city == restored["city"].asText()) restored.toString()
                     else JsonObject(restored + ("city" to JsonPrimitive(restoredCard.city))).toString())
+                if (restoredCard.neverWords != currentCard.neverWords || restoredCard.neverCallMe != currentCard.neverCallMe) {
+                    engine.reviseUnshown(restoredCard)
+                }
                 LinkState.onCardSaved(store, currentCard, restoredCard, engine.behaviour().tags.tags)
             }
         }

@@ -285,4 +285,15 @@ class PeopleTest {
         val one = all.book.copy(cast = all.book.cast.filter { it.id != "c2" })
         assertEquals(2, People.everyone(People.separate(one, all.id, ids)).size)
     }
+
+    @Test fun typoRenameOfJoinedPersonUpdatesLinkedStoryWho() {
+        val base = twoLeelas()
+        val pair = joined(base, "c1", "c2", "Lila")
+        val withStory = pair.book.copy(
+            stories = listOf(Storyline(id = "s1", title = "Bookshop trip", who = "Lila", whoId = pair.id, nextStepOn = "2027-01-01")),
+        )
+        val renamed = People.rename(withStory, pair.id, "Leela", correctingTypo = true)
+        assertEquals("Leela", renamed.stories.single().who)
+        assertNotNull(People.inStory(People.everyone(renamed), renamed.stories.single()))
+    }
 }

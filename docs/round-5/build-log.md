@@ -886,3 +886,17 @@ Verified offline:
 - `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
 
 Android UI/device walkthroughs for the 3-way import dialog, backup-before-fresh-start flow, and interrupted restore/switch recovery remain open.
+
+### Wave 3A · B07, B08.3–4, B09, and B10 fixes · 31 Dec 2026
+
+Following parallel Helium audits at `e33e799`:
+- **B07**: Updated `People.kt` (`rename` fallback to `joins[].own.name` for typo-renames; `settle` `firstOrNull` fallback when sub-join cast members are missing), `LifeScreen.kt` (`StorySheet` clears `whoId` when `who` changes), `HomesScreen.kt` (`PlacesScreen` resolves `personId` via `life.records.people()` and `HomeSheet` matches `allIds`), and `ClosenessScreen.kt` (`rememberSaveable` on `asking`/`noteText`).
+- **B08.3–4**: Updated `VisitsScreen.kt` (combined `work`+`biography` prose warning on mistake correction, hide `This and future visits` for one-off extras, include `activity.isNotBlank()` in `OnceSheet` `dirty`), `ScreenForms.kt` (reject `future = true` on one-off extras), and `WeekEditor.kt`/`LifeScreen.kt` (use `TimetableEdit.isPastAt` when `lastDay` is set so overnight last shifts stay active).
+- **B09 & B10**: Preserved `ledger.routine` in `TagEffects.apply`; added optional `TagLedger` provenance check in `TagText.tagSetting` and wired `tagLedger` into `HowTheyTextScreen.kt` `SetBy`; moved `reviseUnshown` inside the `saveCharacter` transaction scanning `store.messagesBetween(now, Long.MAX_VALUE)` and invoked it from `Evolution.kt` Undo when word limits change; updated `Recall.kt` to check `guard.states("${m.about}: ${m.text}")`.
+- **Tests**: Added targeted cases in `PeopleTest.kt`, `ScreenFormsTest.kt`, `HurtAndTagTest.kt`, `VoiceChecksTest.kt`, and `ExclusionsTest.kt`.
+
+Verified offline:
+- `:core:test`: 101/101 passed across 10 suites (`PeopleTest`, `HomesTest`, `TimetableTest`, `ScreenFormsTest`, `TagEffectSequenceTest`, `TagApplyTest`, `HurtAndTagTest`, `VoiceChecksTest`, `MemoryClaimsTest`, `ExclusionsTest`; 0 failures, 0 skips).
+- `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
+
+Device/UI checks remain open until B17.

@@ -50,6 +50,7 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
     var saving by remember { mutableStateOf<String?>(null) }
     val v = c.voice
     val tags = remember { engine.behaviour().tags.tags }
+    val tagLedger = remember(version) { com.companionapp.core.TagEffects.read(app.store) }
     fun changed(update: (VoiceProfile) -> VoiceProfile) { c = c.copy(voice = update(v)) }
 
     fun save() {
@@ -168,16 +169,16 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                     FilterChip(selected = c.replyPace.ifBlank { "steady" } == key, onClick = { c = c.copy(replyPace = key) }, label = { Text(label) })
                 }
             }
-            SetBy("replyPace", c, tags)
+            SetBy("replyPace", c, tags, tagLedger)
             Text("How often they text first", style = MaterialTheme.typography.labelLarge)
             ChipGroup {
                 listOf("rarely" to "Rarely", "sometimes" to "Sometimes", "often" to "Often").forEach { (key, label) ->
                     FilterChip(selected = c.textsFirst.ifBlank { "sometimes" } == key, onClick = { c = c.copy(textsFirst = key) }, label = { Text(label) })
                 }
             }
-            SetBy("textsFirst", c, tags)
+            SetBy("textsFirst", c, tags, tagLedger)
             SwitchRow("Fix their own typos", c.fixTypos.ifBlank { "on" } != "off") { on -> c = c.copy(fixTypos = if (on) "on" else "off") }
-            SetBy("fixTypos", c, tags)
+            SetBy("fixTypos", c, tags, tagLedger)
             Note("These are their habits. The app's limits (pacing on or off, quiet hours, at most this many a day) stay in Settings.")
             Text("Edits teach their style", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
             ChipGroup {
@@ -248,8 +249,8 @@ private fun CheckScore(label: String, value: Double, meaning: String) {
 
 /** "Set by: Night owl" under a pace value, or nothing when no picked tag sets it. */
 @Composable
-internal fun SetBy(key: String, card: CharacterCard, tags: List<Tag>) {
-    val setter = TagText.tagSetting(card, key, tags)
+internal fun SetBy(key: String, card: CharacterCard, tags: List<Tag>, ledger: com.companionapp.core.TagLedger? = null) {
+    val setter = TagText.tagSetting(card, key, tags, ledger)
     if (setter != null) Note("Set by: $setter")
 }
 
