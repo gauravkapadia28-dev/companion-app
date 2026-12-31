@@ -900,3 +900,18 @@ Verified offline:
 - `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
 
 Device/UI checks remain open until B17.
+
+### Wave 3B · B12, B13, and B14 fixes · 31 Dec 2026
+
+Following parallel Helium audits at `35bb9d3`:
+- **B12.1**: Updated `Engine.transcript()` to fall back to `store.message(targetId)` (still checked through `guard.usable(...)`) when a quoted original falls outside the recent window; updated `ChatScreen.kt` `BackHandler` to call `composer.readingAt(from.messageId, from.offset); keepDraft()` immediately after `scrollToItem`.
+- **B12.4**: Added `chatVersion` to `Router.Line` in `OpenRouter.kt` and checked `ProviderRoles.chatVersion(store) != line.chatVersion` in `recheck(...)` so A→B→A chat-service switches abort mid-chain.
+- **B12.5**: Added `rewindAt: Long` to `PreparedRetry` (`StagedRetry.kt`/`Engine.kt`) captured at `writeRetry` and reused in `commitRetry` so `StagedStore.applyAnswer()` sees consistent post-rewind timestamps when the clock advances before retry commit.
+- **B13.3 / B14.4**: Added `Outreach.KEY_TOGGLE_VERSION` (and registered it in `docs/review/data-inventory.md`), checked toggle version + `engine.settings().outreach` after `collectIdeas` and `write` in `Outreach.plan()`, and cancelled undelivered `KIND_OPENING` bubbles (`deliverAt > now`) when `Outreach.saveSettings` turns `outreach` off.
+- **Tests**: Added targeted cases in `ChatDraftTest.kt` (500-back distant quote + exclusion), `StagedRetryTest.kt` (clock advance between failed save and retry commit), `OutreachTest.kt` (mid-plan off→on toggle + typing-interval cancellation), and `RemindersTest.kt` (Wednesday-at-9 strictly before `21:15`).
+
+Verified offline:
+- `:core:test`: 127/127 passed across 8 suites (`ChatDraftTest`, `ChatEngineTest`, `StagedRetryTest`, `RetryTest`, `DayAccountTest`, `OutreachTest`, `RemindersTest`, `DataInventoryTest`; 0 failures, 0 skips).
+- `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
+
+Device/UI checks remain open until B17.

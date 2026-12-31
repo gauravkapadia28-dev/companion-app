@@ -484,4 +484,34 @@ class RemindersTest {
         assertEquals("2027-01-21T07:00", time("at 7", "2027-01-21T07:00", "My train is tomorrow at 8. Remind me at 7"))
         assertEquals(ReminderTime.Passed, time("today at 9 am"))
     }
+
+    @Test fun wednesdayAtNineExpiresStrictlyBefore2115() = runTest {
+        val base = agreed()
+        val exact = base.copy(usefulUntil = at(21, 15))
+        e.reminders.save(exact)
+        fun snapshot(): CompanionEngine {
+            val copy = InMemoryStore()
+            for (k in store.kvKeys("")) copy.put(k, store.get(k))
+            for (kind in listOf(Loops.KIND, Reminder.KIND, Outreach.K_OPENING)) {
+                store.records(kind).forEach { (id, v) -> copy.putRecord(kind, id, v) }
+            }
+            return CompanionEngine(copy, Router(client, copy, { b }, { settings }, clock), { b }, { settings }, clock, Random(1))
+        }
+        // 21:05 -> sends once, second wake sends nothing
+        clock.time = at(21, 5)
+        val e2105 = snapshot()
+        assertEquals(1, e2105.outreach.deliverDue(background = false).sent.size)
+        assertEquals(0, e2105.outreach.deliverDue(background = false).sent.size)
+        // 21:14:59 -> sends once, second wake sends nothing
+        clock.time = at(21, 14) + 59_000L
+        val e2114 = snapshot()
+        assertEquals(1, e2114.outreach.deliverDue(background = false).sent.size)
+        assertEquals(0, e2114.outreach.deliverDue(background = false).sent.size)
+        // 21:15:00 -> expired strictly, sends nothing and marks MISSED
+        clock.time = at(21, 15)
+        val e2115 = snapshot()
+        assertEquals(0, e2115.outreach.deliverDue(background = false).sent.size)
+        assertEquals(0, e2115.outreach.deliverDue(background = false).sent.size)
+        assertEquals(Reminder.MISSED, e2115.reminders.get(exact.id)?.state)
+    }
 }

@@ -166,12 +166,19 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     fun pending() = openings().filter { it.status == "pending" }
     fun nextAt(): Long? = listOfNotNull(pending().minOfOrNull { it.sendAt }, engine.reminders.nextAt()).minOrNull()
 
-    /** Saves the settings. Turning texting first off withdraws everything waiting, and turning it on starts fresh. */
+    private fun toggleVersion(): Long = store.get(KEY_TOGGLE_VERSION)?.toLongOrNull() ?: 0L
+
+    /** Saves the settings. Turning texting first off withdraws everything waiting (including mid-typing openings), and turning it on starts fresh. */
     fun saveSettings(s: UserSettings) = store.transaction {
+        val now = clock.now()
         store.put(CompanionEngine.KEY_SETTINGS, lenientJson.encodeToString(UserSettings.serializer(), s))
         if (!s.outreach) {
+            store.put(KEY_TOGGLE_VERSION, (toggleVersion() + 1).toString())
             pending().forEach { saveOpening(it.copy(status = "dropped", note = "writing first is off")) }
-            engine.reminders.withdrawAll(clock.now())
+            store.messagesBetween(now, Long.MAX_VALUE)
+                .filter { it.role == Role.COMPANION && it.kind == Message.KIND_OPENING && it.deliverAt > now && it.deletedAt == null }
+                .forEach { store.deleteMessage(it.id, now) }
+            engine.reminders.withdrawAll(now)
         }
     }
 
@@ -373,13 +380,20 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         } else left
         if (slots <= 0) return@withLock complete(0, "already has today's planned")
 
+        val toggleAtStart = toggleVersion()
         val (ideas, threads, checks) = collectIdeas(now, d)
         val chosen = capPictures(choose(ideas, now, d, slots, kept), pictureSlotsLeft(d))
+        if (toggleVersion() != toggleAtStart || !engine.settings().outreach) {
+            return@withLock OutreachReport(0, "writing first changed while planning")
+        }
         if (chosen.isEmpty()) {
             applyThreads(threads, d, now)
             return@withLock complete(0, "nothing worth saying first today")
         }
         val drafts = write(chosen, now)
+        if (toggleVersion() != toggleAtStart || !engine.settings().outreach) {
+            return@withLock OutreachReport(0, "writing first changed while planning")
+        }
         var n = 0
         chosen.forEachIndexed { i, (idea, at, stale, score) ->
             val bubbles = drafts.getOrNull(i).orEmpty()
@@ -889,6 +903,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         const val KEY_PLANNED_AT = "outreach.planned_at"
         const val KEY_WHY = "opening.why."
         const val KEY_LAST = "outreach.last"
+        const val KEY_TOGGLE_VERSION = "outreach.toggle_version"
         const val K_RARE_DAY = "outreach.rare_day"
         const val KEY_MIGRATED = "loops.migrated"
     }

@@ -3,6 +3,7 @@ package com.companionapp.core
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -181,5 +182,19 @@ class ChatDraftTest {
         assertEquals(5L, ChatDraft(anchorId = 5).openAt(firstUnread = null))
         assertEquals(9L, ChatDraft(text = "hm").openAt(firstUnread = 9))
         assertNull(ChatDraft(text = "hm").openAt(null))
+    }
+
+    @Test fun distantQuoteOver500MessagesReachesTranscriptAndRespectsForgottenExclusion() {
+        val old = theirs("Take the 8:10 train from platform four", clock.now() - 2_000_000)
+        repeat(500) { theirs("filler $it", clock.now() - 1_000_000 + it) }
+        val latest = theirs("Remind me which train?", clock.now())
+        e.reactions.setReplyTo(latest.id, old.id)
+        val recentWindow = backing.recentMessages(20)
+        val transcript = e.transcript(e.character(), recentWindow)
+        assertTrue(transcript.contains("8:10 train"), "distant quote must survive in model transcript: $transcript")
+        // Forgetting the time omits the quoted original from outbound transcript evidence.
+        store.put("memory.exclusion.7", """{"id":7,"kind":"TIME","about":"train","subject":["train"],"values":["490"],"at":${clock.now()}}""")
+        val filtered = e.transcript(e.character(), recentWindow)
+        assertFalse(filtered.contains("8:10 train"), "forgotten detail in distant quote must be omitted: $filtered")
     }
 }

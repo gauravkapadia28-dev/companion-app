@@ -398,6 +398,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
         returnTo = null
         if (from != null) scope.launch {
             listState.scrollToItem((from.messageId?.let(::rowIndex) ?: 0).coerceAtLeast(0), from.offset)
+            composer.readingAt(from.messageId, from.offset)
+            keepDraft()
         }
     }
     // A message opened from elsewhere (a memory's Where it came from): straight to it, flashed like a quote tap.

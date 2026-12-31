@@ -769,6 +769,7 @@ class CompanionEngine(
         return try {
             lateinit var staged: StagedStore
             lateinit var prepared: (() -> ExchangeOutcome) -> PreparedRetry
+            val now = clock.now()
             val range = mutex.withLock {
                 // The person asked for a held delete to happen, and it has to be settled before the range is fixed.
                 val held = pendingDelete()?.first
@@ -786,10 +787,9 @@ class CompanionEngine(
                 val forgotten = Exclusions.revision(store)
                 val agreed = reminderRevision(messageId)
                 staged = StagedStore(store)
-                prepared = { PreparedRetry(messageId, note, service, waiting, ids, conversation, forgotten, agreed, staged, it) }
+                prepared = { PreparedRetry(messageId, note, service, waiting, ids, conversation, forgotten, agreed, staged, it, now) }
                 range
             }
-            val now = clock.now()
             val writer = CompanionEngine(staged, router, behaviour, settings, clock, rnd)
             writer.staging = true
             writer.web = web
@@ -828,7 +828,7 @@ class CompanionEngine(
                             reminderRevision(p.messageId) != p.reminders ->
                                 ExchangeOutcome.ReviewChanges(ExchangeOutcome.Changed.REMINDERS)
                             else -> {
-                                files += rewind(range, draft, clock.now())
+                                files += rewind(range, draft, p.rewindAt)
                                 if (waitingWork() == p.waiting) store.put(KEY_DUE, null)
                                 p.staged.applyAnswer()
                                 store.put(KEY_RETRY_DRAFT, null)
@@ -2117,9 +2117,11 @@ class CompanionEngine(
             val stamp = if (at - lastAt > 30 * 60_000L) "[${formatTime(at)}] " else ""
             lastAt = at
             val replyNote = reactions.replyTo(m.id)?.let { targetId ->
-                current.firstOrNull { it.id == targetId }?.let { target ->
+                val target = current.firstOrNull { it.id == targetId }
+                    ?: store.message(targetId)?.takeIf { it.deletedAt == null && it.visibleAt(visibleAt) }
+                target?.let {
                     // Checked whole: a quote cut short can lose the words that show what it is about.
-                    guard.usable(shownText(target))?.let { "(replying to \"${it.take(60)}\") " }
+                    guard.usable(shownText(it))?.let { text -> "(replying to \"${text.take(60)}\") " }
                 }
             } ?: ""
             val text = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else shownText(m)

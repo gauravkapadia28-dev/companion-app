@@ -329,4 +329,35 @@ class OutreachTest {
         assertEquals("dropped", e.outreach.openings().single { it.id == "o-int" }.status)
         assertTrue(e.outreach.onLoopChanged(closed, closed, now).isEmpty(), "no pending openings left to touch")
     }
+
+    @Test fun togglingOutreachOffThenOnMidPlanDropsStaleOpenings() = runTest {
+        var e: CompanionEngine? = null
+        val base = replies()
+        val client = FakeClient { model, msgs ->
+            e?.let {
+                it.outreach.saveSettings(it.settings().copy(outreach = false))
+                it.outreach.saveSettings(it.settings().copy(outreach = true))
+            }
+            base(model, msgs)
+        }
+        val pair = engine(client, at(7, 30, monday))
+        val eng = pair.first
+        e = eng
+        eng.loops.add("user", "design interview", "event", "Monday 11:00", 5, emptyList(), at(20, 0, monday.minusDays(1)))
+        val report = eng.outreach.plan(midday = false)
+        assertEquals(0, report.planned)
+        assertTrue(eng.outreach.pending().isEmpty(), "stale opening must not be saved after off->on toggle")
+    }
+
+    @Test fun turningOutreachOffCancelsUndeliveredOpeningInTypingInterval() = runTest {
+        val (e, clock) = engine(FakeClient(replies()), at(10, 0, monday))
+        e.saveCharacter(e.character().copy(name = "Mina"))
+        e.outreach.saveOpening(Opening("op-typing", monday.toString(), clock.now(), clock.now() + 3_600_000L,
+            "checkin", "tea", "quiet day", listOf("Want some chai later this evening?"), 0.9, clock.now()))
+        val delivered = e.outreach.deliverDue(background = false)
+        val bubble = delivered.sent.single()
+        assertTrue(bubble.deliverAt > clock.now(), "opening bubble should have typing delay when background=false")
+        e.outreach.saveSettings(e.settings().copy(outreach = false))
+        assertTrue(e.store.message(bubble.id)?.deletedAt != null, "undelivered opening bubble must be cancelled when outreach turns off")
+    }
 }

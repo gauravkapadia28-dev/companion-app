@@ -203,4 +203,16 @@ class StagedRetryTest {
         assertTrue(e.retry(first.id) is ExchangeOutcome.Replied)
         assertEquals(listOf("a.jpg"), deleted)
     }
+
+    @Test fun retryCommitsCleanlyWhenClockAdvancesDuringFailedSave() = runTest {
+        val first = ready()
+        val callsBefore = client.calls.size
+        failSaving = true
+        val failed = e.retry(first.id)
+        assertTrue(failed is ExchangeOutcome.Failed && failed.answerReady)
+        clock.time += 120_000L
+        failSaving = false
+        assertTrue(e.retry(first.id) is ExchangeOutcome.Replied)
+        assertEquals(callsBefore + 2, client.calls.size, "local retry after failed save makes zero extra calls")
+    }
 }

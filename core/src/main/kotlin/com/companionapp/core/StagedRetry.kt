@@ -23,6 +23,7 @@ internal class PreparedRetry(
     val discardIds: Set<Long>, val conversation: List<Any?>, val forgotten: Long,
     val reminders: List<Any?>, val staged: StagedStore,
     val publish: () -> ExchangeOutcome,
+    val rewindAt: Long,
 )
 
 /**

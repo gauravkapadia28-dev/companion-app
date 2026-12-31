@@ -520,13 +520,18 @@ class Router private constructor(
         Router(client, store, behaviour, settings, clock, null, { 0L }, roles)
 
     /** The connection one request uses. [credential] is null when the client carries its own key. */
-    private class Line(val client: OpenRouterClient, val credential: ProviderRoles.Credential?)
+    private class Line(val client: OpenRouterClient, val credential: ProviderRoles.Credential?, val chatVersion: Long)
 
-    private fun line(role: ProviderRole): Line = roles?.credential(role)?.let { Line(client.withKey(it.key), it) } ?: Line(client, null)
+    private fun line(role: ProviderRole): Line {
+        val version = if (role == ProviderRole.CHAT) ProviderRoles.chatVersion(store) else 0L
+        return roles?.credential(role)?.let { Line(client.withKey(it.key), it, version) } ?: Line(client, null, version)
+    }
 
-    /** A role switched part-way never moves the rest of that task to the new key. */
+    /** A role switched part-way (including A to B to A) never moves the rest of that task to the new key. */
     private fun recheck(line: Line, role: ProviderRole) {
-        if (line.credential != null && roles?.credential(role)?.keyId != line.credential.keyId)
+        val keyChanged = line.credential != null && roles?.credential(role)?.keyId != line.credential.keyId
+        val versionChanged = role == ProviderRole.CHAT && ProviderRoles.chatVersion(store) != line.chatVersion
+        if (keyChanged || versionChanged)
             throw NoProviderException(role, "The key for ${role.title} changed while this was running. Try again")
     }
 
@@ -767,7 +772,7 @@ class Router private constructor(
         var last: Exception? = null
         val role = JobRoles.roleOf(logJob)
         // A key being checked isn't saved yet, so it is used as given and has no ID to log.
-        val line = via?.let { Line(it, null) } ?: line(role)
+        val line = via?.let { Line(it, null, if (role == ProviderRole.CHAT) ProviderRoles.chatVersion(store) else 0L) } ?: line(role)
         for (t in tries) {
             val model = t.model
             recheck(line, role)
