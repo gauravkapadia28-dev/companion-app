@@ -298,4 +298,63 @@ class RestoreRecoveryTest {
         }
         assertEquals(RestoreRecovery.PHASE_PREVIEW, RestoreRecovery.readRecord(empty)?.phase)
     }
+
+    @Test fun peekRestoredSurvivesCrashUntilClearRestoredRuns() {
+        val (paths, _) = workspace()
+        RestoreRecovery.markRestored(paths, 7L)
+        assertEquals(7L, RestoreRecovery.peekRestored(paths))
+        assertEquals(7L, RestoreRecovery.peekRestored(paths), "marker persists until startup finalization clears it")
+        RestoreRecovery.clearRestored(paths)
+        assertEquals(null, RestoreRecovery.peekRestored(paths))
+    }
+
+    @Test fun unresolvedWorkDetectsPendingOutreachReminderHoldAndUnsavedPicture() {
+        val b = repoBehaviour()
+        val settings = UserSettings(slipOneIn = 0.0, pacing = false)
+        val clock = FixedClock(1_800_000_000_000L)
+        fun engine(s: Store) = CompanionEngine(s, Router(FakeClient { _, _ -> "{}" }, s, { b }, { settings }, clock), { b }, { settings }, clock)
+
+        val s1 = InMemoryStore()
+        assertFalse(engine(s1).unresolvedWork())
+        s1.put(SpendLedger.KEY_HELD + "1", "{}")
+        assertTrue(engine(s1).unresolvedWork(), "held charge requires review")
+
+        val s2 = InMemoryStore()
+        s2.put(PictureMoments.KEY_UNSAVED + "chat_1", "{}")
+        assertTrue(engine(s2).unresolvedWork(), "unsaved picture requires review")
+
+        val s3 = InMemoryStore()
+        val e3 = engine(s3)
+        e3.outreach.saveOpening(Opening("o1", "2027-01-15", clock.now(), clock.now() + 60_000, "hi", "note", "why", listOf("hey"), 0.5, clock.now()))
+        assertTrue(e3.unresolvedWork(), "pending outreach opening requires review")
+
+        val s4 = InMemoryStore()
+        s4.putRecord(Reminder.KIND, "r1", lenientJson.encodeToString(Reminder.serializer(),
+            Reminder(id = "r1", planId = "p1", about = "check in", text = "check in", at = clock.now() + 60_000, usefulUntil = clock.now() + 120_000)))
+        assertTrue(engine(s4).unresolvedWork(), "active reminder requires review")
+    }
+
+    @Test fun zipFileRejectsArchiveTruncatedAtEntryBoundary() {
+        val dir = Files.createTempDirectory("zip-trunc-").toFile()
+        val full = File(dir, "full.zip")
+        var cutAfterDb = 0L
+        java.io.FileOutputStream(full).use { raw ->
+            java.util.zip.ZipOutputStream(raw).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("companion.db"))
+                zip.write("DB-MARKER-B".toByteArray())
+                zip.closeEntry()
+                zip.flush()
+                raw.flush()
+                cutAfterDb = raw.channel.position()
+                zip.putNextEntry(java.util.zip.ZipEntry("images/p1.jpg"))
+                zip.write("PHOTO-MARKER-B".toByteArray())
+                zip.closeEntry()
+            }
+        }
+        val truncated = File(dir, "truncated.zip")
+        truncated.writeBytes(full.readBytes().copyOf(cutAfterDb.toInt()))
+        assertFailsWith<java.util.zip.ZipException> {
+            java.util.zip.ZipFile(truncated).use { it.entries() }
+        }
+    }
 }

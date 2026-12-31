@@ -116,9 +116,8 @@ class CompanionApp : Application() {
             return
         }
         // Round 4, A-D3: a restore that completed before the process restarted (normal or from the
-        // unverifiable state) left a one-shot marker. It makes this start the restore boundary on the
-        // freshly reopened store: old grant, pending work and background permission are invalidated.
-        val completed = RestoreRecovery.consumeRestored(recoveryPaths)
+        // unverifiable state) leaves a durable marker until initialize() finishes applying the boundary.
+        val completed = RestoreRecovery.peekRestored(recoveryPaths)
         recoveryOutcome = if (outcome is RestoreRecovery.Outcome.Clean && completed != null) {
             RestoreRecovery.Outcome.Committed(completed)
         } else outcome
@@ -277,6 +276,7 @@ class CompanionApp : Application() {
             com.companionapp.share.LinkProviderStreams.closeAll()
             LinkSender.onRestoredOrReset(store, linkStaging)
             if (engine.unresolvedWork() || forgotten == ForgottenCarry.Result.LOST) Entry.markReviewPending(store)
+            RestoreRecovery.clearRestored(recoveryPaths)
         } else {
             startup.resume()
         }

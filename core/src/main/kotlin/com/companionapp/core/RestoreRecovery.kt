@@ -399,7 +399,7 @@ object RestoreRecovery {
      */
     private fun finishCommit(paths: Paths, record: Record, hook: StepHook, ops: FileOps): Outcome {
         writeGeneration(paths.generationFile, record.generationAfter, ops)
-        // The swap committed: the next start applies the restored boundary on the reopened store.
+        // The swap committed: keep recordFile intact unless the durable restored marker writes cleanly.
         markRestored(paths, record.generationAfter, ops)
         hook.checkpoint("before:cleanup")
         runCatching {
@@ -488,16 +488,18 @@ object RestoreRecovery {
 
     /** Marks a committed restore so the next start runs the restored boundary on the reopened store. */
     fun markRestored(paths: Paths, generation: Long, ops: FileOps = FileOps.Default) {
-        runCatching { writeGeneration(paths.restoredFile, generation, ops) }
+        writeGeneration(paths.restoredFile, generation, ops)
     }
 
-    /** Consumes the completed-restore marker exactly once: the restored generation, or null when none. */
-    fun consumeRestored(paths: Paths, ops: FileOps = FileOps.Default): Long? {
+    /** Reads the completed-restore marker without removing it, so crashes before finalization still re-enter the boundary. */
+    fun peekRestored(paths: Paths): Long? {
         if (!paths.restoredFile.isFile) return null
-        val generation = runCatching { paths.restoredFile.readText().trim().toLongOrNull() }.getOrNull()
-        runCatching { ops.delete(paths.restoredFile) }
-        return generation
+        return runCatching { paths.restoredFile.readText().trim().toLongOrNull() }.getOrNull()
     }
+
+    /** Consumes the completed-restore marker once: the restored generation, or null when none. */
+    fun consumeRestored(paths: Paths, ops: FileOps = FileOps.Default): Long? =
+        peekRestored(paths).also { if (paths.restoredFile.isFile) clearRestored(paths, ops) }
 
     /** Clears a completed-restore marker (reset/delete-everything): a fresh install is not a restore. */
     fun clearRestored(paths: Paths, ops: FileOps = FileOps.Default) {

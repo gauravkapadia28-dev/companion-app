@@ -517,6 +517,12 @@ class CompanionEngine(
     fun unresolvedWork(): Boolean {
         if (store.get(KEY_PENDING_TURN) != null) return true
         if (pendingReaction() != null) return true
+        if (pendingDelete() != null) return true
+        if (store.get("image.request") != null || store.get("image.ask_pending") != null) return true
+        if (store.kvKeys(PictureMoments.KEY_UNSAVED).isNotEmpty()) return true
+        if (store.kvKeys(SpendLedger.KEY_HELD).isNotEmpty()) return true
+        if (Reminders(store, clock).active().isNotEmpty()) return true
+        if (outreach.pending().isNotEmpty()) return true
         val lastAnswered = store.get(KEY_LAST_ANSWERED)?.toLongOrNull() ?: 0L
         return store.messagesAfter(lastAnswered).any { it.role == Role.USER && it.deletedAt == null }
     }

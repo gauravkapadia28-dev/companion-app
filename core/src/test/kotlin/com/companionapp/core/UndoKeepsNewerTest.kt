@@ -179,7 +179,7 @@ class UndoKeepsNewerTest {
         assertEquals(before, WeekLinks.read(e.store))
     }
 
-    @Test fun importingSomeoneNewClearsLinksAndHistoryPutsThemBack() {
+    @Test fun importingSomeoneNewClearsLinksAndLeavesNoHistoryPatch() {
         val e = engine()
         e.saveCharacter(e.character().copy(week = week("act_1")))
         WeekLinks.write(e.store, links("act_1"))
@@ -188,9 +188,7 @@ class UndoKeepsNewerTest {
         assertTrue(result.newPerson)
         assertEquals(WeekLinks(), WeekLinks.read(e.store))
         assertTrue(LinkState.person(e.store) != person)
-        assertTrue(e.evolution.undo(assertNotNull(result.changeId)))
-        assertEquals("Mira", e.character().name)
-        assertEquals(links("act_1"), WeekLinks.read(e.store))
+        assertNull(result.changeId, "fresh start must not leave the old companion patch in History")
     }
 
     @Test fun aFailedHistoryWriteLeavesCardLinksAndIdentityAlone() {
@@ -202,14 +200,14 @@ class UndoKeepsNewerTest {
         fun everything() = store.kvKeys("").associateWith { store.get(it) } to store.records(Evolution.K_CHANGE)
         val before = everything()
         store.fail = true
-        assertFailsWith<IllegalStateException> { e.evolution.importCard(CharacterCard(name = "Asha")) }
+        assertFailsWith<IllegalStateException> { e.evolution.importCard(CharacterCard(name = "Asha"), Evolution.ImportMode.UPDATE) }
         assertEquals(before, everything())
-        assertFailsWith<IllegalStateException> { e.evolution.importCard(e.character().copy(city = "Bath", week = week("act_2"))) }
+        assertFailsWith<IllegalStateException> { e.evolution.importCard(e.character().copy(city = "Bath", week = week("act_2")), Evolution.ImportMode.UPDATE) }
         assertEquals(before, everything())
         assertFailsWith<IllegalStateException> { e.evolution.saveStudioEdit(e.character().copy(city = "Bath")) }
         assertEquals(before, everything())
         store.fail = false
-        assertNotNull(e.evolution.importCard(CharacterCard(name = "Asha")).changeId)
+        assertNotNull(e.evolution.importCard(CharacterCard(name = "Asha"), Evolution.ImportMode.UPDATE).changeId)
     }
 
     @Test fun someoneElsesHomesNeverNameThisPhonesPeople() {

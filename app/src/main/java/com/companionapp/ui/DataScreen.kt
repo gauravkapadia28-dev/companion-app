@@ -60,7 +60,8 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
     var confirm by remember { mutableStateOf<Pair<String, Pair<String, () -> Unit>>?>(null) }
     var stagedRestore by remember { mutableStateOf<Backup.StagedRestore?>(null) }
     var cardPreview by remember { mutableStateOf<CardImport.Preview?>(null) }
-    var samePersonCard by remember { mutableStateOf<CharacterCard?>(null) }
+    var importDecisionCard by remember { mutableStateOf<CharacterCard?>(null) }
+    var confirmFreshStart by remember { mutableStateOf<CharacterCard?>(null) }
     fun run(block: suspend () -> String) {
         note = "Working\u2026"
         scope.launch { note = runCatching { block() }.getOrElse { "Couldn't: ${it.message}" } }
@@ -188,32 +189,70 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
     }
     cardPreview?.let { p ->
         ImportPreviewDialog(preview = p, hasDraft = false, draftName = "",
+            confirmLabel = "Continue",
             onDismiss = { cardPreview = null },
             onOpen = { ok ->
                 cardPreview = null
                 val card = checkNotNull(ok.card)
                 if (card.name.isBlank()) {
                     note = "That card has no name. Add one in the file and try again."
+                } else if (app.engine.hasCharacter()) {
+                    importDecisionCard = card
                 } else {
-                    val current = app.engine.character().name.trim()
-                    val different = current.isNotBlank() && current != card.name.trim()
-                    val question = "Replace details for ${card.name}, keep chat and life?" +
-                        if (different) " (This is someone different from $current.) To start fresh instead, use Back up now, then Delete everything below." else ""
-                    confirm = question to ("Replace details for ${card.name}" to {
-                        if (app.engine.evolution.importAsksAboutLink(card)) samePersonCard = card
-                        else run { Backup.applyImportedCard(app, card) }
-                    })
+                    run { Backup.applyImportedCard(app, card, com.companionapp.core.Evolution.ImportMode.FRESH_START) }
                 }
             })
     }
-    samePersonCard?.let { card ->
-        fun load(same: Boolean) { samePersonCard = null; run { Backup.applyImportedCard(app, card, same) } }
+    importDecisionCard?.let { card ->
+        val diff = remember(card, version) { app.engine.evolution.previewImportDiff(card) }
         AlertDialog(
-            onDismissRequest = { samePersonCard = null },
-            text = { Text("Is this the same ${card.name} you have now? If it's someone else with the same name, " +
-                "sharing with Companion 2 turns off and they're treated as new there.") },
-            confirmButton = { TextButton(onClick = { load(true) }) { Text("Same character") } },
-            dismissButton = { TextButton(onClick = { load(false) }) { Text("Someone else") } },
+            onDismissRequest = { importDecisionCard = null },
+            title = { Text("Import ${card.name}?") },
+            text = {
+                Column {
+                    Text("Current: ${diff.currentName.ifBlank { "Unnamed" }} · Incoming: ${diff.incomingName}")
+                    if (diff.replacedFields.isNotEmpty()) {
+                        Note("Update replaces: ${diff.replacedFields.joinToString(", ")}.")
+                    }
+                    if (diff.removedDetails > 0) {
+                        Note("Update removes ${diff.removedDetails} saved ${if (diff.removedDetails == 1) "detail" else "details"} not in this card.")
+                    }
+                    Note("Update keeps identity, Chat, memories, photos, life history and valid associations.")
+                    Note("Start fresh replaces the current companion with no inherited Chat, memories, photos, life history, grants, pending work or associations. Sharing stays off.")
+                }
+            },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = {
+                        importDecisionCard = null
+                        run { Backup.applyImportedCard(app, card, com.companionapp.core.Evolution.ImportMode.UPDATE) }
+                    }) { Text("Update this companion") }
+                    TextButton(onClick = {
+                        importDecisionCard = null
+                        confirmFreshStart = card
+                    }) { Text("Start fresh") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { importDecisionCard = null }) { Text("Cancel") } },
+        )
+    }
+    confirmFreshStart?.let { card ->
+        AlertDialog(
+            onDismissRequest = { confirmFreshStart = null },
+            title = { Text("Start fresh with ${card.name}?") },
+            text = {
+                Column {
+                    Text("This replaces your current companion. Chat, memories, photos, life history, grants, pending work and associations will not carry over. Sharing stays off.")
+                    TextButton(onClick = { backup.launch("companion-backup-${today}.zip") }) { Text("Back up now") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmFreshStart = null
+                    run { Backup.applyImportedCard(app, card, com.companionapp.core.Evolution.ImportMode.FRESH_START) }
+                }) { Text("Replace companion", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmFreshStart = null }) { Text("Cancel") } },
         )
     }
     confirm?.let { (question, action) ->

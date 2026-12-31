@@ -871,3 +871,18 @@ Verified offline:
 - `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
 
 Device/UI verification for B15.3 process death and storage-full recovery remains open.
+
+### Batch 2B · B16.2 import identity & B16.3 restore/ZIP integrity · 31 Dec 2026
+
+At `49263b9`:
+- **`Evolution.kt`**: Added `ImportMode` (`UPDATE`/`FRESH_START`), `ImportDiff`, `previewImportDiff(incoming)`, and explicit `importCard(imported, mode)`. `UPDATE` preserves identity, grants, Chat/Memory/Life, and valid associations even on rename while pruning dangling intra-card `HOME`/`ACTIVITY`/`ENTRY` links; `FRESH_START` strips `PERSON`/`EVENT`/`homes.people.personId`/`WeekLinks`, calls `LinkState.replaceForNewPerson`, and omits the old companion's History patch (`changeId = null`).
+- **`FirstRunDialogs.kt` / `DataScreen.kt`**: Added `confirmLabel` to `ImportPreviewDialog` and replaced the conditional name/link dialog with the 3-way **Update this companion / Start fresh / Cancel** flow (with current/incoming diff summary and backup offer before fresh-start replacement).
+- **`Backup.kt`**: Validated duplicate IDs across `SupplementalDetails`, `WeekEdit`, `ProfileDetails`, `BondHistory`, and `interestEntries`; isolated `FRESH_START` by cancelling workers/alarms, closing `LinkProviderStreams`, clearing staging, wiping `CHAT`/`MEMORY`/`LIFE` and photo files, revoking background opt-in, and bumping `storeGeneration`; switched `unpack()` to `java.util.zip.ZipFile` over a temp archive to reject entry-boundary truncation (missing EOCD/Central Directory); guarded schedule resumption in `commit()` catch when `app.store` was already closed.
+- **`RestoreRecovery.kt` / `CompanionApp.kt` / `Engine.kt`**: Stopped swallowing `markRestored()` errors in `finishCommit()`; split `peekRestored()` from `clearRestored()` so `CompanionApp` only clears the marker after `initialize()` finishes applying the restore boundary; expanded `Engine.unresolvedWork()` to cover `pendingDelete()`, `image.request`, `image.ask_pending`, `PictureMoments.KEY_UNSAVED`, `SpendLedger.KEY_HELD`, active `Reminders`, and pending `Outreach` openings.
+- **Tests**: Added `CardImportIdentityTest.kt`, extended `RestoreRecoveryTest.kt` (`peekRestoredSurvivesCrashUntilClearRestoredRuns`, `unresolvedWorkDetectsPendingOutreachReminderHoldAndUnsavedPicture`, `zipFileRejectsArchiveTruncatedAtEntryBoundary`), and updated `UndoKeepsNewerTest.kt` for Option A (`FRESH_START` leaves no History patch; renamed `UPDATE` tests failed-History-write rollback).
+
+Verified offline:
+- `:core:test`: 68/68 passed across 7 suites (`CardImportIdentityTest`, `CardImportTest`, `SharingForgottenTest`, `RestoreRecoveryTest`, `DataInventoryTest`, `UndoKeepsNewerTest`, `LinkForwardTest`; 0 failures, 0 skips).
+- `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
+
+Android UI/device walkthroughs for the 3-way import dialog, backup-before-fresh-start flow, and interrupted restore/switch recovery remain open.

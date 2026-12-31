@@ -1864,8 +1864,45 @@ class Evolution(private val engine: CompanionEngine) {
         return id
     }
 
-    /** What [importCard] did: whether the card was someone new, and the History entry (null when nothing changed). */
+    /** What [importCard] did: whether the card was someone new, and the History entry (null when nothing changed or fresh start). */
     data class ImportedCard(val newPerson: Boolean, val changeId: String?)
+
+    enum class ImportMode { UPDATE, FRESH_START }
+
+    data class ImportDiff(
+        val currentName: String,
+        val incomingName: String,
+        val replacedFields: List<String>,
+        val removedDetails: Int,
+    )
+
+    /**
+     * Compares the current companion against [incoming] for the Update / Start fresh decision preview.
+     */
+    fun previewImportDiff(incoming: CharacterCard): ImportDiff {
+        val before = engine.character()
+        val replaced = buildList {
+            if (before.name != incoming.name) add("Name")
+            if (before.age != incoming.age) add("Age")
+            if (before.gender != incoming.gender) add("Gender")
+            if (before.pronouns != incoming.pronouns) add("Pronouns")
+            if (before.city != incoming.city) add("City")
+            if (before.home != incoming.home) add("Home")
+            if (before.work != incoming.work) add("Their week")
+            if (before.relationship != incoming.relationship) add("Relationship")
+            if (before.meeting != incoming.meeting) add("How you met")
+            if (before.appearance != incoming.appearance) add("Appearance")
+            if (before.personality != incoming.personality) add("Personality")
+            if (before.values != incoming.values) add("Values")
+            if (before.interests != incoming.interests || before.interestEntries != incoming.interestEntries) add("Interests")
+            if (before.biography != incoming.biography) add("Life so far")
+            if (before.family != incoming.family) add("Family")
+            if (before.friends != incoming.friends) add("Friends")
+        }
+        val incomingIds = incoming.profileEntries.map { it.id }.toSet()
+        val removedDetails = before.profileEntries.count { it.id !in incomingIds }
+        return ImportDiff(before.name.trim(), incoming.name.trim(), replaced, removedDetails)
+    }
 
     /**
      * Whether loading [imported] needs "Is this the same character?" first: Companion 2 knows them by an ID
@@ -1875,14 +1912,18 @@ class Evolution(private val engine: CompanionEngine) {
         engine.character().let { it.name.trim() == imported.name.trim() && it != imported }
 
     /**
-     * Replaces the card with an imported one. The card, its activity links, the identity of a new person and the
-     * History entry commit together or not at all. A card with the same name is the same person: links stay for
-     * the activities the imported week still has.
+     * Replaces the card with an imported one using an explicit [mode] so identity never depends on name matching.
+     * - [ImportMode.UPDATE]: keeps identity, grants, Chat/Memory/Life and valid associations even on rename.
+     * - [ImportMode.FRESH_START]: issues a new identity, strips external/person/event links and WeekLinks, and
+     *   omits the old companion's patch from History so Undo cannot mix identities.
      */
-    fun importCard(imported: CharacterCard, sameCharacter: Boolean = !importAsksAboutLink(imported)): ImportedCard = store.transaction {
+    fun importCard(imported: CharacterCard, mode: ImportMode): ImportedCard = store.transaction {
         val before = engine.character()
-        val newPerson = before.name.trim() != imported.name.trim() || !sameCharacter
-        // A card carries no local story records. Only retain an existing link on an update.
+        val newPerson = mode == ImportMode.FRESH_START
+        val validHomeIds = imported.homes.map { it.id }.toSet()
+        val validActivityIds = imported.week?.activities?.map { it.id }?.toSet().orEmpty()
+        val validEntryIds = imported.profileEntries.map { it.id }.toSet()
+        // A card carries no local story records. Only retain an existing link on an update, and prune dangling intra-card targets.
         val after = imported.copy(
             profileEntries = imported.profileEntries.map { e ->
                 e.copy(links = e.links.filterNot { link ->
@@ -1890,7 +1931,9 @@ class Evolution(private val engine: CompanionEngine) {
                         LinkKind.PERSON -> newPerson
                         LinkKind.EVENT -> newPerson || before.profileEntries.singleOrNull { it.id == e.id }
                             ?.links?.contains(link) != true
-                        else -> false
+                        LinkKind.HOME -> link.targetId !in validHomeIds
+                        LinkKind.ACTIVITY -> link.targetId !in validActivityIds
+                        LinkKind.ENTRY -> link.targetId !in validEntryIds
                     }
                 })
             },
@@ -1909,8 +1952,21 @@ class Evolution(private val engine: CompanionEngine) {
                 .fold(links) { left, id -> left.withoutActivity(id) }
         }
         if (kept != links) WeekLinks.write(store, kept)
-        if (newPerson) LinkState.replaceForNewPerson(store)
-        ImportedCard(newPerson, recordStudioEdit(before, after, links.takeIf { it != kept }))
+        if (newPerson) {
+            LinkState.replaceForNewPerson(store)
+            ImportedCard(true, null)
+        } else {
+            ImportedCard(false, recordStudioEdit(before, after, links.takeIf { it != kept }))
+        }
+    }
+
+    /**
+     * Replaces the card with an imported one. Preserves backward compatibility with legacy callers.
+     */
+    fun importCard(imported: CharacterCard, sameCharacter: Boolean = !importAsksAboutLink(imported)): ImportedCard {
+        val before = engine.character()
+        val mode = if (before.name.trim() != imported.name.trim() || !sameCharacter) ImportMode.FRESH_START else ImportMode.UPDATE
+        return importCard(imported, mode)
     }
 
     /**

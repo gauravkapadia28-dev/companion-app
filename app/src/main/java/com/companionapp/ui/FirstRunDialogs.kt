@@ -13,6 +13,7 @@ import com.companionapp.core.CardImport
 fun ImportPreviewDialog(
     preview: CardImport.Preview, hasDraft: Boolean, draftName: String,
     onDismiss: () -> Unit, onOpen: (CardImport.Preview) -> Unit,
+    confirmLabel: String = "Open a draft",
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -32,7 +33,7 @@ fun ImportPreviewDialog(
             }
         },
         confirmButton = {
-            if (preview.usable) TextButton(onClick = { onOpen(preview) }) { Text("Open a draft") }
+            if (preview.usable) TextButton(onClick = { onOpen(preview) }) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
