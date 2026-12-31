@@ -58,7 +58,7 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
     Column(Modifier.fillMaxSize()) {
         TopBar("Try a message", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Note("Your message is sent to " + if (compare) "the trial models below" else "the current model" + " to get an answer. Nothing is remembered.")
+            Note("Your message is sent to " + (if (compare) "the trial models below" else "the current model") + " to get an answer. Nothing is remembered.")
             Field("Your message", text, { text = it }, minLines = 2)
             SwitchRow("Compare models", compare) { if (it && !compare) { after = null }; compare = it }
             if (compare) Note("One answer from each trial model: " + trial.joinToString(", ") { ModelNames.friendly(it) } + ".")
@@ -69,16 +69,19 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
                 running = true
                 answer = null; after = null; compared = emptyList()
                 app.scope.launch {
-                    suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): String? =
-                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") }.getOrElse {
+                    suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): Pair<String?, String?> =
+                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") to null }.getOrElse {
                             if (it is CancellationException) throw it
-                            null
+                            null to (com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer.")
                         }
                     try {
                         if (compare) compared = trial.map { m ->
-                            val got = ask(m)
-                            Triple(m, got ?: "", if (got == null) "Couldn't get an answer." else null)
-                        } else answer = ask(model) ?: "Couldn't get an answer."
+                            val (got, problem) = ask(m)
+                            Triple(m, got ?: "", problem)
+                        } else {
+                            val (got, problem) = ask(model)
+                            answer = got ?: problem ?: "Couldn't get an answer."
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } finally {

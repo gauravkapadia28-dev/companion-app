@@ -122,6 +122,19 @@ class SpendLedgerTest {
         assertEquals(SpendLedger.NEVER_CONFIRMED, store.recentCosts(5).single { !it.ok }.error)
     }
 
+    @Test fun settleRejectsHeldChargeAfterDayRolloverBeforeSweep() = runBlocking {
+        val store = InMemoryStore()
+        val clock = FixedClock(now)
+        val ledger = SpendLedger(store, { 0.05 }, clock)
+        assertFailsWith<java.io.IOException> {
+            ledger.charge<String>(quote(0.05), { paid(quote(0.05), 0.0) }) { throw java.io.IOException("reset") }
+        }
+        val heldId = ledger.beingChecked().single().id
+        clock.time = now + 86_400_000L
+        assertFalse(ledger.settle(heldId, 0.02), "held charge from prior day cannot settle after rollover")
+        assertEquals(1, store.kvKeys(SpendLedger.KEY_HELD).size, "unswept held charge stays in store until sweep")
+    }
+
     @Test fun aRequestThatTimesOutAfterSendingIsHeldButOneThatNeverConnectedIsNot() {
         val quick = OpenRouterClient.defaultHttp().newBuilder().readTimeout(200, TimeUnit.MILLISECONDS).build()
         serving(MockResponse().setBody(body()).setHeadersDelay(2, TimeUnit.SECONDS), http = quick) { server, client ->

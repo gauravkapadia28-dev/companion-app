@@ -46,6 +46,10 @@ object PicturePrompt {
             .joinToString(". ").let { if (it.isEmpty()) AppearanceSheet.FALLBACK else "$it." }
     }
 
+    /** Clears one-off picture choices once at least one take in the run was kept; preserves them on pre-keep failure. */
+    fun clearAfterRun(choices: PictureChoices, keptAny: Boolean): PictureChoices =
+        if (keptAny) PictureChoices() else choices
+
     /** The prompt from explicit parts, through the same sanitiser. */
     fun build(
         sheet: String,

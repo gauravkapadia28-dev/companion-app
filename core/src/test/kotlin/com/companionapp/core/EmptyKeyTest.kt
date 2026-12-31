@@ -22,6 +22,16 @@ class EmptyKeyTest {
                 assertFailsWith<LlmException> {
                     client.chat("test/model", listOf(ChatMessage("user", "hi")), 8, 0.0, ProviderPolicy(), null)
                 }
+                assertFailsWith<LlmException> {
+                    client.embed("test/model", listOf("hi"), ProviderPolicy())
+                }
+                assertFailsWith<LlmException> {
+                    client.generateImage("test/image", "a quiet street")
+                }
+                val web = DeepSeekWeb({ bad }, base)
+                assertFailsWith<WebException> {
+                    web.search("railway maps", 3)
+                }
                 assertEquals(0, server.requestCount, "blank key $bad must not reach transport")
             }
         } finally {

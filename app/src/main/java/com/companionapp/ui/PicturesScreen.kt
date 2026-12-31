@@ -109,7 +109,10 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
     var keeping by remember { mutableStateOf<KeepingAsk?>(null) }
     var makeJob by remember { mutableStateOf<Job?>(null) }
     var picked by remember { mutableStateOf(heldChoices) }
-    heldChoices = picked
+    fun setPicked(next: PictureChoices) {
+        picked = next
+        heldChoices = next
+    }
     val requests = remember(version, picked) { ProfilePictures.SCENES.map { app.engine.pictureMoments.promptFor(it, picked) } }
     // Leaving the screen stops the run; the takes of a picture not yet kept stay on disk with their record.
     DisposableEffect(Unit) { onDispose { makeJob?.cancel() } }
@@ -122,6 +125,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
         val moments = app.engine.pictureMoments
         making = true
         makeNotes = emptyList()
+        var keptAny = false
         try {
             var keptMain: String? = null
             // Takes that were paid for but not written are saved before anything new is made.
@@ -195,6 +199,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 }
                 takes.filter { it.path != keep.path }.forEach { runCatching { Images.delete(app, it.path) } }
                 PictureTakes.clear(app.store, id)
+                keptAny = true
                 messages.show("Kept in their pictures.")
                 if (n == 1) keptMain = keep.path
                 // After a keep the run ends if the hard stop tripped, the day's cap ran out or making was stopped.
@@ -208,9 +213,8 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                     return
                 }
             }
-            // The set is finished, so the one-off choices are done with.
-            picked = PictureChoices()
         } finally {
+            setPicked(PicturePrompt.clearAfterRun(picked, keptAny))
             makeProgress = null
             making = false
         }
@@ -310,7 +314,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 fullSet -> "Their ten picture places are full. Remove one to add new ones."
                 else -> null
             }
-            PictureChoicesSection(PicturePrompt.details(card, app.behaviour.options), picked, { picked = it }, requests)
+            PictureChoicesSection(PicturePrompt.details(card, app.behaviour.options), picked, ::setPicked, requests)
             Button(enabled = cannotMake == null && !making, onClick = {
                 makeNotes = emptyList()
                 val asShown = requests

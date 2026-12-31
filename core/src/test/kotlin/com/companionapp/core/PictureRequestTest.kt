@@ -46,10 +46,17 @@ class PictureRequestTest {
         val preview = ok(moments.promptFor("this morning", choices))
         assertTrue("red T-shirt" in preview.prompt && "eyebrow" in preview.prompt, preview.prompt)
         assertFalse("knee" in preview.prompt || "blue" in preview.prompt, preview.prompt)
+        assertTrue(sent.isEmpty(), "previewing choices makes no provider calls")
         moments.make("chat_1", preview, asked = true)
         assertEquals(listOf(preview.prompt, preview.prompt), sent)
         val usual = ok(moments.promptFor("this morning")).prompt
         assertTrue("blue shirt" in usual && "knee" in usual, usual)
+        val afterKeepStop = PicturePrompt.clearAfterRun(choices, keptAny = true)
+        assertEquals(PictureChoices(), afterKeepStop)
+        val nextPreview = ok(moments.promptFor("this morning", afterKeepStop)).prompt
+        assertTrue("blue shirt" in nextPreview && "knee" in nextPreview, nextPreview)
+        assertFalse("red T-shirt" in nextPreview, nextPreview)
+        assertEquals(choices, PicturePrompt.clearAfterRun(choices, keptAny = false))
     }
 
     @Test fun aOneOffChangeStillHasToPassTheAdultAndContentRules() {

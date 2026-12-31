@@ -86,7 +86,9 @@ private fun TestingGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy
         status = "Starting\u2026"
         runner.progress = { status = it }
         app.scope.launch {
-            status = runCatching { runner.run(model) }.fold({ "Done." }, { "Couldn't: ${it.message}" })
+            status = runCatching { runner.run(model) }.fold({ "Done." }, {
+                "Couldn't: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Try again.")
+            })
             onBusy(false)
         }
     }) { Text("Run the test conversations") }
@@ -127,7 +129,9 @@ private fun TestingGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy
         status = "Starting\u2026"
         sim.progress = { status = it }
         app.scope.launch {
-            status = runCatching { sim.run() }.fold({ "Week done${it.stopped?.let { s -> ", $s" } ?: ""}." }, { "Couldn't: ${it.message}" })
+            status = runCatching { sim.run() }.fold({ "Week done${it.stopped?.let { s -> ", $s" } ?: ""}." }, {
+                "Couldn't: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Try again.")
+            })
             onBusy(false)
         }
     }) { Text("Simulate a week") }
@@ -187,7 +191,9 @@ private fun RunNowGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy:
         onBusy(true)
         result = "Planning\u2026"
         app.scope.launch {
-            result = runCatching { com.companionapp.runOutreachPlan(app, midday = false) }.getOrElse { "Couldn't plan: ${it.message}" }
+            result = runCatching { com.companionapp.runOutreachPlan(app, midday = false) }.getOrElse {
+                "Couldn't plan: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Try again.")
+            }
             onBusy(false)
         }
     }) { Text("Plan today's messages") }
@@ -203,7 +209,9 @@ private fun RunNowGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy:
         onBusy(true)
         result = "Looking\u2026"
         app.scope.launch {
-            result = runCatching { com.companionapp.runScout(app, force = true) }.getOrElse { "Couldn't look: ${it.message}" }
+            result = runCatching { com.companionapp.runScout(app, force = true) }.getOrElse {
+                "Couldn't look: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Try again.")
+            }
             onBusy(false)
         }
     }) { Text("Look things up now") }
@@ -264,7 +272,9 @@ private fun ModelsGroup(app: CompanionApp, version: Long, choices: Choices, s: c
         app.scope.launch {
             val models = (defaults.replyTrialModels + listOfNotNull(s.replyModel, s.readModel)).filter { it.isNotBlank() }.distinct()
             checks = models.map { m -> async { m to app.router.ping(m) } }.awaitAll().map { (m, r) ->
-                r.fold({ "${ModelNames.friendly(m)}: ok via ${it.provider ?: "?"} in ${it.latencyMs} ms" }, { "${ModelNames.friendly(m)}: ${it.message}" })
+                r.fold({ "${ModelNames.friendly(m)}: ok via ${it.provider ?: "?"} in ${it.latencyMs} ms" }, {
+                    "${ModelNames.friendly(m)}: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't reach the model.")
+                })
             }
             checking = false
         }

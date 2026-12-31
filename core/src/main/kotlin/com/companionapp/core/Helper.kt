@@ -204,10 +204,10 @@ object HelpRequests {
             val field = HelpSpots.field(s.id)
             when {
                 s.topic in leaveAlone -> false
+                s.kind == SpotKind.ANSWER && field in card.preferNotToSay -> false
                 ask.places.isNotEmpty() && !asked -> false
                 ask.topics.isNotEmpty() && s.topic !in ask.topics && !asked -> false
                 asked || ask.action == HelpAction.FIX -> true
-                s.kind == SpotKind.ANSWER && field in card.preferNotToSay -> false
                 ask.action == HelpAction.ORGANISE -> s.id != ask.source
                 s.kind == SpotKind.ANSWER -> s.id in ask.rewrite || (s.value.isBlank() && card.picks[field].orEmpty().isEmpty())
                 s.kind == SpotKind.DETAIL || s.kind == SpotKind.ACTIVITY -> s.id in ask.rewrite
@@ -221,12 +221,13 @@ object HelpRequests {
                 else "Everything here is filled in already.")
         }
 
+        val contextCard = sanitizeForContext(card, leaveAlone)
         val parts = buildList {
             add(HelpPart("Instructions", system))
             add(HelpPart("Task", listOf(task(ask), ask.question.trim()).filter { it.isNotEmpty() }.joinToString("\n")))
-            add(HelpPart("The profile so far", suggestContext(card, catalogue.tags, emptyList(), emptyList(), catalogue.options,
+            add(HelpPart("The profile so far", suggestContext(contextCard, catalogue.tags, emptyList(), emptyList(), catalogue.options,
                 catalogue.week, keptConflicts = catalogue.keptConflicts, maxTokens = CONTEXT_TOKENS)))
-            details(card, catalogue)?.let { add(HelpPart("Saved details", it)) }
+            details(card, catalogue, leaveAlone)?.let { add(HelpPart("Saved details", it)) }
             if (text.isNotBlank()) add(HelpPart("Text to read: ${source?.label}", text))
             add(HelpPart("Places", spots.joinToString("\n") { s ->
                 "${s.id} | ${s.path}" + if (s.value.isBlank()) " | empty" else " | now: ${s.value.replace(Regex("\\s+"), " ").take(300)}"
@@ -245,8 +246,68 @@ object HelpRequests {
         HelpAction.FIX -> "Change only what is mistaken or has stopped being true, and whatever depends on it. Tell a mistake from a change over time."
     }
 
-    private fun details(card: CharacterCard, catalogue: HelpCatalogue): String? = card.profileEntries
-        .filterNot { it.attributionPending }.joinToString("\n") { e ->
+    private fun sanitizeForContext(card: CharacterCard, leaveAlone: Set<String>): CharacterCard {
+        val blockedFields = buildSet {
+            addAll(card.preferNotToSay)
+            for (t in leaveAlone) {
+                val topic = Entry.Topic.of(t) ?: continue
+                when (topic) {
+                    Entry.Topic.BASICS -> addAll(listOf("name", "age", "gender", "pronouns"))
+                    Entry.Topic.RELATIONSHIP -> addAll(listOf("relationship", "userName", "meeting"))
+                    Entry.Topic.LOOKS -> add("appearance")
+                    Entry.Topic.LIFE_SO_FAR -> add("biography")
+                    Entry.Topic.HOME -> addAll(listOf("city", "home"))
+                    Entry.Topic.PERSONALITY -> add("personality")
+                    Entry.Topic.VALUES -> add("values")
+                    Entry.Topic.FRIENDS -> add("friends")
+                    Entry.Topic.FAMILY -> add("family")
+                    Entry.Topic.INTERESTS -> add("interests")
+                    Entry.Topic.WEEK -> add("work")
+                    Entry.Topic.HOW_THEY_TEXT -> addAll(listOf("samples", "neverWords", "neverDo"))
+                    Entry.Topic.ROUTINE -> Unit
+                }
+            }
+        }
+        if (blockedFields.isEmpty()) return card
+        var next = card
+        for (f in blockedFields) {
+            next = when (f) {
+                "name" -> next.copy(name = "")
+                "age" -> next.copy(age = "")
+                "gender" -> next.copy(gender = "")
+                "pronouns" -> next.copy(pronouns = "")
+                "relationship" -> next.copy(relationship = "")
+                "userName" -> next.copy(userName = "")
+                "meeting" -> next.copy(meeting = "")
+                "appearance" -> next.copy(appearance = "")
+                "biography" -> next.copy(biography = "")
+                "city" -> next.copy(city = "")
+                "home" -> next.copy(home = "")
+                "personality" -> next.copy(personality = "")
+                "values" -> next.copy(values = "")
+                "friends" -> next.copy(friends = "")
+                "family" -> next.copy(family = "")
+                "interests" -> next.copy(interests = "")
+                "work" -> next.copy(work = "")
+                "samples" -> next.copy(samples = "")
+                "neverWords" -> next.copy(neverWords = "")
+                "neverDo" -> next.copy(neverDo = "")
+                else -> next
+            }
+        }
+        next = next.copy(
+            picks = next.picks.filterKeys { it !in blockedFields },
+            additionalDetails = next.additionalDetails.filterKeys { it !in blockedFields },
+            homes = if ("HOME" in leaveAlone) emptyList() else next.homes,
+            interestEntries = if ("INTERESTS" in leaveAlone) emptyList() else next.interestEntries,
+            tags = if ("PERSONALITY" in leaveAlone) "" else next.tags,
+        )
+        return next
+    }
+
+    private fun details(card: CharacterCard, catalogue: HelpCatalogue, leaveAlone: Set<String>): String? = card.profileEntries
+        .filterNot { it.attributionPending || ProfileDetails.topicOf(card, it.fieldId) in leaveAlone }
+        .joinToString("\n") { e ->
             buildString {
                 append("- ${ProfileDetails.location(card, e.fieldId)}: ${e.text}")
                 if (e.note.isNotBlank()) append(" Note: ${e.note}")

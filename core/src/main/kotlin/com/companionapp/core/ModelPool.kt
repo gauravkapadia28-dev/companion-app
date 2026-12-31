@@ -193,11 +193,18 @@ class PoolKeeper(
             throw e
         } catch (e: LlmException) {
             // A key or credit problem says nothing about the model either.
-            if (e.status == 401 || e.status == 402) state(id) ?: PoolState(id, now, true, reason = "Not checked: " + (e.message ?: ""))
+            if (e.status == 401 || e.status == 402) state(id) ?: PoolState(id, now, true, reason = "Not checked: " + safePoolReason(e))
             else PoolState(id, now, false, reasonFor(e))
         } catch (e: Exception) {
             PoolState(id, now, false, reasonFor(e))
         }
+    }
+
+    private fun safePoolReason(e: Exception): String = when {
+        (e as? LlmException)?.status == 401 -> "The key wasn't accepted (401)"
+        (e as? LlmException)?.status == 402 -> "The account is out of credit (402)"
+        e is LlmException -> "HTTP ${e.status}"
+        else -> "Connection failed"
     }
 
     private fun reasonFor(e: Exception): String {
@@ -207,7 +214,7 @@ class PoolKeeper(
             (e as? LlmException)?.status == 402 -> "The account is out of credit"
             "price" in b -> "No zero-retention provider under the price ceiling"
             "zdr" in b || "data policy" in b || "no endpoints" in b -> "No zero-retention provider is serving it"
-            else -> "Didn't answer the check: " + (e.message ?: "unknown error").take(120)
+            else -> "Didn't answer the check: " + safePoolReason(e)
         }
     }
 

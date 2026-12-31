@@ -452,4 +452,78 @@ class HelperTest {
         moved.ask(fillWeek, p, row("field:pf3", "Tram map"), row("field:pf4", "Bus ticket"))
         assertEquals(listOf("Bus ticket"), moved.rows.map { it.value })
     }
+
+    @Test fun leaveAloneAndPreferNotToSayStayOutOfHelperContextAndDetails() = runTest {
+        val r = reviews()
+        var card = mina().card.copy(
+            home = "Secret attic flat above the canal",
+            city = "Hidden Harbor",
+            age = "29",
+            preferNotToSay = listOf("age"),
+        )
+        card = ProfileDetails.addField(card, "pfHome", "Spare key", topic = "HOME")
+        card = ProfileDetails.add(card, "peHome", "Hidden behind the fern pot", fieldId = "pfHome")
+        r.leaveAlone(Entry.Topic.HOME)
+        val built = assertIs<HelpBuild.Ready>(engine.helpRequest(r, fillWeek, HelpProfile(card, hours)))
+        val wire = built.request.messages.joinToString("\n") { it.content }
+        assertFalse("Secret attic flat" in wire, "leaveAlone topic prose leaked")
+        assertFalse("Hidden Harbor" in wire, "leaveAlone city leaked")
+        assertFalse("Hidden behind the fern pot" in wire, "leaveAlone saved detail leaked")
+        assertFalse("29" in wire, "preferNotToSay value leaked")
+        assertFalse(built.request.spots.any { it.id == "answer:age" }, "preferNotToSay field offered")
+    }
+
+    @Test fun retiringTheEditorSessionDiscardsWaitingHelperRowsWhileKeepingDecisions() = runTest {
+        val p = mina()
+        engine.saveCharacter(p.card)
+        val r = reviews()
+        val session = ProfileEditSession(store, "p1", engine.character(), { 0L }, { 0 }, r)
+        r.ask(fillWeek, p, row("field:pf4", "Bus ticket"), row("field:pf3", "Tram map"))
+        r.dismiss(r.rows.last().id)
+        r.leaveAlone(Entry.Topic.HOME)
+        session.edit(session.draft.card.copy(city = "Pune"))
+        assertTrue(session.retire(engine.character()))
+        val reopened = reviews()
+        assertTrue(reopened.rows.isEmpty())
+        assertEquals(setOf("HOME"), reopened.leaveAlone)
+        reopened.ask(fillWeek, p, row("field:pf3", "Tram map"), row("field:pf4", "Bus ticket"))
+        assertEquals(listOf("Bus ticket"), reopened.rows.map { it.value })
+    }
+
+    @Test fun delayedHelperResponseRetiresChangedTargetKeepsUnrelatedAndClearsRemovedMemoryClash() = runTest {
+        val gate = CompletableDeferred<String>()
+        val delayedClient = object : OpenRouterClient({ "k" }) {
+            override suspend fun chat(
+                model: String,
+                messages: List<ChatMessage>,
+                maxTokens: Int,
+                temperature: Double,
+                policy: ProviderPolicy,
+                reasoning: kotlinx.serialization.json.JsonObject?,
+            ): LlmResult {
+                val text = gate.await()
+                return LlmResult(text, model, "Mock", 1, 1, 0, 0.0, 1)
+            }
+        }
+        val delayedEngine = CompanionEngine(store, Router(delayedClient, store, { behaviour }, { UserSettings() }, clock),
+            { behaviour }, { UserSettings() }, clock, Random(7))
+        val p = mina()
+        val clashMem = store.addMemory(Memory(text = "Has piano practice on Fridays at 18:00", createdAt = clock.now()))
+        val r = HelperReviews(store, "pDelay", delayedEngine::helpCatalogue, clock::now)
+        val ask = HelpAsk(HelpAction.IDEAS, places = setOf("answer:work", "answer:city"))
+        val request = assertIs<HelpBuild.Ready>(delayedEngine.helpRequest(r, ask, p)).request
+        val job = async { delayedEngine.askHelper(r, request) { p } }
+        yield()
+        assertTrue(r.working)
+        // Change target field away and back while request is in flight, and remove the clashing memory.
+        val away = p.card { it.copy(work = "Temporary edit") }
+        r.edited(away)
+        r.edited(p)
+        store.deleteMemories(listOf(clashMem))
+        gate.complete("""{"rows":[${row("answer:work", "Two bookshops")},${row("answer:city", "Jaipur")}]}""")
+        assertIs<HelpOutcome.Ready>(job.await())
+        val reopened = HelperReviews(store, "pDelay", delayedEngine::helpCatalogue, clock::now)
+        assertEquals(listOf("Jaipur"), reopened.rows.map { it.value })
+        assertTrue(reopened.check(p, store.memories()).all { it.clashes.isEmpty() })
+    }
 }

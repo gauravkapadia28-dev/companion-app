@@ -259,7 +259,7 @@ open class OpenRouterClient(
 
     /** Embeds [inputs] with [model]; vectors come back in input order. */
     open suspend fun embed(model: String, inputs: List<String>, policy: ProviderPolicy): EmbedResult = withContext(Dispatchers.IO) {
-        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val key = apiKey()?.trim()?.takeIf { it.isNotEmpty() } ?: throw LlmException("No OpenRouter key is set")
         val body = buildJsonObject {
             put("model", model)
             put("input", buildJsonArray { inputs.forEach { add(JsonPrimitive(it)) } })
@@ -315,7 +315,7 @@ open class OpenRouterClient(
 
     /** The key's own record (GET /key): free, no model involved. Throws [LlmException] with the HTTP status on refusal. */
     open suspend fun keyInfo(): KeyInfo = withContext(Dispatchers.IO) {
-        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val key = apiKey()?.trim()?.takeIf { it.isNotEmpty() } ?: throw LlmException("No OpenRouter key is set")
         val req = Request.Builder()
             .url("$baseUrl/key")
             .header("Authorization", "Bearer $key")
@@ -344,7 +344,7 @@ open class OpenRouterClient(
      * doesn't say which endpoints keep no data; a zero-retention call settles that.
      */
     open suspend fun endpoints(model: String): List<EndpointInfo> = withContext(Dispatchers.IO) {
-        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val key = apiKey()?.trim()?.takeIf { it.isNotEmpty() } ?: throw LlmException("No OpenRouter key is set")
         val req = Request.Builder()
             .url("$baseUrl/models/$model/endpoints")
             .header("Authorization", "Bearer $key")
@@ -391,7 +391,7 @@ open class OpenRouterClient(
         quality: String? = null,
         maxUsdPerImage: Double? = null,
     ): ImageResult = withContext(Dispatchers.IO) {
-        val key = apiKey() ?: throw LlmException("No OpenRouter key is set")
+        val key = apiKey()?.trim()?.takeIf { it.isNotEmpty() } ?: throw LlmException("No OpenRouter key is set")
         val body = buildJsonObject {
             put("model", model)
             put("prompt", prompt)
@@ -439,7 +439,7 @@ open class OpenRouterClient(
 
     /** What OpenRouter charged for one generation (GET /generation), or null when it can't say yet. */
     open suspend fun generationCost(id: String): Double? = withContext(Dispatchers.IO) {
-        val key = apiKey() ?: return@withContext null
+        val key = apiKey()?.trim()?.takeIf { it.isNotEmpty() } ?: return@withContext null
         val req = Request.Builder()
             .url("$baseUrl/generation?id=" + java.net.URLEncoder.encode(id, "UTF-8"))
             .header("Authorization", "Bearer $key")
@@ -558,7 +558,7 @@ class Router private constructor(
      * over price alone). Without the pool, the behaviour's default turn-taking applies as before.
      */
     fun plan(job: String, modelOverride: String? = null): List<Try> {
-        if (modelOverride != null) return listOf(Try(modelOverride, false))
+        if (!modelOverride.isNullOrBlank()) return listOf(Try(modelOverride, false))
         val cfg = jobConfig(job)
         val s = settings()
         // A model pinned in settings wins over the default cycle; the cycle only applies when nothing is pinned.
@@ -853,13 +853,16 @@ class Router private constructor(
     suspend fun generateImage(model: String, prompt: String, references: List<String>, cfg: ImageGenConfig): ImageResult {
         // Pictures have no role of their own; they use the Chat key.
         val line = line(ProviderRole.CHAT)
+        recheck(line, ProviderRole.CHAT)
         val quote = quote("image_gen", model, cfg.maxUsdPerImage, line.credential?.keyId)
+        val guard = exclusions()
+        val allowed = guard.clean(prompt)
         return ledger.charge<ImageResult>(quote, { r ->
             Charge(quote.copy(model = r.model, provider = r.provider, costUsd = r.costUsd ?: quote.costUsd,
                 latencyMs = r.latencyMs, ok = true), r.costUsd != null, r.generationId)
         }) {
-            line.client.generateImage(model, exclusions().clean(prompt), references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
-        }
+            line.client.generateImage(model, allowed, references, cfg.resolution, cfg.quality, cfg.maxUsdPerImage)
+        }.also { recheckForgotten(guard, listOf(allowed)) }
     }
 
     /** What OpenRouter charged for a generation, when the picture's own reply didn't say. */

@@ -110,13 +110,15 @@ class SpendLedger(
     /** Settles a held charge once its real cost is known. False when it was already settled or its day has ended. */
     fun settle(heldId: Long, costUsd: Double): Boolean = synchronized(lock) {
         val held = waiting().firstOrNull { it.id == heldId } ?: return@synchronized false
+        if (held.entry.at < since()) return@synchronized false
         write(held.id, held.entry.copy(costUsd = costUsd))
         true
     }
 
     /** Settles the held charge the provider knows as [generationId]. */
-    fun settle(generationId: String, costUsd: Double): Boolean =
+    fun settle(generationId: String, costUsd: Double): Boolean = synchronized(lock) {
         waiting().firstOrNull { it.generationId == generationId }?.let { settle(it.id, costUsd) } ?: false
+    }
 
     /** Takes over a charge still being checked in another ledger, such as a simulated week's. */
     internal fun adopt(entry: CostEntry, generationId: String?, answered: Boolean) = synchronized(lock) {

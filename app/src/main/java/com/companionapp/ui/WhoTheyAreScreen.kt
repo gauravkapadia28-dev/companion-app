@@ -43,6 +43,7 @@ import com.companionapp.core.Facts
 import com.companionapp.core.FieldValue
 import com.companionapp.core.LinkState
 import com.companionapp.core.ProfileEditSession
+import com.companionapp.core.helpCatalogue
 import com.companionapp.core.ProfileLimits
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.TagLedger
@@ -86,8 +87,11 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     // Round 4, A-D1 (D8): one draft owner per person and visit; the draft card is persisted privately and
     // restored after rotation or a child editor, while saved-state bundles carry compact navigation only.
     val personKey = remember { runCatching { LinkState.person(app.store) }.getOrNull().orEmpty().ifBlank { "local" } }
+    val helperReviews = remember(personKey) {
+        com.companionapp.core.HelperReviews(app.store, personKey, engine::helpCatalogue, app.clock::now)
+    }
     val session = remember(personKey) {
-        ProfileEditSession(app.store, personKey, saved, app.clock::now, engine.evolution::dropEditReviews)
+        ProfileEditSession(app.store, personKey, saved, app.clock::now, engine.evolution::dropEditReviews, helperReviews)
     }
     val restRequest = remember(personKey) { java.util.concurrent.atomic.AtomicLong(0) }
     DisposableEffect(personKey) {

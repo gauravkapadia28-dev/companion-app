@@ -147,7 +147,7 @@ class ProviderRoles(private val safe: KeySafe, private val store: Store) {
     /** The roles that would change if [keyId] were replaced or removed. */
     @Synchronized fun usesOf(keyId: String): List<ProviderRole> = record().uses(keyId)
 
-    fun lastFour(keyId: String): String? = safe.read(keyId)?.takeLast(4)
+    fun lastFour(keyId: String): String? = safe.read(keyId)?.trim()?.takeLast(4)
 
     @Synchronized fun ready(role: ProviderRole): Boolean = runCatching { credential(role) }.isSuccess
 

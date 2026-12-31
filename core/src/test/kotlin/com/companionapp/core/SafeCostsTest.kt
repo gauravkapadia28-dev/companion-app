@@ -135,6 +135,27 @@ class SafeCostsTest {
         assertEquals(SpendLedger.CANCELLED, safeReason(kotlinx.coroutines.CancellationException("x")))
     }
 
+    @Test fun poolStateReasonNeverPersistsRawProviderErrorsOrSecrets() = runBlocking {
+        val store = InMemoryStore()
+        val keeper = PoolKeeper(
+            store = store,
+            clock = FixedClock(now),
+            pool = { ModelPool(enabled = true, models = listOf(PoolModel("m/a"), PoolModel("m/b"))) },
+            endpoints = { emptyList() },
+            probe = { model ->
+                if (model == "m/a") throw LlmException("bad key ${fakeMarkers.first()} private bio", status = 401)
+                else throw LlmException("boom ${fakeMarkers[1]} private diary", status = 500)
+            },
+        )
+        keeper.refresh(force = true)
+        val reasons = listOfNotNull(keeper.state("m/a")?.reason, keeper.state("m/b")?.reason)
+        assertEquals(2, reasons.size)
+        reasons.forEach { reason ->
+            fakeMarkers.forEach { marker -> assertTrue(!reason.contains(marker), "pool reason leaked $marker: $reason") }
+            assertTrue(!reason.contains("private"), "pool reason leaked private text: $reason")
+        }
+    }
+
     private fun generatedSequenceOf(entry: CostEntry) = sequenceOf(
         entry.error.orEmpty(),
         entry.job,

@@ -151,6 +151,7 @@ class ProfileEditSession(
             }.getOrDefault(false)
             if (!closed) return false
         }
+        helper?.discard()
         synchronized(lock) {
             draft = EditingDraft(personKey, saved).also { it.topicId = draft.topicId }
             stored = false

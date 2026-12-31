@@ -63,7 +63,7 @@ class DeepSeekWeb(
     override val pricePerRequest = 0.00075
 
     private suspend fun post(path: String, body: JsonObject): Pair<Int, String> {
-        val key = apiKey() ?: throw WebException("No DeepSeek key is set")
+        val key = apiKey()?.trim()?.takeIf { it.isNotEmpty() } ?: throw WebException("No DeepSeek key is set")
         val req = Request.Builder().url("$baseUrl/$path")
             .header("Authorization", "Bearer $key")
             .post(body.toString().toRequestBody("application/json".toMediaType()).trackedBy(coroutineContext[CallAttempt]))

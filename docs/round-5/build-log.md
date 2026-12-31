@@ -841,3 +841,17 @@ Verified offline at `16cdf67` plus local working-tree changes:
 - `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors using `C:\Users\Chinmay\.gradle` and `ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk`.
 
 Device/UI checks for B08.2 (editing and searching on Android, verifying missing-passage UI without saved-detail actions) remain open.
+
+### Batch 1 · B08.1, B06, and B11.2/B11.3 fixes · 31 Dec 2026
+
+Following parallel Helium audits at `68d95bb`:
+- **B08.1**: Added `PicturePrompt.clearAfterRun(choices, keptAny)` and updated `PicturesScreen.kt` to update `picked`/`heldChoices` together and reset in `finally` after any kept picture (handling post-keep stops, caps, and navigation cancellation while preserving choices on pre-keep failure).
+- **B06**: Fixed `GrowthScreens.kt` disclosure copy parentheses and surfaced `RoleText.callProblem(it)` on sample/comparison failures; trimmed/rejected whitespace-only keys in `OpenRouter.kt` (`embed`, `keyInfo`, `endpoints`, `generateImage`, `generationCost`) and `Web.kt` (`DeepSeekWeb.post`); checked `!modelOverride.isNullOrBlank()` in `OpenRouter.plan`; added `recheck` and `recheckForgotten` to `Router.generateImage`; replaced raw exception messages with safe status reasons in `ModelPool.kt` (`safePoolReason`) and `RoleText.callProblem` in `TestingScreen.kt`; enforced day-rollover guard and consistent locking in `SpendLedger.settle`; trimmed key in `ProviderRoles.lastFour`.
+- **B11.2/B11.3**: Checked `preferNotToSay` before `FIX`/explicit asks, sanitized `leaveAlone` topics and `preferNotToSay` fields out of `HelpRequests.build` context and `details(...)` in `Helper.kt`; called `helper?.discard()` inside `ProfileEditSession.retire`; wired person-scoped `HelperReviews` into `ProfileEditSession` in `WhoTheyAreScreen.kt`.
+- Tests added/extended: `PictureRequestTest.kt`, `EmptyKeyTest.kt`, `SafeCostsTest.kt`, `SpendLedgerTest.kt`, `HelperTest.kt`.
+
+Verified offline:
+- `:core:test`: 122/122 passed across 13 suites (`PictureRequestTest`, `PicturePrivacyTest`, `PoolTest`, `SafeCostsTest`, `SpendLedgerTest`, `ProviderRolesTest`, `OpenRouterAuditTest`, `TwoRecipientsTest`, `SharedWireTest`, `EmptyKeyTest`, `PinIsolationTest`, `HelperTest`, `ProfileEditSessionTest`); after fixing the new `SpendLedgerTest` rollover assertion to inspect raw `KEY_HELD`, `SpendLedgerTest` passed 12/12, and after removing an always-true warning in `ModelPool.kt`, `PoolTest` (17/17) and `SafeCostsTest` (5/5) passed.
+- `:app:compileDebugKotlin`: `BUILD SUCCESSFUL` with 0 errors.
+
+Device/UI verification for B08.1, B06, and full Android Helper review actions/UI (B11.3) remain open.
