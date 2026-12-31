@@ -1,0 +1,134 @@
+name: Release app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Optional version name (e.g. 1.0.0). Leave blank for 0.1.<build>"
+        required: false
+        default: ""
+      notes:
+        description: "Optional release notes"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify release ref
+        run: |
+          if [[ "${GITHUB_REF}" != "refs/heads/main" && "${GITHUB_REF}" != refs/tags/v* ]]; then
+            echo "Releases can only be run from main or a v* tag (got ${GITHUB_REF})."
+            exit 1
+          fi
+
+      # This repository uses SHA-256 object IDs, which actions/checkout cannot fetch, so check out with git.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+
+      - name: Compute release version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          # Offset above Build app's run number (208+) so phones with earlier build-N releases accept updates.
+          BASE=$((250 + GITHUB_RUN_NUMBER))
+          MAX_EXISTING=$(gh release list --limit 30 --json tagName --jq '.[].tagName' \
+            | sed -n 's/^build-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1 || true)
+          NEXT=$(( ${MAX_EXISTING:-0} + 1 ))
+          BUILD_NUM=$(( BASE > NEXT ? BASE : NEXT ))
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${INPUT_VERSION_NAME// }" ]]; then
+            CLEAN="${INPUT_VERSION_NAME#v}"
+            VERSION_NAME="${CLEAN}"
+            RELEASE_TAG="v${CLEAN}"
+          else
+            VERSION_NAME="0.1.${BUILD_NUM}"
+            RELEASE_TAG="build-${BUILD_NUM}"
+          fi
+
+          echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Releasing ${RELEASE_TAG} (versionName=${VERSION_NAME}, versionCode=${BUILD_NUM})"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Test and build release APK
+        env:
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain :core:test :app:assembleRelease 2>&1 | tee build.log
+
+      - name: Keep the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-build-log
+          path: build.log
+          retention-days: 14
+
+      - name: Tag the behaviour release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Phones with a GitHub token pick up behaviour-vN releases without a new app; a VERSION already tagged is left alone.
+          TAG="behaviour-v$(tr -d '[:space:]' < behaviour/VERSION)"
+          if gh api "repos/${{ github.repository }}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            echo "${TAG} already exists"
+          else
+            gh api "repos/${{ github.repository }}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}" && echo "Tagged ${TAG}"
+          fi
+
+      - name: Sign and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          BUILD_NUM: ${{ steps.version.outputs.build_number }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          CUSTOM_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/companion-${RELEASE_TAG}.apk"
+          .github/scripts/sign.sh app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
+
+          DEFAULT_NOTES="Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7} (version ${VERSION_NAME}, build ${BUILD_NUM}). Download the .apk on your phone and open it to install or update."
+          if [[ -n "${CUSTOM_NOTES// }" ]]; then
+            NOTES="${CUSTOM_NOTES}"$'\n\n'"${DEFAULT_NOTES}"
+          else
+            NOTES="${DEFAULT_NOTES}"
+          fi
+
+          gh release create "${RELEASE_TAG}" "$APK" \
+            --target "${GITHUB_SHA}" \
+            --title "Companion ${VERSION_NAME} (build ${BUILD_NUM})" \
+            --notes "${NOTES}"
