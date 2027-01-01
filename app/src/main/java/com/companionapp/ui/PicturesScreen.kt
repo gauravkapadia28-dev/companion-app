@@ -36,6 +36,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,18 +72,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A picture whose takes are waiting for one to be kept (the dialog has no cancel: the run can't go on without one). */
-/** Choices not used yet, kept while the app runs so that Back doesn't lose them. */
-private var heldChoices = PictureChoices()
+/** Choices not used yet, kept across leaving the screen and process death via rememberSaveable. */
+private val PictureChoicesSaver = listSaver<PictureChoices, Any>(
+    save = { listOf(ArrayList(it.leaveOut), it.outfit, it.change) },
+    restore = { PictureChoices((it[0] as List<*>).filterIsInstance<String>().toSet(), it[1] as String, it[2] as String) },
+)
 
+/** A picture whose takes are waiting for one to be kept (the dialog has no cancel: the run can't go on without one). */
 private class KeepingAsk(val id: String, val takes: List<StoredTake>) {
     val chosen = CompletableDeferred<Int>()
 }
 
 /**
  * Pictures (step 20, flow F22), a Choices screen for rotation and actions for the rest: a grid of up to
- * ten (the main one marked), a tap to open one large with Make main, Describe again, its description and
- * Remove (held, so Undo puts it back), then Make their pictures (round 2: four pictures, two takes each,
+ * ten (the main one marked), a tap to open one large with Make main, Describe this photo, its description and
+ * Remove (held, so Undo puts it back), then Make set of 4 / Make portrait (one picture, two takes each,
  * keeping one take of each), Add, Change the main picture and Image prompt.
  */
 @Composable
@@ -108,17 +113,26 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
     var makeNotes by remember { mutableStateOf(emptyList<String>()) }
     var keeping by remember { mutableStateOf<KeepingAsk?>(null) }
     var makeJob by remember { mutableStateOf<Job?>(null) }
-    var picked by remember { mutableStateOf(heldChoices) }
+    var picked by rememberSaveable(stateSaver = PictureChoicesSaver) { mutableStateOf(PictureChoices()) }
     fun setPicked(next: PictureChoices) {
         picked = next
-        heldChoices = next
     }
     val requests = remember(version, picked) { ProfilePictures.SCENES.map { app.engine.pictureMoments.promptFor(it, picked) } }
+    val cfg = PictureSettings.config(app.settings(), app.behaviour.models.images)
+    val prices = cfg.models.map { app.store.get(ImageMaker.KEY_PRICE + it)?.split('|')?.getOrNull(1)?.toDoubleOrNull() }
+    var recoveryNonce by remember { mutableStateOf(0) }
+    val recovery = remember(version, recoveryNonce) {
+        listOf("profile_1", "profile_2", "profile_3", "profile_4").mapIndexedNotNull { i, id ->
+            val state = app.engine.pictureMoments.unsavedState(id)
+            if (state == PictureMoments.UnsavedState.NONE) null else Triple(i, id, state)
+        }
+    }
     // Leaving the screen stops the run; the takes of a picture not yet kept stay on disk with their record.
     DisposableEffect(Unit) { onDispose { makeJob?.cancel() } }
 
-    /** Makes the four profile pictures in order, two takes each, keeping one take of every picture before the next. */
-    suspend fun makeThem(requests: List<ImageSanitiser.Outcome>) {
+    /** Makes [count] profile pictures in order, two takes each, keeping one take of every picture before the next. */
+    suspend fun makeThem(requests: List<ImageSanitiser.Outcome>, count: Int = ProfilePictures.SCENES.size,
+                         onlyIndex: Int? = null, onlyWaiting: Boolean = false) {
         val maker = app.engine.imageMaker
         val capUsd = app.settings().dailyCapUsd ?: app.behaviour.models.dailyCapUsd
         val capLine = "Today's cap of $" + "%.2f".format(capUsd) + " is reached."
@@ -129,10 +143,12 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
         try {
             var keptMain: String? = null
             // Takes that were paid for but not written are saved before anything new is made.
-            val waiting = ProfilePictures.SCENES.withIndex().filter { moments.awaitingSave("profile_${it.index + 1}") }
-            for ((index, scene) in waiting.ifEmpty { ProfilePictures.SCENES.withIndex().toList() }) {
+            val scenes = ProfilePictures.SCENES.take(count).withIndex().filter { onlyIndex == null || it.index == onlyIndex }
+            val waiting = scenes.filter { moments.awaitingSave("profile_${it.index + 1}") }
+            if (onlyWaiting && waiting.isEmpty()) return
+            for ((index, scene) in if (onlyWaiting) waiting else waiting.ifEmpty { scenes }) {
                 val n = index + 1
-                makeProgress = if (n == 1) "Making the main picture…" else "Making picture $n of 4…"
+                makeProgress = if (n == 1) "Making the main picture…" else "Making picture $n of $count…"
                 val id = "profile_$n"
                 val write: suspend (ByteArray) -> String? = { Images.saveGenerated(app, it, prefix = "gen_${id}_") }
                 var capped = false
@@ -163,7 +179,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                     moments.saveTakes(id, picture.takes, write)
                 }
                 if (moments.awaitingSave(id)) {
-                    makeNotes = makeNotes + (PictureMoments.UNSAVED + " Tap Make their pictures to try saving it again; nothing new is made or charged.")
+                    makeNotes = makeNotes + (PictureMoments.UNSAVED + " Tap Try saving again (free) to save it again; nothing new is made or charged.")
                     return
                 }
                 if (takes.isEmpty()) {
@@ -189,7 +205,17 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 } finally {
                     keeping = null
                 }
-                val keep = takes.getOrNull(chosen) ?: takes.first()
+                if (chosen < 0) {
+                    takes.forEach { runCatching { Images.delete(app, it.path) } }
+                    PictureTakes.clear(app.store, id)
+                    continue
+                }
+                val keep = takes.getOrNull(chosen)
+                if (keep == null) {
+                    takes.forEach { runCatching { Images.delete(app, it.path) } }
+                    PictureTakes.clear(app.store, id)
+                    continue
+                }
                 val added = images.add(keep.path)
                 if (added == null) {
                     makeNotes = makeNotes + "No room left in their ten pictures."
@@ -250,7 +276,7 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
             importing = true
             pictureError = null
             app.scope.launch(Dispatchers.Main) {
-                val added = try {
+                try {
                     val path = Images.save(app, uri, prefix = "companion_")
                     var kept = false
                     try {
@@ -262,11 +288,9 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                     throw e
                 } catch (_: Exception) {
                     pictureError = "Couldn't add that picture."
-                    null
                 } finally {
                     importing = false
                 }
-                if (added != null) describe(added.id)
             }
         }
     }
@@ -274,6 +298,49 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note("Up to 10 pictures of them. The main one shows in the chat and notifications. Each is described by a model (only the picture is sent, never your chat) so a combined image prompt can be built.")
             pictureError?.let { Note(it) }
+            recovery.forEach { (index, _, state) ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    color = if (state == PictureMoments.UnsavedState.LOCAL_SAVE_READY) MaterialTheme.colorScheme.secondaryContainer
+                    else MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Picture ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                        if (state == PictureMoments.UnsavedState.LOCAL_SAVE_READY) {
+                            Text(PictureMoments.UNSAVED, style = MaterialTheme.typography.bodySmall)
+                            Text("It is still on this phone. Trying again saves it without making or paying for a new picture.",
+                                style = MaterialTheme.typography.bodySmall)
+                            TextButton(enabled = !making, onClick = {
+                                makeNotes = emptyList()
+                                val asShown = requests
+                                makeJob = app.scope.launch(Dispatchers.Main) {
+                                    try {
+                                        makeThem(asShown, count = ProfilePictures.SCENES.size, onlyIndex = index, onlyWaiting = true)
+                                    } finally {
+                                        recoveryNonce++
+                                    }
+                                }
+                            }) { Text("Try saving again (free)") }
+                        } else {
+                            Text(PictureMoments.UNAVAILABLE, style = MaterialTheme.typography.bodySmall)
+                            Text("Making it again is a new paid request: two takes, ${PictureSettings.estimateSetUsd(cfg, 1, prices)} at today's prices, from today's cap.",
+                                style = MaterialTheme.typography.bodySmall)
+                            TextButton(enabled = !making, onClick = {
+                                makeNotes = emptyList()
+                                val asShown = requests
+                                makeJob = app.scope.launch(Dispatchers.Main) {
+                                    try {
+                                        makeThem(asShown, count = ProfilePictures.SCENES.size, onlyIndex = index)
+                                    } finally {
+                                        recoveryNonce++
+                                    }
+                                }
+                            }) { Text("Paid regeneration") }
+                        }
+                    }
+                }
+            }
             if (pictures.isEmpty()) Note("No pictures yet. Add one and it becomes the main picture.")
             pictures.chunked(3).forEach { rowPics ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,9 +361,9 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 }
             }
             Section("Make their pictures")
-            val cfg = PictureSettings.config(app.settings(), app.behaviour.models.images)
-            val prices = cfg.models.map { app.store.get(ImageMaker.KEY_PRICE + it)?.split('|')?.getOrNull(1)?.toDoubleOrNull() }
             Note("Four pictures: a main portrait and three more. Two takes each, so ${PictureSettings.estimateSetUsd(cfg, ProfilePictures.SCENES.size, prices)} at today's prices, from today's cap. You keep one take from each.")
+            Note("One portrait: one picture, two takes, so ${PictureSettings.estimateSetUsd(cfg, 1, prices)} at today's prices, from today's cap. You keep one take.")
+            Note("18+ only: portraits are only made for a character aged 18 or over.")
             val picturesOn = cfg.enabled
             if (!picturesOn) {
                 PicturesEnableOffer(onEnable = {
@@ -315,12 +382,21 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                 else -> null
             }
             PictureChoicesSection(PicturePrompt.details(card, app.behaviour.options), picked, ::setPicked, requests)
-            Button(enabled = cannotMake == null && !making, onClick = {
-                makeNotes = emptyList()
-                val asShown = requests
-                makeJob = app.scope.launch(Dispatchers.Main) { makeThem(asShown) }
-            }, modifier = Modifier.padding(top = 8.dp)) {
-                Text(if (making) (makeProgress ?: "Making…") else "Make their pictures")
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = cannotMake == null && !making, onClick = {
+                    makeNotes = emptyList()
+                    val asShown = requests
+                    makeJob = app.scope.launch(Dispatchers.Main) { makeThem(asShown) }
+                }) {
+                    Text(if (making) (makeProgress ?: "Making…") else "Make set of 4")
+                }
+                OutlinedButton(enabled = cannotMake == null && !making, onClick = {
+                    makeNotes = emptyList()
+                    val asShown = requests
+                    makeJob = app.scope.launch(Dispatchers.Main) { makeThem(asShown.take(1), count = 1) }
+                }) {
+                    Text(if (making) (makeProgress ?: "Making…") else "Make portrait (1 picture)")
+                }
             }
             cannotMake?.let { Note(it) }
             makeNotes.forEach { Note(it) }
@@ -439,16 +515,26 @@ fun PicturesScreen(app: CompanionApp, onBack: () -> Unit) {
                             }
                         }
                     }
+                    TextButton(enabled = !ask.chosen.isCompleted, onClick = {
+                        if (!ask.chosen.isCompleted) ask.chosen.complete(-1)
+                    }) { Text("Keep neither") }
                 }
             }
         }
     }
 }
 
-/** One picture opened large: Make main, Describe again, its description and Remove. */
+/** One picture opened large: Make main, Describe this photo, editable description and Remove. */
 @Composable
 private fun PictureDialog(app: CompanionApp, picture: CompanionImage, describing: Boolean, onDescribe: () -> Unit,
                           onMakeMain: () -> Unit, onRemove: () -> Unit, onClose: () -> Unit) {
+    val images = app.engine.companionImages
+    var edited by remember(picture.id) { mutableStateOf(picture.description) }
+    var saved by remember(picture.id) { mutableStateOf(picture.description) }
+    LaunchedEffect(picture.description) {
+        if (edited == saved) edited = picture.description
+        saved = picture.description
+    }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -461,14 +547,20 @@ private fun PictureDialog(app: CompanionApp, picture: CompanionImage, describing
                     Image(it.asImageBitmap(), contentDescription = "Their picture", contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).clip(RoundedCornerShape(12.dp)))
                 }
-                Text(when {
-                    describing -> "Describing…"
-                    picture.description.isNotBlank() -> picture.description
-                    else -> "No description yet."
-                }, modifier = Modifier.padding(vertical = 8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (describing) Text("Describing…", modifier = Modifier.padding(vertical = 8.dp))
+                Field("Description", edited, { edited = it }, minLines = 4)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(enabled = edited.trim() != picture.description, onClick = {
+                        images.setDescription(picture.id, edited.trim())
+                    }) { Text("Save description") }
+                    if (picture.description.isBlank() && !describing) Note("No description yet.")
+                }
+                Note("Describe this photo sends only this picture (never your chat) to a model. It may cost a small amount from today's cap.")
+                ChipGroup {
                     if (!picture.isMain) Button(onClick = onMakeMain) { Text("Make main") }
-                    OutlinedButton(enabled = !describing, onClick = onDescribe) { Text("Describe again") }
+                    OutlinedButton(enabled = !describing, onClick = onDescribe) {
+                        Text("Describe this photo")
+                    }
                     TextButton(onClick = onRemove) { Text("Remove") }
                 }
             }

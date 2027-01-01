@@ -29,6 +29,15 @@ import kotlinx.serialization.builtins.serializer
 
 private fun called(m: CastMember) = m.name + if (m.relation.isBlank()) "" else ", ${m.relation}"
 
+@Composable
+private fun MissingPersonDialog(onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        text = { Text("This person was removed or separated.") },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
 /** Saves one change to people and offers Undo. False when nothing could be saved. */
 internal fun savePeopleChange(
     app: CompanionApp, messages: BottomMessages, title: String, done: String, change: (PeopleBook) -> PeopleBook,
@@ -79,7 +88,10 @@ internal fun PersonScreen(
     val book = remember(version) { ev.peopleBook() }
     val person = People.find(People.everyone(book), personId)
     val isNew = personId.isBlank()
-    if (!isNew && person == null) return
+    if (!isNew && person == null) {
+        MissingPersonDialog(onDismiss)
+        return
+    }
     val id = person?.id.orEmpty()
     val joined = !isNew && PersonForm.join(book, id) != null
     // As it was when opened, so Save can leave alone what changed elsewhere since.
@@ -105,24 +117,17 @@ internal fun PersonScreen(
     val form = PersonForm(name, typo, traits, notes, nickname, forThem)
     val dirty = form.copy(typo = false) != start || relation.isNotBlank()
 
-    // A role still in its boxes is saved with the rest, so Save never drops it.
+    // A new role still in its boxes is saved with the rest, so Save never drops it.
     fun withTypedRoles(book: PeopleBook): PeopleBook {
         var out = book
-        val open = PersonForm.roles(out, id).firstOrNull { "${it.first} ${it.second.id}" == editRole }
-        if (open != null && roleWords.isNotBlank()) out = People.changeRole(out, open.first, open.second.id) { r ->
-            r.copy(label = roleWords.trim(), from = roleFrom.trim(), until = roleUntil.trim())
-        }
         if (relation.isNotBlank()) out = People.addRole(out, PersonForm.target(out, id),
             PersonRole(app.engine.life.records.newId("r"), relation.trim(), from = from.trim(), until = until.trim()))
         return out
     }
-    val roleEdited = PersonForm.roles(book, id).any { (source, r) ->
-        "$source ${r.id}" == editRole && (roleWords != r.label || roleFrom != r.from || roleUntil != r.until)
-    }
 
     EditSheet(
         title = if (isNew) "Add someone" else person!!.name,
-        onDismiss = onDismiss, dirty = dirty || roleEdited, saveEnabled = name.isNotBlank(),
+        onDismiss = onDismiss, dirty = dirty, saveEnabled = name.isNotBlank(),
         onSave = {
             val saved = if (isNew) {
                 val newId = app.engine.life.records.newId("c")
@@ -151,10 +156,8 @@ internal fun PersonScreen(
         Field("What this person calls them", forThem, { forThem = it })
         if (isNew) return@EditSheet
 
-        if (joined) {
-            Section("Everything known")
-            People.facts(book, id).forEach { Note(it.text) }
-        }
+        Section("Everything known")
+        People.facts(book, id).forEach { Note(it.text) }
         if (person!!.formerNames.isNotEmpty()) Note("Used to go by ${person.formerNames.joinToString(", ")}.")
 
         Section("Roles")
@@ -176,16 +179,6 @@ internal fun PersonScreen(
                     }
                     NamedButton("Entered by mistake", "Remove the role ${role.label}, it was a mistake") {
                         savePeopleChange(app, messages, "People", "Role removed") { People.changeRole(it, source, role.id) { null } }
-                    }
-                }
-                if (editRole == key) {
-                    Field("Role", roleWords, { roleWords = it })
-                    Field("From (roughly)", roleFrom, { roleFrom = it })
-                    Field("Until (roughly)", roleUntil, { roleUntil = it })
-                    NamedButton("Save role", "Save the role", roleWords.isNotBlank()) {
-                        if (savePeopleChange(app, messages, "People", "Role saved") {
-                                People.changeRole(it, source, role.id) { r -> r.copy(label = roleWords.trim(), from = roleFrom.trim(), until = roleUntil.trim()) }
-                            }) editRole = ""
                     }
                 }
             }
@@ -214,6 +207,32 @@ internal fun PersonScreen(
 
         Section("Remove")
         OutlinedButton(onClick = { removing = true }) { Text("Remove ${person.name}") }
+    }
+
+    val roleBeingEdited = if (isNew) null else PersonForm.roles(book, id).firstOrNull { "${it.first} ${it.second.id}" == editRole }
+    if (roleBeingEdited != null) {
+        val (source, role) = roleBeingEdited
+        AlertDialog(
+            onDismissRequest = { editRole = "" },
+            title = { Text("Change the role ${role.label}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Field("Role", roleWords, { roleWords = it })
+                    Field("From (roughly)", roleFrom, { roleFrom = it })
+                    Field("Until (roughly)", roleUntil, { roleUntil = it })
+                }
+            },
+            confirmButton = {
+                NamedButton("Save role", "Save the role", roleWords.isNotBlank()) {
+                    if (savePeopleChange(app, messages, "People", "Role saved") {
+                            People.changeRole(it, source, role.id) { r ->
+                                r.copy(label = roleWords.trim(), from = roleFrom.trim(), until = roleUntil.trim())
+                            }
+                        }) editRole = ""
+                }
+            },
+            dismissButton = { TextButton(onClick = { editRole = "" }) { Text("Cancel") } },
+        )
     }
 
     if (removing) {
@@ -253,7 +272,10 @@ internal fun CompareScreen(app: CompanionApp, x: String, y: String, messages: Bo
     val people = People.everyone(book)
     val a = People.find(people, x)
     val b = People.find(people, y)
-    if (a == null || b == null || a.id == b.id) return
+    if (a == null || b == null || a.id == b.id) {
+        MissingPersonDialog(onDismiss)
+        return
+    }
     var name by rememberSaveable(x, y) { mutableStateOf(a.name) }
     var keptApart by rememberSaveable(x, y) { mutableStateOf(false) }
 

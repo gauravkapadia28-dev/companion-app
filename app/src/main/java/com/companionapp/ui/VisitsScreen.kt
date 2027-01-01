@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -56,6 +58,7 @@ fun VisitsScreen(app: CompanionApp, onBack: () -> Unit) {
     var activity by rememberSaveable { mutableStateOf("") }
     var visit by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var ending by remember { mutableStateOf<RoutineBlock?>(null) }
     val day = StayPlan.day(date)
     fun save(change: (Timetable) -> TimetableResult) {
         val before = life.timetable()
@@ -63,7 +66,7 @@ fun VisitsScreen(app: CompanionApp, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("Jobs and visits", onBack = onBack)
+        TopBar("Schedule changes & exceptions", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Section("Jobs and activities")
             if (table.week.activities.isEmpty()) Note("No activities yet. Add them in Their week.")
@@ -78,7 +81,7 @@ fun VisitsScreen(app: CompanionApp, onBack: () -> Unit) {
             }
 
             Section("One date")
-            Field("Date", date, { date = it }, hint = "2026-12-20")
+            DateField("Date", date, onChange = { date = it }, optional = false)
             ChipGroup {
                 NamedButton("Day before", enabled = day != null) { date = day!!.minusDays(1).toString() }
                 NamedButton("Day after", enabled = day != null) { date = day!!.plusDays(1).toString() }
@@ -126,10 +129,24 @@ fun VisitsScreen(app: CompanionApp, onBack: () -> Unit) {
                         NamedButton("These hours are right", "$label is right") { save { TimetableEdit.settle(it, b.id) } }
                     }
                     TickRow("Carries on during trips", b.anywhere) { on -> save { TimetableEdit.setAnywhere(it, b.id, on) } }
-                    NamedButton("End these hours today", "End $label after today") { save { TimetableEdit.endBlock(it, b.id, now.toLocalDate()) } }
+                    NamedButton("End these hours today", "End $label after today") { ending = b }
                 }
             }
         }
+    }
+    ending?.let { b ->
+        AlertDialog(
+            onDismissRequest = { ending = null },
+            title = { Text("End these hours today") },
+            text = { Column { Note("End ${WeekRoutine.label(b)} after today? Past days stay as they are.") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    ending = null
+                    save { TimetableEdit.endBlock(it, b.id, now.toLocalDate()) }
+                }) { Text("End today") }
+            },
+            dismissButton = { TextButton(onClick = { ending = null }) { Text("Cancel") } },
+        )
     }
     if (activity.isNotEmpty()) ActivitySheet(app, table, activity, messages) { activity = "" }
     if (day != null) {
@@ -162,8 +179,11 @@ private fun ActivitySheet(app: CompanionApp, table: Timetable, activityId: Strin
     EditSheet(
         title = a.title, onDismiss = onDismiss, dirty = kind.isNotEmpty(), saveEnabled = result?.ok == true,
         onSave = {
-            error = saveVisits(app, messages, table, result!!)
-            if (error == null) onDismiss()
+            val checked = result
+            if (checked != null) {
+                error = saveVisits(app, messages, table, checked)
+                if (error == null) onDismiss()
+            }
         },
     ) {
         Note("What happened?")
@@ -171,7 +191,7 @@ private fun ActivitySheet(app: CompanionApp, table: Timetable, activityId: Strin
             kind = it; error = null
         }
         if (kind == "ended") {
-            Field("Last day", last, { last = it }, hint = "2026-12-20")
+            DateField("Last day", last, onChange = { last = it }, optional = false)
             if (lastDay == null) Note("Dates look like 2026-12-20.")
             Field("Anything to remember (optional)", note, { note = it })
         }
@@ -208,22 +228,25 @@ private fun VisitSheet(app: CompanionApp, table: Timetable, o: Occurrence, messa
     EditSheet(
         title = o.block.what, onDismiss = onDismiss, dirty = dirty, saveEnabled = result?.ok == true,
         onSave = {
-            error = saveVisits(app, messages, table, result!!)
-            if (error == null) onDismiss()
+            val checked = result
+            if (checked != null) {
+                error = saveVisits(app, messages, table, checked)
+                if (error == null) onDismiss()
+            }
         },
     ) {
         Note("Usually ${WeekRoutine.label(o.usual)}")
         if (!Occurrences.isExtra(o.usual)) {
             Choices(listOf(false to "Just this visit", true to "This and future visits"), future) { future = it; error = null }
         }
-        Field("Day", on, { on = it }, hint = "2026-12-20")
-        Field("Starts", from, { from = it })
-        Field("Ends", until, { until = it })
+        DateField("Day", on, onChange = { on = it }, optional = false)
+        TimeField("Starts", from, onChange = { from = it })
+        TimeField("Ends", until, onChange = { until = it })
         Field("What", what, { what = it })
         Field("Where", where, { where = it })
         if (!future) {
-            TickRow("Skip this visit", skipped) { skipped = it }
-            TickRow("Undecided", undecided) { undecided = it }
+            TickRow("Skip this visit", skipped) { skipped = it; if (it) undecided = false }
+            TickRow("Undecided", undecided) { undecided = it; if (it) skipped = false }
             if (o.changed) NamedButton("Back to usual") {
                 error = saveVisits(app, messages, table,
                     TimetableEdit.changeOne(table, com.companionapp.core.OccurrenceChange(o.usual.id, o.patternDate.toString())))
@@ -242,21 +265,30 @@ private fun VisitSheet(app: CompanionApp, table: Timetable, o: Occurrence, messa
 @Composable
 private fun OnceSheet(app: CompanionApp, table: Timetable, day: LocalDate, messages: BottomMessages, onDismiss: () -> Unit) {
     var what by rememberSaveable { mutableStateOf("") }
+    var where by rememberSaveable { mutableStateOf("") }
+    var with by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
     var from by rememberSaveable { mutableStateOf("") }
     var until by rememberSaveable { mutableStateOf("") }
     var activity by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     // Cover for a job or class behaves like its usual hours.
     val like = WeekRoutine.refs(activity, table.routine, table.links).firstOrNull()?.block
+    val chosenPhone = phone.ifBlank { like?.phone ?: "away" }
     val result = if (from.isBlank() || until.isBlank()) null else TimetableEdit.addOnce(table, day,
-        RoutineBlock(start = from.trim(), end = until.trim(), what = what.trim(), phone = like?.phone ?: "away",
+        RoutineBlock(start = from.trim(), end = until.trim(), what = what.trim(),
+            where = where.trim(), with = with.trim(), phone = chosenPhone,
             kind = like?.kind.orEmpty()), activity.ifEmpty { null })
     EditSheet(
         title = "One-off visit", onDismiss = onDismiss, saveEnabled = result?.ok == true,
-        dirty = what.isNotBlank() || from.isNotBlank() || until.isNotBlank() || activity.isNotBlank(),
+        dirty = what.isNotBlank() || where.isNotBlank() || with.isNotBlank() || phone.isNotBlank() ||
+            from.isNotBlank() || until.isNotBlank() || activity.isNotBlank(),
         onSave = {
-            error = saveVisits(app, messages, table, result!!)
-            if (error == null) onDismiss()
+            val checked = result
+            if (checked != null) {
+                error = saveVisits(app, messages, table, checked)
+                if (error == null) onDismiss()
+            }
         },
     ) {
         Note("On ${dayName(day)} only.")
@@ -264,8 +296,14 @@ private fun OnceSheet(app: CompanionApp, table: Timetable, day: LocalDate, messa
             Choices(listOf("" to "Something else") + table.week.activities.map { it.id to it.title }, activity) { activity = it }
         }
         Field("What", what, { what = it })
-        Field("Starts", from, { from = it }, hint = "17:00")
-        Field("Ends", until, { until = it }, hint = "21:00")
+        Field("Where", where, { where = it })
+        Field("With", with, { with = it })
+        Text("Phone")
+        Choices(listOf("nearby" to "Nearby", "away" to "Away"),
+            chosenPhone.takeIf { it in setOf("nearby", "away") }) { phone = it }
+        if (chosenPhone !in setOf("nearby", "away")) Note("Phone: $chosenPhone")
+        TimeField("Starts", from, onChange = { from = it })
+        TimeField("Ends", until, onChange = { until = it })
         result?.after?.let { after ->
             Occurrences.overlaps(day, after.routine, after.changes).forEach {
                 Note("Overlaps: ${it.first.block.what} and ${it.second.block.what}. You can leave it undecided after saving.")

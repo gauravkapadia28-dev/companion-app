@@ -431,7 +431,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 TopicContent(
                     app, topic, c, onCard = { setCard(it) },
                     onTags = { change -> setCard(currentCard.copy(tags = change(currentCard.tags))) },
-                    conflicts = conflicts, history = history, onShaping = onShaping,
+                    conflicts = conflicts, history = history, onShaping = onShaping, onRoutine = onRoutine,
                     tagPreview = if (topic == Entry.Topic.PERSONALITY)
                         tagPreview(engine, openedCard, c, tagLedger, acceptedTags.toSet()) else emptyList(),
                     tagOffers = engine.tagOffers(c, acceptedTags.toSet(), tagLedger),

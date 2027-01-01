@@ -79,7 +79,7 @@ fun PlacesScreen(app: CompanionApp, onBack: () -> Unit, onWho: () -> Unit) {
                 }
             }
             OutlinedButton(onClick = { home = NEW }) { Text("Add another home") }
-            NamedButton("Edit the city in Who they are", onClick = onWho)
+            NamedButton("Edit the city in Homes & city", onClick = onWho)
 
             Section("Trips and stays")
             Note("A stretch somewhere else, like a work trip or a month at their parents'. Their routine pauses while they're away.")
@@ -134,8 +134,8 @@ private fun HomeSheet(app: CompanionApp, existing: Home?, today: LocalDate, mess
         Field("Your description", home.label, { home = home.copy(label = it) }, hint = "the flat above the market")
         Field("City", home.city, { home = home.copy(city = it) })
         Field("When they're there (optional)", home.whenText, { home = home.copy(whenText = it) }, hint = "in the holidays")
-        Field("First day (optional)", home.start, { home = home.copy(start = it); error = null }, hint = "2026-12-20")
-        Field("Last day (optional)", home.end, { home = home.copy(end = it); error = null })
+        DateField("First day (optional)", home.start, onChange = { home = home.copy(start = it); error = null })
+        DateField("Last day (optional)", home.end, onChange = { home = home.copy(end = it); error = null })
         TickRow("They no longer live here", home.former) { home = home.copy(former = it) }
         error?.let { Note(it) }
 
@@ -146,11 +146,13 @@ private fun HomeSheet(app: CompanionApp, existing: Home?, today: LocalDate, mess
             Boxed {
                 Text(name.ifBlank { "Someone" })
                 TickRow("$name moved out", p.left) { change(p.copy(left = it)) }
-                if (p.left) Field("Their last day (optional)", p.until, { change(p.copy(until = it)) })
+                if (p.left) DateField("Their last day (optional)", p.until, onChange = { change(p.copy(until = it)) })
                 if (cast.isNotEmpty()) {
                     Note("A different person?")
                     val selectedPersonId = cast.firstOrNull { p.personId.isNotBlank() && p.personId in it.allIds }?.id.orEmpty()
-                    Choices(cast.map { it.id to it.name }, selectedPersonId) { id -> change(p.copy(personId = id, name = cast.first { it.id == id }.name)) }
+                    Choices(cast.map { it.id to it.name }, selectedPersonId) { id ->
+                        cast.firstOrNull { it.id == id }?.let { picked -> change(p.copy(personId = id, name = picked.name)) }
+                    }
                 }
                 NamedButton("Never lived here", "$name never lived here") { home = home.copy(people = home.people.filterIndexed { j, _ -> j != i }) }
             }
@@ -165,8 +167,8 @@ private fun HomeSheet(app: CompanionApp, existing: Home?, today: LocalDate, mess
         Section("What's there")
         home.details.filter { it.movedTo.isBlank() }.forEach { d ->
             Boxed {
-                Field("Detail", d.text, { text -> home = home.copy(details = home.details.map { if (it === d) it.copy(text = text) else it }) })
-                NamedButton("Remove", "Remove ${d.text}") { home = home.copy(details = home.details.filterNot { it === d }) }
+                Field("Detail", d.text, { text -> home = home.copy(details = home.details.map { if (it.id == d.id) it.copy(text = text) else it }) })
+                NamedButton("Remove", "Remove ${d.text}") { home = home.copy(details = home.details.filterNot { it.id == d.id }) }
             }
         }
         Field("Add a detail", detail, { detail = it }, hint = "a balcony, a pot of basil")
@@ -178,16 +180,18 @@ private fun MoveSheet(app: CompanionApp, from: Home, today: LocalDate, messages:
     var date by rememberSaveable(from.id) { mutableStateOf(today.toString()) }
     var label by rememberSaveable(from.id) { mutableStateOf("") }
     var city by rememberSaveable(from.id) { mutableStateOf("") }
-    var came by rememberSaveable(from.id) { mutableStateOf("") }
-    var stayed by rememberSaveable(from.id) { mutableStateOf("") }
+    var came by rememberSaveable(from.id) { mutableStateOf(listOf<String>()) }
+    var stayed by rememberSaveable(from.id) { mutableStateOf(listOf<String>()) }
     var error by remember { mutableStateOf<String?>(null) }
-    val cameSet = came.split('|').filter { it.isNotEmpty() }.toSet()
-    val stayedSet = stayed.split('|').filter { it.isNotEmpty() }.toSet()
+    val cameSet = came.toSet()
+    val stayedSet = stayed.toSet()
     val day = StayPlan.day(date)
-    val result = day?.let { Homes.move(app.store, app.engine.character(), from.id, it, Home("", label.trim(), city.trim()), today, cameSet, stayedSet) }
+    val result = remember(date, label, city, cameSet, stayedSet, from.id) {
+        day?.let { Homes.move(app.store, app.engine.character(), from.id, it, Home("", label.trim(), city.trim()), today, cameSet, stayedSet) }
+    }
     EditSheet(
         title = "Moved from ${from.name}", onDismiss = onDismiss,
-        dirty = label.isNotBlank() || city.isNotBlank() || came.isNotEmpty() || stayed.isNotEmpty() || date != today.toString(),
+        dirty = label.isNotBlank() || city.isNotBlank() || cameSet.isNotEmpty() || stayedSet.isNotEmpty() || date != today.toString(),
         onSave = {
             val before = app.engine.character()
             when {
@@ -199,7 +203,7 @@ private fun MoveSheet(app: CompanionApp, from: Home, today: LocalDate, messages:
             }
         },
     ) {
-        Field("First day in the new home", date, { date = it; error = null }, hint = "2026-12-20")
+        DateField("First day in the new home", date, onChange = { date = it; error = null })
         Field("Your description of the new home", label, { label = it })
         Field("City", city, { city = it; error = null })
         val open = from.details.filter { it.movedTo.isBlank() }
@@ -208,8 +212,8 @@ private fun MoveSheet(app: CompanionApp, from: Home, today: LocalDate, messages:
             Text(d.text)
             Choices(listOf("came" to "Came along", "stayed" to "Stayed behind", "open" to "Not sure"),
                 when (d.id) { in cameSet -> "came"; in stayedSet -> "stayed"; else -> "open" }) { pick ->
-                came = (if (pick == "came") cameSet + d.id else cameSet - d.id).joinToString("|")
-                stayed = (if (pick == "stayed") stayedSet + d.id else stayedSet - d.id).joinToString("|")
+                came = if (pick == "came") (came + d.id).distinct() else came - d.id
+                stayed = if (pick == "stayed") (stayed + d.id).distinct() else stayed - d.id
             }
         }
         Section("What changes")
@@ -231,8 +235,8 @@ private fun StaySheet(app: CompanionApp, p: LocationPeriod, today: LocalDate, me
     val visits = if (problem == null) StayPlan.visits(typed, table) else emptyList()
     val kept = visits.filter { it.keep }.map { it.visit.key }.toSet()
     // Only the choices made here; the rest stay as they were saved.
-    var flipped by rememberSaveable(p.id) { mutableStateOf("") }
-    val flips = flipped.split('|').filter { it.isNotEmpty() }.toSet()
+    var flipped by rememberSaveable(p.id) { mutableStateOf(listOf<String>()) }
+    val flips = flipped.toSet()
     var error by remember { mutableStateOf<String?>(null) }
     EditSheet(
         title = if (p.id.isBlank()) "Add a temporary stay" else "Stay in ${p.place}",
@@ -257,8 +261,8 @@ private fun StaySheet(app: CompanionApp, p: LocationPeriod, today: LocalDate, me
         },
     ) {
         Field("Place", place, { place = it; error = null })
-        Field("From", from, { from = it; error = null }, hint = "2026-12-20")
-        Field("Until (that day too)", until, { until = it; error = null }, hint = "2026-12-23")
+        DateField("From", from, onChange = { from = it; error = null })
+        DateField("Until (that day too)", until, onChange = { until = it; error = null })
         Field("Why", reason, { reason = it })
         (error ?: problem.takeIf { place.isNotBlank() })?.let { Note(it) }
         if (visits.isNotEmpty()) {
@@ -267,7 +271,7 @@ private fun StaySheet(app: CompanionApp, p: LocationPeriod, today: LocalDate, me
             visits.forEach { v ->
                 val key = v.visit.key
                 TickRow("${v.visit.date}: ${WeekRoutine.label(v.visit.block)}", v.keep != (key in flips)) {
-                    flipped = (if (key in flips) flips - key else flips + key).joinToString("|")
+                    flipped = if (key in flips) flipped - key else (flipped + key).distinct()
                 }
             }
         }

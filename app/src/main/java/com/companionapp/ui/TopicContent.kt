@@ -34,6 +34,7 @@ import com.companionapp.core.PictureSettings
 import com.companionapp.core.ProfileLimits
 import com.companionapp.core.SimpleSchedule
 import com.companionapp.core.SuggestFields
+import com.companionapp.core.TagEffects
 import com.companionapp.core.TagText
 import com.companionapp.core.VoiceProfile
 import com.companionapp.core.WorkHoursCopy
@@ -70,6 +71,7 @@ internal fun TopicContent(
     tagOffers: List<com.companionapp.core.TagOffer> = emptyList(),
     onAcceptTagOffer: ((String) -> Unit)? = null,
     nameFocus: FocusRequester? = null, onShaping: (() -> Unit)? = null,
+    onRoutine: (() -> Unit)? = null,
 ) {
     val engine = app.engine
     val scope = rememberCoroutineScope()
@@ -109,7 +111,7 @@ internal fun TopicContent(
         }
         Entry.Topic.RELATIONSHIP -> {
             val relScope = rememberCoroutineScope()
-            RelationshipChoice(card) { save(it) }
+            RelationshipChoice(app, card) { save(it) }
             earlier("relationship")
             text("userName", "What they call you")
             FocusField("meeting") {
@@ -130,9 +132,9 @@ internal fun TopicContent(
         Entry.Topic.LIFE_SO_FAR -> {
             Note("A few lines of their story. This is the same Bio as on ${Entry.Topic.BASICS.title}.")
             textWithChoices("biography", BIO_LABEL, minLines = 4)
-            if (onShaping != null && card.picks["biography"].orEmpty().isNotEmpty()) {
+            if (onShaping != null) {
                 Note("A chosen life event can shape how they are now: who was involved, how it was processed, and how often it still shows.")
-                TextButton(onClick = onShaping) { Text("Open the shaping editor") }
+                TextButton(onClick = onShaping) { Text("Open formative events") }
             }
         }
         Entry.Topic.HOME -> {
@@ -159,13 +161,13 @@ internal fun TopicContent(
             val hint = "College, a job, caring, looking for work, or a mix"
             if (app.behaviour.weekContent.isUsable) {
                 text("work", label, minLines = 2, hint = hint, showEarlier = false)
-                WeekSection(app = app, card = card, latest = { latest }, onCard = { save(it) })
-                AdditionalDetails("work", card, { save(it) })
+                WeekSection(app = app, card = card, latest = { latest }, onCard = { save(it) },
+                    onEditHours = onRoutine?.let { fn -> { _ -> fn() } })
                 earlier("work")
             } else textWithChoices("work", label, hint = hint)
         }
         Entry.Topic.HOW_THEY_TEXT -> HowTheyTextFields(app, card) { save(it) }
-        Entry.Topic.ROUTINE -> HoursFields(card) { save(it) }
+        Entry.Topic.ROUTINE -> HoursFields(app, card) { save(it) }
     }
 }
 
@@ -180,12 +182,11 @@ internal fun WordCount(field: String, text: String) {
 
 /** What they are to the user in the user's words, and how that makes them talk. Nothing starts picked. */
 @Composable
-internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
+internal fun RelationshipChoice(app: CompanionApp, card: CharacterCard, onChange: (CharacterCard) -> Unit) {
     val labels = mapOf("friend" to "Friend", "close friend" to "Close friend", "partner" to "Partner")
     val relScope = rememberCoroutineScope()
     val latestCard by rememberUpdatedState(card)
     FocusField("relationship") {
-        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as CompanionApp
         SuggestField("Who are they to you now?", card.relationship, { onChange(card.copy(relationship = it)) }, minLines = 2,
             hint = "Best friend from college, flatmate of three years…", scope = relScope,
             suggestResult = { shown -> app.engine.suggestFieldResult(latestCard, "relationship", shown) },
@@ -206,11 +207,25 @@ internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -
 
 /** Time pickers for waking, sleeping and work, work days and the phone, seeding the routine. */
 @Composable
-internal fun HoursFields(card: CharacterCard, onCard: (CharacterCard) -> Unit) {
+internal fun HoursFields(app: CompanionApp, card: CharacterCard, onCard: (CharacterCard) -> Unit) {
     val s = card.schedule
     val copy = WorkHoursCopy.forCard(card)
+    val version by app.store.changes.collectAsState()
+    val ledger = remember(version) { TagEffects.read(app.store) }
+    val scheduleTags = remember(app.behaviour.tags) {
+        app.behaviour.tags.tags
+            .filter { "sleepShift" in it.sets || "phoneAway" in it.sets }
+            .map { it.label.trim().lowercase() }
+            .toSet()
+    }
+    val pickedTags = remember(card.tags) {
+        card.tags.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    }
     fun setSchedule(updated: SimpleSchedule) = onCard(card.copy(schedule = updated))
-    Note("These seed their routine, which can be changed later in Routine and hours. A night owl or early bird tag has already moved them.")
+    Note("These seed their routine, which can be changed later in Routine and hours.")
+    if (ledger.routine.isNotEmpty() || pickedTags.any { it in scheduleTags }) {
+        Note("A night owl or early bird tag has already moved them.")
+    }
     TimeField("Wakes at", s.wake) { setSchedule(s.copy(wake = it)) }
     TimeField("Sleeps at", s.sleep) { setSchedule(s.copy(sleep = it)) }
     WeekdayChips(copy.daysLabel, s.workDays) { setSchedule(s.copy(workDays = it)) }

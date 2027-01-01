@@ -601,7 +601,7 @@ private fun TopicEditor(
         Entry.Topic.HOME -> HomeStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
         Entry.Topic.FAMILY -> FamilyStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
         Entry.Topic.FRIENDS -> FriendsStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
-        Entry.Topic.ROUTINE -> HoursStep(card, onBack, onCard, onStart, startEnabled, finishing, notice)
+        Entry.Topic.ROUTINE -> HoursStep(app, card, onBack, onCard, onStart, startEnabled, finishing, notice)
         Entry.Topic.HOW_THEY_TEXT -> HowTheyTextStep(app, card, onBack, onCard, onStart, startEnabled, finishing, notice)
     }
 }
@@ -709,7 +709,7 @@ private fun BasicsTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSc
         field(EditorFields.AGE)
         field(EditorFields.GENDER)
         field(EditorFields.PRONOUNS)
-        RelationshipChoice(card) { onCard(it) }
+        RelationshipChoice(app, card) { onCard(it) }
         field(EditorFields.USER_NAME)
         field(EditorFields.CITY)
     }
@@ -723,7 +723,7 @@ private fun RelationshipTopic(app: CompanionApp, scope: kotlinx.coroutines.Corou
     StepScaffold(title = "Relationship", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
-        RelationshipChoice(card) { onCard(it) }
+        RelationshipChoice(app, card) { onCard(it) }
         SharedField(app, EditorFields.USER_NAME, card, { latest }, scope, onCard)
         FocusField("meeting") {
             SuggestField("How you met", card.meeting, { onCard(latest.copy(meeting = it)) }, minLines = 2, scope = scope) { shown -> app.engine.suggestField(latest, "meeting", shown) }
@@ -955,12 +955,12 @@ private fun FriendsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSc
 
 /** Routine and hours: time pickers for waking, sleeping and work, work days and the phone, seeding the routine. */
 @Composable
-private fun HoursStep(card: CharacterCard, onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
+private fun HoursStep(app: CompanionApp, card: CharacterCard, onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
                       onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
     StepScaffold(title = "Routine and hours", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
-        HoursFields(card, onCard)
+        HoursFields(app, card, onCard)
     }
 }
 
