@@ -112,41 +112,53 @@ class AD3ImportTest {
         val e = env(imported)
         // The imported detail ID reserved the counter in the same save transaction.
         assertEquals("2", e.store.get(LinkReturn.DETAIL_NEXT))
-        assertEquals(1L, SupplementalDetails.highestSuffix(e.engine.character()))
+        val saved = e.engine.character()
+        assertTrue(saved.additionalDetails.isEmpty(), "the imported detail auto-migrates on save")
+        assertTrue(saved.profileFields.any { it.id == "pf_supp_work" })
+        assertEquals("supp_work_ad1", saved.profileEntries.single().id)
+        assertEquals("pf_supp_work", saved.profileEntries.single().fieldId)
+        assertEquals("Collects concert tickets", saved.profileEntries.single().text)
+        assertEquals(10L, saved.profileEntries.single().at)
 
         // Next local allocation skips the imported ID.
-        val nextId = SupplementalDetails.nextDetailId(e.store, e.engine.character())
+        val nextId = SupplementalDetails.nextDetailId(e.store, saved)
         assertEquals("ad2", nextId)
-        val added = SupplementalDetails.add(e.engine.character(), "work", nextId, "Runs a weekend stall", baseNow + 5, allowLegacyImport = true)
-        assertTrue(e.engine.saveCharacter(added))
-        assertEquals(listOf("ad1", "ad2"), e.engine.character().additionalDetails.getValue("work").map { it.id })
-
-        // Edit changes exactly one item; a duplicate add is refused explicitly.
-        val edited = SupplementalDetails.edit(e.engine.character(), "work", "ad1", "Collects signed concert tickets")
+        val added = SupplementalDetails.add(imported, "work", nextId, "Runs a weekend stall", baseNow + 5, allowLegacyImport = true)
+        val edited = SupplementalDetails.edit(added, "work", "ad1", "Collects signed concert tickets")
         assertEquals(1, edited.additionalDetails.getValue("work").first { it.id == "ad1" }.version)
         assertEquals(0, edited.additionalDetails.getValue("work").first { it.id == "ad2" }.version)
-        assertTrue(e.engine.saveCharacter(edited))
         assertFailsWith<IllegalArgumentException> {
-            SupplementalDetails.add(e.engine.character(), "interests", "ad1", "Duplicate", baseNow, allowLegacyImport = true)
+            SupplementalDetails.add(edited, "interests", "ad1", "Duplicate", baseNow, allowLegacyImport = true)
         }
+        assertTrue(e.engine.saveCharacter(edited))
+        val afterEdit = e.engine.character()
+        assertTrue(afterEdit.additionalDetails.isEmpty())
+        assertEquals(listOf("supp_work_ad1", "supp_work_ad2"), afterEdit.profileEntries.map { it.id })
+        assertEquals(listOf("Collects signed concert tickets", "Runs a weekend stall"), afterEdit.profileEntries.map { it.text })
+        assertEquals(listOf(1, 0), afterEdit.profileEntries.map { it.version })
 
         // Delete affects only that one detail.
-        val removed = SupplementalDetails.remove(e.engine.character(), "work", "ad2")
+        val removed = SupplementalDetails.remove(edited, "work", "ad2")
         assertEquals(listOf("ad1"), removed.additionalDetails.getValue("work").map { it.id })
         assertTrue(e.engine.saveCharacter(removed))
-        assertEquals("Collects signed concert tickets", e.engine.character().additionalDetails.getValue("work").single().text)
+        val afterRemove = e.engine.character()
+        assertEquals(listOf("supp_work_ad1"), afterRemove.profileEntries.map { it.id })
+        assertEquals("Collects signed concert tickets", afterRemove.profileEntries.single().text)
 
         // Export/re-import round trip keeps the exact IDs.
         val b = repoBehaviour()
-        val exported = CardExport.toV2(e.engine.character(), options = b.options, weekContent = b.weekContent)
+        val exported = CardExport.toV2(afterRemove, options = b.options, weekContent = b.weekContent)
         val preview = CardImport.preview(exported, b.tags.tags)
         assertTrue(preview.usable, preview.error)
-        assertEquals(listOf("ad1"), preview.card!!.additionalDetails.getValue("work").map { it.id })
+        assertEquals(listOf("supp_work_ad1"), preview.card!!.profileEntries.map { it.id })
+        assertEquals("Collects signed concert tickets", preview.card!!.profileEntries.single().text)
 
         // Reopen: a fresh engine over the same store keeps the counter and never reuses ad1.
         val reopened = CompanionEngine(e.store, Router(FakeClient { _, _ -> "{}" }, e.store, { b }, { UserSettings() }, FixedClock(baseNow)),
             { b }, { UserSettings() }, FixedClock(baseNow), Random(4))
-        assertEquals(listOf("ad1"), reopened.character().additionalDetails.getValue("work").map { it.id })
+        assertTrue(reopened.character().additionalDetails.isEmpty())
+        assertEquals(listOf("supp_work_ad1"), reopened.character().profileEntries.map { it.id })
+        assertEquals("Collects signed concert tickets", reopened.character().profileEntries.single().text)
         assertEquals("ad3", SupplementalDetails.nextDetailId(e.store, reopened.character()))
     }
 
@@ -214,15 +226,16 @@ class AD3ImportTest {
         val applied = LinkReturn.apply(e.engine, gen, r1, baseNow + 100)
         assertEquals(LinkV2.Status.APPLIED, applied.status)
 
-        // Both details are kept: the imported ad1 and the returned, collision-free ad2.
+        // Both details are kept: the imported ad1 and the returned, collision-free ad2, as saved details.
         val card = e.engine.character()
-        assertEquals(listOf("ad1", "ad2"), card.additionalDetails.getValue("work").map { it.id })
-        assertEquals(listOf("Collects concert tickets", "Runs a weekend stall"),
-            card.additionalDetails.getValue("work").map { it.text })
+        assertTrue(card.additionalDetails.isEmpty())
+        fun savedWork(c: CharacterCard) = c.profileEntries.filter { it.fieldId == "pf_supp_work" }
+        assertEquals(listOf("supp_work_ad1", "supp_work_ad2"), savedWork(card).map { it.id })
+        assertEquals(listOf("Collects concert tickets", "Runs a weekend stall"), savedWork(card).map { it.text })
         assertEquals("3", e.store.get(LinkReturn.DETAIL_NEXT))
 
         // The owner deliberately removes the returned ad2 and adds a new local detail. It must get ad3.
-        val withoutReturned = SupplementalDetails.remove(card, "work", "ad2")
+        val withoutReturned = ProfileDetails.delete(card, "supp_work_ad2")
         val localId = SupplementalDetails.nextDetailId(e.store, withoutReturned)
         assertEquals("ad3", localId)
         assertTrue(e.engine.saveCharacter(SupplementalDetails.add(withoutReturned, "work", localId, "Bakes on Sundays", baseNow + 150, allowLegacyImport = true)))
@@ -231,8 +244,8 @@ class AD3ImportTest {
         val undo = e.engine.evolution.undoWithResult(applied.changeId!!)
         assertTrue(undo.undone)
         assertTrue(undo.skippedItems.contains("Additional work detail: already removed"), undo.skippedItems.toString())
-        val after = e.engine.character().additionalDetails.getValue("work")
-        assertEquals(listOf("ad1", "ad3"), after.map { it.id })
+        val after = savedWork(e.engine.character())
+        assertEquals(listOf("supp_work_ad1", "supp_work_ad3"), after.map { it.id })
         assertEquals(listOf("Collects concert tickets", "Bakes on Sundays"), after.map { it.text })
 
         // A second return add (ad4) is undone alone, leaving ad1 and ad3 untouched.
@@ -241,16 +254,16 @@ class AD3ImportTest {
         val r2 = ret(grant2, 14, "r-add-2", listOf(ch("add_work", tokens2.getValue("add_work"), "Teaches pottery")))
         val applied2 = LinkReturn.apply(e.engine, gen, r2, baseNow + 300)
         assertEquals(LinkV2.Status.APPLIED, applied2.status)
-        assertEquals(listOf("ad1", "ad3", "ad4"), e.engine.character().additionalDetails.getValue("work").map { it.id })
+        assertEquals(listOf("supp_work_ad1", "supp_work_ad3", "supp_work_ad4"), savedWork(e.engine.character()).map { it.id })
         val undo2 = e.engine.evolution.undoWithResult(applied2.changeId!!)
         assertTrue(undo2.undone)
-        assertEquals(listOf("ad1", "ad3"), e.engine.character().additionalDetails.getValue("work").map { it.id })
+        assertEquals(listOf("supp_work_ad1", "supp_work_ad3"), savedWork(e.engine.character()).map { it.id })
         // Reopen keeps the same identities and a fresh allocation stays collision-free.
         assertEquals("ad5", SupplementalDetails.nextDetailId(e.store, e.engine.character()))
         val b = repoBehaviour()
         val preview = CardImport.preview(CardExport.toV2(e.engine.character(), options = b.options, weekContent = b.weekContent), b.tags.tags)
         assertTrue(preview.usable, preview.error)
-        assertEquals(listOf("ad1", "ad3"), preview.card!!.additionalDetails.getValue("work").map { it.id })
+        assertEquals(listOf("supp_work_ad1", "supp_work_ad3"), savedWork(preview.card!!).map { it.id })
     }
 }
 

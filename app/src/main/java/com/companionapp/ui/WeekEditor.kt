@@ -440,19 +440,27 @@ private fun AnythingElse(content: WeekContent, plan: WeekPlan, onPlan: (WeekPlan
     content.sideGroups().forEach { (group, defs) ->
         val visible = defs.filter { d -> plan.also.any { it.id == d.id } || !WeekEdit.sideRepresented(plan, d) }
         if (visible.isNotEmpty()) {
-            Text(group, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
-            ChipGroup {
-                visible.forEach { def ->
-                    val chosen = plan.also.any { it.id == def.id }
-                    // Round 4, A-D2: a qualifying side shows its full stored assertion before the tap commits.
-                    Column {
-                        FilterChip(selected = chosen, onClick = {
-                            if (chosen) onPlan(WeekEdit.removeSide(plan, plan.also.first { it.id == def.id }.instanceId))
-                            else onAdd(def)
-                        }, label = { Text(def.label) })
-                        if (def.qualify) Note(def.meaning)
+            val hasSelected = visible.any { d -> plan.also.any { it.id == d.id } }
+            var open by remember(group) { mutableStateOf(!content.isGroupCollapsed(group) || hasSelected) }
+            if (open) {
+                if (group != "No extras") {
+                    Text(group, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                }
+                ChipGroup {
+                    visible.forEach { def ->
+                        val chosen = plan.also.any { it.id == def.id }
+                        // Round 4, A-D2: a qualifying side shows its full stored assertion before the tap commits.
+                        Column {
+                            FilterChip(selected = chosen, onClick = {
+                                if (chosen) onPlan(WeekEdit.removeSide(plan, plan.also.first { it.id == def.id }.instanceId))
+                                else onAdd(def)
+                            }, label = { Text(def.label) })
+                            if (def.qualify) Note(def.meaning)
+                        }
                     }
                 }
+            } else {
+                TextButton(onClick = { open = true }) { Text("Show $group (${visible.size})") }
             }
         }
     }
@@ -528,6 +536,7 @@ private fun WeekActivityEditor(
                         )
                     }
                     Note(o.meaning)
+                    if (content.disciplineMismatch(activity, o)) Note("Usually for a different subject or role")
                 }
                 if (all.size > (page + 1) * 8) TextButton(onClick = { pages[q.id] = page + 1 }) { Text("Show 8 more") }
                 // A choice the bundle no longer knows never disappears from the card.

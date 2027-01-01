@@ -87,6 +87,7 @@ fun StableOptionPicker(
 ) {
     if (file == null) return
     val appContext = LocalContext.current.applicationContext as? CompanionApp
+    val crossRules = appContext?.behaviour?.optionRules ?: com.companionapp.core.CrossOptionRules()
     val formScroll = LocalFormScroll.current
     val trace = LocalEditorProbe.current
     // Round 4, A-D1 (D8): compact picker navigation (query, page, expansion, chosen sheet, scroll offset)
@@ -97,12 +98,14 @@ fun StableOptionPicker(
         }
     }
     var visit by remember(field, file) {
-        mutableStateOf(trace.timed("visit_start") { PickerVisit.start(file, all, picks, age, relationshipKind, prose) })
+        mutableStateOf(trace.timed("visit_start") {
+            PickerVisit.start(file, all, picks, age, relationshipKind, prose, crossRules = crossRules)
+        })
     }
     val refreshKey = listOf(field, picks.toString(), age, relationshipKind, prose)
     LaunchedEffect(refreshKey) {
         visit = trace.timed("refresh") {
-            visit.withNewEligible(file, all, latestPicks(), age, relationshipKind, prose)
+            visit.withNewEligible(file, all, latestPicks(), age, relationshipKind, prose, crossRules = crossRules)
         }
     }
     var query by remember(field, file) { mutableStateOf(initialNav.query) }
@@ -181,6 +184,19 @@ fun StableOptionPicker(
         }
     }
 
+    // Soft tensions are computed once per picks change, never scanned per row on every draw.
+    val softTensions = remember(picks, crossRules) {
+        val picked = picks.values.flatten().distinct()
+        val out = linkedMapOf<String, String>()
+        for (f in all.values) for (o in f.options) {
+            val reason = picked.firstNotNullOfOrNull { p ->
+                if (p == o.id) null else com.companionapp.core.OptionRules.softTension(o.id, p, all, crossRules)
+            }
+            if (reason != null) out[o.id] = reason
+        }
+        out
+    }
+
     /** Round 4, A4: removing a pick linked to past events asks Keep historical event (default) or Remove. */
     fun removePick(id: String) {
         val linked = linkedEventsFor?.invoke(id).orEmpty()
@@ -202,7 +218,7 @@ fun StableOptionPicker(
             else removePick(id)
             return
         }
-        val owners = PickerActions.blockers(id, cur, all)
+        val owners = PickerActions.blockers(id, cur, all, crossRules = crossRules)
         if (owners.isNotEmpty()) { conflictId = id; return }
         val (owner, option) = ownerOf(id) ?: return
         val inPart = cur[owner.field].orEmpty().count { owner.byId(it)?.part == option.part }
@@ -281,9 +297,13 @@ fun StableOptionPicker(
                     Text(group.part.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                     group.hits.forEach { hit ->
                         val checked = hit.option.id in latestPicks()[field].orEmpty()
+                        val detail = listOfNotNull(
+                            hit.option.takeIf { it.qualify }?.text,
+                            softTensions[hit.option.id],
+                        ).joinToString(" ").ifEmpty { null }
                         OptionRow(hit.option.label, checked, group.part.label, enabled = true,
                             measurement = if (probe != null && hit == shownHits.first()) probe.result() else Modifier,
-                            detail = if (hit.option.qualify) hit.option.text else null) { tap(hit.option.id) }
+                            detail = detail) { tap(hit.option.id) }
                     }
                 }
                 if (OptionSearch.hasMore(hits, searchPage, pageSize)) {
@@ -339,10 +359,14 @@ fun StableOptionPicker(
                         PickerActions.needsReview(id, all, cur, age, relationshipKind)
                     }
                     val option = file.byId(id)
+                    val detail = listOfNotNull(
+                        option?.let { if (it.qualify) it.text else null },
+                        softTensions[id],
+                    ).joinToString(" ").ifEmpty { null }
                     OptionRow(option?.label ?: labelOf(id), checked, part.label, enabled = true, review = review,
                         measurement = if (probe != null && part.id == firstOpen && id == ids.first())
                             probe.option(id, checked) else Modifier,
-                        detail = option?.let { if (it.qualify) it.text else null },
+                        detail = detail,
                         legacy = option?.legacy == true) { tap(id) }
                     if (field == "interests" && checked && option != null && option.part != "depth" &&
                         !option.id.startsWith(OptionInterest.LEGACY_PREFIX)) {
@@ -377,7 +401,8 @@ fun StableOptionPicker(
                 // Only a true exclusive state blocks; exact blockers are named and Review opens Replace/Cancel.
                 val curPart = latestPicks()
                 trace.timed("part_conflicts") {
-                    OptionFit.conflicts(file, curPart.values.flatten().toSet(), age, relationshipKind, part = part.id, allOptions = all)
+                    OptionFit.conflicts(file, curPart.values.flatten().toSet(), age, relationshipKind,
+                        part = part.id, allOptions = all, crossRules = crossRules)
                 }.take(4).forEach { c ->
                     Note("\u201c${c.option.label}\u201d is exclusive with ${c.blocking.joinToString(" and ") { "\u2018${labelOf(it)}\u2019" }}.")
                     TextButton(onClick = { conflictId = c.option.id }) { Text("Review") }
@@ -390,7 +415,8 @@ fun StableOptionPicker(
                     TextButton(onClick = { showAllParts = false; openParts = emptySet() }) { Text("Show fewer details") }
                 }
                 TextButton(onClick = {
-                    visit = PickerVisit.start(file, all, latestPicks(), age, relationshipKind, prose, seed = Random.nextLong())
+                    visit = PickerVisit.start(file, all, latestPicks(), age, relationshipKind, prose,
+                        seed = Random.nextLong(), crossRules = crossRules)
                 }) { Text("Refresh ideas") }
             }
         }
@@ -515,7 +541,10 @@ fun StableOptionPicker(
     }
     conflictId?.let { cid ->
         val cur = latestPicks()
-        val groups = PickerActions.blockers(cid, cur, all)
+        val groups = PickerActions.blockers(cid, cur, all, crossRules = crossRules)
+        val reasons = groups.values.flatten().mapNotNull { blockerId ->
+            com.companionapp.core.OptionRules.ruleReason(cid, blockerId, all, crossRules)
+        }.distinct()
         AlertDialog(
             onDismissRequest = { conflictId = null },
             title = { Text("Replace to add ${labelOf(cid)}?") },
@@ -524,15 +553,16 @@ fun StableOptionPicker(
                     groups.forEach { (ownerField, ids) ->
                         Note("${ownerField.replaceFirstChar { it.uppercaseChar() }}: " + ids.joinToString(", ") { labelOf(it) })
                     }
-                    Note("These are exclusive states. Replace removes every blocker and adds this as one action. Undo restores all of it.")
+                    reasons.forEach { reason -> Text(reason) }
+                    Note("These are exclusive states. Switch removes every blocker and adds this as one action. Undo restores all of it.")
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     undoPicks = cur; undoFreq = frequency
-                    commit(PickerActions.replaceAndAdd(cur, cid, all))
+                    commit(PickerActions.replaceAndAdd(cur, cid, all, crossRules = crossRules))
                     conflictId = null
-                }) { Text("Replace") }
+                }) { Text("Switch (removes blockers)") }
             },
             dismissButton = { TextButton(onClick = { conflictId = null }) { Text("Cancel") } },
         )

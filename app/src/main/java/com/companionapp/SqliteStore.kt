@@ -591,11 +591,15 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         )
 
     override fun deleteMessage(id: Long, at: Long): Message? =
-        changeMessage(
-            id,
-            { ContentValues().apply { put("deleted_at", at) } },
-            { db, _ -> db.delete("shared_urls", "msg_id = ?", arrayOf(id.toString())) },
-        )
+        transaction {
+            val current = message(id)?.takeIf { it.canDelete } ?: return@transaction null
+            val update = ContentValues().apply { put("deleted_at", at) }
+            val db = writableDatabase
+            db.update("messages", update, "id = ?", arrayOf(id.toString()))
+            db.delete("shared_urls", "msg_id = ?", arrayOf(id.toString()))
+            changed()
+            current
+        }
 
     private fun changeMessage(
         id: Long,
@@ -698,6 +702,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
                     db.delete("life", null, null)
                     db.delete("bond_events", null, null)
                 }
+                "bond_events" -> db.delete("bond_events", null, null)
                 "costs" -> db.delete("cost_log", null, null)
             }
             changed()

@@ -205,6 +205,7 @@ object DataWiper {
                 store.put(TagEffects.KEY_LEDGER, null)
                 ConflictLedger.clear(store)
                 store.put(Loops.KEY_STORIES, null)
+                store.wipe("bond_events")
                 // Story loops carry life text too; keep loops from chat.
                 plans(store).filter { it.storyId.isNotBlank() }.forEach { store.putRecord(Loops.KIND, it.id, null) }
                 // Its life's records only; behaviour releases and link previews stay.

@@ -7,7 +7,7 @@ object Measurements {
     const val MAX_HEIGHT_CM = 230
     const val UNIT_CM = "cm"
     const val UNIT_FT_IN = "ft_in"
-    const val LEGACY_HEIGHT_PREFIX = "appearance_height_"
+    val LEGACY_HEIGHT_PREFIX: String = "appearance_height_"
 
     fun isValidHeightCm(cm: Int?): Boolean = cm == null || cm in MIN_HEIGHT_CM..MAX_HEIGHT_CM
 

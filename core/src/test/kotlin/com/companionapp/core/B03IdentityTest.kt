@@ -36,7 +36,7 @@ class B03IdentityTest {
         val engine = engine(store)
         assertTrue(engine.saveCharacter(original))
 
-        val moved = SupplementalDetails.move(engine.character(), "Keepsakes", "Scrapbook", "ad1")
+        val moved = SupplementalDetails.move(original, "Keepsakes", "Scrapbook", "ad1")
         assertEquals(3, moved.additionalDetails.getValue("Scrapbook").single { it.id == "ad1" }.version)
         assertEquals(0, moved.additionalDetails.getValue("Keepsakes").single { it.id == "ad2" }.version)
         assertEquals("Scrapbook" to moved.additionalDetails.getValue("Scrapbook").single { it.id == "ad1" },
@@ -52,10 +52,19 @@ class B03IdentityTest {
         assertTrue(engine.saveCharacter(renamed))
 
         val reopened = engine(store).character()
-        assertEquals(renamed, reopened)
-        assertEquals("Things she saves", SupplementalDetails.find(reopened, "ad1")?.first)
-        assertEquals(listOf("ad2"), reopened.additionalDetails.getValue("Keepsakes").map { it.id })
-        assertEquals(listOf("ad3"), reopened.additionalDetails.getValue("Life Story").map { it.id })
+        assertTrue(reopened.additionalDetails.isEmpty(), "saved legacy details auto-migrate")
+        assertTrue(reopened.profileFields.map { it.id }.containsAll(
+            listOf("pf_supp_Keepsakes", "pf_supp_Life Story", "pf_supp_Things she saves"),
+        ))
+        val entries = reopened.profileEntries.associateBy { it.id }
+        val movedEntry = entries.getValue("supp_Things she saves_ad1")
+        assertEquals("same words", movedEntry.text)
+        assertEquals(3, movedEntry.version)
+        assertEquals("pf_supp_Things she saves", movedEntry.fieldId)
+        assertEquals("same words", entries.getValue("supp_Keepsakes_ad2").text)
+        assertEquals(0, entries.getValue("supp_Keepsakes_ad2").version)
+        assertEquals("unrelated", entries.getValue("supp_Life Story_ad3").text)
+        assertTrue(ProfileDetails.unfiled(reopened).isEmpty(), "migrated entries stay filed under their topic fields")
     }
 
     @Test fun repeatedWeekLabelsAreEditedAndMovedOnlyByIdAndSurviveReopen() {

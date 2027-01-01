@@ -404,7 +404,8 @@ class LinkReturnTest {
             assertEquals(LinkV2.Status.APPLIED, apply(e, r).status)
             val card = e.engine.character()
             assertEquals("Ceramics", card.interests, "add_ appends a new detail, never replaces")
-            assertEquals(listOf("Collects concert tickets"), card.additionalDetails.getValue("interests").map { it.text })
+            assertEquals(listOf("Collects concert tickets"),
+                card.profileEntries.filter { it.fieldId == "pf_supp_interests" }.map { it.text })
             assertEquals(1, e.store.memories().size)
             assertEquals(1, UsNotes.all(e.store).size)
             assertEquals("Brief texts, dry humour", card.voice.notes)
@@ -507,7 +508,10 @@ class LinkReturnTest {
             val undo = e.engine.evolution.undoWithResult(cid)
             assertEquals(listOf("voiceNotes: already changed"), undo.skippedItems)
             assertEquals("Edited later", e.engine.character().voice.notes)
-            assertTrue(e.engine.character().additionalDetails.isEmpty(), "the unchanged added detail is removed")
+            assertTrue(
+                e.engine.character().profileEntries.none { it.fieldId == "pf_supp_interests" },
+                "the unchanged added detail is removed",
+            )
             assertTrue(e.store.memories().isEmpty(), "the unchanged memory is removed")
             assertTrue(UsNotes.all(e.store).isEmpty())
         }
@@ -532,30 +536,31 @@ class LinkReturnTest {
             memory = "We chose Sunday for our film discussion.")
         val cid = assertNotNull(apply(e, r).changeId)
         val card = e.engine.character()
-        val detail = card.additionalDetails.getValue("interests").single()
-        assertEquals("companion2", detail.source)
-        assertEquals("Collects concert tickets", detail.text)
-        assertTrue(LinkV2.wireId(detail.id))
+        assertTrue(card.additionalDetails.isEmpty(), "the returned detail is auto-converted")
+        val entry = card.profileEntries.single { it.fieldId == "pf_supp_interests" }
+        assertTrue(LinkV2.wireId(entry.id.removePrefix("supp_interests_")))
+        assertEquals("Collects concert tickets", entry.text)
+        assertTrue(entry.note.contains("companion2"))
         val b = repoBehaviour()
-        val facts = Facts.fieldFacts(card, "interests", b.options, b.weekContent)
-        assertTrue(facts.any { it.sourceId == "interests:add:${detail.id}" && it.text == "Collects concert tickets" })
+        val facts = ProfileReplies.facts(card)
+        assertTrue(facts.any { it.id == "entry:${entry.id}" && it.field == "interests" && it.text.startsWith("Collects concert tickets") })
         val export = CardExport.toV2(card, options = b.options, weekContent = b.weekContent)
         assertTrue(export.contains("Collects concert tickets"), "the card export surfaces the detail")
-        // The detail is a stand-alone editable line: editing bumps its own version; undo leaves it alone.
-        val edited = SupplementalDetails.edit(card, "interests", detail.id, "Collects signed concert tickets")
-        assertEquals(1, edited.additionalDetails.getValue("interests").single().version)
+        // The migrated detail is a stand-alone editable line: editing bumps its own version; undo leaves it alone.
+        val edited = ProfileDetails.edit(card, entry.id, "Collects signed concert tickets")
+        assertEquals(1, edited.profileEntries.single { it.id == entry.id }.version)
         assertTrue(e.engine.saveCharacter(edited))
         val undo = e.engine.evolution.undoWithResult(cid)
         assertTrue(undo.skippedItems.contains("Additional interests detail: changed"))
         assertTrue(undo.skippedItems.contains("Memory: changed").not(), "the untouched memory is removed")
-        assertEquals("Collects signed concert tickets", e.engine.character().additionalDetails.getValue("interests").single().text)
+        assertEquals("Collects signed concert tickets", e.engine.character().profileEntries.single { it.id == entry.id }.text)
         assertTrue(e.store.memories().isEmpty())
         // Removing a detail is ordinary deletion; a replay never restores it.
-        val removed = SupplementalDetails.remove(e.engine.character(), "interests", detail.id)
+        val removed = ProfileDetails.delete(e.engine.character(), entry.id)
         assertTrue(e.engine.saveCharacter(removed))
-        assertTrue(e.engine.character().additionalDetails.isEmpty())
+        assertTrue(e.engine.character().profileEntries.none { it.id == entry.id })
         assertEquals(LinkV2.Status.UNCHANGED, apply(e, r, now = baseNow + 500).status)
-        assertTrue(e.engine.character().additionalDetails.isEmpty())
+        assertTrue(e.engine.character().profileEntries.none { it.id == entry.id })
     }
 
     @Test fun forgottenMemoryIsNotResurrectedByUndoAndUnrelatedDetailsStayRemoved() {
@@ -566,13 +571,14 @@ class LinkReturnTest {
         val cid = assertNotNull(apply(e, r).changeId)
         val memId = e.store.memories().single().id
         assertNotNull(e.engine.memory.holdForget(memId))
-        val detail = e.engine.character().additionalDetails.getValue("interests").single()
-        assertTrue(e.engine.saveCharacter(SupplementalDetails.remove(e.engine.character(), "interests", detail.id)))
+        val entry = e.engine.character().profileEntries.single { it.fieldId == "pf_supp_interests" }
+        assertTrue(e.engine.saveCharacter(ProfileDetails.delete(e.engine.character(), entry.id)))
         val undo = e.engine.evolution.undoWithResult(cid)
         assertTrue(undo.skippedItems.contains("Memory: already removed"))
         assertTrue(undo.skippedItems.contains("Additional interests detail: already removed"))
         assertTrue(e.store.memories().isEmpty(), "a forgotten memory is never resurrected from history")
         assertTrue(e.engine.character().additionalDetails.isEmpty())
+        assertTrue(e.engine.character().profileEntries.none { it.id == entry.id })
     }
 
     @Test fun memoryLimitCountsUtf16CodeUnitsAndNeverTruncates() {

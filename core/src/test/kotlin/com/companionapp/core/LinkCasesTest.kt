@@ -455,7 +455,8 @@ class LinkCasesTest {
         val after = e.engine.character()
         assertEquals("ok ok ok", after.voice.petPhrases)
         assertEquals("Warm and teasing, dry", after.personality)
-        assertEquals(listOf("Collects concert tickets"), after.additionalDetails.getValue("interests").map { it.text })
+        assertEquals(listOf("Collects concert tickets"),
+            after.profileEntries.filter { it.fieldId == "pf_supp_interests" }.map { it.text })
 
         // One stale item among three rejects the whole operation with zero partial effects.
         assertTrue(e.engine.saveCharacter(after.copy(voice = after.voice.copy(notes = "locally edited"))))

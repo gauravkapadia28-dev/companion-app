@@ -68,9 +68,9 @@ class DataInventoryTest {
 
     @Test fun everyTableIsListed() {
         val sql = File(StoredNames.root, "app/src/main/java/com/companionapp/SqliteStore.kt").readText()
-        val tables = Regex("""CREATE TABLE (\w+)""").findAll(sql).map { it.groupValues[1] }.toSet()
-        // kv and life hold the settings and records that are listed by name.
-        assertEquals(tables - setOf("kv", "life"), names("table").toSet())
+        val tables = Regex("""CREATE (?:VIRTUAL )?TABLE (?:IF NOT EXISTS )?(\w+)""")
+            .findAll(sql).map { it.groupValues[1] }.toSet()
+        assertEquals(tables - setOf("kv", "life", "search_fts", "search_fts_fallback"), names("table").toSet())
     }
 
     // ---- delete does what the table says ----
@@ -81,6 +81,15 @@ class DataInventoryTest {
         names("kv").forEach { put(it.replace("*", "9"), "1") }
         names("rec").forEach { putRecord(it, "9", "{}") }
         addMessage(Message(role = Role.USER, text = "hi", createdAt = 5))
+        addMessage(Message(role = Role.USER, text = "see https://example.org/test", createdAt = 6))
+        val index = index() as InMemoryIndex
+        index.saveEpisode(ConversationEpisode(startMsgId = 1, endMsgId = 2, startAt = 5, endAt = 6, localDate = "2026-01-01"))
+        index.replaceItemTags(IndexItemType.MSG, 1, listOf(ItemTag(IndexItemType.MSG, 1, "tea")))
+        index.replaceItemEntities(IndexItemType.MSG, 1, listOf(ItemEntity(IndexItemType.MSG, 1, "person", "p1")))
+        index.replaceItemTemporal(IndexItemType.MSG, 1, listOf(ItemTemporal(IndexItemType.MSG, 1, "2026-01-01")))
+        index.saveProvenance(ExchangeProvenance(exchangeId = 1, createdAt = 5, contextMode = "normal", tokenBudget = 100, tokensUsed = 1))
+        index.addBondEvent(BondEvent(localDate = "2026-01-01", dimension = "trust", delta = 0.1, reason = "test", createdAt = 5))
+        index.saveIndexState(IndexState(indexName = "item_tags", schemaRev = 6))
         addMemory(Memory(text = "likes chai", createdAt = 5))
         addSummary(Summary(period = "day", start = 0, end = 9, text = "tea", createdAt = 5))
         addTombstone(Tombstone(text = "has a cat", about = "", deletedAt = 5))
@@ -101,6 +110,14 @@ class DataInventoryTest {
                 "summaries" -> store.summaries().isNotEmpty()
                 "tombstones" -> store.tombstones().isNotEmpty()
                 "cost_log" -> store.recentCosts(1).isNotEmpty()
+                "conversation_episodes" -> (store.index() as? InMemoryIndex)?.hasAnyIndexData(n) == true
+                "item_tags" -> (store.index() as? InMemoryIndex)?.hasAnyIndexData(n) == true
+                "item_entities" -> (store.index() as? InMemoryIndex)?.hasAnyIndexData(n) == true
+                "item_temporal" -> (store.index() as? InMemoryIndex)?.hasAnyIndexData(n) == true
+                "exchange_provenance" -> (store.index() as? InMemoryIndex)?.hasAnyIndexData(n) == true
+                "bond_events" -> (store.index() as? InMemoryIndex)?.hasAnyIndexData(n) == true
+                "index_state" -> (store.index() as? InMemoryIndex)?.hasAnyIndexData(n) == true
+                "shared_urls" -> store.sharedUrls().isNotEmpty()
                 else -> error("No check for table $n")
             }
         }

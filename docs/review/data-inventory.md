@@ -7,6 +7,14 @@ Every record the app keeps, and where it goes. `DataInventoryTest` reads this ta
 | Record | Backup | Card export | Chat export | Delete | Companion 2 |
 | --- | --- | --- | --- | --- | --- |
 | Messages: `table/messages` | yes, including deleted and original wording | no | yes, what is visible: words, photo and picture captions | chat | yes, visible text only |
+| Chat episodes used to recall the conversation: `table/conversation_episodes` | yes | no | no | chat | no |
+| Links sent in the chat: `table/shared_urls` | yes | no | no | chat | no |
+| What a reply was built from: `table/exchange_provenance` | yes | no | no | chat, memory | no |
+| Tags on indexed items: `table/item_tags` | yes | no | no | partly (chat removes msg/episode; memory removes memory/summary; derived rebuildable) | no |
+| People and things on indexed items: `table/item_entities` | yes | no | no | partly (chat removes msg/episode; memory removes memory/summary; derived rebuildable) | no |
+| Dates on indexed items: `table/item_temporal` | yes | no | no | partly (chat removes msg/episode; memory removes memory/summary; derived rebuildable) | no |
+| Bond changes: `table/bond_events` | yes | no | no | life | no |
+| Search index state: `table/index_state` | yes | no | no | everything only | no |
 | Reactions and which message a reply answers: `rec/reaction` `rec/msg_reply` | yes | no | no | chat | no |
 | Photo links and what a photo or link showed: `kv/image.path.*` `kv/image.desc.*` `kv/link.desc.*` `rec/preview` | yes | no | no | chat | no |
 | Photo and picture files: `file/images` | yes | no | no | chat except Their pictures | no |

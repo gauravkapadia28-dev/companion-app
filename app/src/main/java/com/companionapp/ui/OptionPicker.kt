@@ -253,6 +253,7 @@ fun PickedField(
     latest: () -> CharacterCard,
     onCard: (CharacterCard) -> Unit,
     formConflicts: List<Facts.Contradiction>? = null,
+    writeResult: (suspend (CharacterCard, String) -> com.companionapp.core.FieldDraftResult)? = null,
     write: suspend (CharacterCard, String) -> String,
 ) {
     var keptOwnWords by remember(field) { mutableStateOf(false) }
@@ -291,8 +292,9 @@ fun PickedField(
         val picksBefore = atTap.picks[field].orEmpty()
         previewMessage = null
         val request = previewGate.begin()
-        val text = try {
-            write(atTap, field)
+        val result = try {
+            if (writeResult != null) writeResult(atTap, field)
+            else com.companionapp.core.FieldDraftResult(write(atTap, field))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -302,8 +304,12 @@ fun PickedField(
             }
             return@writeDraft ""
         }
+        val text = result.text
         // With no service the choices are only joined up on the phone; say why nothing was written.
         appContext?.roles?.problem(com.companionapp.core.ProviderRole.HELP)?.let { previewMessage = "$it. For now this only joins the choices." }
+        if (result.usedFallback || result.notice != null) {
+            result.notice?.let { previewMessage = it }
+        }
         val now = latest()
         val valuesChanged = SuggestFields.value(now, field) != typedBefore || now.picks[field].orEmpty() != picksBefore
         when (val done = previewGate.complete(request, text)) {
@@ -325,9 +331,10 @@ fun PickedField(
     var keptConflicts by remember(field) {
         mutableStateOf(trace.timed("ledger_read") { appContext?.let { ConflictLedger.read(it.store) } ?: emptySet() })
     }
-    val fieldConflicts = remember(field, card, all, keptConflicts, formConflicts) {
+    val crossRules = appContext?.behaviour?.optionRules ?: com.companionapp.core.CrossOptionRules()
+    val fieldConflicts = remember(field, card, all, keptConflicts, formConflicts, crossRules) {
         val notes = Facts.sentences(SuggestFields.value(card, field))
-        (formConflicts ?: trace.timed("picked_conflicts") { Facts.contradictions(card, all) }).filter { c ->
+        (formConflicts ?: trace.timed("picked_conflicts") { Facts.contradictions(card, all, crossRules = crossRules) }).filter { c ->
             Facts.conflictKey(c) !in keptConflicts && when (c.kind) {
                 "exclusive_picks" -> card.picks[field].orEmpty().any { it == c.a || it == c.b } ||
                     c.field == field

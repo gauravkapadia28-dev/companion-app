@@ -346,6 +346,7 @@ class InMemoryStore : Store {
                 life.clear()
                 memIndex.clearBondEvents()
             }
+            "bond_events" -> memIndex.clearBondEvents()
             "costs" -> costs.clear()
         }
         touched()
