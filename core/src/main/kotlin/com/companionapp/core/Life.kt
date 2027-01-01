@@ -171,6 +171,7 @@ data class PlanBlock(
     val kind: String = "",
     val feel: String = "",
     val note: String = "",
+    val eventId: String = "",
 )
 
 @Serializable
@@ -244,7 +245,7 @@ data class Storyline(
 
 /** Where it is, if not at home, from [start] to [end] inclusive. Its routine pauses meanwhile. */
 @Serializable
-data class LocationPeriod(val id: String, val place: String, val start: String, val end: String, val reason: String = "")
+data class LocationPeriod(val id: String, val place: String, val start: String, val end: String, val reason: String = "", val transitMode: String = "", val departureAt: String = "", val arrivalAt: String = "")
 
 @Serializable
 data class DiaryEntry(
@@ -333,6 +334,8 @@ data class IllnessConfig(
     val what: String = "a cold",
     val effects: Feelings = Feelings(mood = -0.1, energy = -0.3, stress = 0.05, social = -0.15),
     val seasonFactor: Double = 2.0,
+    val workBlockLabel: String = "resting at home, unwell",
+    val restPhone: String = "free",
 )
 
 @Serializable
@@ -380,6 +383,8 @@ data class LifeConfig(
     val diaryDaysInPrompt: Int = 2,
     /** How many days ahead a festival is mentioned. */
     val festivalsLookAheadDays: Int = 3,
+    val eventCooldownDays: Int = 7,
+    val askedDaysMaxLookback: Int = 90,
 )
 
 /** Typed access to the life records in the [Store]. */

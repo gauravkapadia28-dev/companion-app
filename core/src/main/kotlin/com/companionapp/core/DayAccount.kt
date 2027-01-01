@@ -41,13 +41,37 @@ object DayAccounts {
     private fun without(note: String, texts: List<String>): String =
         texts.fold(note) { n, t -> n.replace(t, "") }.split(";").map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; ")
 
-    /** Whether [asked] names [day], seen from [today]: "yesterday", "the weekend", "on Friday". */
+    /** Whether [asked] names [day], seen from [today]: "yesterday", "the weekend", "on Friday", "16 Jan". */
     fun asksAbout(asked: String, day: LocalDate, today: LocalDate): Boolean {
         val t = asked.lowercase()
         fun has(words: String) = Regex("\\b(?:$words)\\b").containsMatchIn(t)
         val weekend = day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY
         val name = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH).lowercase()
-        return (day == today.minusDays(1) && has("yesterday|last night")) || (weekend && has("weekend")) || has(name) ||
+        val months = mapOf(
+            "january" to 1, "february" to 2, "march" to 3, "april" to 4, "may" to 5, "june" to 6,
+            "july" to 7, "august" to 8, "september" to 9, "october" to 10, "november" to 11, "december" to 12,
+            "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4, "jun" to 6, "jul" to 7, "aug" to 8,
+            "sep" to 9, "sept" to 9, "oct" to 10, "nov" to 11, "dec" to 12,
+        )
+        val iso = Regex("\\b(\\d{4})-(\\d{1,2})-(\\d{1,2})\\b").find(t)?.let {
+            runCatching { LocalDate.of(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[3].toInt()) }.getOrNull()
+        }
+        val dayMonth = Regex("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(" + months.keys.joinToString("|") + ")\\b").find(t)?.let {
+            val month = months[it.groupValues[2]]
+            month?.let { m ->
+                runCatching {
+                    val date = LocalDate.of(today.year, m, it.groupValues[1].toInt())
+                    if (date > today) date.minusYears(1) else date
+                }.getOrNull()
+            }
+        }
+        val lastMonth = today.minusMonths(1)
+        return (iso != null && iso == day) || (dayMonth != null && dayMonth == day) ||
+            (day == today.minusDays(1) && has("yesterday|last night")) ||
+            (day == today.minusDays(2) && has("two days ago|the other night")) ||
+            (day == today.minusWeeks(2) && has("two weeks ago")) ||
+            (day.year == lastMonth.year && day.month == lastMonth.month && has("last month")) ||
+            (weekend && has("weekend")) || has(name) ||
             has("these days|past few days|last few days|this past week|last week")
     }
 
@@ -83,7 +107,10 @@ object DayAccounts {
                     now[e.id]?.let { n.replace(e.text, it.text) } ?: without(n, listOf(e.text))
                 })
             }
-            val evening = changed.firstOrNull { e -> e.block != null && b.what == e.block.what && b.start < e.block.end && b.end > e.block.start }
+            val evening = changed.firstOrNull { e ->
+                e.block != null && ((e.id.isNotBlank() && b.eventId == e.id) ||
+                    (b.what == e.block.what && b.start < e.block.end && b.end > e.block.start))
+            }
             if (evening == null) out
             else now[evening.id]?.block?.let { out.copy(what = it.what, with = it.with) }
                 ?: out.copy(what = "free time at home", where = "home", with = "", phone = "free", kind = "home")

@@ -62,9 +62,10 @@ class WeekContentTest {
         assertTrue("Weekend driving" in content.sideDef("work_side_driving")!!.aka, "legacy side labels remain search aliases")
         assertEquals("Drives weekend shifts for extra pay", content.sideDef("work_side_driving")!!.label)
         assertEquals("Paid work", content.sideDef("work_side_driving")!!.group)
-        assertEquals("Exclusive", content.sideDef(Weeks.SIDE_NONE)!!.group)
-        assertEquals(listOf("Paid work", "Skills", "Food and markets", "Events and people", "Other income, collapsed", "Exclusive"),
+        assertEquals("No extras", content.sideDef(Weeks.SIDE_NONE)!!.group)
+        assertEquals(listOf("Paid work", "Skills", "Food and markets", "Events and people", "Other income", "No extras"),
             content.sideGroups().map { it.first })
+        assertTrue(content.isGroupCollapsed("Other income"), "Other income starts collapsed")
     }
 
     @Test fun theEightEntrancesAskTheirQuestionsInOrder() {
@@ -110,5 +111,49 @@ class WeekContentTest {
         assertEquals(WeekContent.EMPTY, WeekContent.load { p -> if (p == WeekContent.PATH) "{ not json" else null })
         assertEquals(WeekContent.EMPTY, WeekContent.load { p -> if (p == WeekContent.PATH) """{"entrances":[]}""" else null })
         assertTrue(repoBehaviour().weekContent.isUsable)
+    }
+
+    @Test fun weekContentHasNoRawGroupNamesAndCollapsedFlagWorks() {
+        val groups = content.sideGroups().map { it.first }
+        assertTrue(groups.none { it.contains("collapsed", ignoreCase = true) },
+            "raw collapsed flags should not leak into group names: $groups")
+        assertTrue(groups.none { it.contains("Exclusive", ignoreCase = true) },
+            "old Exclusive group header should be gone: $groups")
+        assertTrue(content.sides.none { it.group.contains("collapsed", ignoreCase = true) })
+        assertTrue(content.sides.none { it.group.contains("Exclusive", ignoreCase = true) })
+        assertTrue(content.isGroupCollapsed("Other income"), "Other income starts collapsed")
+        assertFalse(content.isGroupCollapsed("Paid work"), "Paid work stays open")
+    }
+
+    @Test fun weekContentZeroTautologicalNonExistingMeanings() {
+        val tautological = content.choiceDefs.filter {
+            !it.legacy && !it.existing && it.label.trim().equals(it.meaning.trim(), ignoreCase = true)
+        }
+        assertTrue(tautological.isEmpty(),
+            "non-legacy, non-existing choices must not repeat label as meaning: ${tautological.map { it.id }}")
+    }
+
+    @Test fun weekContentDisciplineMismatchFlagsCrossDisciplinePick() {
+        val subject = content.choiceDef("week_study_subject_architecture")!!
+        val activity = WeekActivity(
+            id = "act_architecture",
+            kind = WeekKinds.STUDY,
+            title = "Architecture",
+            choices = listOf(WeekChoice(
+                instanceId = "act_architecture_c1",
+                id = subject.id,
+                questionId = subject.question,
+                question = content.question(subject.question)?.label.orEmpty(),
+                label = subject.label,
+                meaning = subject.meaning,
+            )),
+        )
+        val options = content.optionsFor("study_takes", all)
+        val nursing = options.first { it.id == "week_study_takes_placements_new" }
+        val architecture = options.first { it.id == "week_study_takes_models_generic" }
+        assertTrue(content.disciplineMismatch(activity, nursing),
+            "clinical placements are flagged on an architecture activity")
+        assertFalse(content.disciplineMismatch(activity, architecture),
+            "architecture choices fit an architecture activity")
     }
 }

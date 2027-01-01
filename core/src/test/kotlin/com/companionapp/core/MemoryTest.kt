@@ -174,7 +174,9 @@ class MemoryTest {
         val lines = got.map { it.line }
         assertTrue(lines.any { "Meera lives in Pune" in it })
         assertFalse(lines.any { "engaged" in it }, "already in the chat it can see")
-        assertTrue(lines.any { "Lata" in it }, "pinned memories always come along")
+        assertFalse(lines.any { "Lata" in it }, "unmatched pinned memories are not injected")
+        val lata = r.keeper.recallFor("mother Lata", windowStartId = 400)
+        assertTrue(lata.first().line.contains("Lata"), "a relevant pinned memory is boosted to rank #1")
         assertFalse(lines.any { "badminton" in it })
         assertTrue(got.size <= repoBehaviour().memory.recallMax)
         assertTrue(lines.first { "Meera" in it }.startsWith("- (11 Dec)"), "dated")

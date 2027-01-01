@@ -85,7 +85,8 @@ class OptionCatalogTest {
      * hint and never hides a value; the approved compatible pairs stay available.
      */
     @Test fun approvedExclusionsBlockInBothDirectionsAndLegacyFarEdgesDoNotHide() {
-        val options = repoBehaviour().options
+        val b = repoBehaviour()
+        val options = b.options
         fun fileOf(id: String) = options.values.firstOrNull { f -> f.options.any { it.id == id } }
         val exclusive = listOf(
             "home_lives_alone_only" to "home_with_partner",
@@ -97,26 +98,28 @@ class OptionCatalogTest {
             "home_pets_none" to "home_pets_cats",
             "home_pets_none" to "home_pets_fish",
             "home_pets_none" to "home_pets_turtle",
+            "home_with_parents" to "family_parents_died",
+            "biography_relationship_none" to "biography_relationship_long",
+            "family_close_estranged" to "family_close_daily",
         )
-        for ((a, b) in exclusive) {
+        for ((a, other) in exclusive) {
             val fa = fileOf(a) ?: error("$a is missing from the catalogues")
-            val fb = fileOf(b) ?: error("$b is missing from the catalogues")
-            assertTrue(OptionRules.exclusive(a, b, options), "$a and $b are exclusive")
-            assertTrue(OptionRules.exclusive(b, a, options), "exclusion works in reverse too")
-            assertFalse(a in OptionFit.fitting(fa, setOf(b), allOptions = options).map { it.id }, "$a is offered with $b picked")
-            assertFalse(b in OptionFit.fitting(fb, setOf(a), allOptions = options).map { it.id }, "$b is offered with $a picked")
-            assertTrue(OptionFit.conflicts(fb, setOf(a), allOptions = options).any { it.option.id == b },
-                "$b is explained as blocked when $a is picked")
+            val fb = fileOf(other) ?: error("$other is missing from the catalogues")
+            assertTrue(OptionRules.exclusive(a, other, options, b.optionRules), "$a and $other are exclusive")
+            assertTrue(OptionRules.exclusive(other, a, options, b.optionRules), "exclusion works in reverse too")
+            assertFalse(a in OptionFit.fitting(fa, setOf(other), allOptions = options, crossRules = b.optionRules).map { it.id },
+                "$a is offered with $other picked")
+            assertFalse(other in OptionFit.fitting(fb, setOf(a), allOptions = options, crossRules = b.optionRules).map { it.id },
+                "$other is offered with $a picked")
+            assertTrue(OptionFit.conflicts(fb, setOf(a), allOptions = options, crossRules = b.optionRules).any { it.option.id == other },
+                "$other is explained as blocked when $a is picked")
         }
         val offered = listOf(
-            "home_with_parents" to "family_parents_died",
             "work_setup_night_shifts" to "work_setup_nine_to_five",
             "work_setup_night_shifts" to "home_with_young_kids_only",
             "work_seniority_retired" to "work_seniority_early",
             "work_seniority_retired" to "work_job_college_student",
             "home_how_long_new" to "home_how_long_years",
-            "biography_relationship_none" to "biography_relationship_long",
-            "family_close_estranged" to "family_close_daily",
             "family_big_joint" to "home_lives_alone_only",
             "work_feel_love" to "work_feel_leaving",
             "work_feel_love" to "work_feel_stuck",
@@ -126,11 +129,13 @@ class OptionCatalogTest {
             "values_matters_honesty" to "values_matters_status",
             "appearance_hair_short_dark" to "appearance_hair_long_curly",
         )
-        for ((a, b) in offered) {
+        for ((a, other) in offered) {
             val fa = fileOf(a) ?: error("$a is missing from the catalogues")
-            val fb = fileOf(b) ?: error("$b is missing from the catalogues")
-            assertTrue(a in OptionFit.fitting(fa, setOf(b), allOptions = options).map { it.id }, "$a stays offered with $b picked")
-            assertTrue(b in OptionFit.fitting(fb, setOf(a), allOptions = options).map { it.id }, "$b stays offered with $a picked")
+            val fb = fileOf(other) ?: error("$other is missing from the catalogues")
+            assertTrue(a in OptionFit.fitting(fa, setOf(other), allOptions = options, crossRules = b.optionRules).map { it.id },
+                "$a stays offered with $other picked")
+            assertTrue(other in OptionFit.fitting(fb, setOf(a), allOptions = options, crossRules = b.optionRules).map { it.id },
+                "$other stays offered with $a picked")
         }
         assertEquals("They live with their parents.", options.getValue("home").byId("home_with_parents")!!.text)
         assertEquals("They live with their two young kids.", options.getValue("home").byId("home_with_young_kids")!!.text)
@@ -316,15 +321,16 @@ class OptionCatalogTest {
     }
 
     @Test fun narrowedChecksMatchFullRulesIncludingBothFarDirections() {
-        val all = repoBehaviour().options
+        val b = repoBehaviour()
+        val all = b.options
         val items = all.values.flatMap { it.options }
-        val selected = items.filter { it.part in setOf("with", "pets", "siblings", "hair_colour") ||
-            it.id in OptionRules.LIVES_ALONE || it.id in OptionRules.NO_PETS || it.id in OptionRules.SIBLINGS_ONLY }
+        val selected = OptionRules.possibleBlockers(items, all, b.optionRules)
         val expected = selected.flatMap { a ->
-            selected.filter { b -> a.id < b.id && OptionRules.exclusive(a.id, b.id, all) }.map { a.id to it.id }
+            selected.filter { other -> a.id < other.id && OptionRules.exclusive(a.id, other.id, all, b.optionRules) }
+                .map { a.id to it.id }
         }
         assertTrue(expected.isNotEmpty())
-        assertEquals(expected, OptionFit.pickedConflicts(items.map { it.id }.toSet(), all))
+        assertEquals(expected, OptionFit.pickedConflicts(items.map { it.id }.toSet(), all, b.optionRules))
 
         val source = items.first().copy(id = "source", far = listOf("out"))
         val targets = listOf(source.copy(id = "out", far = emptyList()),

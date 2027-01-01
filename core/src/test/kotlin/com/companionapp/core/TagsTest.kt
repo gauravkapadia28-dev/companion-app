@@ -129,4 +129,76 @@ class TagsTest {
         val out = e.tagAssist.suggest(e.character(), "", listOf("picked one", "laid-back"))
         assertEquals(listOf("night owl"), out)
     }
+
+    @Test fun repoTagsFarEdgesAreSymmetric() {
+        val cfg = repoBehaviour().tags
+        val byId = cfg.tags.associateBy { it.id }
+        for (t in cfg.tags) {
+            for (f in t.far) {
+                val other = byId.getValue(f)
+                assertTrue(t.id in other.far, "${t.id} far ${f}, but ${f} does not name ${t.id} far")
+            }
+        }
+    }
+
+    @Test fun tagVocabHiddenIsBidirectional() {
+        val v = TagVocab {
+            TagsConfig(listOf(
+                Tag(id = "a", label = "alpha", far = listOf("b")),
+                Tag(id = "b", label = "beta"),
+            ))
+        }
+        assertTrue("b" in v.hidden(listOf("alpha")), "picking alpha hides beta")
+        assertTrue("a" in v.hidden(listOf("beta")), "picking beta hides alpha")
+    }
+
+    @Test fun tagVocabFilterExcludesSameMutexGroup() {
+        val v = TagVocab {
+            TagsConfig(listOf(
+                Tag(id = "quick", label = "quick reply", mutexGroup = "reply_pace"),
+                Tag(id = "slow", label = "slow reply", mutexGroup = "reply_pace"),
+                Tag(id = "mornings", label = "slow mornings"),
+            ))
+        }
+        assertEquals(listOf("slow reply", "slow mornings"), v.filter("slow", emptyList()).map { it.label })
+        assertEquals(listOf("slow mornings"), v.filter("slow", listOf("quick reply")).map { it.label },
+            "same mutex group is excluded from filter")
+    }
+
+    @Test fun removedVoiceNoteTagAbsentFromRepoTags() {
+        val cfg = repoBehaviour().tags
+        assertTrue(cfg.tags.none { it.id == "com_long_audio_messages" }, "the removed voice-note tag id is gone")
+        assertTrue(cfg.tags.none { t -> RemovedTags.isRemoved(t.label) || t.aka.any { RemovedTags.isRemoved(it) } },
+            "no removed voice-note or meme wording remains")
+    }
+
+    @Test fun zeroCollidingAkaAliasesInRepoTags() {
+        val cfg = repoBehaviour().tags
+        val labels = cfg.tags.map { it.label.trim().lowercase() }.toSet()
+        val owner = mutableMapOf<String, String>()
+        for (t in cfg.tags) {
+            for (raw in t.aka) {
+                val aka = raw.trim().lowercase()
+                assertTrue(aka.isNotEmpty(), "${t.id} has a blank alias")
+                assertTrue(aka !in labels, "${t.id} alias '$raw' collides with a tag label")
+                val prev = owner.put(aka, t.id)
+                assertTrue(prev == null, "alias '$raw' collides between $prev and ${t.id}")
+            }
+        }
+    }
+
+    @Test fun tagSuggestPromptRendersCharacterNameWithoutSingleBraces() = runTest {
+        val base = repoBehaviour()
+        val store = InMemoryStore()
+        val clock = FixedClock(0)
+        val client = FakeClient { _, _ -> """{"tags":["warm"]}""" }
+        val e = CompanionEngine(store, Router(client, store, { base }, { UserSettings() }, clock),
+            { base }, { UserSettings() }, clock, Random(1))
+        e.saveCharacter(CharacterCard(name = "Riya"))
+        e.tagAssist.suggest(e.character(), "", emptyList())
+        val system = client.calls.last().second.first { it.role == "system" }.content
+        assertTrue(system.contains("Riya"), "character name is rendered: $system")
+        assertFalse(system.contains("{name}"), "no literal single-brace placeholder remains: $system")
+        assertFalse(system.contains("{{name}}"), "no unfilled placeholder remains: $system")
+    }
 }

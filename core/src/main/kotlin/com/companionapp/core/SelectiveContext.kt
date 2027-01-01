@@ -96,7 +96,7 @@ object SelectiveContext {
      * Compact, non-identifying topic categories sent to a decision model (repair F-05): read topics are
      * mapped onto these labels; arbitrary chat words, names, emails and cities are never forwarded.
      */
-    private val TOPIC_CATEGORIES = linkedMapOf(
+    internal val TOPIC_CATEGORIES = linkedMapOf(
         "study" to setOf("exam", "test", "paper", "course", "college", "student", "university", "revision",
             "subject", "term", "degree", "assignment", "homework", "class", "school", "study", "studied",
             "biology", "history", "maths", "math", "science", "english"),
@@ -122,6 +122,14 @@ object SelectiveContext {
         "feelings" to setOf("feel", "feeling", "feelings", "happy", "sad", "upset", "angry", "lonely", "mood",
             "stress", "stressed", "worried", "excited"),
     )
+
+    /** Round 5, Q6: with a numeric height set, legacy height picks stop being sent as appearance. */
+    private fun isLegacyHeightFact(card: CharacterCard, field: String, sourceId: String): Boolean {
+        if (field != "appearance" || card.heightCm == null) return false
+        if (sourceId.contains(Measurements.LEGACY_HEIGHT_PREFIX)) return true
+        val optionId = sourceId.substringAfterLast(":pick:", "")
+        return optionId.isNotEmpty() && Measurements.isLegacyHeightPick(optionId)
+    }
 
     /** Splits a prose field into its sentences (and lines) without changing any words. */
     fun sentences(text: String): List<String> = text.split('\n')
@@ -214,11 +222,12 @@ object SelectiveContext {
             val outdated = ProfileReplies.outdatedWording(card)
             val appearance = Facts.fieldFacts(card, "appearance", options, weekContent,
                 keptConflicts = keptConflicts).filter { it.active && Facts.normalize(it.text) !in outdated }
+                .filterNot { isLegacyHeightFact(card, "appearance", it.sourceId) }
                 .mapIndexed { i, f ->
                     val id = if (f.origin == FactOrigin.NOTE) "appearance:$i" else f.sourceId
                     ContextFact(id, "appearance", "How you look", f.text, Words.tokens(f.text).toSet(), 1,
                         fromPick = f.origin != FactOrigin.NOTE)
-                } + ProfileReplies.facts(card).filter { it.field == "appearance" }
+                } + ProfileReplies.facts(card).filter { it.field == "appearance" && !isLegacyHeightFact(card, it.field, it.id) }
                 .map { ContextFact(it.id, it.field, "How you look", it.text, Words.tokens(it.text).toSet(), 1) }
             return render("photo", name, age, gender, pronouns, city, personality, tagLine, appearance, "", emptyList(),
                 emptyList(), listOf("Photo request: kept appearance only."), appearance, appearance.map { it.id }, emptyList(), false,
@@ -295,7 +304,7 @@ object SelectiveContext {
             // Round 4, A5a: the one resolver read gives authored notes and picks (F-03), grouped week facts
             // for work, excludes a stale generated draft, and flags superseded facts for correction supersession.
             val resolved = Facts.fieldFacts(card, field, options, weekContent, relevantCorrections, nameTokens,
-                keptConflicts)
+                keptConflicts).filterNot { isLegacyHeightFact(card, field, it.sourceId) }
             for (f in resolved) {
                 val id = if (f.origin == FactOrigin.NOTE && f.sourceId.startsWith("$field:note:"))
                     "$field:" + f.sourceId.substringAfterLast(':')
@@ -308,6 +317,7 @@ object SelectiveContext {
                     fromPick = f.origin != FactOrigin.NOTE)
             }
             for (d in details.filter { it.field == field }) {
+                if (isLegacyHeightFact(card, field, d.id)) continue
                 if (Facts.isSuperseded(d.text, relevantCorrections, nameTokens)) supersededIds += d.id
                 else allFacts += ContextFact(d.id, field, label, d.text, Words.tokens(d.matchText).toSet())
             }

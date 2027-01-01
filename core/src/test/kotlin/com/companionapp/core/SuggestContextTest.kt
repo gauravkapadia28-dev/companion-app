@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -246,6 +247,49 @@ class SuggestContextTest {
         val e = engine(FakeClient { _, _ -> "I'm sorry, I can't help with that." })
         assertTrue(e.suggestField(CharacterCard(name = "Riya"), "personality").isEmpty())
         assertTrue(e.fillRest(CharacterCard(name = "Riya")).isEmpty())
+    }
+
+    @Test fun suggestContextIncludesHeightOnlyWhenSet() {
+        val e = engine(FakeClient { _, _ -> "{}" })
+        val base = CharacterCard(name = "Asha", age = "29", city = "Pune")
+        val legacy = lenientJson.decodeFromString(CharacterCard.serializer(),
+            """{"name":"Asha","age":"29","city":"Pune"}""")
+        val without = e.suggestContext(base.copy(heightCm = null))
+        assertFalse("Height:" in without, without)
+        assertEquals(without, e.suggestContext(legacy), "a null height is byte-identical to a legacy card without a height field")
+        assertEquals(e.profileDraft.sourceHash(base.copy(heightCm = null)), e.profileDraft.sourceHash(legacy),
+            "the profile hash is unchanged when height is unset")
+        val withHeight = e.suggestContext(base.copy(heightCm = 172))
+        assertTrue("Height: ${Measurements.format(172)}" in withHeight, withHeight)
+        assertTrue(e.profileDraft.sourceHash(base.copy(heightCm = null)) != e.profileDraft.sourceHash(base.copy(heightCm = 172)),
+            "setting a height changes the profile hash")
+    }
+
+    @Test fun voiceSampleAndDetailSuggestIncludeCardContextWhenDraftProvided() = runTest {
+        val client = FakeClient { _, _ -> """{"options":["Sparrow"]}""" }
+        val e = engine(client, saved = CharacterCard(name = "HiddenName", biography = "HiddenBio"))
+        val draft = CharacterCard(name = "DraftName", personality = "Draft personality", city = "Pune")
+        e.suggestVoiceStyle(false, "Finch", listOf("Robin"), draft = draft)
+        e.suggestSample("[banter] Finch", listOf("Robin"), draft = draft)
+        e.suggestDetail("Finch", listOf("Robin"), draft = draft)
+        assertEquals(3, client.calls.size)
+        for ((_, messages) in client.calls) {
+            val user = messages.last().content
+            assertTrue("THE CARD" in user, user.take(300))
+            assertTrue("Name: DraftName" in user, user.take(300))
+            assertTrue("Personality: Draft personality" in user, user.take(300))
+            assertFalse("HiddenName" in user || "HiddenBio" in user, "the saved card must not leak into a draft's suggestion")
+        }
+    }
+
+    @Test fun truncatedJsonReturnsTypedFailedNotSilentEmpty() = runTest {
+        val e = engine(FakeClient { _, _ -> "{\"options\":[\"Warm and wry\"," })
+        val field = assertIs<SuggestResult.Failed>(e.suggestFieldResult(CharacterCard(name = "Riya"), "personality"))
+        assertEquals(SuggestErrors.PARSE_MESSAGE, field.message)
+        assertEquals("bad_json", field.code)
+        val fill = assertIs<SuggestResult.Failed>(e.fillRestResult(CharacterCard(name = "Riya")))
+        assertEquals(SuggestErrors.PARSE_MESSAGE, fill.message)
+        assertEquals("bad_json", fill.code)
     }
 
     @Test fun aCapReachedIsThrownNotSwallowed() = runTest {

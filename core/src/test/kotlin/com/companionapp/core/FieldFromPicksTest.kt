@@ -150,4 +150,20 @@ class FieldFromPicksTest {
         assertEquals(OptionFit.text(file, ids), capped.writeFromPicks(draft, "biography"))
         assertEquals(0, client.calls.size, "no call is made once the cap is reached")
     }
+
+    @Test fun fieldFromPicksSurfacesCapReachedNoticeWhileKeepingFallbackText() = runTest {
+        val store = InMemoryStore()
+        val clock = FixedClock(FixedClock(0).at(LocalDate.of(2027, 1, 4), LocalTime.of(10, 0)))
+        store.addCost(CostEntry(at = clock.now(), job = "compose", model = "m", provider = null, promptTokens = 0,
+            completionTokens = 0, cachedTokens = 0, costUsd = 0.02, latencyMs = 1, ok = true))
+        val client = FakeClient { _, _ -> "unused" }
+        val capped = engine(client, settings = UserSettings(dailyCapUsd = 0.01), store = store, clock = clock)
+        val draft = CharacterCard(name = "Asha", picks = picks)
+        val expected = OptionFit.text(repoBehaviour().options.getValue("work"), listOf("work_baker"))
+        val result = capped.writeFromPicksResult(draft, "work")
+        assertTrue(result.usedFallback, "the fallback text was used")
+        assertEquals(expected, result.text, "every pick stays in the fallback text")
+        assertEquals(SuggestErrors.capMessage(0.01), result.notice, "the cap notice is surfaced")
+        assertTrue(client.calls.isEmpty(), "no model call is made once the cap is reached")
+    }
 }

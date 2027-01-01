@@ -56,4 +56,50 @@ class AppearanceSheetTest {
         assertFalse(line.contains("  "), "one line of words")
         assertTrue(line.startsWith("word1 word2"), line.take(40))
     }
+
+    private val heightFile = OptionFile(
+        "appearance",
+        parts = listOf(OptionPart("height", "Height"), OptionPart("hair", "Hair")),
+        options = listOf(
+            OptionItem("appearance_height_tall", "height", "Tall", "Legacy height wording."),
+            OptionItem("look_hair_short_dark", "hair", "Short dark hair", "Short dark hair."),
+        ),
+    )
+
+    @Test fun appearanceSheetUsesHeightCmAndSuppressesLegacyHeightPick() {
+        val card = CharacterCard(
+            heightCm = 180,
+            picks = mapOf("appearance" to listOf("appearance_height_tall", "look_hair_short_dark")),
+        )
+        val line = AppearanceSheet.line(card, mapOf("appearance" to heightFile))
+        assertTrue(line.contains(Measurements.describeForPrompt(180)), line)
+        assertTrue(line.contains("Short dark hair."), line)
+        assertFalse(line.contains("Legacy height wording"), line)
+    }
+
+    @Test fun appearanceSheetKeepsLegacyHeightPickWhenHeightCmIsNull() {
+        val card = CharacterCard(
+            picks = mapOf("appearance" to listOf("appearance_height_tall")),
+        )
+        val line = AppearanceSheet.line(card, mapOf("appearance" to heightFile))
+        assertTrue(line.contains("Legacy height wording."), line)
+        assertFalse(line.contains("cm tall"), line)
+        assertEquals("Legacy height wording.", line)
+    }
+
+    @Test fun appearanceHeightPartIsHiddenFromCatalogAndSearchUnlessAlreadyPicked() {
+        assertTrue("height" in OptionCatalog.hiddenParts("appearance", heightFile))
+        assertTrue(
+            OptionSearch.results(heightFile, emptyMap(), null, "close friend", "tall").isEmpty(),
+            "height options are hidden from search unless already picked",
+        )
+        val hits = OptionSearch.results(
+            heightFile,
+            mapOf("appearance" to listOf("appearance_height_tall")),
+            null,
+            "close friend",
+            "tall",
+        )
+        assertEquals(listOf("appearance_height_tall"), hits.map { it.option.id })
+    }
 }

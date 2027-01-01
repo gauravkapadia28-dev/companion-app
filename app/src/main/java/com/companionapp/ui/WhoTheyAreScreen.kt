@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CapReachedException
@@ -49,6 +49,7 @@ import com.companionapp.core.SuggestFields
 import com.companionapp.core.TagLedger
 import com.companionapp.core.fillRest
 import com.companionapp.core.planTagPick
+import com.companionapp.core.tagOffers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -84,6 +85,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     val cast = remember(profileBook) { com.companionapp.core.People.profileChoices(profileBook) }
     val history = remember(version) { engine.evolution.fieldHistoryAll() }
     val messages = LocalBottomMessages.current
+    val context = LocalContext.current
     // Round 4, A-D1 (D8): one draft owner per person and visit; the draft card is persisted privately and
     // restored after rotation or a child editor, while saved-state bundles carry compact navigation only.
     val personKey = remember { runCatching { LinkState.person(app.store) }.getOrNull().orEmpty().ifBlank { "local" } }
@@ -140,10 +142,12 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     val currentCard by rememberUpdatedState(c)
     // Tag effect provenance lives beside the card, not inside it (Round 4, A2.2).
     var tagLedger by remember { mutableStateOf(com.companionapp.core.TagEffects.read(app.store)) }
+    var acceptedTags by rememberSaveable(personKey) { mutableStateOf(listOf<String>()) }
+    var pendingPortraitPath by rememberSaveable(personKey) { mutableStateOf<String?>(null) }
     val dirty = c != saved
     var saving by remember { mutableStateOf<String?>(null) }
     var overflow by remember { mutableStateOf(false) }
-    var exampleAsk by remember { mutableStateOf(false) }
+    var showPresets by remember { mutableStateOf(false) }
     var restDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var restBusy by remember { mutableStateOf(false) }
     var restNote by remember { mutableStateOf<String?>(null) }
@@ -205,10 +209,12 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         // Tag picks go through applyTagSets: the values they set and the hours they move ride with the save.
         val beforeTags = engine.tagVocab.parse(before.tags)
         val afterTags = engine.tagVocab.parse(c.tags)
-        val added = afterTags.filter { t -> beforeTags.none { it.equals(t, true) } }
+        val approvedAdded = com.companionapp.core.TagOffers
+            .accepted(c, acceptedTags.toSet(), engine.tagVocab)
+            .filter { t -> beforeTags.none { it.equals(t, true) } }
         val removed = beforeTags.filter { t -> afterTags.none { it.equals(t, true) } }
         val ledgerBefore = tagLedger
-        val plan = engine.planTagPick(before, c, added, removed, tagLedger)
+        val plan = engine.planTagPick(before, c, approvedAdded, removed, tagLedger)
         // Round 4, A3: the accepted save materializes a legacy week once and keeps only an accurate projection.
         val after = com.companionapp.core.WeekLegacy.prepareForSave(plan.card, app.behaviour.weekContent, app.behaviour.options)
         val tagLines = (plan.effectLines + plan.lines + listOfNotNull(plan.note.takeIf { it.isNotBlank() })).distinct()
@@ -261,7 +267,13 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 draft == null -> nothingToSave(engine.character())
                 // Every real change goes through Check what this changes; Cancel leaves the persisted state
                 // intact and returning to this screen restores the saved editing draft.
-                else -> onCheck()
+                else -> {
+                    pendingPortraitPath?.let {
+                        engine.companionImages.add(it)
+                        pendingPortraitPath = null
+                    }
+                    onCheck()
+                }
             }
         }
     }
@@ -307,6 +319,8 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             if (session.retire(engine.character())) {
                 restDrafts = emptyMap()
                 failedPreview = null
+                pendingPortraitPath?.let { com.companionapp.Images.delete(context, it) }
+                pendingPortraitPath = null
                 showDraft()
                 true
             } else {
@@ -328,7 +342,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                         onClick = { overflow = false; fillRest() },
                     )
                     DropdownMenuItem(text = { Text("Start from an example") },
-                        onClick = { overflow = false; exampleAsk = true })
+                        onClick = { overflow = false; showPresets = true })
                 }
             }
         },
@@ -411,35 +425,63 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                 }
             } else {
                 val options = app.behaviour.options
-                val conflicts = remember(c, options) { Facts.contradictions(c, options) }
+                val conflicts = remember(c, options, app.behaviour.optionRules) {
+                    Facts.contradictions(c, options, crossRules = app.behaviour.optionRules)
+                }
                 TopicContent(
                     app, topic, c, onCard = { setCard(it) },
                     onTags = { change -> setCard(currentCard.copy(tags = change(currentCard.tags))) },
                     conflicts = conflicts, history = history, onShaping = onShaping,
-                    tagPreview = if (topic == Entry.Topic.PERSONALITY) tagPreview(engine, openedCard, c, tagLedger) else emptyList(),
+                    tagPreview = if (topic == Entry.Topic.PERSONALITY)
+                        tagPreview(engine, openedCard, c, tagLedger, acceptedTags.toSet()) else emptyList(),
+                    tagOffers = engine.tagOffers(c, acceptedTags.toSet(), tagLedger),
+                    onAcceptTagOffer = { tag -> acceptedTags = (acceptedTags + tag).distinct() },
                 )
             }
         }
         }
         }
     }
-    if (exampleAsk) {
-        AlertDialog(
-            onDismissRequest = { exampleAsk = false },
-            title = { Text("Start from an example?") },
-            text = { Text("This replaces name, age, pronouns, relationship/kind, userName, city, work, personality, values, interests, biography, home, family, and friends with a sample character you can rewrite. Other settings stay unchanged. Nothing is saved until you save.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    exampleAsk = false
-                    val ex = ExampleCharacter.card
-                    setCard(currentCard.copy(name = ex.name, age = ex.age, pronouns = ex.pronouns, relationship = ex.relationship,
-                        relationshipKind = ex.relationshipKind, userName = ex.userName, city = ex.city, work = ex.work,
-                        personality = ex.personality, values = ex.values, interests = ex.interests, biography = ex.biography,
-                        home = ex.home, family = ex.family, friends = ex.friends))
-                }) { Text("Use the example") }
-            },
-            dismissButton = { TextButton(onClick = { exampleAsk = false }) { Text("Cancel") } },
-        )
+    if (showPresets) {
+        PresetPickerDialog(app,
+            onDismiss = { showPresets = false },
+            onSelect = { presetCard, keptPortraitPath ->
+                showPresets = false
+                if (keptPortraitPath != null) {
+                    pendingPortraitPath?.takeIf { it != keptPortraitPath }?.let {
+                        com.companionapp.Images.delete(context, it)
+                    }
+                    pendingPortraitPath = keptPortraitPath
+                } else {
+                    pendingPortraitPath?.let { com.companionapp.Images.delete(context, it) }
+                    pendingPortraitPath = null
+                }
+                setCard(currentCard.copy(
+                    name = presetCard.name,
+                    age = presetCard.age,
+                    pronouns = presetCard.pronouns,
+                    gender = presetCard.gender,
+                    heightCm = presetCard.heightCm,
+                    appearance = presetCard.appearance,
+                    relationship = presetCard.relationship,
+                    relationshipKind = presetCard.relationshipKind,
+                    meeting = presetCard.meeting,
+                    userName = presetCard.userName,
+                    city = presetCard.city,
+                    work = presetCard.work,
+                    home = presetCard.home,
+                    family = presetCard.family,
+                    friends = presetCard.friends,
+                    personality = presetCard.personality,
+                    values = presetCard.values,
+                    interests = presetCard.interests,
+                    biography = presetCard.biography,
+                    tags = presetCard.tags,
+                    voice = presetCard.voice,
+                    samples = presetCard.samples,
+                    schedule = presetCard.schedule,
+                ))
+            })
     }
 }
 
@@ -467,12 +509,15 @@ internal fun RestDrafts(drafts: Map<String, String>, current: (String) -> String
 }
 
 /** What saving the tags picked or removed here will change besides the tags. */
-private fun tagPreview(engine: CompanionEngine, saved: CharacterCard, card: CharacterCard, ledger: TagLedger): List<String> {
+private fun tagPreview(engine: CompanionEngine, saved: CharacterCard, card: CharacterCard, ledger: TagLedger,
+                       acceptedTags: Set<String>): List<String> {
     val before = engine.tagVocab.parse(saved.tags)
     val after = engine.tagVocab.parse(card.tags)
-    val added = after.filter { t -> before.none { it.equals(t, true) } }
+    val approvedAdded = com.companionapp.core.TagOffers
+        .accepted(card, acceptedTags, engine.tagVocab)
+        .filter { t -> before.none { it.equals(t, true) } }
     val removed = before.filter { t -> after.none { it.equals(t, true) } }
-    if (added.isEmpty() && removed.isEmpty()) return emptyList()
-    val plan = engine.planTagPick(saved, card, added, removed, ledger)
+    if (approvedAdded.isEmpty() && removed.isEmpty()) return emptyList()
+    val plan = engine.planTagPick(saved, card, approvedAdded, removed, ledger)
     return plan.effectLines + listOfNotNull(plan.note.takeIf { it.isNotBlank() })
 }

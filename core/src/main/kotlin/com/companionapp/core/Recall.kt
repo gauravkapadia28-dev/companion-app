@@ -167,58 +167,137 @@ class Recall(
      * from [queryModel], if one could be made. Memories that came only from messages at or after
      * [windowStartId] are left out: they are already in the chat the reply can see.
      */
-    fun recall(query: String, queryVector: FloatArray?, queryModel: String?, windowStartId: Long, now: Long): List<Recalled> {
+    fun recall(query: String, queryVector: FloatArray?, queryModel: String?, windowStartId: Long, now: Long): List<Recalled> =
+        recall(query, queryVector, queryModel, windowStartId, now, emptySet(), emptySet(), emptySet(), false, emptySet())
+
+    fun recall(
+        query: String, queryVector: FloatArray?, queryModel: String?, windowStartId: Long, now: Long,
+        queryTags: Set<String> = emptySet(),
+        queryEntities: Set<Pair<String, String>> = emptySet(),
+        queryDates: Set<String> = emptySet(),
+        historicalQuery: Boolean = false,
+        linkedMemoryIds: Set<Long> = emptySet(),
+    ): List<Recalled> {
         val c = cfg()
+        val floor = queryModel?.let { c.embeddingFloors[it] } ?: c.defaultEmbeddingFloor
         val tombs = store.tombstones()
         val guard = Exclusions.guard(store)
         // Part of these was forgotten on purpose, so a lapse must not turn into asking for it again.
         val claims = MemoryClaims(store, clock) { m, _ -> m }
         val partly = Exclusions.all(store).flatMap { e -> e.held.map { it.id } }.toSet()
+        fun isHistorical(m: Memory): Boolean = m.supersededBy != null || (m.validUntil != null && m.validUntil < now)
         val mems = store.memories().filter { m ->
-            !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT) &&
+            (historicalQuery || !isHistorical(m)) &&
+                !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT) &&
                 !matchesTombstone(m.text, m.embedding, m.embedModel, tombs) && !guard.states("${m.about}: ${m.text}")
         }
         val sums = store.summaries().filter { !it.needsRewrite && !guard.states(it.text) }
         // Summary ids are offset so they share one index with memories.
         val offset = 1L shl 40
-        val docs = mems.map { it.id to (it.about + " " + it.text) } + sums.map { (it.id + offset) to it.text }
-        val kw = KeywordIndex(docs).search(query)
-        val kwMax = kw.values.maxOrNull() ?: 1.0
 
-        fun meaning(v: FloatArray?, model: String?): Double =
-            if (queryVector != null && v != null && model == queryModel) Vectors.cosine(queryVector, v).coerceAtLeast(0.0) else 0.0
+        val qTags = queryTags.map { it.trim().lowercase() }.toSet()
+        val qEntities = queryEntities
+        val qDates = queryDates.map { it.trim() }.toSet()
 
-        fun recency(at: Long): Double = exp(-((now - at).coerceAtLeast(0) / 86_400_000.0) / 30.0)
+        val index = store.index()
+        val idxState = index.indexState("search_fts")
+        val cold = idxState == null || idxState.dirtyCount > 0
+        val candidateMemIds: MutableSet<Long>? = if (cold) null else mutableSetOf()
+        val candidateSumIds: MutableSet<Long>? = if (cold) null else mutableSetOf()
+        val kwMem: Map<Long, Double>
+        val kwSum: Map<Long, Double>
+        if (cold) {
+            val docs = mems.map { it.id to (it.about + " " + it.text) } + sums.map { (it.id + offset) to it.text }
+            val kw = KeywordIndex(docs).search(query)
+            val kwMax = kw.values.maxOrNull() ?: 1.0
+            kwMem = mems.associate { it.id to (kw[it.id] ?: 0.0) / kwMax }
+            kwSum = sums.associate { it.id to (kw[it.id + offset] ?: 0.0) / kwMax }
+        } else {
+            val hits = index.searchFts(query, setOf(IndexItemType.MEMORY, IndexItemType.SUMMARY),
+                limit = (mems.size + sums.size).coerceAtLeast(50))
+            val maxScore = hits.maxOfOrNull { it.bm25Score } ?: 0.0
+            fun norm(score: Double) = if (maxScore > 0.0) score / maxScore else 0.0
+            kwMem = hits.filter { it.itemType == IndexItemType.MEMORY }.associate { it.itemId to norm(it.bm25Score) }
+            kwSum = hits.filter { it.itemType == IndexItemType.SUMMARY }.associate { it.itemId to norm(it.bm25Score) }
+            candidateMemIds?.addAll(kwMem.keys)
+            if (qTags.isNotEmpty()) candidateMemIds?.addAll(index.itemsByTags(qTags, IndexItemType.MEMORY).map { it.second })
+            if (qEntities.isNotEmpty()) candidateMemIds?.addAll(index.itemsByEntities(qEntities, IndexItemType.MEMORY).map { it.second })
+            if (qDates.isNotEmpty()) candidateMemIds?.addAll(index.itemsByDates(qDates, IndexItemType.MEMORY).map { it.second })
+            candidateMemIds?.addAll(linkedMemoryIds)
+            candidateSumIds?.addAll(kwSum.keys)
+        }
+        if (queryVector != null) {
+            for (m in mems) {
+                val emb = m.embedding
+                if (emb != null && m.embedModel == queryModel &&
+                    Vectors.cosine(queryVector, emb) >= floor) candidateMemIds?.add(m.id)
+            }
+            for (s in sums) {
+                val emb = s.embedding
+                if (emb != null && s.embedModel == queryModel &&
+                    Vectors.cosine(queryVector, emb) >= floor) candidateSumIds?.add(s.id)
+            }
+        }
+
+        fun tagScoreOf(m: Memory): Double {
+            if (qTags.isEmpty()) return 0.0
+            val tags = m.tags.map { it.trim().lowercase() }.toSet()
+            return qTags.count { it in tags }.toDouble() / qTags.size
+        }
+
+        fun entityScoreOf(m: Memory): Double {
+            if (qEntities.isEmpty()) return 0.0
+            val refs = m.entityRefs.map { it.kind to it.id }.toSet()
+            return qEntities.count { it in refs }.toDouble() / qEntities.size
+        }
+
+        fun temporalScoreOf(m: Memory): Double {
+            if (qDates.isEmpty()) return 0.0
+            val dates = listOfNotNull(m.eventAt, m.validFrom).map { clock.zoned(it).toLocalDate().toString() }.toSet()
+            return qDates.count { it in dates }.toDouble() / qDates.size
+        }
+
+        fun recency(at: Long, halfLifeDays: Double): Double =
+            exp(-((now - at).coerceAtLeast(0) / 86_400_000.0) / halfLifeDays.coerceAtLeast(0.1))
 
         val scored = mutableListOf<Recalled>()
         for (m in mems) {
-            val k = (kw[m.id] ?: 0.0) / kwMax
-            val v = meaning(m.embedding, m.embedModel)
-            // Meaning scores sit high even for loose matches; count only what is above a floor.
-            val vAdj = ((v - 0.3) / 0.7).coerceAtLeast(0.0)
-            val relevance = c.keywordWeight * k + c.meaningWeight * vAdj
-            if (relevance <= 0.0 && !m.pinned) continue
-            val score = relevance + c.importanceWeight * m.importance / 10.0 + c.recencyWeight * recency(m.lastUsedAt)
-            if (relevance <= 0.0 || score < c.recallMinScore) continue
+            if (candidateMemIds != null && m.id !in candidateMemIds) continue
+            val kNorm = kwMem[m.id] ?: 0.0
+            val tagScore = tagScoreOf(m)
+            val entityScore = entityScoreOf(m)
+            val temporalScore = temporalScoreOf(m)
+            val hasEmbedding = queryVector != null && m.embedding != null && m.embedModel == queryModel
+            val vAdj = if (hasEmbedding) ((Vectors.cosine(queryVector!!, m.embedding!!) - floor) / (1.0 - floor)).coerceIn(0.0, 1.0) else 0.0
+            val rawRelevance = (if (hasEmbedding) {
+                c.tagWeight * tagScore + c.entityWeight * entityScore + c.bm25Weight * kNorm +
+                    (1.0 - c.tagWeight - c.entityWeight - c.bm25Weight).coerceAtLeast(0.1) * vAdj
+            } else {
+                val denom = (c.tagWeight + c.entityWeight + c.bm25Weight).coerceAtLeast(0.01)
+                (c.tagWeight * tagScore + c.entityWeight * entityScore + c.bm25Weight * kNorm) / denom
+            }) + c.temporalWeight * temporalScore
+            // RELEVANCE GATE: Pinning boosts relevant memories; NEVER injects unmatched pins!
+            if (rawRelevance < c.minRelevance && m.id !in linkedMemoryIds) continue
+            val pin = if (m.pinned && rawRelevance >= c.minRelevance) c.pinBoost else 0.0
+            val score = rawRelevance + c.importanceWeight * (m.importance / 10.0) +
+                c.recencyWeight * recency(m.lastUsedAt, c.recencyHalfLifeDays) + pin
             val r = forgetting.recollection(m, now, clock.zone())
             if (r == Recollection.ASK_AGAIN && m.id in partly) continue
-            scored += Recalled(m, null, r, score, line(m, r, claims.pastOf(m.id)))
+            val prefix = if (isHistorical(m)) "[previously: until ${dateLabel(m.validUntil ?: m.updatedAt)}] " else ""
+            scored += Recalled(m, null, r, score, prefix + line(m, r, claims.pastOf(m.id)))
         }
         for (s in sums) {
-            val k = (kw[s.id + offset] ?: 0.0) / kwMax
-            val v = meaning(s.embedding, s.embedModel)
-            val vAdj = ((v - 0.3) / 0.7).coerceAtLeast(0.0)
+            if (candidateSumIds != null && s.id !in candidateSumIds) continue
+            val k = kwSum[s.id] ?: 0.0
+            val hasEmbedding = queryVector != null && s.embedding != null && s.embedModel == queryModel
+            val vAdj = if (hasEmbedding) ((Vectors.cosine(queryVector!!, s.embedding!!) - floor) / (1.0 - floor)).coerceIn(0.0, 1.0) else 0.0
             val relevance = c.keywordWeight * k + c.meaningWeight * vAdj
             if (relevance <= 0.0) continue
-            val score = relevance * 0.8 + c.recencyWeight * recency(s.end)
+            val score = relevance * 0.8 + c.recencyWeight * recency(s.end, c.recencyHalfLifeDays)
             if (score < c.recallMinScore) continue
             scored += Recalled(null, s, Recollection.SURE, score, summaryLine(s))
         }
-        val pinned = mems.filter { it.pinned }.sortedByDescending { it.importance }
-            .filter { p -> scored.none { it.memory?.id == p.id } }
-            .take(c.pinnedAlways)
-            .map { Recalled(it, null, Recollection.SURE, 0.0, line(it, Recollection.SURE, claims.pastOf(it.id))) }
-        return (pinned + scored.sortedByDescending { it.score }).take(c.recallMax)
+        return scored.sortedByDescending { it.score }.take(c.recallMax)
     }
 
     fun line(m: Memory, r: Recollection, past: List<PastClaim> = emptyList()): String {
@@ -238,6 +317,7 @@ class Recall(
     }
 
     private fun summaryLine(s: Summary): String {
+        if (s.period in setOf("topic", "entity")) return "- (${s.scopeKey}) ${s.text}"
         val span = when (s.period) {
             "day" -> dateLabel(s.start)
             else -> "${dateLabel(s.start)} to ${dateLabel(s.end - 1)}"

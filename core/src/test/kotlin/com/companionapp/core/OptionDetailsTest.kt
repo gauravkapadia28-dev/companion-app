@@ -17,7 +17,9 @@ import kotlin.test.assertTrue
  * qualifying lines and atomic catalogue fallback validation, checked against the Mistral appendices.
  */
 class OptionDetailsTest {
-    private val options = repoBehaviour().options
+    private val behaviour = repoBehaviour()
+    private val options = behaviour.options
+    private val crossRules = behaviour.optionRules
     private val prep = listOf(File("../docs/round-4/prep"), File("docs/round-4/prep")).first { it.exists() }
 
     private fun tsv(name: String): List<Map<String, String>> {
@@ -164,21 +166,22 @@ class OptionDetailsTest {
         assertEquals(89, rows.size, "the appendix covers 89 unique far pairs")
         val counts = rows.groupingBy { it.getValue("classification") }.eachCount()
         assertEquals(11, counts["COMPATIBLE"], "approved compatible pairs")
-        assertEquals(11, counts["EXCLUSIVE"], "true exclusive pairs")
+        assertEquals(27, counts["EXCLUSIVE"], "true exclusive pairs")
         assertEquals(1, counts["REVIEW"], "the one review pair")
-        assertEquals(66, counts["DEFAULT"], "optional Do both apply? pairs")
+        assertEquals(48, counts["DEFAULT"], "optional Do both apply? pairs")
+        assertEquals(2, counts["NONE"], "removed bogus far edges with no relationship")
         for (row in rows) {
             val a = row.getValue("id_a")
             val b = row.getValue("id_b")
             val expected = OptionRules.Verdict.valueOf(row.getValue("classification"))
-            assertEquals(expected, OptionRules.verdict(a, b, options), "verdict for $a + $b")
-            assertEquals(expected, OptionRules.verdict(b, a, options), "verdict is resolved in both directions")
+            assertEquals(expected, OptionRules.verdict(a, b, options, crossRules), "verdict for $a + $b")
+            assertEquals(expected, OptionRules.verdict(b, a, options, crossRules), "verdict is resolved in both directions")
             val fa = fileOf(a) ?: error("$a is missing")
             val fb = fileOf(b) ?: error("$b is missing")
             val aLegacy = fa.byId(a)?.legacy == true
             val bLegacy = fb.byId(b)?.legacy == true
-            val aOffered = a in OptionFit.fitting(fa, setOf(b), allOptions = options).map { it.id }
-            val bOffered = b in OptionFit.fitting(fb, setOf(a), allOptions = options).map { it.id }
+            val aOffered = a in OptionFit.fitting(fa, setOf(b), allOptions = options, crossRules = crossRules).map { it.id }
+            val bOffered = b in OptionFit.fitting(fb, setOf(a), allOptions = options, crossRules = crossRules).map { it.id }
             when (expected) {
                 OptionRules.Verdict.EXCLUSIVE -> {
                     assertFalse(aOffered, "$a is blocked with $b picked")
@@ -191,15 +194,17 @@ class OptionDetailsTest {
                 }
             }
             if (expected != OptionRules.Verdict.EXCLUSIVE) {
-                assertTrue(OptionFit.conflicts(fa, setOf(b), allOptions = options).none { it.option.id == a })
-                assertTrue(OptionFit.conflicts(fb, setOf(a), allOptions = options).none { it.option.id == b })
+                assertTrue(OptionFit.conflicts(fa, setOf(b), allOptions = options, crossRules = crossRules)
+                    .none { it.option.id == a })
+                assertTrue(OptionFit.conflicts(fb, setOf(a), allOptions = options, crossRules = crossRules)
+                    .none { it.option.id == b })
             }
             if (expected == OptionRules.Verdict.COMPATIBLE) {
-                assertTrue(OptionFit.pickedConflicts(setOf(a, b), options).isEmpty())
-                assertTrue(OptionFit.reviewPairs(setOf(a, b), options).isEmpty(), "no warning or prompt for $a + $b")
+                assertTrue(OptionFit.pickedConflicts(setOf(a, b), options, crossRules).isEmpty())
+                assertTrue(OptionFit.reviewPairs(setOf(a, b), options, crossRules).isEmpty(), "no warning or prompt for $a + $b")
             }
             if (expected == OptionRules.Verdict.DEFAULT || expected == OptionRules.Verdict.REVIEW) {
-                assertTrue(OptionFit.reviewPairs(setOf(a, b), options).any { setOf(it.first, it.second) == setOf(a, b) },
+                assertTrue(OptionFit.reviewPairs(setOf(a, b), options, crossRules).any { setOf(it.first, it.second) == setOf(a, b) },
                     "optional Do both apply? prompt for $a + $b")
             }
         }

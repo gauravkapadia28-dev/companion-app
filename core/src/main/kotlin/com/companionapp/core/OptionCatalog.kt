@@ -434,6 +434,19 @@ object OptionValidator {
             if (w.ageMin != null && w.ageMin < 18) out += "${o.id}: ageMin is under 18"
             if (w.ageMin != null && w.ageMax != null && w.ageMin > w.ageMax) out += "${o.id}: ageMin is above ageMax"
             o.mutexGroups.filter { it !in groupIds }.forEach { out += "${o.id}: unknown mutex group '$it'" }
+            if (file.part(o.part)?.max == 1) {
+                w.needsAny.filter { file.byId(it)?.part == o.part }.forEach { need ->
+                    out += "${o.id}: needs '$need' in the same part '${o.part}' with max 1"
+                }
+            }
+        }
+        val seenText = mutableMapOf<String, String>()
+        for (o in file.options) {
+            if (o.legacy) continue
+            val normalized = o.text.trim().lowercase().trimEnd('.')
+            val earlier = seenText[normalized]
+            if (earlier == null) seenText[normalized] = o.id
+            else out += "${o.id}: duplicate text in the same file as '$earlier'"
         }
         for (rule in file.rules) {
             if (rule.type != "excludes" && rule.type != "softens")

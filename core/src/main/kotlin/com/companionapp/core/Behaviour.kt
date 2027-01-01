@@ -150,6 +150,8 @@ class Behaviour(
     val weekContent: WeekContent = WeekContent.EMPTY,
     /** Cross-option rules (round 5): settings/option_rules.json. Empty on older releases. */
     val optionRules: CrossOptionRules = CrossOptionRules(),
+    /** Context window/token configuration (round 5): settings/context.json. */
+    val context: ContextConfig = ContextConfig(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -211,6 +213,7 @@ class Behaviour(
                 options = OptionCatalog.load(read),
                 weekContent = WeekContent.load(read),
                 optionRules = runCatching { parse("settings/option_rules.json", CrossOptionRules.serializer(), CrossOptionRules()) }.getOrDefault(CrossOptionRules()),
+                context = runCatching { parse("settings/context.json", ContextConfig.serializer(), ContextConfig()) }.getOrDefault(ContextConfig()),
             )
         }
     }
