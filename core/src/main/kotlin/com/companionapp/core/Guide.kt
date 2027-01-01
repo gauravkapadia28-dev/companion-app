@@ -6,7 +6,8 @@ enum class GuideDestination(val label: String) {
     MESSAGES_SETTINGS("Messages they start"), PHONE("Phone setup"), LOOKING_SETTINGS("Looking things up"),
     PICTURE_SETTINGS("Picture settings"), MODELS("Models and spending"), KEYS("Keys"),
     RECENT_CALLS("Recent calls"), REPLY_MODEL("Reply model"), DATA("Your data"), SHARE("Companion 2"),
-    DEVELOPER("Developer"), WHO_ARE("Who they are"), PROFILE("Profile"), HOW_THEY_TEXT("How they text"),
+    DEVELOPER("Developer"), WHO_ARE("Who they are"), PROFILE("Shareable summary"),
+    PROFILE_SEARCH("Search details"), HOW_THEY_TEXT("How they text"),
     FEELINGS("Feelings"), CLOSENESS("Closeness"), PICTURES("Pictures"), DESCRIBE_CHANGE("Describe a change"),
     TRY_MESSAGE("Try a message"), HISTORY("History"), MEMORY("What they remember"),
     MEMORY_FORGOTTEN("Forgotten on purpose"), MEMORY_HOW("How they remember"), TODAY("Today"),
@@ -15,8 +16,20 @@ enum class GuideDestination(val label: String) {
     FOLLOW_UPS("Things to follow up"), BIG_CHANGES("Big changes"), TOGETHER("Yours together");
 
     companion object {
+        private val renamed = mapOf(
+            "routines" to ROUTINE_HOURS,
+            "reply_pace" to HOW_THEY_TEXT,
+            "edit_details" to WHO_ARE,
+            "profile_search" to PROFILE_SEARCH,
+            "search" to PROFILE_SEARCH,
+        )
+
         /** Null for anything unrecognised, so an unknown link opens nothing. */
-        fun fromId(id: String): GuideDestination? = entries.firstOrNull { it.name == id }
+        fun fromId(id: String): GuideDestination? {
+            val key = id.trim()
+            return entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
+                ?: renamed[key.lowercase()]
+        }
     }
 }
 
@@ -41,7 +54,7 @@ enum class GuideContext(val topicIds: List<String>) {
 object Guide {
     private const val PAGE = "In Chat, tap their name at the top to open their page."
     private const val SETTINGS = "In Chat, tap the “Settings” button at the top."
-    private const val EDIT = "Tap “Edit details” (or the “Who they are” row)."
+    private const val EDIT = "Tap “Edit details”."
 
     private fun t(id: String, question: String, steps: List<String>, vararg destinations: GuideDestination,
                   also: List<String> = emptyList()) = GuideTopic(id, question, steps, destinations.toList(), also)
@@ -116,9 +129,13 @@ object Guide {
             "If “Check what this changes” opens, look it over and tap “Apply”."),
             GuideDestination.WHO_ARE, also = listOf("edit personality", "change age", "what they call you",
                 "change the relationship", "change how they look", "change interests")),
-        t("profile", "How do I change their profile text?", listOf(
-            PAGE, "Tap “Profile”.", "Edit the text and tap “Save”, or use “Redraft” for a new draft."),
-            GuideDestination.PROFILE, also = listOf("rewrite bio", "share their profile")),
+        t("profile", "How do I change their shareable summary?", listOf(
+            PAGE, "Tap “Shareable summary”.", "Edit the text and tap “Save”, or use “Redraft” for a new draft."),
+            GuideDestination.PROFILE, also = listOf("rewrite bio", "share their summary")),
+        t("search", "How do I find something you wrote about them?", listOf(
+            EDIT, "Tap “Search details”.", "Search by words, or pick a tag or a person."),
+            GuideDestination.PROFILE_SEARCH, also = listOf("search details", "search profile", "find a detail",
+                "look up something you wrote")),
         t("describe-change", "How do I describe a change in one sentence?", listOf(
             PAGE, "Tap “Describe a change”, write it and tap “Propose”.",
             "Check the draft, then tap “Apply”."),
@@ -192,7 +209,7 @@ object Guide {
         t("fix-memory", "How do I correct or forget a memory?", listOf(
             PAGE, "Tap “What they remember”, then the memory.",
             "To correct it, change the text and tap “Save”.",
-            "To forget it, open the menu at the top and tap “Delete”. The original message stays in Chat."),
+            "To forget it, open the menu at the top and tap “Forget”. The original message stays in Chat."),
             GuideDestination.MEMORY, also = listOf("delete a memory", "they remember it wrong", "make them forget")),
         t("forgotten", "Can they learn something again after I made them forget it?", listOf(
             PAGE, "Tap “What they remember”, open the menu and tap “Forgotten on purpose”.",
@@ -210,7 +227,7 @@ object Guide {
 
         // Pictures
         t("pictures-on", "How do I turn pictures on or off?", listOf(
-            SETTINGS, "Tap “Pictures”.", "Switch “Make pictures of their day”.",
+            SETTINGS, "Tap “Pictures”.", "Switch “Requested pictures” or “Spontaneous pictures”.",
             "Pictures cost money and count towards today's cap."),
             GuideDestination.PICTURE_SETTINGS, also = listOf("picture price", "selfies", "stop pictures")),
         t("make-pictures", "How do I give them a picture?", listOf(
@@ -235,10 +252,10 @@ object Guide {
 
         // Keys and spending
         t("keys", "How do I add or replace a key?", listOf(
-            "Keys are under “Settings”, then “Models and spending”, then “Keys”.",
-            "Tap “Chat” (replies, memory, their life and pictures) or “In-app help” (profile suggestions), paste an OpenRouter key and tap “Check and use for Chat” or “Check and use for In-app help”.",
-            "Each can have its own key, or share one that is already saved.",
-            "For DeepSeek (only looking things up), paste it under “DeepSeek search key” and tap “Add”.",
+            "Keys are under “Settings”, then “Models and spending”, then “Keys & providers”.",
+            "Tap “choose a service” for “Chat” (replies, memory, their life and pictures) or “In-app help” (profile suggestions), pick OpenRouter, DeepSeek or Refuseless, paste its key and save.",
+            "Each role can have its own key, or share one that is already saved.",
+            "For looking things up, add a DeepSeek key and choose it for searches.",
             "To remove a key, find it under “Saved keys” and tap “Remove”. Keys stay on this phone and aren't in backups."),
             GuideDestination.KEYS, also = listOf("api key", "openrouter", "deepseek", "connect", "remove key")),
         t("cap", "How do I change the daily spending cap?", listOf(
@@ -288,9 +305,9 @@ object Guide {
             "“Companion 2” gets data only if you switch on “Allow”."),
             GuideDestination.LOOKING_SETTINGS, GuideDestination.SHARE, also = listOf("privacy", "is my chat private", "who can see my messages")),
         t("background", "How do I let things happen while the app is closed?", listOf(
-            SETTINGS, "If a “Background life” card is shown, tap “Turn on background life”.",
-            "If there's no card, it's already on."),
-            GuideDestination.SETTINGS, also = listOf("turn on background life", "nothing happens overnight")),
+            SETTINGS, "In Settings, switch “Background work” on or off."),
+            GuideDestination.SETTINGS, also = listOf("turn on background work", "background work",
+                "nothing happens overnight")),
         t("updates", "How do behaviour updates work?", listOf(
             SETTINGS, "Tap “Developer” and find “Behaviour”.",
             "Choose “GitHub repo” or “Update server” under “Where updates come from”, then tap “Check now”.",
@@ -301,6 +318,9 @@ object Guide {
             "Tap “Start chatting”, or “Add details” first. Details can wait."),
             also = listOf("new companion", "get started", "set up")),
     )
+
+    /** Opens the screen [link] means, or null. An unknown link opens nothing. */
+    fun resolve(link: String): GuideDestination? = GuideDestination.fromId(link)
 
     fun forContext(context: GuideContext): List<GuideTopic> =
         context.topicIds.mapNotNull { id -> topics.firstOrNull { it.id == id } }

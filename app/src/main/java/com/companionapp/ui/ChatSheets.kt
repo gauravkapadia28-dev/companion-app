@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,8 +99,9 @@ internal fun MessageSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val crisis = crisisMessage(app, m)
-    // A picture bubble offers no actions at all: no react, reply, copy, edit, delete, retry or why.
+    // A picture bubble offers no actions unless its picture was kept; even then it offers no react, copy, edit or retry.
     val picture = m.kind == Message.KIND_PICTURE
+    val keptPicture = picture && app.engine.pictureMoments.keptPath(m.id.toString()) != null
     var customOpen by remember(m.id) { mutableStateOf(false) }
     var custom by remember(m.id) { mutableStateOf("") }
     val existing = remember(m.id, now / 500) { app.engine.reactions.on(m.id, now).firstOrNull { it.role == "user" }?.emoji }
@@ -135,13 +137,13 @@ internal fun MessageSheet(
                 }
             }
             Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                val actions = if (picture) emptyList() else listOfNotNull(
+                val actions = if (picture && !keptPicture) emptyList() else listOfNotNull(
                     onReply?.let { "Reply" to it },
-                    onCopy?.let { "Copy" to it },
+                    if (!picture) onCopy?.let { "Copy" to it } else null,
                     onSavePhoto?.let { "Save to phone" to it },
-                    onEdit?.let { "Edit" to it },
-                    onDelete?.let { "Delete" to it },
-                    onRetry?.let { "Retry" to it },
+                    if (!picture) onEdit?.let { "Edit" to it } else null,
+                    if (m.canDelete) onDelete?.let { "Delete" to it } else null,
+                    if (!picture) onRetry?.let { "Retry" to it } else null,
                     onWhy?.let { whyLabel to it },
                 )
                 actions.forEach { (label, action) ->
@@ -167,8 +169,24 @@ internal fun EditMessageSheet(
     var replacement by remember(m.id) { mutableStateOf(m.text) }
     var unavailable by remember(m.id) { mutableStateOf(false) }
     var saving by remember(m.id) { mutableStateOf(false) }
+    var restoreBlocked by remember(m.id) { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val dirty = replacement != m.text
+    fun save(text: String) {
+        saving = true
+        scope.launch {
+            try {
+                if (app.engine.editMessage(m.id, text)) {
+                    onSaved()
+                    onDismiss()
+                } else {
+                    unavailable = true
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
 
     // A full-height sheet over the chat. The dialog stays put on Back until the discard question is answered.
     Dialog(onDismissRequest = { if (dirty) asking = true else onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -177,7 +195,7 @@ internal fun EditMessageSheet(
                 Text("Edit message", style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(
                     value = replacement,
-                    onValueChange = { replacement = it; unavailable = false },
+                    onValueChange = { replacement = it; unavailable = false; restoreBlocked = false },
                     enabled = !saving,
                     isError = unavailable,
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
@@ -186,23 +204,21 @@ internal fun EditMessageSheet(
                     Note("Editing their message also teaches how they text ($teachStrength). Change this in How they text.")
                 }
                 if (unavailable) Note("This edit couldn't be saved. Close the editor and reopen the message to try again.")
+                if (restoreBlocked) Note("This original message mentions something you asked them to forget.")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    m.originalText?.let { original ->
+                        TextButton(enabled = !saving, onClick = {
+                            if (ForgottenDraft.states(app.store, original)) {
+                                restoreBlocked = true
+                            } else {
+                                restoreBlocked = false
+                                save(original)
+                            }
+                        }) { Text("Restore original") }
+                    }
                     TextButton(enabled = !saving, onClick = { if (dirty) asking = true else onDismiss() }) { Text("Cancel") }
                     Button(enabled = !saving && !unavailable && replacement.isNotBlank() && dirty, onClick = {
-                        val text = replacement
-                        saving = true
-                        scope.launch {
-                            try {
-                                if (app.engine.editMessage(m.id, text)) {
-                                    onSaved()
-                                    onDismiss()
-                                } else {
-                                    unavailable = true
-                                }
-                            } finally {
-                                saving = false
-                            }
-                        }
+                        save(replacement)
                     }, modifier = Modifier.padding(start = 8.dp)) { Text("Save") }
                 }
             }
@@ -235,9 +251,10 @@ internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss:
     val scope = rememberCoroutineScope()
     val plan = remember(m.id, version) { app.engine.retryPlan(m.id) }
     val kept = remember(m.id) { app.engine.retryDraft(m.id) }
-    var note by remember(m.id) { mutableStateOf(kept?.note.orEmpty()) }
-    var teach by remember(m.id) { mutableStateOf(kept?.teachVoice ?: true) }
-    var chosenScope by remember(m.id) { mutableStateOf<NoteScope?>(null) }
+    var note by rememberSaveable(m.id) { mutableStateOf(kept?.note.orEmpty()) }
+    var teach by rememberSaveable(m.id) { mutableStateOf(kept?.teachVoice ?: true) }
+    var chosenScopeName by rememberSaveable(m.id) { mutableStateOf<String?>(null) }
+    val chosenScope = NoteScope.entries.firstOrNull { it.name == chosenScopeName }
     val learning = remember(version) { app.settings().editsTeachStyle != EditStyle.OFF }
     val apology = remember(m.id, version) { app.engine.retryRemovesApology(m.id) }
     val reminders = remember(m.id, version) { app.engine.retryReminders(m.id) }
@@ -319,10 +336,14 @@ internal fun RetrySheet(app: CompanionApp, m: Message, version: Long, onDismiss:
                 }
                 if (teach) {
                     val picked = chosenScope ?: FeedbackScope.suggest(note)
+                    if (note.isNotBlank() && learning && teach && chosenScope == null &&
+                        note.trim().split(Regex("\\s+")).size <= 3) {
+                        Note("Apply just to this reply, or usually?")
+                    }
                     Note("How long should it last?")
                     ChipGroup {
                         NoteScope.entries.forEach { s ->
-                            FilterChip(selected = picked == s, enabled = !running, onClick = { chosenScope = s },
+                            FilterChip(selected = picked == s, enabled = !running, onClick = { chosenScopeName = s.name },
                                 label = { Text(PreferenceText.label(s, app.clock.zone())) })
                         }
                     }

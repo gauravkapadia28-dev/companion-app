@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -296,14 +297,21 @@ fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange
  * Shown at the end of first run (once appearance is set) and on the Pictures screens while pictures are off.
  */
 @Composable
-fun PicturesEnableOffer(onEnable: () -> Unit, onDismiss: (() -> Unit)? = null) {
+fun PicturesEnableOffer(
+    onEnable: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
+    perDayMin: Int = 2,
+    perDayMax: Int = 4,
+    maxUsdPerImage: Double = 0.05,
+) {
+    val usd = "$%.2f".format(maxUsdPerImage)
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text("Make pictures of their day?", style = MaterialTheme.typography.titleMedium)
             Note("Pictures are off by default so nothing is paid for until you choose. Turn them on and they can " +
-                "send 2 to 4 pictures a day, and you can ask for one in the chat. Each picture is made twice and " +
-                "you keep one; about $0.02 a picture. Hard stop: if one picture costs more than $0.05, making " +
-                "stops until you turn it back on.")
+                "send $perDayMin to $perDayMax pictures a day, and you can ask for one in the chat. Each picture is made twice and " +
+                "you keep one; about $usd a picture. Hard stop: if one picture costs more than $usd, making " +
+                "stops until you turn it back on. A picture service may keep what it receives.")
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onEnable) { Text("Turn on pictures") }
                 if (onDismiss != null) TextButton(onClick = onDismiss) { Text("Not now") }
@@ -343,8 +351,13 @@ fun TimeField(label: String, value: String, onChange: (String) -> Unit) {
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
 }
@@ -515,7 +528,7 @@ fun FormScreen(
 
 /** A tappable row that opens a screen: a title, a one-line live summary under it, and a chevron. */
 @Composable
-fun SummaryRow(title: String, summary: String, onClick: () -> Unit, enabled: Boolean = true) {
+fun SummaryRow(title: String, summary: String, onClick: () -> Unit, enabled: Boolean = true, summaryMaxLines: Int = 1) {
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp)
             .defaultMinSize(minHeight = 48.dp),
@@ -524,7 +537,7 @@ fun SummaryRow(title: String, summary: String, onClick: () -> Unit, enabled: Boo
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = summaryMaxLines, overflow = TextOverflow.Ellipsis)
         }
         Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 8.dp))

@@ -121,7 +121,7 @@ class ContextDisambiguator(
 
         val (messages, idMap) = buildMessages(queryCategories, candidates)
         val raw = try {
-            router.call("context_select", messages).text
+            router.call("decide", messages).text
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

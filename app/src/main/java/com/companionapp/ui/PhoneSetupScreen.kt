@@ -109,12 +109,19 @@ private fun makerSteps(maker: String): MakerSteps {
 @SuppressLint("BatteryLife")
 @Composable
 fun PhoneSetupScreen(app: CompanionApp, onBack: () -> Unit) {
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(1000L); tick++ } }
+    val ready = remember(tick) { phoneReady(app) }
     ChoicesScreen("Phone setup", onBack = onBack, actions = {
         Button(onClick = {
-            app.store.put(KEY_PHONE_SETUP_DONE, "1")
-            OutreachAlarm.schedule(app)
+            if (ready) {
+                app.store.put(KEY_PHONE_SETUP_DONE, "1")
+                OutreachAlarm.schedule(app)
+            } else {
+                app.store.put(KEY_PHONE_NOT_NOW, "1")
+            }
             onBack()
-        }) { Text("Done") }
+        }) { Text(if (ready) "Done" else "Done for now") }
     }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             PhoneSetupSteps(app)

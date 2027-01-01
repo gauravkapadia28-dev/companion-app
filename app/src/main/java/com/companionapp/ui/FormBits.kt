@@ -51,4 +51,7 @@ internal fun Boxed(content: @Composable () -> Unit) {
 
 /** Keeps a typed value through a rotation or a visit elsewhere. */
 internal fun <T> jsonSaver(serializer: KSerializer<T>): Saver<T, String> =
-    Saver(save = { lenientJson.encodeToString(serializer, it) }, restore = { lenientJson.decodeFromString(serializer, it) })
+    Saver(
+        save = { lenientJson.encodeToString(serializer, it) },
+        restore = { raw -> runCatching { lenientJson.decodeFromString(serializer, raw) }.getOrNull() },
+    )

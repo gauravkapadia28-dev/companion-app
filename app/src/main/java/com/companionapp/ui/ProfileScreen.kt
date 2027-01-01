@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,13 +34,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CardMigration
 import com.companionapp.core.HistoryText
 import com.companionapp.core.ProfileLength
 import com.companionapp.core.ProfileVoice
+import com.companionapp.core.ProviderRole
+import com.companionapp.core.ProviderServices
 import kotlinx.coroutines.launch
 
 /**
@@ -52,12 +57,19 @@ import kotlinx.coroutines.launch
 fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val messages = LocalBottomMessages.current
     val saved = remember(version) { app.engine.character() }
     var text by remember { mutableStateOf(saved.profileText) }
     var source by remember { mutableStateOf(saved.profileSource) }
     var handEdited by remember { mutableStateOf(false) }
     val dirty = text != saved.profileText || source != saved.profileSource
+    LaunchedEffect(saved) {
+        if (!dirty) {
+            text = saved.profileText
+            source = saved.profileSource
+        }
+    }
     var overflow by remember { mutableStateOf(false) }
     var redraftOpen by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
@@ -111,7 +123,7 @@ fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
         }
     }
     FormScreen(
-        title = "Profile",
+        title = "Shareable summary",
         onBack = onBack,
         dirty = dirty,
         onSave = {
@@ -127,6 +139,11 @@ fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(text = { Text("Share") }, enabled = text.isNotBlank(),
                         onClick = { overflow = false; share() })
+                    DropdownMenuItem(text = { Text("Copy") }, enabled = text.isNotBlank(), onClick = {
+                        overflow = false
+                        clipboard.setText(AnnotatedString(text))
+                        messages.show("Copied")
+                    })
                     DropdownMenuItem(text = { Text("Redraft") }, onClick = { overflow = false; redraftOpen = true })
                 }
             }
@@ -134,6 +151,7 @@ fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
     ) {
         working?.let { Note(it) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            Note("Display & sharing only — edit facts in Edit details.")
             Note("For their page and for sharing. What they know about themselves comes from Who they are.")
             if (migrationNote != null) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -155,7 +173,7 @@ fun ProfileScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit) {
                     }
                 }
             }
-            Field("Profile", text, { text = it; handEdited = true }, minLines = 8)
+            Field("Profile", text, { text = it; handEdited = it != saved.profileText }, minLines = 8)
         }
     }
     if (asking) {
@@ -193,6 +211,7 @@ private fun RedraftSheet(app: CompanionApp, card: com.companionapp.core.Characte
     var voice by remember { mutableStateOf(ProfileVoice.THIRD) }
     var drafting by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    val helpService = app.roles.assignment(ProviderRole.HELP)?.let { ProviderServices.byId(it.service) }
     ModalBottomSheet(onDismissRequest = { if (!drafting) onDismiss() }, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Redraft the profile", style = MaterialTheme.typography.titleLarge)
@@ -209,6 +228,8 @@ private fun RedraftSheet(app: CompanionApp, card: com.companionapp.core.Characte
                 }
             }
             if (failed) Note("Couldn't draft this time.")
+            Note(helpService?.let { "Drafts use ${it.name}. ${it.mayKeep}" }
+                ?: "No provider is chosen for In-app help. Choose one under Keys in Settings.")
             Note("Drafting replaces the text in the form without saving, so Back or Discard keeps the old one.")
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(enabled = !drafting, onClick = onDismiss) { Text("Cancel") }

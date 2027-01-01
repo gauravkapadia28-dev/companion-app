@@ -13,8 +13,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,6 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.companionapp.CompanionApp
 import com.companionapp.core.LinkSender
 import com.companionapp.core.LinkSyncOutcome
@@ -50,7 +55,16 @@ fun ShareScreen(app: CompanionApp, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version by app.store.changes.collectAsState()
-    val peer = remember(version) { linkPeerState(context.applicationContext) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val peer = remember(version, resumeTick) { linkPeerState(context.applicationContext) }
     val ui = remember(version, peer) {
         LinkSender.uiState(app.store, app.installationGeneration, peer, app.clock.now())
     }
@@ -151,7 +165,7 @@ fun ShareScreen(app: CompanionApp, onBack: () -> Unit) {
         TopBar("Companion 2", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note(ui.explain)
-            SwitchRow("Allow", ui.allowed) { v -> toggle(v) }
+            SwitchRow("Allow", ui.allowed, enabled = !syncing) { v -> toggle(v) }
             if (!ui.allowed) {
                 Note(ui.offLine)
             } else {

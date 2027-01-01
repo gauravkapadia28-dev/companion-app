@@ -119,8 +119,8 @@ private fun ChooseTime(app: CompanionApp, r: Reminder, onDismiss: () -> Unit) {
         },
     ) {
         Text("When should they remind you about ${r.about}?")
-        Field("Date (year-month-day)", date, { date = it; problem = null })
-        Field("Time (24-hour)", time, { time = it; problem = null })
+        DateField("Date", date, onChange = { date = it; problem = null })
+        TimeField("Time", time) { time = it; problem = null }
         problem?.let { Note(it) }
         ReminderText.upFront(app.settings(), app.engine.reminderPhone()).forEach { Note(it) }
     }

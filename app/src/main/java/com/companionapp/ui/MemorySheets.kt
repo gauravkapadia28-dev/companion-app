@@ -33,11 +33,28 @@ import com.companionapp.core.Exclusion
 import com.companionapp.core.Memory
 import com.companionapp.core.MemoryDetail
 import com.companionapp.core.UndoForget
+import com.companionapp.core.Vectors
+import com.companionapp.core.Words
 
 private fun kindName(kind: DetailKind) = when (kind) {
     DetailKind.TIME -> "time"
     DetailKind.PLACE -> "place"
     DetailKind.NAME -> "name"
+}
+
+private fun detailKey(detail: MemoryDetail) = "${detail.kind.name}:${detail.value}"
+
+private fun summaryMentionsFact(summary: String, fact: String): Boolean {
+    val factTokens = Words.tokens(fact).toSet()
+    if (factTokens.isEmpty()) return false
+    val summaryTokens = Words.tokens(summary).toSet()
+    return factTokens.intersect(summaryTokens).size.toDouble() / factTokens.size >= 0.5
+}
+
+private fun summaryNamesAbout(summary: String, about: String): Boolean {
+    val name = about.trim()
+    if (name.isEmpty() || !name.first().isUpperCase()) return false
+    return Regex("\\b" + Regex.escape(name) + "\\b", RegexOption.IGNORE_CASE).containsMatchIn(summary)
 }
 
 /** A choice in a short list, read out as one item with its state. */
@@ -63,11 +80,18 @@ internal fun ForgetSheet(
     val keeper = app.engine.memory
     val messages = LocalBottomMessages.current
     val who = app.engine.name(app.engine.character())
-    var memory by remember { mutableStateOf(memories.singleOrNull()) }
-    var detail by remember(memory?.id) {
-        mutableStateOf(memory?.let { m -> keeper.details.detailsOf(m).firstOrNull { it.kind == kind } })
+    val opening = memories.singleOrNull()
+    var selectedMemoryId by rememberSaveable { mutableStateOf<Long?>(opening?.id) }
+    var selectedDetailKey by rememberSaveable {
+        mutableStateOf<String?>(
+            opening?.let { m -> kind?.let { k -> keeper.details.detailsOf(m).firstOrNull { it.kind == k } } }
+                ?.let(::detailKey),
+        )
     }
     var failed by remember { mutableStateOf(false) }
+    val memory = memories.firstOrNull { it.id == selectedMemoryId }
+    val parts = remember(memory?.id) { memory?.let { keeper.details.detailsOf(it) }.orEmpty() }
+    val detail = parts.firstOrNull { detailKey(it) == selectedDetailKey }
 
     fun forget(m: Memory, part: MemoryDetail?) {
         failed = false
@@ -92,17 +116,58 @@ internal fun ForgetSheet(
             val m = memory
             if (m == null) {
                 Text("Which one should they forget?", style = MaterialTheme.typography.titleLarge)
-                memories.forEach { option -> Choice(option.text, false) { memory = option } }
+                memories.forEach { option ->
+                    Choice(option.text, false) {
+                        selectedMemoryId = option.id
+                        selectedDetailKey = kind?.let { k -> keeper.details.detailsOf(option).firstOrNull { it.kind == k } }
+                            ?.let(::detailKey)
+                    }
+                }
             } else {
                 Text(detail?.let { "Forget the ${kindName(it.kind)}?" } ?: "Forget this memory?",
                     style = MaterialTheme.typography.titleLarge)
                 Note(m.text)
-                val parts = remember(m.id) { keeper.details.detailsOf(m) }
-                Choice("The whole memory", detail == null) { detail = null }
-                parts.forEach { part -> Choice("Only the ${kindName(part.kind)}: ${part.shown}", detail == part) { detail = part } }
+                Choice("The whole memory", detail == null) { selectedDetailKey = null }
+                parts.forEach { part ->
+                    Choice("Only the ${kindName(part.kind)}: ${part.shown}", detail == part) {
+                        selectedDetailKey = detailKey(part)
+                    }
+                }
                 val part = detail
                 if (part == null) {
                     Note("This memory goes, with any guesses made from it.")
+                    val terms = remember(m.id, m.text, m.about) { Words.tokens("${m.about} ${m.text}").toSet() }
+                    val reminders = remember(m.id, terms) {
+                        if (terms.isEmpty()) emptyList() else app.engine.reminders.active().filter { r ->
+                            Words.tokens("${r.about} ${r.text} ${r.timeWords} ${r.condition}").any { it in terms }
+                        }
+                    }
+                    val openings = remember(m.id, terms) {
+                        if (terms.isEmpty()) emptyList() else app.engine.outreach.pending().filter { o ->
+                            Words.tokens((listOf(o.topic, o.why) + o.bubbles).joinToString(" ")).any { it in terms }
+                        }
+                    }
+                    val summaries = remember(m.id, m.text, m.about) {
+                        val gone = keeper.withDerived(m.id)
+                        app.store.summaries().filter { s ->
+                            !s.needsRewrite && gone.any { g ->
+                                val summaryEmbedding = s.embedding
+                                val memoryEmbedding = g.embedding
+                                summaryMentionsFact(s.text, g.text) || summaryNamesAbout(s.text, g.about) ||
+                                    (summaryEmbedding != null && memoryEmbedding != null && s.embedModel == g.embedModel &&
+                                        Vectors.cosine(summaryEmbedding, memoryEmbedding) >= 0.8)
+                            }
+                        }
+                    }
+                    if (reminders.isNotEmpty() || openings.isNotEmpty()) Section("Stop")
+                    reminders.forEach { Text("Reminder: ${it.about.ifBlank { it.text }}") }
+                    if (openings.isNotEmpty()) Text("Messages they had planned to send first: ${openings.size}")
+                    openings.forEach { Text(it.bubbles.firstOrNull()?.takeIf { b -> b.isNotBlank() } ?: it.topic) }
+                    if (summaries.isNotEmpty()) {
+                        Section("Waiting for an update")
+                        Note("${summaries.size} ${if (summaries.size == 1) "summary mentions" else "summaries mention"} " +
+                            "this memory and will be marked “Waiting for an update” until rewritten.")
+                    }
                 } else {
                     val preview = remember(m.id, part) { keeper.details.preview(m.id, part) }
                     if (preview == null) Note("This part can't be forgotten on its own. You can forget the whole memory.")
@@ -206,7 +271,7 @@ internal fun WrongOrChangedDialog(app: CompanionApp, id: Long, text: String, onD
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Choice("It was wrong", wrong == true) { wrong = true }
                 Choice("It changed", wrong == false) { wrong = false }
-                if (wrong == false) Field("Since when, if you know (year-month-day)", date, { date = it })
+                if (wrong == false) DateField("Since when (optional)", date, onChange = { date = it })
                 if (badDate) Note("Write the date like 2026-03-14, or leave it empty.")
                 wrong?.let { was ->
                     claims.preview(id, text, was)?.let { p ->

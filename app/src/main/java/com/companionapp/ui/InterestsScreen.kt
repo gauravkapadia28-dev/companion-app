@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,12 +27,29 @@ private const val NEW_INTEREST = "new"
 
 /** One entry per interest, with the older written interests shown beside them. */
 @Composable
-fun InterestsScreen(app: CompanionApp, onBack: () -> Unit) {
+fun InterestsScreen(
+    app: CompanionApp,
+    onBack: () -> Unit,
+    onOpenSearchSettings: (() -> Unit)? = null,
+    onOpenRoutines: (() -> Unit)? = null,
+    onOpenEditDetails: (() -> Unit)? = null,
+) {
     val version by app.store.changes.collectAsState()
     val card = remember(version) { app.engine.character() }
     val messages = LocalBottomMessages.current
     var open by rememberSaveable { mutableStateOf("") }
     var typed by rememberSaveable { mutableStateOf("") }
+    var addFailed by remember { mutableStateOf(false) }
+    val lookupStatus = remember(version) {
+        val s = app.settings()
+        val scout = app.engine.scout
+        when {
+            !s.web -> "Off"
+            !app.webVault.hasKey() || scout.usedToday() >= scout.budget() ||
+                app.engine.router.spentToday() >= app.engine.router.dailyCap() -> "Paused"
+            else -> "On"
+        }
+    }
 
     fun save(change: (CharacterCard) -> CharacterCard?): Boolean {
         val before = app.engine.character()
@@ -52,13 +72,20 @@ fun InterestsScreen(app: CompanionApp, onBack: () -> Unit) {
 
     FormScreen("Interests", onBack = onBack, dirty = typed.isNotBlank(), onSave = null) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
+            AssistChip(onClick = { onOpenSearchSettings?.invoke() }, label = { Text("Web lookup: $lookupStatus") })
             Note("Something they enjoy or are curious about.")
             val current = Interests.of(card)
             current.forEach { entry(it) }
-            Field("Add an interest", typed, { typed = it }, hint = "old railway maps")
+            Field("Add an interest", typed, { typed = it; addFailed = false }, hint = "old railway maps")
             OutlinedButton(enabled = typed.isNotBlank(), onClick = {
-                if (save { Interests.add(app.store, it, typed) }) typed = ""
+                if (save { Interests.add(app.store, it, typed) }) {
+                    typed = ""; addFailed = false
+                } else addFailed = true
             }) { Text("Add") }
+            if (addFailed) {
+                Text("Couldn't add that interest. Please try again.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
             val past = Interests.of(card, past = true)
             if (past.isNotEmpty()) {
                 Section("Past interests")
@@ -68,6 +95,7 @@ fun InterestsScreen(app: CompanionApp, onBack: () -> Unit) {
                 Section("Also written about them")
                 Note(card.interests)
                 Note("Parts about a past or excluded interest aren't used. Change this text in Edit details.")
+                onOpenEditDetails?.let { TextButton(onClick = it) { Text("Edit in Details") } }
             }
         }
     }
@@ -88,6 +116,8 @@ fun InterestsScreen(app: CompanionApp, onBack: () -> Unit) {
             Field("How often?", often, { often = it }, hint = "whenever the sky clears")
             TickRow("They used to, not any more", past) { past = it }
             TickRow("Don't look this up", excluded) { excluded = it }
+            Note("Local offline search still finds this; only web lookup is blocked.")
+            onOpenRoutines?.let { TextButton(onClick = it) { Text("Link to Routines") } }
         }
     }
 }

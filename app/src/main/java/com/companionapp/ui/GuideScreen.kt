@@ -25,24 +25,26 @@ import com.companionapp.core.GuideDestination
 import com.companionapp.core.GuideTopic
 
 /** The one place guide destinations become routes. */
-fun guideRoute(destination: GuideDestination): Route = Route(when (destination) {
-    GuideDestination.CHAT -> Screens.CHAT
-    GuideDestination.THEIR_PAGE -> Screens.THEIR_PAGE
-    GuideDestination.SETTINGS -> Screens.SETTINGS
-    GuideDestination.CHAT_SETTINGS -> Screens.CHAT_SETTINGS
-    GuideDestination.MESSAGES_SETTINGS -> Screens.MESSAGES_SETTINGS
-    GuideDestination.PHONE -> Screens.PHONE
-    GuideDestination.LOOKING_SETTINGS -> Screens.LOOKING_SETTINGS
-    GuideDestination.PICTURE_SETTINGS -> Screens.PICTURE_SETTINGS
-    GuideDestination.MODELS -> Screens.MODELS
-    GuideDestination.KEYS -> Screens.KEYS
-    GuideDestination.RECENT_CALLS -> Screens.RECENT_CALLS
-    GuideDestination.REPLY_MODEL -> Screens.REPLY_MODEL
-    GuideDestination.DATA -> Screens.DATA
-    GuideDestination.SHARE -> Screens.SHARE
-    GuideDestination.DEVELOPER -> Screens.DEVELOPER
-    GuideDestination.WHO_ARE -> Screens.WHO_ARE
-    GuideDestination.PROFILE -> Screens.PROFILE
+fun guideRoute(destination: GuideDestination): Route = when (destination) {
+    GuideDestination.PROFILE_SEARCH -> Route(Screens.WHO_ARE, text = "profile_search")
+    else -> Route(when (destination) {
+        GuideDestination.CHAT -> Screens.CHAT
+        GuideDestination.THEIR_PAGE -> Screens.THEIR_PAGE
+        GuideDestination.SETTINGS -> Screens.SETTINGS
+        GuideDestination.CHAT_SETTINGS -> Screens.CHAT_SETTINGS
+        GuideDestination.MESSAGES_SETTINGS -> Screens.MESSAGES_SETTINGS
+        GuideDestination.PHONE -> Screens.PHONE
+        GuideDestination.LOOKING_SETTINGS -> Screens.LOOKING_SETTINGS
+        GuideDestination.PICTURE_SETTINGS -> Screens.PICTURE_SETTINGS
+        GuideDestination.MODELS -> Screens.MODELS
+        GuideDestination.KEYS -> Screens.KEYS
+        GuideDestination.RECENT_CALLS -> Screens.RECENT_CALLS
+        GuideDestination.REPLY_MODEL -> Screens.REPLY_MODEL
+        GuideDestination.DATA -> Screens.DATA
+        GuideDestination.SHARE -> Screens.SHARE
+        GuideDestination.DEVELOPER -> Screens.DEVELOPER
+        GuideDestination.WHO_ARE -> Screens.WHO_ARE
+        GuideDestination.PROFILE -> Screens.PROFILE
     GuideDestination.HOW_THEY_TEXT -> Screens.HOW_THEY_TEXT
     GuideDestination.FEELINGS -> Screens.FEELINGS
     GuideDestination.CLOSENESS -> Screens.CLOSENESS
@@ -64,7 +66,9 @@ fun guideRoute(destination: GuideDestination): Route = Route(when (destination) 
     GuideDestination.FOLLOW_UPS -> Screens.FOLLOW_UPS
     GuideDestination.BIG_CHANGES -> Screens.BIG_CHANGES
     GuideDestination.TOGETHER -> Screens.TOGETHER
+    GuideDestination.PROFILE_SEARCH -> Screens.WHO_ARE
 })
+}
 
 /**
  * Help: the bundled guide, searched on the phone. Nothing here sends or changes anything, and a screen

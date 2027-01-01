@@ -23,6 +23,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,8 +33,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.Images
+import com.companionapp.core.Emotion
 import com.companionapp.core.TheirPage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Every place opened from a row (or the picture) on their page. */
 enum class PageTarget {
@@ -137,7 +142,7 @@ private fun Top(app: CompanionApp, avatarPath: String?, profileText: String, sta
     }
     if (profileText.isNotBlank()) {
         Text(
-            "\u201c" + profileText.replace(Regex("\\s+"), " ").take(180) + "\u201d",
+            "\u201c" + profileSnippet(profileText) + "\u201d",
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(vertical = 8.dp)
                 .clickable { onOpen(PageTarget.PROFILE) },
@@ -145,9 +150,20 @@ private fun Top(app: CompanionApp, avatarPath: String?, profileText: String, sta
     }
 }
 
+private fun profileSnippet(text: String, max: Int = 180): String {
+    val clean = text.replace(Regex("\\s+"), " ").trim()
+    if (clean.length <= max) return clean
+    val cut = clean.take(max)
+    val boundary = cut.lastIndexOf(' ')
+    val trimmed = if (boundary > 0) cut.substring(0, boundary) else cut
+    return trimmed.trimEnd() + "…"
+}
+
 @Composable
 private fun Waiting(bigWaiting: Int, friction: String?, ready: Boolean, engine: com.companionapp.core.CompanionEngine,
                     onOpen: (PageTarget) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val messages = LocalBottomMessages.current
     if (bigWaiting > 0) {
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clickable { onOpen(PageTarget.BIG_CHANGES) }) {
             Text(if (bigWaiting == 1) "1 change is waiting for you" else "$bigWaiting changes are waiting for you",
@@ -157,8 +173,19 @@ private fun Waiting(bigWaiting: Int, friction: String?, ready: Boolean, engine: 
     if (friction != null) {
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             Column(Modifier.padding(12.dp)) {
-                Text("Still on their mind: $friction")
-                TextButton(onClick = { engine.life.records.saveFriction(null) }) { Text("Clear it") }
+                Text("Active hurt: $friction")
+                TextButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        val prev = engine.life.records.friction()
+                        engine.life.records.saveFriction(null)
+                        engine.feelings.clearEmotion(Emotion.HURT)
+                        withContext(Dispatchers.Main) {
+                            messages.show("Active hurt cleared", "Undo") {
+                                scope.launch(Dispatchers.IO) { engine.life.records.saveFriction(prev) }
+                            }
+                        }
+                    }
+                }) { Text("Clear") }
             }
         }
     }
@@ -182,23 +209,22 @@ private fun Rows(row: (String) -> String, onOpen: (PageTarget) -> Unit) {
         SummaryRow("Places and trips", row("places"), onClick = { onOpen(PageTarget.PLACES) })
         SummaryRow("Interests", row("interests"), onClick = { onOpen(PageTarget.INTERESTS) })
         SummaryRow("Storylines", row("storylines"), onClick = { onOpen(PageTarget.STORYLINES) })
-        SummaryRow("Their past", row("past"), onClick = { onOpen(PageTarget.THEIR_PAST) })
+        SummaryRow("Formative events", row("past"), onClick = { onOpen(PageTarget.THEIR_PAST) })
         SummaryRow("Diary", row("diary"), onClick = { onOpen(PageTarget.DIARY) })
         SummaryRow("Seasons and holidays", row("seasons"), onClick = { onOpen(PageTarget.SEASONS) })
 
         Section("You two")
         SummaryRow("What they remember", row("memories"), onClick = { onOpen(PageTarget.MEMORY) })
         SummaryRow("Things to follow up", row("followups"), onClick = { onOpen(PageTarget.FOLLOW_UPS) })
-        SummaryRow("You two over time", row("bond"), onClick = { onOpen(PageTarget.BOND) })
+        SummaryRow("Relationship over time", row("bond"), onClick = { onOpen(PageTarget.BOND) })
         SummaryRow("Closeness", row("closeness"), onClick = { onOpen(PageTarget.CLOSENESS) })
         SummaryRow("Yours together", row("together"), onClick = { onOpen(PageTarget.YOURS_TOGETHER) })
         SummaryRow("Big changes", row("big"), onClick = { onOpen(PageTarget.BIG_CHANGES) })
 
-        Section("Who they are")
-        SummaryRow("Who they are", row("who"), onClick = { onOpen(PageTarget.WHO) })
-        SummaryRow("Describe a change", row("describe"), onClick = { onOpen(PageTarget.DESCRIBE_CHANGE) })
+        Section("Tune & review")
+        SummaryRow("Edit with AI", row("describe"), onClick = { onOpen(PageTarget.DESCRIBE_CHANGE) })
         SummaryRow("Pictures", row("pictures"), onClick = { onOpen(PageTarget.PICTURES) })
-        SummaryRow("Profile", row("profile"), onClick = { onOpen(PageTarget.PROFILE) })
+        SummaryRow("Shareable summary", row("profile"), onClick = { onOpen(PageTarget.PROFILE) })
         SummaryRow("How they text", row("text"), onClick = { onOpen(PageTarget.HOW_THEY_TEXT) })
         SummaryRow("Feelings", row("feelings"), onClick = { onOpen(PageTarget.FEELINGS) })
         SummaryRow("Try a message", "See how they'd answer, without sending", onClick = { onOpen(PageTarget.TRY_MESSAGE) })

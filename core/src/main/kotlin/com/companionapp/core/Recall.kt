@@ -260,7 +260,8 @@ class Recall(
         fun recency(at: Long, halfLifeDays: Double): Double =
             exp(-((now - at).coerceAtLeast(0) / 86_400_000.0) / halfLifeDays.coerceAtLeast(0.1))
 
-        val scored = mutableListOf<Recalled>()
+        data class ScoredCandidate(val memory: Memory?, val summary: Summary?, val recollection: Recollection, val score: Double)
+        val scored = mutableListOf<ScoredCandidate>()
         for (m in mems) {
             if (candidateMemIds != null && m.id !in candidateMemIds) continue
             val kNorm = kwMem[m.id] ?: 0.0
@@ -283,8 +284,7 @@ class Recall(
                 c.recencyWeight * recency(m.lastUsedAt, c.recencyHalfLifeDays) + pin
             val r = forgetting.recollection(m, now, clock.zone())
             if (r == Recollection.ASK_AGAIN && m.id in partly) continue
-            val prefix = if (isHistorical(m)) "[previously: until ${dateLabel(m.validUntil ?: m.updatedAt)}] " else ""
-            scored += Recalled(m, null, r, score, prefix + line(m, r, claims.pastOf(m.id)))
+            scored += ScoredCandidate(m, null, r, score)
         }
         for (s in sums) {
             if (candidateSumIds != null && s.id !in candidateSumIds) continue
@@ -295,9 +295,18 @@ class Recall(
             if (relevance <= 0.0) continue
             val score = relevance * 0.8 + c.recencyWeight * recency(s.end, c.recencyHalfLifeDays)
             if (score < c.recallMinScore) continue
-            scored += Recalled(null, s, Recollection.SURE, score, summaryLine(s))
+            scored += ScoredCandidate(null, s, Recollection.SURE, score)
         }
-        return scored.sortedByDescending { it.score }.take(c.recallMax)
+        return scored.sortedByDescending { it.score }.take(c.recallMax).map { cand ->
+            val m = cand.memory
+            if (m != null) {
+                val prefix = if (isHistorical(m)) "[previously: until ${dateLabel(m.validUntil ?: m.updatedAt)}] " else ""
+                Recalled(m, null, cand.recollection, cand.score, prefix + line(m, cand.recollection, claims.pastOf(m.id)))
+            } else {
+                val s = cand.summary!!
+                Recalled(null, s, Recollection.SURE, cand.score, summaryLine(s))
+            }
+        }
     }
 
     fun line(m: Memory, r: Recollection, past: List<PastClaim> = emptyList()): String {
