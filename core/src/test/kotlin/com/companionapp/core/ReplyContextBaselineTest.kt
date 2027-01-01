@@ -31,19 +31,23 @@ class ReplyContextBaselineTest {
     // Round 4, A5b (deliberate update): a new card now seeds only sleep (no invented weekday job, commute or
     // lunch), so the live state wording in every prompt is shorter by the same small amount; re-measured on
     // this tree with explicit mode, fixed clock and seed.
+    // Round 5, Phase 3 / P3-23 (deliberate update): read_system.txt (companion_signals + exact_quote_request +
+    // historical_query), compose_system.txt (quote/CLARIFY/preferences rules), and compose_situation.txt
+    // placeholders added; re-measured on this tree with explicit mode, fixed clock and seed.
     private val pinnedCurrentFullCard = mapOf(
-        "greeting" to (9794 to 9826),
-        "exam_followup" to (9802 to 9834),
-        "sibling_question" to (9798 to 9830),
-        "correction" to (9896 to 9928),
-        "photo_request" to (9860 to 9892),
-        "sensitive" to (9858 to 9890),
+        "greeting" to (11054 to 11088),
+        "exam_followup" to (11060 to 11094),
+        "sibling_question" to (11062 to 11096),
+        "correction" to (11245 to 11279),
+        "photo_request" to (11122 to 11156),
+        "sensitive" to (11148 to 11182),
     )
     // Round 4, A5a/A5b: the selective exam_followup wire bytes moved 10351 -> 10348 (A5a WeekFacts projection)
     // and then 10348 -> 10202 (A5b sleep-only seed wording); updated deliberately with those changes.
     // Round 4, A-D2 (deliberate update): the student fixture now uses the distinct work_job_college_student
     // split id (the old id keeps its authored "still studying" legacy wording), moving 10202 -> 10205.
-    private val pinnedCurrentWireBytes = 10595 to 10205 // full-card to selective exam_followup wire bytes
+    // Round 5, Phase 3 / P3-23 (deliberate update): re-measured after Phase 3 prompt additions.
+    private val pinnedCurrentWireBytes = 11878 to 11488 // full-card to selective exam_followup wire bytes
 
     private fun currentReport() = File("build/reports/round3-c4-current-context.txt").also { it.parentFile?.mkdirs() }
     private fun wireReport() = File("build/reports/round3-c4-wire.txt").also { it.parentFile?.mkdirs() }

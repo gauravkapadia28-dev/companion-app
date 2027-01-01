@@ -18,7 +18,7 @@ WHAT'S YOURS TOGETHER (inside jokes, rituals, firsts; bring one back only when i
 
 THE CHAT SO FAR (most recent last)
 {{transcript}}
-
+{{quoted_context}}{{retrieved_episodes}}{{interaction_prefs}}{{clarify_hint}}
 THEIR NEW MESSAGE{{plural}}
 {{incoming}}
 
