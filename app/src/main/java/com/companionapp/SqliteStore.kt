@@ -6,12 +6,17 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import com.companionapp.core.Confidence
 import com.companionapp.core.CostEntry
+import com.companionapp.core.EntityRef
+import com.companionapp.core.LinkPreviewer
 import com.companionapp.core.LinkV2
 import com.companionapp.core.Memory
+import com.companionapp.core.MemoryType
 import com.companionapp.core.Message
 import com.companionapp.core.Role
 import com.companionapp.core.Store
+import com.companionapp.core.StoreIndex
 import com.companionapp.core.Summary
 import com.companionapp.core.Tombstone
 import com.companionapp.core.Vectors
@@ -27,14 +32,20 @@ import java.io.OutputStream
 class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", null, SCHEMA_VERSION), Store {
 
     companion object {
-        internal const val SCHEMA_VERSION = 5
+        internal const val SCHEMA_VERSION = 6
         private const val ACTIVE_MEMORY = "NOT EXISTS (SELECT 1 FROM kv WHERE key = 'memory.pending_recapture.' || memories.id)"
     }
 
     private val cacheDir = context.cacheDir
+    private var ftsMode: SqliteFtsMode = SqliteFtsMode.FALLBACK
+    private val sqliteIndex: StoreIndex by lazy {
+        SqliteIndex({ writableDatabase }, { readableDatabase }, { b -> transaction { b() } }, { changed() }, { ftsMode })
+    }
     private val _changes = MutableStateFlow(0L)
     /** Bumps after a write or a committed batch of writes, so screens can re-read. */
     val changes: StateFlow<Long> = _changes
+
+    override fun index(): StoreIndex = sqliteIndex
 
     private class TransactionState(var dirty: Boolean = false, var failed: Boolean = false)
     private val activeTransaction = ThreadLocal<TransactionState>()
@@ -96,7 +107,10 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
                 mark TEXT,
                 edited_at INTEGER,
                 original_text TEXT,
-                deleted_at INTEGER
+                deleted_at INTEGER,
+                zone_id TEXT,
+                local_date TEXT,
+                episode_id INTEGER
             )"""
         )
         db.execSQL("CREATE INDEX messages_deliver ON messages(deliver_at)")
@@ -123,6 +137,7 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         db.execSQL("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         createMemory(db)
         createLife(db)
+        createV6(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -130,15 +145,186 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         if (oldVersion < 2) createMemory(db)
         if (oldVersion < 3) createLife(db)
         if (oldVersion < 4) {
-            db.execSQL("ALTER TABLE messages ADD COLUMN edited_at INTEGER")
-            db.execSQL("ALTER TABLE messages ADD COLUMN original_text TEXT")
-            db.execSQL("ALTER TABLE messages ADD COLUMN deleted_at INTEGER")
+            addColumnIfMissing(db, "messages", "edited_at", "edited_at INTEGER")
+            addColumnIfMissing(db, "messages", "original_text", "original_text TEXT")
+            addColumnIfMissing(db, "messages", "deleted_at", "deleted_at INTEGER")
         }
         if (oldVersion < 5) {
-            db.execSQL("ALTER TABLE cost_log ADD COLUMN purpose TEXT NOT NULL DEFAULT ''")
-            db.execSQL("ALTER TABLE cost_log ADD COLUMN service TEXT NOT NULL DEFAULT ''")
-            db.execSQL("ALTER TABLE cost_log ADD COLUMN key_id TEXT")
+            addColumnIfMissing(db, "cost_log", "purpose", "purpose TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(db, "cost_log", "service", "service TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(db, "cost_log", "key_id", "key_id TEXT")
         }
+        if (oldVersion < 6) upgradeToV6(db)
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        var hasFts5 = false
+        var hasFts4 = false
+        db.rawQuery("SELECT type, sql FROM sqlite_master WHERE name IN ('search_fts', 'search_fts_fallback')", null).use { c ->
+            while (c.moveToNext()) {
+                val sql = c.getString(c.getColumnIndexOrThrow("sql"))?.lowercase().orEmpty()
+                if (sql.contains("fts5")) hasFts5 = true
+                if (sql.contains("fts4")) hasFts4 = true
+            }
+        }
+        ftsMode = when {
+            hasFts5 -> SqliteFtsMode.FTS5
+            hasFts4 -> SqliteFtsMode.FTS4
+            else -> SqliteFtsMode.FALLBACK
+        }
+    }
+
+    private fun hasColumn(db: SQLiteDatabase, table: String, col: String): Boolean =
+        db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            while (c.moveToNext()) if (c.getString(c.getColumnIndexOrThrow("name")) == col) return@use true
+            false
+        }
+
+    private fun addColumnIfMissing(db: SQLiteDatabase, table: String, col: String, ddl: String) {
+        if (!hasColumn(db, table, col)) db.execSQL("ALTER TABLE $table ADD COLUMN $ddl")
+    }
+
+    private fun createV6(db: SQLiteDatabase) {
+        createV6Tables(db)
+        ftsMode = SqliteIndex.createFtsTable(db)
+    }
+
+    private fun upgradeToV6(db: SQLiteDatabase) {
+        addColumnIfMissing(db, "messages", "zone_id", "zone_id TEXT")
+        addColumnIfMissing(db, "messages", "local_date", "local_date TEXT")
+        addColumnIfMissing(db, "messages", "episode_id", "episode_id INTEGER")
+
+        addColumnIfMissing(db, "memories", "memory_type", "memory_type TEXT NOT NULL DEFAULT 'SEMANTIC'")
+        addColumnIfMissing(db, "memories", "confidence", "confidence TEXT NOT NULL DEFAULT 'ASSERTED'")
+        addColumnIfMissing(db, "memories", "valid_from", "valid_from INTEGER")
+        addColumnIfMissing(db, "memories", "valid_until", "valid_until INTEGER")
+        addColumnIfMissing(db, "memories", "superseded_by", "superseded_by INTEGER")
+        addColumnIfMissing(db, "memories", "tags_json", "tags_json TEXT NOT NULL DEFAULT '[]'")
+        addColumnIfMissing(db, "memories", "entity_refs_json", "entity_refs_json TEXT NOT NULL DEFAULT '[]'")
+        addColumnIfMissing(db, "memories", "episode_id", "episode_id INTEGER")
+        addColumnIfMissing(db, "memories", "version", "version INTEGER NOT NULL DEFAULT 1")
+
+        addColumnIfMissing(db, "summaries", "scope_key", "scope_key TEXT NOT NULL DEFAULT ''")
+        addColumnIfMissing(db, "summaries", "source_msg_ids_json", "source_msg_ids_json TEXT NOT NULL DEFAULT '[]'")
+        addColumnIfMissing(db, "summaries", "source_mem_ids_json", "source_mem_ids_json TEXT NOT NULL DEFAULT '[]'")
+        addColumnIfMissing(db, "summaries", "content_hash", "content_hash TEXT NOT NULL DEFAULT ''")
+
+        createV6Tables(db)
+        ftsMode = SqliteIndex.createFtsTable(db)
+
+        for (name in listOf("search_fts", "item_tags", "item_entities", "item_temporal", "shared_urls")) {
+            db.insertWithOnConflict(
+                "index_state",
+                null,
+                ContentValues().apply {
+                    put("index_name", name)
+                    put("schema_rev", 6)
+                    put("last_item_id", 0L)
+                    put("dirty_count", 1)
+                    put("rebuilt_at", 0L)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+        }
+    }
+
+    private fun createV6Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS conversation_episodes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                start_msg_id INTEGER NOT NULL,
+                end_msg_id INTEGER NOT NULL,
+                start_at INTEGER NOT NULL,
+                end_at INTEGER NOT NULL,
+                local_date TEXT NOT NULL,
+                zone_id TEXT,
+                message_count INTEGER NOT NULL DEFAULT 0,
+                label TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open',
+                event_key TEXT NOT NULL DEFAULT '',
+                summary_text TEXT NOT NULL DEFAULT '',
+                needs_reindex INTEGER NOT NULL DEFAULT 0,
+                embedding BLOB,
+                embed_model TEXT
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_episodes_start_at ON conversation_episodes(start_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_episodes_local_date ON conversation_episodes(local_date)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_episodes_event_key ON conversation_episodes(event_key)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS item_tags (
+                item_type TEXT NOT NULL,
+                item_id INTEGER NOT NULL,
+                tag TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'auto',
+                weight REAL NOT NULL DEFAULT 1.0,
+                PRIMARY KEY (item_type, item_id, tag)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_item_tags_tag ON item_tags(tag)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS item_entities (
+                item_type TEXT NOT NULL,
+                item_id INTEGER NOT NULL,
+                entity_kind TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                ambiguous INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (item_type, item_id, entity_kind, entity_id)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_item_entities_entity ON item_entities(entity_kind, entity_id)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS item_temporal (
+                item_type TEXT NOT NULL,
+                item_id INTEGER NOT NULL,
+                resolved_date TEXT NOT NULL,
+                precision TEXT NOT NULL DEFAULT 'day',
+                anchor_text TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (item_type, item_id, resolved_date, anchor_text)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_item_temporal_date ON item_temporal(resolved_date)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS exchange_provenance (
+                exchange_id INTEGER PRIMARY KEY,
+                created_at INTEGER NOT NULL,
+                json TEXT NOT NULL
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS bond_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                local_date TEXT NOT NULL,
+                exchange_id INTEGER,
+                source_msg_id INTEGER,
+                dimension TEXT NOT NULL,
+                delta REAL NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                reverted_at INTEGER
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_bond_events_date ON bond_events(local_date)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_bond_events_source_msg ON bond_events(source_msg_id)")
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS index_state (
+                index_name TEXT PRIMARY KEY,
+                schema_rev INTEGER NOT NULL,
+                last_item_id INTEGER NOT NULL DEFAULT 0,
+                dirty_count INTEGER NOT NULL DEFAULT 0,
+                rebuilt_at INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS shared_urls (
+                url_norm TEXT NOT NULL,
+                msg_id INTEGER NOT NULL,
+                seen_at INTEGER NOT NULL,
+                PRIMARY KEY (url_norm, msg_id)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_shared_urls_msg ON shared_urls(msg_id)")
     }
 
     /** Version 3: its life (routine, day plans, events, people, storylines, places, diary, weather...), one JSON record each. */
@@ -176,7 +362,16 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
                 protected INTEGER NOT NULL DEFAULT 0,
                 derived_from TEXT NOT NULL DEFAULT '[]',
                 embedding BLOB,
-                embed_model TEXT
+                embed_model TEXT,
+                memory_type TEXT NOT NULL DEFAULT 'SEMANTIC',
+                confidence TEXT NOT NULL DEFAULT 'ASSERTED',
+                valid_from INTEGER,
+                valid_until INTEGER,
+                superseded_by INTEGER,
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                entity_refs_json TEXT NOT NULL DEFAULT '[]',
+                episode_id INTEGER,
+                version INTEGER NOT NULL DEFAULT 1
             )"""
         )
         db.execSQL(
@@ -189,7 +384,11 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
                 created_at INTEGER NOT NULL,
                 needs_rewrite INTEGER NOT NULL DEFAULT 0,
                 embedding BLOB,
-                embed_model TEXT
+                embed_model TEXT,
+                scope_key TEXT NOT NULL DEFAULT '',
+                source_msg_ids_json TEXT NOT NULL DEFAULT '[]',
+                source_mem_ids_json TEXT NOT NULL DEFAULT '[]',
+                content_hash TEXT NOT NULL DEFAULT ''
             )"""
         )
         db.execSQL(
@@ -211,8 +410,16 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
     private fun Cursor.dbl(c: String): Double = getDouble(getColumnIndexOrThrow(c))
 
     private val longs = ListSerializer(Long.serializer())
+    private val strings = ListSerializer(String.serializer())
+    private val entityRefsSerializer = ListSerializer(EntityRef.serializer())
     private fun ids(s: String?): List<Long> = s?.let { runCatching { lenientJson.decodeFromString(longs, it) }.getOrNull() } ?: emptyList()
     private fun idsText(l: List<Long>) = lenientJson.encodeToString(longs, l)
+    private fun stringList(s: String?): List<String> =
+        s?.let { runCatching { lenientJson.decodeFromString(strings, it) }.getOrNull() } ?: emptyList()
+    private fun stringListText(l: List<String>) = lenientJson.encodeToString(strings, l)
+    private fun entityRefs(s: String?): List<EntityRef> =
+        s?.let { runCatching { lenientJson.decodeFromString(entityRefsSerializer, it) }.getOrNull() } ?: emptyList()
+    private fun entityRefsText(l: List<EntityRef>) = lenientJson.encodeToString(entityRefsSerializer, l)
 
     private fun Cursor.toMemory() = Memory(
         id = long("id")!!, kind = str("kind")!!, about = str("about") ?: "", text = str("text")!!,
@@ -221,6 +428,15 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         eventAt = long("event_at"), sourceIds = ids(str("source_ids")), source = str("source")!!,
         pinned = long("pinned") == 1L, neverForget = long("never_forget") == 1L, protected = long("protected") == 1L,
         derivedFrom = ids(str("derived_from")), embedding = blob("embedding")?.let { Vectors.fromBytes(it) }, embedModel = str("embed_model"),
+        memoryType = runCatching { MemoryType.valueOf(str("memory_type") ?: "") }.getOrDefault(MemoryType.SEMANTIC),
+        confidence = runCatching { Confidence.valueOf(str("confidence") ?: "") }.getOrDefault(Confidence.ASSERTED),
+        validFrom = long("valid_from"),
+        validUntil = long("valid_until"),
+        supersededBy = long("superseded_by"),
+        tags = stringList(str("tags_json")),
+        entityRefs = entityRefs(str("entity_refs_json")),
+        episodeId = long("episode_id"),
+        version = (long("version") ?: 1L).toInt(),
     )
 
     private fun Memory.values() = ContentValues().apply {
@@ -232,12 +448,25 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         put("derived_from", idsText(derivedFrom))
         val e = embedding; if (e != null) put("embedding", Vectors.toBytes(e)) else putNull("embedding")
         put("embed_model", embedModel)
+        put("memory_type", memoryType.name)
+        put("confidence", confidence.name)
+        if (validFrom != null) put("valid_from", validFrom) else putNull("valid_from")
+        if (validUntil != null) put("valid_until", validUntil) else putNull("valid_until")
+        if (supersededBy != null) put("superseded_by", supersededBy) else putNull("superseded_by")
+        put("tags_json", stringListText(tags))
+        put("entity_refs_json", entityRefsText(entityRefs))
+        if (episodeId != null) put("episode_id", episodeId) else putNull("episode_id")
+        put("version", version)
     }
 
     private fun Cursor.toSummary() = Summary(
         id = long("id")!!, period = str("period")!!, start = long("start")!!, end = long("end")!!, text = str("text")!!,
         createdAt = long("created_at")!!, needsRewrite = long("needs_rewrite") == 1L,
         embedding = blob("embedding")?.let { Vectors.fromBytes(it) }, embedModel = str("embed_model"),
+        scopeKey = str("scope_key") ?: "",
+        sourceMsgIds = ids(str("source_msg_ids_json")),
+        sourceMemIds = ids(str("source_mem_ids_json")),
+        contentHash = str("content_hash") ?: "",
     )
 
     private fun Summary.values() = ContentValues().apply {
@@ -245,6 +474,10 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         put("needs_rewrite", if (needsRewrite) 1 else 0)
         val e = embedding; if (e != null) put("embedding", Vectors.toBytes(e)) else putNull("embedding")
         put("embed_model", embedModel)
+        put("scope_key", scopeKey)
+        put("source_msg_ids_json", idsText(sourceMsgIds))
+        put("source_mem_ids_json", idsText(sourceMemIds))
+        put("content_hash", contentHash)
     }
 
     private fun Cursor.toMessage() = Message(
@@ -261,6 +494,9 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         editedAt = long("edited_at"),
         originalText = str("original_text"),
         deletedAt = long("deleted_at"),
+        zoneId = str("zone_id"),
+        localDate = str("local_date"),
+        episodeId = long("episode_id"),
     )
 
     private fun Message.values() = ContentValues().apply {
@@ -276,6 +512,9 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         put("edited_at", editedAt)
         put("original_text", originalText)
         put("deleted_at", deletedAt)
+        if (zoneId != null) put("zone_id", zoneId) else putNull("zone_id")
+        if (localDate != null) put("local_date", localDate) else putNull("local_date")
+        if (episodeId != null) put("episode_id", episodeId) else putNull("episode_id")
     }
 
     private fun queryMessages(sql: String, args: Array<String>): List<Message> =
@@ -285,11 +524,48 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
             out
         }
 
-    override fun addMessage(m: Message): Long = writableDatabase.insertOrThrow("messages", null, m.values()).also { changed() }
+    override fun addMessage(m: Message): Long = transaction {
+        val db = writableDatabase
+        val id = db.insertOrThrow("messages", null, m.values())
+        if (m.role == Role.USER && m.deletedAt == null) insertSharedUrls(db, id, m.text, m.createdAt)
+        changed()
+        id
+    }
 
     override fun updateMessage(m: Message) {
-        writableDatabase.update("messages", m.values(), "id = ?", arrayOf(m.id.toString()))
-        changed()
+        transaction {
+            val db = writableDatabase
+            db.update("messages", m.values(), "id = ?", arrayOf(m.id.toString()))
+            replaceSharedUrls(db, m.id, m.role, m.deletedAt, m.text, m.createdAt)
+            changed()
+        }
+    }
+
+    private fun normalizedUrls(text: String): List<String> =
+        LinkPreviewer.urlsIn(text).map { it.trim().trimEnd('/', '.', ',', ')').lowercase() }.distinct()
+
+    private fun insertSharedUrls(db: SQLiteDatabase, msgId: Long, text: String, seenAt: Long) {
+        for (url in normalizedUrls(text)) {
+            db.execSQL(
+                "INSERT OR IGNORE INTO shared_urls (url_norm, msg_id, seen_at) VALUES (?, ?, ?)",
+                arrayOf<Any>(url, msgId, seenAt),
+            )
+        }
+    }
+
+    private fun replaceSharedUrls(db: SQLiteDatabase, msgId: Long, role: Role, deletedAt: Long?, text: String, seenAt: Long) {
+        db.delete("shared_urls", "msg_id = ?", arrayOf(msgId.toString()))
+        if (role == Role.USER && deletedAt == null) insertSharedUrls(db, msgId, text, seenAt)
+    }
+
+    override fun sharedUrls(): Set<String> {
+        val dirty = index().indexState("shared_urls")?.dirtyCount ?: 0
+        if (dirty > 0) return super.sharedUrls()
+        return readableDatabase.rawQuery("SELECT DISTINCT url_norm FROM shared_urls", emptyArray()).use { c ->
+            val out = HashSet<String>(c.count)
+            while (c.moveToNext()) out += c.getString(0)
+            out
+        }
     }
 
     override fun message(id: Long): Message? =
@@ -302,22 +578,36 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         }
 
     override fun editMessage(id: Long, newText: String, at: Long): Message? =
-        changeMessage(id) { before ->
-            if (newText.isBlank() || newText == before.text) null else ContentValues().apply {
-                put("text", newText)
-                put("edited_at", at)
-                put("original_text", before.originalText ?: before.text)
-            }
-        }
+        changeMessage(
+            id,
+            { before ->
+                if (newText.isBlank() || newText == before.text) null else ContentValues().apply {
+                    put("text", newText)
+                    put("edited_at", at)
+                    put("original_text", before.originalText ?: before.text)
+                }
+            },
+            { db, before -> replaceSharedUrls(db, id, before.role, before.deletedAt, newText, before.createdAt) },
+        )
 
     override fun deleteMessage(id: Long, at: Long): Message? =
-        changeMessage(id) { ContentValues().apply { put("deleted_at", at) } }
+        changeMessage(
+            id,
+            { ContentValues().apply { put("deleted_at", at) } },
+            { db, _ -> db.delete("shared_urls", "msg_id = ?", arrayOf(id.toString())) },
+        )
 
-    private fun changeMessage(id: Long, values: (Message) -> ContentValues?): Message? =
+    private fun changeMessage(
+        id: Long,
+        values: (Message) -> ContentValues?,
+        after: ((SQLiteDatabase, Message) -> Unit)? = null,
+    ): Message? =
         transaction {
             val current = message(id)?.takeIf { it.canEditOrDelete } ?: return@transaction null
             val update = values(current) ?: return@transaction null
-            writableDatabase.update("messages", update, "id = ?", arrayOf(id.toString()))
+            val db = writableDatabase
+            db.update("messages", update, "id = ?", arrayOf(id.toString()))
+            after?.invoke(db, current)
             changed()
             current
         }
@@ -387,14 +677,39 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
         readableDatabase.rawQuery("SELECT value FROM kv WHERE key = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getString(0) else null }
 
     override fun wipe(part: String) {
-        val db = writableDatabase
-        when (part) {
-            "messages" -> db.delete("messages", null, null)
-            "memory" -> { db.delete("memories", null, null); db.delete("summaries", null, null); db.delete("tombstones", null, null) }
-            "life" -> db.delete("life", null, null)
-            "costs" -> db.delete("cost_log", null, null)
+        transaction {
+            val db = writableDatabase
+            when (part) {
+                "messages" -> {
+                    db.delete("messages", null, null)
+                    db.delete("conversation_episodes", null, null)
+                    db.delete("shared_urls", null, null)
+                    db.delete("exchange_provenance", null, null)
+                    clearIndexedTypes(db, "item_type IN ('msg', 'episode')")
+                }
+                "memory" -> {
+                    db.delete("memories", null, null)
+                    db.delete("summaries", null, null)
+                    db.delete("tombstones", null, null)
+                    db.delete("exchange_provenance", null, null)
+                    clearIndexedTypes(db, "item_type IN ('memory', 'summary')")
+                }
+                "life" -> {
+                    db.delete("life", null, null)
+                    db.delete("bond_events", null, null)
+                }
+                "costs" -> db.delete("cost_log", null, null)
+            }
+            changed()
         }
-        changed()
+    }
+
+    private fun clearIndexedTypes(db: SQLiteDatabase, selection: String) {
+        db.delete("item_tags", selection, null)
+        db.delete("item_entities", selection, null)
+        db.delete("item_temporal", selection, null)
+        runCatching { db.delete("search_fts", selection, null) }
+        runCatching { db.delete("search_fts_fallback", selection, null) }
     }
 
     override fun deleteKvPrefix(prefix: String) {
