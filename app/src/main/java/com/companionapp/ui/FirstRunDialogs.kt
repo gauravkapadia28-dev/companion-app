@@ -7,6 +7,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.companionapp.Backup
 import com.companionapp.core.CardImport
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** The import preview: name, sections found, unsupported fields and a missing name before anything opens. */
 @Composable
@@ -41,12 +44,22 @@ fun ImportPreviewDialog(
 
 /** The restore scope before committing: what is replaced, missing photos if detectable, keys excluded. */
 @Composable
-fun RestoreConfirmDialog(staged: Backup.StagedRestore, onCancel: () -> Unit, onConfirm: (Backup.StagedRestore) -> Unit) {
+fun RestoreConfirmDialog(
+    staged: Backup.StagedRestore, onCancel: () -> Unit, onConfirm: (Backup.StagedRestore) -> Unit,
+    companionName: String? = null, backupAt: Long? = null,
+) {
+    val name = companionName?.trim().orEmpty()
+    val backedUp = backupAt?.let { SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(it)) }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Restore this backup?") },
+        title = { Text(if (name.isEmpty()) "Restore this backup?" else "Restore $name\u2019s backup?") },
         text = {
             Column {
+                val details = listOfNotNull(
+                    name.takeIf { it.isNotEmpty() }?.let { "Companion: $it" },
+                    backedUp?.let { "Backed up $it" },
+                )
+                if (details.isNotEmpty()) Note(details.joinToString(" \u00b7 ") + ".")
                 Note("This replaces the chat, memories, their life, the character and settings on this phone. The app will restart after restoring.")
                 Note("Photos in the backup: ${staged.photoCount}." +
                     if (staged.missingPhotos.isNotEmpty()) " Missing photos the chat refers to: ${staged.missingPhotos.size}." else "")

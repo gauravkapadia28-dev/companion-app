@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -587,9 +586,7 @@ private fun WelcomeStep(
             TextButton(onClick = onCreate) { Text("Start over") }
         } else {
             Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("Create someone") }
-            onConnectKeys?.let { connectKeys ->
-                OutlinedButton(onClick = connectKeys, modifier = Modifier.fillMaxWidth()) { Text("Connect API keys") }
-            }
+            OutlinedButton(onClick = { onConnectKeys?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Connect API keys") }
             Note("Start with any detail. A name is enough to chat, and no key is needed yet.")
         }
         Text("Import character card (.json)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))

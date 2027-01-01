@@ -43,6 +43,7 @@ import com.companionapp.core.CastMember
 import com.companionapp.core.Climate
 import com.companionapp.core.DiaryEntry
 import com.companionapp.core.Festival
+import com.companionapp.core.Homes
 import com.companionapp.core.HoursResult
 import com.companionapp.core.LifeEngine
 import com.companionapp.core.People
@@ -765,24 +766,32 @@ fun TheirPastScreen(app: CompanionApp, onBack: () -> Unit) {
 @Composable
 private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: BottomMessages, onSaved: () -> Unit, onDismiss: () -> Unit) {
     val engine = app.engine
+    val cast = remember(ev) { engine.life.records.people().sortedBy { it.name } }
     var title by remember(ev) { mutableStateOf(ev.title) }
     var whenText by remember(ev) { mutableStateOf(ev.whenText) }
     var whatHappened by remember(ev) { mutableStateOf(ev.whatHappened) }
-    var people by remember(ev) { mutableStateOf(ev.people.joinToString(", ")) }
+    var people by remember(ev) { mutableStateOf(ev.people) }
     var processed by remember(ev) { mutableStateOf(ev.processed) }
     var processedNotes by remember(ev) { mutableStateOf(ev.processedNotes) }
+    var knownToUser by remember(ev) { mutableStateOf(ev.knownToUser) }
     var effectNow by remember(ev) { mutableStateOf(ev.effectNow) }
     var triggers by remember(ev) { mutableStateOf(ev.triggers.joinToString(", ")) }
     var showsUp by remember(ev) { mutableStateOf(ev.showsUp) }
     var error by remember(ev) { mutableStateOf<String?>(null) }
+    fun personSelected(c: CastMember) = people.any { it in c.allIds || it.equals(c.name, ignoreCase = true) }
+    fun togglePerson(c: CastMember) {
+        people = if (personSelected(c)) people.filterNot { it in c.allIds || it.equals(c.name, ignoreCase = true) }
+        else people + c.name
+    }
     fun currentDraft() = ShapingEvent(
         id = ev.id, title = title, whenText = whenText, whatHappened = whatHappened,
-        people = splitList(people), processed = processed, processedNotes = processedNotes,
+        people = people, processed = processed, processedNotes = processedNotes,
         effectNow = effectNow, triggers = splitList(triggers), showsUp = showsUp,
+        knownToUser = knownToUser,
         sharedWithUser = ev.sharedWithUser, createdAt = ev.createdAt, updatedAt = ev.updatedAt,
     )
-    val dirty = listOf(title, whenText, whatHappened, people, processed, processedNotes, effectNow, triggers, showsUp) !=
-        listOf(ev.title, ev.whenText, ev.whatHappened, ev.people.joinToString(", "), ev.processed, ev.processedNotes,
+    val dirty = listOf<Any>(title, whenText, whatHappened, people, processed, processedNotes, knownToUser, effectNow, triggers, showsUp) !=
+        listOf<Any>(ev.title, ev.whenText, ev.whatHappened, ev.people, ev.processed, ev.processedNotes, ev.knownToUser,
             ev.effectNow, ev.triggers.joinToString(", "), ev.showsUp)
     EditSheet(
         title = if (ev.id.isBlank()) "Add an event" else "Their past",
@@ -801,7 +810,8 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
                 val s = showsUp.trim().lowercase().takeIf { it in setOf("rarely", "sometimes", "often") } ?: "sometimes"
                 engine.evolution.saveShapingEvent(ev.copy(
                     title = title.trim(), whenText = whenText.trim(), whatHappened = whatHappened.trim(),
-                    people = splitList(people), processed = p, processedNotes = processedNotes.trim(),
+                    people = people.map { it.trim() }.filter { it.isNotBlank() },
+                    processed = p, processedNotes = processedNotes.trim(), knownToUser = knownToUser.trim(),
                     effectNow = effectNow.trim(), triggers = splitList(triggers), showsUp = s,
                 ))
                 onSaved()
@@ -818,10 +828,16 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
         SuggestField("What happened", whatHappened, { whatHappened = it }, minLines = 3, scope = app.scope,
             suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "whatHappened", shown) },
             suggest = { shown -> engine.shapingAssist.suggest(currentDraft(), "whatHappened", shown) })
-        SuggestField("People", people, { people = it }, hint = "names, comma separated", scope = app.scope,
-            listField = true,
-            suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "people", shown) },
-            suggest = { shown -> engine.shapingAssist.suggest(currentDraft(), "people", shown) })
+        Text("People", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            cast.forEach { c ->
+                FilterChip(selected = personSelected(c), onClick = { togglePerson(c) }, label = { Text(c.name) })
+            }
+            people.filter { p -> cast.none { p in it.allIds || p.equals(it.name, ignoreCase = true) } }.forEach { legacy ->
+                FilterChip(selected = true, onClick = { people = people.filterNot { it == legacy } }, label = { Text(legacy) })
+            }
+        }
+        if (cast.isEmpty() && people.isEmpty()) Note("No people yet. Add them in People.")
         Text("How far they've come with it", style = MaterialTheme.typography.labelLarge)
         ChipGroup {
             listOf("raw", "working through it", "mostly at peace", "resolved").forEach { p ->
@@ -829,6 +845,7 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
             }
         }
         Field("Notes on that", processedNotes, { processedNotes = it })
+        Field("What you already know", knownToUser, { knownToUser = it }, minLines = 2)
         SuggestField("How it shows now", effectNow, { effectNow = it }, minLines = 2,
             hint = "a behaviour today, e.g. goes quiet when plans change last minute", scope = app.scope,
             suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "effectNow", shown) },
@@ -852,6 +869,7 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
 fun DiaryScreen(app: CompanionApp, onBack: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val life = app.engine.life
+    val messages = LocalBottomMessages.current
     val entries = remember(version) { life.records.diaryAll().sortedByDescending { it.date } }
     var reading by remember { mutableStateOf<DiaryEntry?>(null) }
     Column(Modifier.fillMaxSize()) {
@@ -873,22 +891,29 @@ fun DiaryScreen(app: CompanionApp, onBack: () -> Unit) {
             }
         }
     }
-    reading?.let { e -> DiaryReader(app, e) { reading = null } }
+    reading?.let { e -> DiaryReader(app, e, messages) { reading = null } }
 }
 
 @Composable
-private fun DiaryReader(app: CompanionApp, e: DiaryEntry, onDismiss: () -> Unit) {
+private fun DiaryReader(app: CompanionApp, e: DiaryEntry, messages: BottomMessages, onDismiss: () -> Unit) {
     val life = app.engine.life
     var correcting by remember(e) { mutableStateOf(false) }
     var text by remember(e) { mutableStateOf(e.text) }
+    var asking by remember(e) { mutableStateOf(false) }
+    val dirty = correcting && text != e.text
+    fun leave() {
+        if (correcting) {
+            if (dirty) asking = true else correcting = false
+        } else onDismiss()
+    }
     Dialog(
-        onDismissRequest = { if (correcting) correcting = false else onDismiss() },
+        onDismissRequest = ::leave,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { if (correcting) correcting = false else onDismiss() }) { Text("Back") }
+                    TextButton(onClick = ::leave) { Text("Back") }
                     Text(e.date, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     if (!correcting) {
                         TextButton(onClick = { correcting = true }) { Text("Correct it") }
@@ -896,6 +921,7 @@ private fun DiaryReader(app: CompanionApp, e: DiaryEntry, onDismiss: () -> Unit)
                         Button(enabled = text.isNotBlank(), onClick = {
                             life.records.saveDiary(e.copy(text = text.trim()))
                             onDismiss()
+                            messages.show("Saved", "Undo") { life.records.saveDiary(e) }
                         }) { Text("Save") }
                     }
                 }
@@ -905,6 +931,21 @@ private fun DiaryReader(app: CompanionApp, e: DiaryEntry, onDismiss: () -> Unit)
                 }
             }
         }
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Discard changes?") },
+            text = { Text("What you changed here hasn't been saved.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    text = e.text
+                    correcting = false
+                }) { Text("Discard") }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
+        )
     }
 }
 
@@ -1031,12 +1072,17 @@ private fun LoopSheet(app: CompanionApp, loop: OpenLoop?, messages: BottomMessag
     val isNew = loop == null
     var what by remember(loop) { mutableStateOf(loop?.what.orEmpty()) }
     var whenText by remember(loop) { mutableStateOf(loop?.dueText.orEmpty()) }
-    var owner by remember(loop) { mutableStateOf(if (loop == null || loop.owner != "companion") "you" else "them") }
-    var kind by remember(loop) { mutableStateOf(loop?.kind ?: "event") }
-    var importance by remember(loop) { mutableStateOf((loop?.importance ?: 3).toString()) }
+    val originalOwner = if (loop == null || loop.owner != "companion") "you" else "them"
+    var owner by remember(loop) { mutableStateOf(originalOwner) }
+    val originalKind = loop?.kind ?: "event"
+    var kind by remember(loop) { mutableStateOf(originalKind) }
+    val originalImportance = loop?.importance ?: 3
+    var importance by remember(loop) { mutableStateOf(originalImportance) }
     var outcome by remember(loop) { mutableStateOf(loop?.outcome.orEmpty()) }
-    val dirty = if (isNew) what.isNotBlank() || whenText.isNotBlank()
-        else listOf(what, whenText, outcome) != listOf(loop?.what.orEmpty(), loop?.dueText.orEmpty(), loop?.outcome.orEmpty())
+    val dirty = if (isNew) what.isNotBlank() || whenText.isNotBlank() ||
+            owner != originalOwner || kind != originalKind || importance != originalImportance
+        else listOf<Any>(what, whenText, outcome, owner, kind, importance) !=
+            listOf<Any>(loop?.what.orEmpty(), loop?.dueText.orEmpty(), loop?.outcome.orEmpty(), originalOwner, originalKind, originalImportance)
     EditSheet(
         title = if (isNew) "Add one" else "Edit loop",
         onDismiss = onDismiss, dirty = dirty, saveEnabled = what.isNotBlank(),
@@ -1047,18 +1093,22 @@ private fun LoopSheet(app: CompanionApp, loop: OpenLoop?, messages: BottomMessag
         }) else null,
         onSave = {
             if (what.isNotBlank()) {
+                val o = if (owner == "them") "companion" else "user"
+                val k = kind.trim().lowercase().takeIf { it in loopKinds } ?: "event"
+                val imp = importance.coerceIn(1, 5)
                 if (isNew) {
-                    val o = if (owner.trim().lowercase().startsWith("t")) "companion" else "user"
-                    val k = kind.trim().lowercase().takeIf { it in loopKinds } ?: "event"
-                    val imp = importance.trim().toIntOrNull()?.coerceIn(1, 5) ?: 3
                     loops.add(o, what.trim(), k, whenText.trim(), imp, emptyList(), app.clock.now())
                     onDismiss()
                 } else {
                     val now = app.clock.now()
                     // Each step re-reads the record, so a moved date isn't overwritten by the older copy.
                     if (whenText.trim() != loop.dueText.trim()) loops.update(loop.id, "moved", whenText.trim(), null, now)
-                    if (what.trim() != loop.what) loops.get(loop.id)?.let { loops.save(it.copy(what = what.trim(), updatedAt = now)) }
                     if (outcome.trim() != loop.outcome) loops.update(loop.id, null, null, outcome.trim(), now)
+                    loops.get(loop.id)?.let { latest ->
+                        if (what.trim() != latest.what || o != latest.owner || k != latest.kind || imp != latest.importance) {
+                            loops.save(latest.copy(what = what.trim(), owner = o, kind = k, importance = imp, updatedAt = now))
+                        }
+                    }
                     // A new date takes the plan's reminders with it, so the next wake may change.
                     OutreachAlarm.schedule(app)
                     onDismiss()
@@ -1069,18 +1119,25 @@ private fun LoopSheet(app: CompanionApp, loop: OpenLoop?, messages: BottomMessag
         if (isNew) Note("Kinds: " + loopKinds.joinToString(", ") + ". Whose: you or them.")
         Field("What", what, { what = it })
         Field("When (as you'd say it)", whenText, { whenText = it })
-        if (isNew) {
-            Field("Whose (you or them)", owner, { owner = it })
-            Text("Kind", style = MaterialTheme.typography.labelLarge)
-            ChipGroup {
-                loopKinds.forEach { k ->
-                    FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) })
-                }
+        Text("Whose", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            listOf("you" to "You", "them" to "Them").forEach { (value, label) ->
+                FilterChip(selected = owner == value, onClick = { owner = value }, label = { Text(label) })
             }
-            Field("Importance 1 to 5", importance, { importance = it })
-        } else {
-            Field("Outcome", outcome, { outcome = it }, minLines = 2)
         }
+        Text("Kind", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            loopKinds.forEach { k ->
+                FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) })
+            }
+        }
+        Text("Importance", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            (1..5).forEach { n ->
+                FilterChip(selected = importance == n, onClick = { importance = n }, label = { Text("$n") })
+            }
+        }
+        if (!isNew) Field("Outcome", outcome, { outcome = it }, minLines = 2)
     }
 }
 
@@ -1090,8 +1147,9 @@ fun SeasonsScreen(app: CompanionApp, onBack: () -> Unit) {
     val version by app.store.changes.collectAsState()
     val life = app.engine.life
     val messages = LocalBottomMessages.current
-    val city = remember(version) { app.engine.character().city.trim() }
-    val year = remember { life.dateOf(app.clock.now()).year }
+    val today = remember(version) { life.dateOf(app.clock.now()) }
+    val city = remember(version) { Homes.cityOn(app.engine.character(), today).trim() }
+    val year = remember(today) { today.year }
     val climates = remember(version) { life.records.climates() }
     val festivals = remember(version) { life.records.festivals(city, year).orEmpty() }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -1154,6 +1212,25 @@ fun SeasonsScreen(app: CompanionApp, onBack: () -> Unit) {
     editFestival?.let { i -> FestivalSheet(app, city, year, festivals, i, messages) { editFestival = null } }
 }
 
+private data class MonthClimateEdit(
+    val low: String,
+    val high: String,
+    val rain: String,
+    val conditions: Set<String>,
+)
+
+private val climateConditions = listOf("clear", "cloudy", "rain", "humid", "hazy", "windy", "cold")
+
+private fun numberText(d: Double): String = if (d == d.toInt().toDouble()) d.toInt().toString() else d.toString()
+
+private fun monthName(index: Int): String =
+    java.time.Month.of(index + 1).getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+
+private fun shownNumber(text: String): String {
+    val d = text.trim().toDoubleOrNull()
+    return if (d == null) text.ifBlank { "?" } else numberText(d)
+}
+
 /** The month sheet for one climate: low, high, rainy days and conditions per month; months colds go round. */
 @Composable
 private fun ClimateSheet(app: CompanionApp, c: Climate, messages: BottomMessages, onDismiss: () -> Unit) {
@@ -1162,37 +1239,96 @@ private fun ClimateSheet(app: CompanionApp, c: Climate, messages: BottomMessages
         if (c.months.size == 12) c.months
         else List(12) { c.months.getOrElse(it) { MonthClimate(15.0, 28.0, 3.0, listOf("clear")) } }
     }
-    fun lineOf(m: MonthClimate) = "${m.lowC.toInt()}, ${m.highC.toInt()}, ${m.rainDays.toInt()}, ${m.conditions.joinToString(" ")}"
-    var lines by remember(c) { mutableStateOf(months12.map(::lineOf)) }
-    var illness by remember(c) { mutableStateOf(c.illnessMonths.joinToString(", ")) }
+    fun draftOf(m: MonthClimate) = MonthClimateEdit(
+        low = numberText(m.lowC), high = numberText(m.highC), rain = numberText(m.rainDays), conditions = m.conditions.toSet(),
+    )
+    val initial = remember(c) { months12.map { draftOf(it) } }
+    var drafts by remember(c) { mutableStateOf(initial) }
+    val initialIllness = remember(c) { c.illnessMonths.filter { it in 1..12 }.toSet() }
+    var illness by remember(c) { mutableStateOf(initialIllness) }
+    var openMonth by remember(c) { mutableStateOf<Int?>(null) }
     var error by remember(c) { mutableStateOf<String?>(null) }
-    val dirty = lines != months12.map(::lineOf) || illness != c.illnessMonths.joinToString(", ")
+    val dirty = drafts != initial || illness != initialIllness
+    fun updateMonth(i: Int, change: (MonthClimateEdit) -> MonthClimateEdit) {
+        drafts = drafts.toMutableList().also { it[i] = change(it[i]) }
+    }
+    fun summaryOf(i: Int, m: MonthClimateEdit): String {
+        val conditions = m.conditions.joinToString(", ").ifBlank { "none" }
+        return "${monthName(i)}: ${shownNumber(m.low)}–${shownNumber(m.high)}°C · ${shownNumber(m.rain)} rainy · $conditions"
+    }
     EditSheet(
         title = c.place, onDismiss = onDismiss, dirty = dirty,
         onSave = {
-            val parsed = lines.map { line ->
-                val p = line.split(',').map { it.trim() }
-                val lo = p.getOrNull(0)?.toDoubleOrNull()
-                val hi = p.getOrNull(1)?.toDoubleOrNull()
+            val parsed = drafts.map { d ->
+                val lo = d.low.trim().toDoubleOrNull()
+                val hi = d.high.trim().toDoubleOrNull()
                 if (lo == null || hi == null) null
-                else MonthClimate(minOf(lo, hi), maxOf(lo, hi), p.getOrNull(2)?.toDoubleOrNull()?.coerceIn(0.0, 30.0) ?: 3.0,
-                    p.getOrNull(3)?.split(' ')?.filter { it.isNotBlank() }?.ifEmpty { null } ?: listOf("clear"))
+                else MonthClimate(
+                    minOf(lo, hi), maxOf(lo, hi),
+                    d.rain.trim().toDoubleOrNull()?.coerceIn(0.0, 30.0) ?: 3.0,
+                    d.conditions.toList().ifEmpty { listOf("clear") },
+                )
             }
             if (parsed.any { it == null }) {
-                error = "Each month needs at least a low and a high, like 14, 30, 1, clear hazy."
+                error = "Each month needs a low and a high, like 14 and 30."
             } else {
-                life.records.saveClimate(c.copy(months = parsed.filterNotNull(),
-                    illnessMonths = illness.split(',', ' ').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..12 }))
+                life.records.saveClimate(c.copy(
+                    months = parsed.filterNotNull(),
+                    illnessMonths = illness.sorted(),
+                ))
                 onDismiss()
             }
         },
     ) {
-        Note("Each month: low, high, rainy days, conditions. Like 14, 30, 1, clear hazy.")
-        months12.indices.forEach { i ->
-            Field(java.time.Month.of(i + 1).getDisplayName(TextStyle.FULL, Locale.getDefault()), lines.getOrElse(i) { "" },
-                { v -> lines = lines.toMutableList().also { it[i] = v } }, hint = "low, high, rainy days, conditions")
+        Note("Tap a month to change its low, high, rainy days and conditions.")
+        drafts.forEachIndexed { i, m ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { openMonth = if (openMonth == i) null else i }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(summaryOf(i, m), modifier = Modifier.weight(1f))
+                        Text(if (openMonth == i) "▾" else "▸", style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                    }
+                    if (openMonth == i) {
+                        Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                            Field("Low °C", m.low, { v -> updateMonth(i) { it.copy(low = v) } })
+                            Field("High °C", m.high, { v -> updateMonth(i) { it.copy(high = v) } })
+                            Field("Rainy days", m.rain, { v -> updateMonth(i) { it.copy(rain = v) } })
+                            Text("Conditions", style = MaterialTheme.typography.labelLarge)
+                            ChipGroup {
+                                val options = (climateConditions + m.conditions.filter { it !in climateConditions }).distinct()
+                                options.forEach { condition ->
+                                    FilterChip(
+                                        selected = condition in m.conditions,
+                                        onClick = {
+                                            updateMonth(i) { cur ->
+                                                cur.copy(conditions = if (condition in cur.conditions) cur.conditions - condition
+                                                    else cur.conditions + condition)
+                                            }
+                                        },
+                                        label = { Text(condition) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-        Field("Months when colds go round (1 to 12, comma separated)", illness, { illness = it })
+        Text("Months when colds go round", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            (1..12).forEach { month ->
+                FilterChip(
+                    selected = month in illness,
+                    onClick = { illness = if (month in illness) illness - month else illness + month },
+                    label = { Text(monthName(month - 1)) },
+                )
+            }
+        }
         error?.let { Note(it) }
     }
 }
@@ -1217,13 +1353,25 @@ private fun FestivalSheet(app: CompanionApp, city: String, year: Int, festivals:
             messages.show("Deleted", "Undo") { life.records.saveFestivals(city, year, festivals) }
         }) else null,
         onSave = {
-            if (!okDate(date) || LocalDate.parse(date).year != year || name.isBlank()) {
-                error = "Needs a date in $year, like $year-12-25, and a name."
+            val parsedDate = if (okDate(date)) LocalDate.parse(date) else null
+            if (parsedDate == null || parsedDate.year !in listOf(year, year + 1) || name.isBlank()) {
+                error = "Needs a date in $year or ${year + 1}, like $year-12-25, and a name."
             } else {
-                val list = festivals.toMutableList()
+                val targetYear = LocalDate.parse(date).year
                 val nf = Festival(date.trim(), name.trim(), note.trim())
-                if (index >= 0) list[index] = nf else list += nf
-                life.records.saveFestivals(city, year, list)
+                if (targetYear == year) {
+                    val list = festivals.toMutableList()
+                    if (index >= 0) list[index] = nf else list += nf
+                    life.records.saveFestivals(city, targetYear, list)
+                } else {
+                    if (index >= 0) {
+                        life.records.saveFestivals(city, year, festivals.filterIndexed { j, _ -> j != index })
+                    }
+                    val list = life.records.festivals(city, targetYear).orEmpty().toMutableList()
+                    val moved = if (index >= 0) list.indexOfFirst { it.date == f.date && it.name == f.name && it.note == f.note } else -1
+                    if (moved >= 0) list[moved] = nf else list += nf
+                    life.records.saveFestivals(city, targetYear, list)
+                }
                 onDismiss()
             }
         },
