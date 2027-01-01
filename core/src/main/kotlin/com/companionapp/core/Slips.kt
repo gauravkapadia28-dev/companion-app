@@ -9,7 +9,7 @@ data class SlipResult(val bubbles: List<String>, val slipped: Boolean, val corre
  * letters, at a rate that rises when it is tired or rushed and falls when it is being careful.
  */
 class Slips(private val cfg: () -> SlipConfig, private val rnd: Random) {
-    private val protectedToken = Regex("""^(https?://\S+|\S*\d\S*|\*\S+\*|[A-Z]{2,}\S*)$""")
+    private val protectedToken = Regex("""^(https?://\S+|\S*\d\S*|\*\S+\*|[A-Z]{2,}\S*|(?i:\[\[QUOTE:m\d+]]))$""")
     private val smallWords = setOf("the", "a", "to", "is", "it", "of", "and", "i", "in", "that", "for", "be")
 
     fun chance(oneIn: Double?, tired: Boolean, rushed: Boolean, serious: Boolean): Double {

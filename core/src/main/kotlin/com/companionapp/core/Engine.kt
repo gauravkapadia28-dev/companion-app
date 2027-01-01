@@ -43,6 +43,8 @@ data class ReadResult(
     val reminders: List<ReminderAsk> = emptyList(),
     /** Genuine emotional shifts caused by their message, from the read step. */
     val companionSignals: List<EmotionSignal> = emptyList(),
+    val exactQuoteRequest: Boolean = false,
+    val historicalQuery: Boolean = false,
 )
 
 @Serializable
@@ -152,6 +154,12 @@ class CompanionEngine(
             readStaged = { path -> readStagedImage(path) },
             deleteStaged = { path -> deleteStagedImage(path) })
     }
+
+    internal val episodeSegmenter by lazy { EpisodeSegmenter(store, clock, { behaviour().context.episodeGapMinutes }, { behaviour().context.topicShiftThreshold }) }
+    internal val messageTagger by lazy { MessageTagger(store, clock) }
+    internal val quoteHydrator by lazy { QuoteHydrator(store, clock, { behaviour().context.quoteSurroundTurns }) }
+    internal val contextAssembler by lazy { ContextAssembler(this) { behaviour().context } }
+    internal val bondLedger by lazy { BondLedger(store, clock) }
 
     /** The web search it uses for its own interests; set by the app once there is a key. */
     var web: () -> WebSearch? = { null }
@@ -600,6 +608,25 @@ class CompanionEngine(
 
     // ---- incoming ----
 
+    internal fun stampMessage(m: Message): Message {
+        val at = if (m.role == Role.USER) m.createdAt else m.deliverAt
+        val z = clock.zoned(at)
+        return m.copy(
+            zoneId = m.zoneId ?: z.zone.id,
+            localDate = m.localDate ?: z.toLocalDate().toString(),
+        )
+    }
+
+    internal fun indexCommittedMessage(msg: Message, replyToId: Long? = null) {
+        if (msg.role == Role.SYSTEM || msg.kind == Message.KIND_NOTICE || msg.deletedAt != null) return
+        runCatching {
+            val quotedEp = replyToId?.let { store.message(it)?.episodeId }
+            val ep = episodeSegmenter.segmentMessage(msg, quotedEp)
+            val updated = if (msg.episodeId != ep.id) msg.copy(episodeId = ep.id).also(store::updateMessage) else msg
+            messageTagger.tagAndIndex(updated, character(), life.records.cast())
+        }
+    }
+
     /**
      * Stores your message and returns when it will notice it. Interrupts any bubbles not yet sent.
      * Round 4, A-D1 (D9): blank text never submits: no row, no due time, returns 0. The UI guards Send as
@@ -669,7 +696,10 @@ class CompanionEngine(
             else store.editMessage(id, replacement, now)
         if (before == null) return@withMessageRevision false
         store.put(KEY_LINK_DESC + id, null)
-        if (replacement == null) reactions.deleteFor(listOf(id))
+        if (replacement == null) {
+            reactions.deleteFor(listOf(id))
+            bondLedger.revertForMessage(id, now, behaviour().evolution.floorShare)
+        }
         editFeedback.record(before, replacement, storedSettings().editsTeachStyle)
         loops.messageChanged(id, replacement == null, now)
         memory.messageChanged(before, replacement == null)
@@ -1025,7 +1055,10 @@ class CompanionEngine(
                 store.put(recallKey(id), null)
             }
         }
-        after(store.addMessage(m))
+        val stamped = stampMessage(m)
+        val saved = stamped.copy(id = store.addMessage(stamped))
+        after(saved.id)
+        indexCommittedMessage(saved, reactions.replyTo(saved.id))
         val crisis = guardrails.crisisByRule(text)
         val computed = when {
             crisis || !settings().pacing -> now
@@ -1606,7 +1639,10 @@ class CompanionEngine(
             val deliver = t + typing
             val m = Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = deliver,
                 typingMs = typing, kind = kind, exchangeId = exchangeId)
-            out += m.copy(id = store.addMessage(m))
+            val stamped = stampMessage(m)
+            val saved = stamped.copy(id = store.addMessage(stamped))
+            out += saved
+            indexCommittedMessage(saved)
             t = deliver + if (paced) timing.betweenBubblesMs() else if (immediateDelivery) 0L else 200L
         }
         val storedReact = tapback(composed, exchangeMap, canReact, crisis)
@@ -1804,6 +1840,8 @@ class CompanionEngine(
             eventNews = s("event_news").takeIf { it == "good" || it == "difficult" }.orEmpty(),
             reminders = reminderDesk.parse(o["reminders"] as? JsonArray),
             companionSignals = companionSignals,
+            exactQuoteRequest = b("exact_quote_request"),
+            historicalQuery = b("historical_query"),
         )
     }
 
@@ -1983,7 +2021,10 @@ class CompanionEngine(
         val now = clock.now()
         val m = Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = now, kind = Message.KIND_PICTURE,
             exchangeId = exchangeId)
-        return m.copy(id = store.addMessage(m))
+        val stamped = stampMessage(m)
+        val saved = stamped.copy(id = store.addMessage(stamped))
+        indexCommittedMessage(saved)
+        return saved
     }
 
     /** The same voice polish and autocorrect-style slips as a reply, for a message written ahead. */

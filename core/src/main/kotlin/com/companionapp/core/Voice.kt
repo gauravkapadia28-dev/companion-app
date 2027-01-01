@@ -5,7 +5,7 @@ import kotlin.random.Random
 /** Code that holds its voice after the model has written: casing, never list, bubble pattern. */
 class VoicePolisher(private val cfg: () -> VoiceConfig) {
 
-    private val urlRegex = Regex("""https?://\S+""")
+    private val urlRegex = Regex("""https?://\S+|\[\[QUOTE:m\d+]]""", RegexOption.IGNORE_CASE)
 
     fun polish(bubbles: List<String>, card: CharacterCard, tired: Boolean): List<String> {
         val v = card.voice
@@ -128,6 +128,8 @@ class VarietyTracker(private val cfg: () -> VarietyConfig) {
  * model once for a shorter reply instead.
  */
 object ReplyLength {
+    private val quoteToken = Regex("""\[\[QUOTE:m\d+]]""", RegexOption.IGNORE_CASE)
+
     fun words(bubble: String): Int = bubble.split(Regex("\\s+")).count { it.isNotBlank() }
     fun words(bubbles: List<String>): Int = bubbles.sumOf { words(it) }
 
@@ -170,7 +172,18 @@ object ReplyLength {
             } else {
                 val remain = maxWords - used
                 if (remain > 0 && out.isEmpty()) {
-                    out += b.split(Regex("\\s+")).filter { it.isNotBlank() }.take(remain).joinToString(" ")
+                    val tokens = b.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val kept = mutableListOf<String>()
+                    for (tok in tokens) {
+                        if (kept.size >= remain) break
+                        // Quote tokens are atomic: keep a token whole, or omit it cleanly when there is no room.
+                        if (quoteToken.containsMatchIn(tok)) {
+                            if (kept.size < remain) kept += tok
+                            continue
+                        }
+                        kept += tok
+                    }
+                    out += kept.joinToString(" ")
                 }
                 break
             }

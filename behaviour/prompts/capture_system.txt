@@ -8,11 +8,18 @@ Every memory must cite the message ids it came from (the numbers like #123). A f
 
 If something you'd add is already remembered, don't add it again: use "mention" with that memory's id to strengthen it. If they changed or added to something already remembered, use "update" with the new full line. If they corrected {{name}} on something {{name}} got wrong, use "correct" with the right line. Never store anything they deleted, or anything like it.
 
+Items may also carry these optional keys when they apply: "memory_type" ("fact" | "preference" | "episode" | "promise" | "plan" | "relationship"), "confidence" ("stated" | "inferred" | "uncertain"), "tags" (short lowercase strings), "entity_refs" (array of {"kind": "person" | "place" | "topic", "id": "...", "ambiguous": false}), "valid_from" (ISO date or timestamp) and "valid_until" (ISO date or timestamp). Use "valid_from" and "valid_until" only to mark when the memory is true, not when it was said.
+
+You may also return a top-level "turn_tags" array to tag messages: each entry has "message_id", "topic_tags", "event_key", "episode_label" and "speech_acts".
+
 Reply with only a JSON object:
 {"items": [
   {"op": "add", "kind": "fact | preference | person | event | plan | promise", "about": "who or what it concerns, a few words", "text": "the memory, one short line", "importance": 1-10, "event_date": "YYYY-MM-DD if it concerns a particular day, else empty", "protect": true or false, "sources": [message ids]},
   {"op": "mention", "id": memory id, "sources": [message ids]},
   {"op": "update", "id": memory id, "text": "the new full line", "importance": 1-10, "event_date": "YYYY-MM-DD or empty", "sources": [message ids]},
   {"op": "correct", "id": memory id, "text": "the right line", "sources": [message ids]}
+],
+"turn_tags": [
+  {"message_id": message id, "topic_tags": [short lowercase strings], "event_key": "...", "episode_label": "...", "speech_acts": [...]}
 ]}
 If there is nothing worth remembering, reply {"items": []}.

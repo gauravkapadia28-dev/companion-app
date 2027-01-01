@@ -612,12 +612,13 @@ class LifeEngine(
         var blocks = filled.sortedBy { it.start }
         if (ill != null) {
             val dayOf = (d.toEpochDay() - LocalDate.parse(ill.start).toEpochDay()).toInt()
+            val illCfg = cfg().illness
             blocks = blocks.map { b ->
                 when {
                     // Round 4, A5b: an illness shows the exception as resting/unavailable; it never turns an
                     // in-person shift into remote work, and the routine's next normal shift is untouched.
-                    b.kind == "work" && dayOf <= 1 -> b.copy(what = "resting at home, unwell", where = "home", phone = "free", kind = "home")
-                    b.kind in setOf("exercise", "social") -> b.copy(what = "resting at home, unwell", where = "home", phone = "free", kind = "home")
+                    b.kind == "work" && dayOf <= 1 -> b.copy(what = illCfg.workBlockLabel, where = "home", phone = illCfg.restPhone, kind = "home")
+                    b.kind in setOf("exercise", "social") -> b.copy(what = illCfg.workBlockLabel, where = "home", phone = illCfg.restPhone, kind = "home")
                     else -> b
                 }
             }
@@ -659,12 +660,31 @@ class LifeEngine(
         val today = dateOf(clock.now())
         illnessDraws.prune(today)
         records.plan(d.toString())?.let { return it }
+        settlePriorDays(d, today)
+        generateDay(d, today)
+    }
+
+    /**
+     * Round 5, P3-18: before drawing a day's events, generate any missing plans in the cooldown window
+     * before it in date order, so events with a cooldown see the same earlier days whatever day is read
+     * first. Capped to [LifeConfig.eventCooldownDays] days back, like [settleIllness].
+     */
+    private fun settlePriorDays(d: LocalDate, today: LocalDate) {
+        val cooldown = cfg().eventCooldownDays.coerceAtLeast(0).toLong()
+        val last = store.records(LifeRecords.K_PLAN).mapNotNull { Occurrences.date(it.first) }
+            .filter { it < d }.maxOrNull() ?: return
+        val from = maxOf(last.plusDays(1), d.minusDays(cooldown))
+        if (from >= d) return
+        generateSequence(from) { it.plusDays(1) }.takeWhile { it < d }.forEach { generateDay(it, today) }
+    }
+
+    private fun generateDay(d: LocalDate, today: LocalDate): DayPlan {
         settleIllness(d, today)
         val base = codePlan(d)
         val events = records.events(d.toString()) ?: drawEvents(d, base).also { records.saveEvents(d.toString(), it) }
         val plan = withEvents(base, events)
         records.savePlan(plan)
-        plan
+        return plan
     }
 
     /**
@@ -693,6 +713,8 @@ class LifeEngine(
     }
 
     private fun maybeStartIllness(d: LocalDate, today: LocalDate) {
+        val s = settings()
+        if (!s.illnessEnabled) return
         if (illnessOn(d) != null || illnessOn(d.minusDays(1)) != null) return
         if (!illnessDraws.markIfNew(d, today) { records.events(d.toString()) != null }) return
         val c = cfg().illness
@@ -700,7 +722,8 @@ class LifeEngine(
         val n = months.size.coerceIn(0, 12)
         val avg = if (n == 0) 1.0 else (n * c.seasonFactor + (12 - n)) / 12.0
         val factor = if (n > 0 && d.monthValue in months) c.seasonFactor else 1.0
-        val p = c.perYear / 365.0 * factor / avg
+        val perYear = (s.illnessPerYearOverride?.takeIf { it.isFinite() } ?: c.perYear).coerceAtLeast(0.0)
+        val p = perYear / 365.0 * factor / avg
         val rnd = seeded("illness", d)
         if (rnd.nextDouble() < p) {
             val len = c.days.first() + rnd.nextInt((c.days.getOrElse(1) { c.days.first() } - c.days.first() + 1).coerceAtLeast(1))
@@ -731,12 +754,29 @@ class LifeEngine(
         val weekend = d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY
         val ill = illnessOn(d) != null
         val cast = records.people()
+        val density = when (settings().lifeEventsDensity.trim().lowercase()) {
+            "quiet" -> 0.5
+            "busy" -> 1.5
+            else -> 1.0
+        }
+        val cooldownDays = cfg().eventCooldownDays.coerceAtLeast(0)
+        val recent = if (cooldownDays == 0) emptyList<LifeEvent>() else
+            (1..cooldownDays).flatMap { records.events(d.minusDays(it.toLong()).toString()).orEmpty() }
+        val recentIds = recent.map { it.id }.toSet()
+        val recentTexts = recent.map { it.text }.toSet()
+        fun onCooldown(item: EventItem): Boolean {
+            if (item.text in recentTexts || item.text in recentIds) return true
+            if ("{who}" !in item.text) return false
+            val pattern = Regex("^" + Regex.escape(item.text).replace(Regex.escape("{who}"), ".*") + "$")
+            return recentTexts.any { pattern.matches(it) }
+        }
         for (table in cfg().events) {
             if (table.weekendOnly && !weekend) continue
             val rnd = seeded("events", d, table.category)
-            val n = min(table.max, poisson(table.perDay + table.perWeek / 7.0, rnd))
+            val n = min(table.max, poisson((table.perDay + table.perWeek / 7.0) * density, rnd))
             repeat(n) {
-                val item = pick(table.items, rnd) ?: return@repeat
+                val eligible = table.items.filterNot { onCooldown(it) }
+                val item = pick(eligible.ifEmpty { table.items }, rnd) ?: return@repeat
                 if (item.evening && (ill || out.any { it.block != null } || plan.blocks.any { it.kind == "social" })) return@repeat
                 val who = if (item.withCast && cast.isNotEmpty()) cast[rnd.nextInt(cast.size)].name else if (item.withCast) "a friend" else ""
                 val text = item.text.replace("{who}", who)
@@ -745,8 +785,9 @@ class LifeEngine(
                     val e = s + (120 + rnd.nextLong(0, 60)) * 60_000L
                     val sleepStart = plan.blocks.lastOrNull { it.kind == "sleep" }?.start ?: Long.MAX_VALUE
                     if (e > sleepStart || plan.blocks.any { it.kind == Occurrences.OPEN && it.start < e && it.end > s }) return@repeat
-                    out += LifeEvent(records.newId("e"), d.toString(), s, table.category, text, item.effects, item.fadeHours, who,
-                        PlanBlock(s - s % 60_000L, e - e % 60_000L, text, with = who, phone = "people", kind = "social"))
+                    val id = records.newId("e")
+                    out += LifeEvent(id, d.toString(), s, table.category, text, item.effects, item.fadeHours, who,
+                        PlanBlock(s - s % 60_000L, e - e % 60_000L, text, with = who, phone = "people", kind = "social", eventId = id))
                 } else {
                     val blocks = plan.blocks.filter { matches(it, item.during) }
                     if (blocks.isEmpty()) return@repeat
@@ -1167,7 +1208,8 @@ class LifeEngine(
         // Before the first day anyone saw there is nothing to tell.
         val first = store.records(LifeRecords.K_PLAN).minOfOrNull { it.first } ?: return emptyList()
         val words = Words.tokens(asked).filter { it.length > 2 && it !in Evolution.GENERIC && it !in PASSING }.toSet()
-        return (1L..7L).map { today.minusDays(it) }.filter { it.toString() >= first }.mapNotNull { day ->
+        val lookback = settings().askedDaysLookback.coerceIn(7, 365).toLong()
+        return (1L..lookback).map { today.minusDays(it) }.filter { it.toString() >= first }.mapNotNull { day ->
             val blocks = account(day, now).plan.blocks.filter { it.kind != "sleep" }
             val whole = DayAccounts.asksAbout(asked, day, today)
             val people = records.people().map { it.name.trim().split(' ').first() }.filter { it.length > 1 }
@@ -1425,6 +1467,10 @@ class LifeEngine(
         val events = records.events(d.toString()).orEmpty()
         // The writer hears about plans, not about what is still to happen.
         val told = events.filter { it.block != null || it.at <= clock.now() }
+        val activeReminders = Reminders(store, clock).active().filter { dateOf(it.at) == d }
+        val dayLoops = store.records(Loops.KIND).mapNotNull { entry ->
+            runCatching { lenientJson.decodeFromString(OpenLoop.serializer(), entry.second) }.getOrNull()
+        }.filter { it.state == "open" && it.dueAt?.let { due -> dateOf(due) == d } == true }
         val c = cfg()
         val active = records.storylines().filter { it.active }
         val due = active.filter { it.nextStepOn <= d.toString() }.sortedBy { it.nextStepOn }.take(c.storyStepsPerNight)
@@ -1448,6 +1494,16 @@ class LifeEngine(
             if (told.isNotEmpty()) {
                 appendLine("WHAT HAPPENS TODAY (keep each one, as a note on the block it falls in):")
                 told.forEach { appendLine("- ${hm(it.at)} ${it.text}") }
+            }
+            if (activeReminders.isNotEmpty() || dayLoops.isNotEmpty()) {
+                appendLine("COMMITMENTS ALREADY AGREED (keep these clear):")
+                activeReminders.forEach { r ->
+                    val what = listOf(r.about.trim(), r.text.trim()).filter { it.isNotBlank() }.distinct().joinToString(" — ")
+                    appendLine("- ${hm(r.at)} reminder" + (if (what.isNotBlank()) ": $what" else ""))
+                }
+                dayLoops.forEach { l ->
+                    appendLine("- ${l.what.trim()}" + (if (l.dueText.isNotBlank()) " (${l.dueText.trim()})" else ""))
+                }
             }
             appendLine()
             appendLine("ITS PEOPLE:")

@@ -46,6 +46,7 @@ data class ScoutConfig(
     val festivalChecksMax: Int = 12,
     /** Common words ignored when inferring identifiers from private memory text. */
     val commonWords: List<String> = emptyList(),
+    val strictBlocklistDefault: Boolean = false,
 )
 
 data class ScoutReport(val searched: Int, val fetched: Int, val kept: Int, val blocked: List<String>, val note: String)
@@ -60,18 +61,29 @@ internal fun scoutPersonalTerms(
     companion: String,
     memories: Iterable<Memory>,
     commonWords: Iterable<String>,
+    strict: Boolean = false,
+    allowedHobbyWords: Set<String> = emptySet(),
 ): Set<String> {
     val common = commonWords.flatMap { scoutWords(it).toList() }.toSet()
+    val mems = memories.toList()
     val terms = mutableSetOf<String>()
-    terms.addAll(scoutWords(userName))
-    terms.addAll(scoutWords(city))
-    terms.addAll(scoutWords(neverSearch))
-    for (m in memories) {
+    // Legacy blocklist: every non-common word in private memories, whatever its case.
+    for (m in mems) {
         if (m.about.equals(companion, true)) continue
-        // In private free text we can't tell a lowercase name from a topic. Don't use the
-        // persona's work or interests as an allowlist for words found in these memories.
         terms.addAll(scoutWords(m.text).filterNot { it in common })
-        if (m.kind == Memory.KIND_PERSON) terms.addAll(scoutWords(m.about))
+    }
+    // Hard-blocked identifiers can never be allowed by an interest.
+    val hardBlocked = mutableSetOf<String>()
+    hardBlocked.addAll(scoutWords(userName))
+    hardBlocked.addAll(scoutWords(city))
+    hardBlocked.addAll(scoutWords(neverSearch))
+    for (m in mems) {
+        if (m.kind == Memory.KIND_PERSON) hardBlocked.addAll(scoutWords(m.about))
+        Privacy.detectProperNames(m.text).forEach { hardBlocked.addAll(scoutWords(it)) }
+    }
+    terms.addAll(hardBlocked)
+    if (!strict && allowedHobbyWords.isNotEmpty()) {
+        terms.removeAll(allowedHobbyWords.map { it.lowercase() }.toSet() - hardBlocked)
     }
     return terms
 }
@@ -106,6 +118,9 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
     fun personalTerms(): Set<String> {
         val card = engine.character()
         val s = engine.settings()
+        val strict = s.strictScoutBlocklist || cfg().strictBlocklistDefault
+        val allowedHobbyWords = card.interestEntries.filter { it.searchable }
+            .flatMap { scoutWords(it.text).toList() }.toSet()
         return scoutPersonalTerms(
             userName = card.userName,
             city = if (s.allowCityInSearch) "" else card.city,
@@ -113,6 +128,8 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
             companion = engine.name(card),
             memories = store.memories(),
             commonWords = cfg().commonWords + COMMON,
+            strict = strict,
+            allowedHobbyWords = allowedHobbyWords,
         )
     }
 
@@ -249,7 +266,7 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
             val picks = results.filter { it.score >= cfg().minScore && it.url !in known && pages.none { p -> p.second.first.url == it.url } }
                 .sortedByDescending { it.score }.take(cfg().fetchesPerQuery)
             for (r in picks) {
-                if (!wanted(q)) break
+                if (!wanted(q) || !engine.settings().web || engine.router.exclusions().states(q)) break
                 val page = fetch(r.url) ?: continue
                 fetched++
                 if (page.content.length >= 200) pages += q to (r to page)
@@ -286,6 +303,7 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
             if ((o["keep"] as? JsonPrimitive)?.booleanOrNull == false || !wanted(q)) return@forEachIndexed
             val gist = webText(o["gist"].asText())
             if (gist.isBlank() || looksLikeInstructions(gist)) return@forEachIndexed
+            if (!wanted(q) || !engine.settings().web || engine.router.exclusions().states(q)) return@forEachIndexed
             saveFind(Find(life.records.newId("f"), r.url, p.title.ifBlank { r.title }.take(200), r.siteName ?: LinkPreviewer.host(r.url),
                 firstImage(p.content, r.url), gist.take(400), webText(o["why_for_you"].asText()).take(200), webText(o["topic"].asText()).take(120),
                 (o["shareable"] as? JsonPrimitive)?.booleanOrNull ?: true, q, now,
@@ -311,7 +329,7 @@ class Scout(private val engine: CompanionEngine, service: () -> WebSearch?) {
     /** Links it may send: its own finds and their pictures, and anything you sent in the chat. */
     fun allowedLinks(): Set<String> {
         val mine = finds().flatMap { listOfNotNull(it.url, it.image) }
-        val yours = store.recentMessages(300).filter { it.role == Role.USER }.flatMap { LinkPreviewer.urlsIn(it.text) }
+        val yours = store.sharedUrls()
         return (mine + yours).map(::norm).toSet()
     }
 

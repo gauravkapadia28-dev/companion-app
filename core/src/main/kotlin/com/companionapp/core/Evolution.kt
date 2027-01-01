@@ -48,6 +48,8 @@ data class SharedThing(
     val firstOn: String,
     val lastSeenOn: String,
     val times: Int = 1,
+    val sourceMsgIds: List<Long> = emptyList(),
+    val muted: Boolean = false,
 )
 
 @Serializable
@@ -433,6 +435,8 @@ class Evolution(private val engine: CompanionEngine) {
         }
     }
 
+    fun registerText(): String = BondLedger(store, clock).dimensionRegister(bond())
+
     /** Moves the numbers for one day: up for a day you talked, more if something personal or shared came up; slowly down after days apart. */
     fun updateBond(d: LocalDate): String {
         val c = cfg()
@@ -442,38 +446,44 @@ class Evolution(private val engine: CompanionEngine) {
         val end = clock.at(d.plusDays(1), java.time.LocalTime.MIDNIGHT)
         val msgs = store.messagesBetween(start, end).filter { it.kind != Message.KIND_NOTICE && it.kind != Message.KIND_CRISIS }
         val talked = msgs.any { it.role == Role.USER } && msgs.any { it.role == Role.COMPANION }
+        val sourceMsgId = msgs.lastOrNull { it.role == Role.USER }?.id
+        val ledger = BondLedger(store, clock)
+        val cap = (engine.settings().maxDailyCloseness ?: c.maxDailyGain)
+            .let { if (it.isFinite()) it.coerceIn(0.0, 0.05) else c.maxDailyGain.coerceIn(0.0, 0.05) }
+        fun record(dimension: String, rawDelta: Double, reason: String) =
+            ledger.record(localDate = d.toString(), dimension = dimension, rawDelta = rawDelta, reason = reason,
+                sourceMsgId = sourceMsgId, maxDailyCap = cap)
         val floor = startFor(b.fromStage) * c.floorShare
         fun up(x: Double, by: Double) = min(1.0, x + by * (1.0 - x) * 1.5)
         val nb = if (talked) {
             val personal = store.memories().any { it.createdAt in start until end && it.source == Memory.SOURCE_CHAT && it.importance >= 4 }
             val shared = sharedThings().any { it.lastSeenOn == d.toString() && it.type != "first" }
             val g = c.dailyGain
-            val raw = b.copy(
-                familiarity = up(b.familiarity, g * 1.5),
-                trust = up(b.trust, g + if (personal) c.personalGain else 0.0),
-                warmth = up(b.warmth, g + (if (personal) c.personalGain / 2 else 0.0) + (if (shared) c.sharedGain / 2 else 0.0)),
-                playfulness = up(b.playfulness, g + if (shared) c.sharedGain else 0.0),
+            val familiarityDelta = up(b.familiarity, g * 1.5) - b.familiarity
+            val trustDelta = up(b.trust, g + if (personal) c.personalGain else 0.0) - b.trust
+            val warmthDelta = up(b.warmth, g + (if (personal) c.personalGain / 2 else 0.0) + (if (shared) c.sharedGain / 2 else 0.0)) - b.warmth
+            val playfulnessDelta = up(b.playfulness, g + if (shared) c.sharedGain else 0.0) - b.playfulness
+            val rise = maxOf(familiarityDelta, trustDelta, warmthDelta, playfulnessDelta)
+            val scale = if (rise > cap) cap / rise else 1.0
+            val af = record("familiarity", familiarityDelta * scale, "talked")
+            val at = record("trust", trustDelta * scale, if (personal) "personal" else "talked")
+            val aw = record("warmth", warmthDelta * scale, when { personal -> "personal"; shared -> "shared"; else -> "talked" })
+            val ap = record("playfulness", playfulnessDelta * scale, if (shared) "shared" else "talked")
+            b.copy(
+                familiarity = b.familiarity + af,
+                trust = b.trust + at,
+                warmth = b.warmth + aw,
+                playfulness = b.playfulness + ap,
             )
-            val cap = (engine.settings().maxDailyCloseness ?: c.maxDailyGain)
-                .let { if (it.isFinite()) it.coerceIn(0.0, 0.05) else c.maxDailyGain.coerceIn(0.0, 0.05) }
-            val rise = maxOf(raw.familiarity - b.familiarity, raw.trust - b.trust,
-                raw.warmth - b.warmth, raw.playfulness - b.playfulness)
-            if (rise > cap) {
-                val f = cap / rise
-                raw.copy(
-                    familiarity = b.familiarity + (raw.familiarity - b.familiarity) * f,
-                    trust = b.trust + (raw.trust - b.trust) * f,
-                    warmth = b.warmth + (raw.warmth - b.warmth) * f,
-                    playfulness = b.playfulness + (raw.playfulness - b.playfulness) * f,
-                )
-            } else raw
         } else {
             val lastUser = store.recentMessages(400).lastOrNull { it.role == Role.USER && it.createdAt < end }?.createdAt
             val daysApart = lastUser?.let { d.toEpochDay() - clock.zoned(it).toLocalDate().toEpochDay() } ?: 0L
             if (daysApart > c.awayGraceDays) {
                 fun down(x: Double) = max(floor, x - c.decayPerDayAway)
                 // Familiarity and trust hold; warmth and playfulness cool a little while you're apart.
-                b.copy(warmth = down(b.warmth), playfulness = down(b.playfulness))
+                val aw = record("warmth", down(b.warmth) - b.warmth, "away")
+                val ap = record("playfulness", down(b.playfulness) - b.playfulness, "away")
+                b.copy(warmth = b.warmth + aw, playfulness = b.playfulness + ap)
             } else b
         }
         saveBond(nb.copy(updatedOn = d.toString()))
@@ -528,7 +538,7 @@ class Evolution(private val engine: CompanionEngine) {
     /** A few shared things for the compose prompt, oldest-used first so the same one doesn't keep coming back. */
     fun sharedLines(now: Long = clock.now()): String {
         val d = life.dateOf(now)
-        val items = sharedThings().filter { it.type != "first" || it.times > 0 }
+        val items = sharedThings().filter { !it.muted && (it.type != "first" || it.times > 0) }
         if (items.isEmpty()) return ""
         return items.sortedBy { store.get(KEY_SHARED_USED + it.id) ?: "" }.take(cfg().sharedInPrompt).joinToString("\n") { s ->
             when (s.type) {
@@ -679,8 +689,11 @@ class Evolution(private val engine: CompanionEngine) {
             (item["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true
         val smallProposals = o.modelObjects("small", ::hasTitle)
         val bigProposals = o.modelObjects("big", ::hasTitle)
+        val allowedSmall = s.allowedSmallCategories?.takeIf { it.isNotEmpty() }
         var small = 0; var big = 0; var applied = 0
-        smallProposals.take(c.maxSmallPerReview).forEach { el ->
+        smallProposals.filter { el ->
+            allowedSmall == null || el["category"].asText().lowercase().ifBlank { "other" }.take(30) in allowedSmall
+        }.take(c.maxSmallPerReview).forEach { el ->
             tryProposal {
                 val p = parseProposal(el, "small", now, d) ?: return@tryProposal
                 if (!allowed(p.category)) return@tryProposal
