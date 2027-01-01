@@ -51,6 +51,8 @@ data class OptionItem(
     val qualify: Boolean = false,
     /** Optional sub-heading inside a part (e.g. stress responses under Regains balance, Reaches out, Withdraws, Gets reactive). */
     val group: String? = null,
+    /** Option-group ids this option belongs to (e.g. mutually exclusive groups defined on the file). */
+    val mutexGroups: List<String> = emptyList(),
 )
 
 @Serializable
@@ -75,6 +77,8 @@ data class OptionFile(
     val status: String = STATUS_SEED,
     val parts: List<OptionPart> = emptyList(),
     val options: List<OptionItem> = emptyList(),
+    val groups: List<OptionGroup> = emptyList(),
+    val rules: List<OptionRule> = emptyList(),
 ) {
     fun part(id: String): OptionPart? = parts.firstOrNull { it.id == id }
 
@@ -115,6 +119,7 @@ object OptionCatalog {
             val jobChosen = file != null && file.options.any { it.part == "job" && it.id in picked }
             if (file != null && (jobChosen || prose.isNotBlank())) add("field")
         }
+        if (field == "appearance") add("height")
     }
 
     /** The per-field search wording (round 3, B5): Work gets "Search work ideas", the rest "Search <field> ideas". */
@@ -239,6 +244,7 @@ object OptionFit {
         part: String? = null,
         seed: Long = 0,
         allOptions: Map<String, OptionFile> = mapOf(file.field to file),
+        crossRules: CrossOptionRules = CrossOptionRules(),
     ): List<OptionItem> {
         val pickedItems = allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }
         val nearOfPicks = pickedItems.flatMap { it.near }.toSet()
@@ -312,6 +318,7 @@ object OptionFit {
         relationshipKind: String = "",
         part: String? = null,
         allOptions: Map<String, OptionFile> = mapOf(file.field to file),
+        crossRules: CrossOptionRules = CrossOptionRules(),
     ): List<OptionConflict> {
         val pickedItems = OptionRules.possibleBlockers(allOptions.values.flatMap { f -> f.options.filter { it.id in picked } })
         val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
@@ -331,6 +338,7 @@ object OptionFit {
     fun pickedConflicts(
         picked: Set<String>,
         allOptions: Map<String, OptionFile>,
+        crossRules: CrossOptionRules = CrossOptionRules(),
     ): List<Pair<String, String>> {
         val items = OptionRules.possibleBlockers(allOptions.values.flatMap { f -> f.options.filter { it.id in picked } })
         val out = linkedSetOf<Pair<String, String>>()
@@ -347,6 +355,7 @@ object OptionFit {
     fun reviewPairs(
         picked: Set<String>,
         allOptions: Map<String, OptionFile>,
+        crossRules: CrossOptionRules = CrossOptionRules(),
     ): List<Pair<String, String>> {
         val ids = picked.toList()
         val out = linkedSetOf<Pair<String, String>>()
@@ -407,6 +416,7 @@ object OptionValidator {
         val ids = file.options.map { it.id }
         ids.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { out += "id '$it' appears twice" }
         val known = ids.toSet() + otherIds
+        val groupIds = file.groups.map { it.id }.toSet()
         for (o in file.options) {
             if (!Regex("[a-z0-9_]+").matches(o.id)) out += "id '${o.id}' should be lowercase letters, digits and _"
             if (o.part !in partIds) out += "${o.id}: unknown part '${o.part}'"
@@ -421,6 +431,21 @@ object OptionValidator {
             val w = o.whenRule
             if (w.ageMin != null && w.ageMin < 18) out += "${o.id}: ageMin is under 18"
             if (w.ageMin != null && w.ageMax != null && w.ageMin > w.ageMax) out += "${o.id}: ageMin is above ageMax"
+            o.mutexGroups.filter { it !in groupIds }.forEach { out += "${o.id}: unknown mutex group '$it'" }
+        }
+        for (rule in file.rules) {
+            if (rule.type != "excludes" && rule.type != "softens")
+                out += "rule '${rule.id}': type '${rule.type}' is not excludes or softens"
+            (rule.whenAll + rule.whenAny).filter { !it.startsWith("tag:") && it !in known }
+                .forEach { out += "rule '${rule.id}': refers to unknown '$it'" }
+            rule.targets.forEach { target ->
+                when {
+                    target.startsWith("id:") && target.removePrefix("id:") !in known ->
+                        out += "rule '${rule.id}': refers to unknown '$target'"
+                    target.startsWith("part:") && target.removePrefix("part:") !in partIds ->
+                        out += "rule '${rule.id}': refers to unknown '$target'"
+                }
+            }
         }
         // Labels in one part that say nearly the same thing make the picker feel repetitive. A legacy
         // combined wording kept for old profiles is hidden unless selected, so it may repeat its narrow
@@ -440,6 +465,18 @@ object OptionValidator {
             }
         }
         return out
+    }
+
+    /** Far edges that are not mirrored: (a, b) where b is in a.far but a is not in b.far. */
+    fun asymmetricFar(all: Map<String, OptionFile>): List<Pair<String, String>> {
+        val index = mutableMapOf<String, OptionItem>()
+        for (file in all.values) for (item in file.options) if (item.id !in index) index[item.id] = item
+        val out = linkedSetOf<Pair<String, String>>()
+        for (a in index.values) for (bId in a.far) {
+            val b = index[bId] ?: continue
+            if (a.id !in b.far) out += a.id to bId
+        }
+        return out.toList()
     }
 
     /** Word overlap of two labels (Jaccard), ignoring case and very short words. */

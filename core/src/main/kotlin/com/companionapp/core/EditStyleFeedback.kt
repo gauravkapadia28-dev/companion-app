@@ -62,7 +62,38 @@ internal class EditStyleFeedback(private val store: Store) {
     fun preferences(now: Long): List<VoicePreference> =
         scoped(now) + retryNotes().distinct().map { VoicePreference(LASTING + it, it) }
 
-    fun edit(id: String, text: String, now: Long) = change(id, text.trim().take(300), now)
+    fun edit(
+        id: String,
+        text: String,
+        now: Long,
+        todayOnly: Boolean? = null,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ) {
+        val clean = text.trim().take(300)
+        if (todayOnly == null) return change(id, clean, now)
+        remove(id, now)
+        if (clean.isBlank()) return
+        val until = if (todayOnly) {
+            java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        } else null
+        if (todayOnly || FeedbackScope.isFirm(clean)) {
+            if (until != null && until <= now) return
+            val kept = scoped(now).filterNot { it.text == clean }
+            saveScoped((kept + VoicePreference("p" + store.nextId(KEY_NOTE_ID), clean, until, zone.id)).takeLast(30))
+        } else {
+            saveRetryNotes((retryNotes().filterNot { it == clean } + clean).takeLast(5))
+        }
+    }
+
+    fun restore(p: VoicePreference, now: Long) {
+        if (p.id.startsWith(LASTING)) {
+            val text = p.id.removePrefix(LASTING)
+            saveRetryNotes((retryNotes().filterNot { it == text } + text).takeLast(5))
+        } else {
+            val kept = scoped(now).filterNot { it.id == p.id }
+            saveScoped((kept + p).takeLast(30))
+        }
+    }
 
     fun remove(id: String, now: Long) = change(id, "", now)
 

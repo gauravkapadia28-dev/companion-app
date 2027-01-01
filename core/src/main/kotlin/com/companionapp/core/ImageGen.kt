@@ -249,10 +249,51 @@ class ImageMaker(
         val c = config()
         if (!c.enabled) return ImagePicture(emptyList(), notTried = "Picture making is off.")
         stop()?.let { return ImagePicture(emptyList(), notTried = stopNotice(it)) }
+        return runTakes(prompt, c.models, references, asked, counted, requireEnabled = true)
+    }
+
+    /** Zero-network cached price read for opening/rendering the disclosure card safely. */
+    fun cachedPriceUsd(modelId: String): Double? =
+        store.get(KEY_PRICE + modelId)?.split('|')?.getOrNull(1)?.toDoubleOrNull()
+
+    /**
+     * Live/cached listed price lookup; invoke ONLY after an explicit user tap on
+     * "Generate portrait preview" (never while opening or scrolling PresetPickerDialog).
+     */
+    suspend fun previewPriceUsd(modelId: String): Double? =
+        listedPrice(modelId, config())
+
+    /**
+     * One-shot opt-in preview for an explicit user tap (e.g. starter preset gallery).
+     * Bypasses ONLY global `config().enabled` (never turns on unasked daily chat pictures).
+     * Enforces KEY_STOP, listedPrice, maxUsdPerImage (<= $0.05), generationCost, and SpendLedger.
+     * Only accepts models configured in `config().models`.
+     * [prompt] MUST already have passed ImageSanitiser.clean(...) (18+ floor, no names/contact/NSFW).
+     */
+    suspend fun makeSinglePreview(
+        prompt: String,
+        modelIds: List<String> = listOfNotNull(config().models.firstOrNull()),
+    ): ImagePicture {
+        stop()?.let { return ImagePicture(emptyList(), notTried = stopNotice(it)) }
+        val allowed = config().models.toSet()
+        val chosen = modelIds.filter { it in allowed }.distinct()
+        if (chosen.isEmpty()) return ImagePicture(emptyList(), notTried = "No configured portrait model selected.")
+        return runTakes(prompt, chosen, references = emptyList(), asked = true, counted = false, requireEnabled = false)
+    }
+
+    private suspend fun runTakes(
+        prompt: String,
+        models: List<String>,
+        references: List<String>,
+        asked: Boolean,
+        counted: Boolean,
+        requireEnabled: Boolean,
+    ): ImagePicture {
+        val c = config()
         val takes = mutableListOf<ImageTake>()
-        for (model in c.models.filter { it.isNotBlank() }.distinct().take(c.takes.coerceAtLeast(1))) {
+        for (model in models.filter { it.isNotBlank() }.distinct().take(c.takes.coerceAtLeast(1))) {
             // Switched off, or stopped by another picture, while the last take was being made.
-            if (takes.isNotEmpty() && (!config().enabled || stop() != null)) break
+            if (takes.isNotEmpty() && ((requireEnabled && !config().enabled) || stop() != null)) break
             val listed = listedPrice(model, c)
             if (listed == null) { takes += ImageTake(model, null, null, "its price couldn't be checked"); continue }
             if (listed > c.maxUsdPerImage + 1e-9) {

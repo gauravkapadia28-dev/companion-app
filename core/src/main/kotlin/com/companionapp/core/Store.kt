@@ -48,6 +48,16 @@ interface Store {
      */
     fun changeRevision(): Long = 0L
 
+    /** Persistent or in-memory derived search/tag/entity/episode/provenance/bond index. */
+    fun index(): StoreIndex = EmptyStoreIndex
+
+    /** All URLs ever sent by the user in visible non-deleted messages (no 300-message cap). */
+    fun sharedUrls(): Set<String> = recentMessages(Int.MAX_VALUE)
+        .filter { it.role == Role.USER && it.deletedAt == null }
+        .flatMap { LinkPreviewer.urlsIn(it.text) }
+        .map { it.trim().trimEnd('/', '.', ',', ')').lowercase() }
+        .toSet()
+
     /**
      * Round 4, A7.1: visible shared chat rows for a forward snapshot, newest first, keyset-paged by
      * (deliverAt, id). Private, deleted, pending, notice, reaction and media rows never appear.
@@ -95,6 +105,47 @@ interface Store {
     fun kvKeys(prefix: String): List<String>
 }
 
+object EmptyStoreIndex : StoreIndex {
+    override fun saveEpisode(ep: ConversationEpisode): Long = 0L
+    override fun episode(id: Long): ConversationEpisode? = null
+    override fun latestEpisode(): ConversationEpisode? = null
+    override fun episodes(limit: Int): List<ConversationEpisode> = emptyList()
+    override fun episodesByEventKey(eventKey: String): List<ConversationEpisode> = emptyList()
+    override fun episodesByDate(localDate: String): List<ConversationEpisode> = emptyList()
+
+    override fun replaceItemTags(itemType: String, itemId: Long, tags: List<ItemTag>) = Unit
+    override fun tagsForItem(itemType: String, itemId: Long): List<ItemTag> = emptyList()
+    override fun itemsByTags(tags: Collection<String>, itemType: String?): List<Pair<String, Long>> = emptyList()
+
+    override fun replaceItemEntities(itemType: String, itemId: Long, entities: List<ItemEntity>) = Unit
+    override fun entitiesForItem(itemType: String, itemId: Long): List<ItemEntity> = emptyList()
+    override fun itemsByEntities(entities: Collection<Pair<String, String>>, itemType: String?): List<Pair<String, Long>> =
+        emptyList()
+
+    override fun replaceItemTemporal(itemType: String, itemId: Long, anchors: List<ItemTemporal>) = Unit
+    override fun temporalForItem(itemType: String, itemId: Long): List<ItemTemporal> = emptyList()
+    override fun itemsByDates(dates: Collection<String>, itemType: String?): List<Pair<String, Long>> = emptyList()
+
+    override fun upsertFts(itemType: String, itemId: Long, titleOrAbout: String, body: String, tagsText: String) = Unit
+    override fun deleteFts(itemType: String, itemId: Long) = Unit
+    override fun searchFts(query: String, itemTypes: Set<String>, limit: Int): List<FtsHit> = emptyList()
+
+    override fun purgeIndexFor(itemType: String, itemId: Long) = Unit
+
+    override fun saveProvenance(p: ExchangeProvenance) = Unit
+    override fun provenance(exchangeId: Long): ExchangeProvenance? = null
+    override fun provenancesReferencingMemory(memoryId: Long): List<ExchangeProvenance> = emptyList()
+    override fun provenancesReferencingMessage(messageId: Long): List<ExchangeProvenance> = emptyList()
+
+    override fun addBondEvent(e: BondEvent): Long = 0L
+    override fun bondEventsOn(localDate: String, includeReverted: Boolean): List<BondEvent> = emptyList()
+    override fun bondEventsForMessage(sourceMsgId: Long): List<BondEvent> = emptyList()
+    override fun revertBondEvents(ids: Collection<Long>, at: Long) = Unit
+
+    override fun indexState(name: String): IndexState? = null
+    override fun saveIndexState(state: IndexState) = Unit
+}
+
 class InMemoryStore : Store {
     private val messages = mutableListOf<Message>()
     private val costs = mutableListOf<CostEntry>()
@@ -103,8 +154,10 @@ class InMemoryStore : Store {
     private var inTransaction = false
     private var transactionFailed = false
     private var revision = 0L
+    private val memIndex = InMemoryIndex()
 
     @Synchronized override fun changeRevision(): Long = revision
+    @Synchronized override fun index(): StoreIndex = memIndex
     private fun touched() { revision++ }
 
     @Synchronized override fun <T> transaction(block: () -> T): T {
@@ -124,6 +177,7 @@ class InMemoryStore : Store {
         val savedSummaries = sums.toList()
         val savedTombstones = tombs.toList()
         val savedLife = life.mapValues { java.util.TreeMap(it.value) }
+        val savedIndex = memIndex.snapshot()
         val savedMessageId = nextMessageId
         val savedMemId = nextMemId
         val savedSumId = nextSumId
@@ -142,6 +196,7 @@ class InMemoryStore : Store {
             sums.clear(); sums.addAll(savedSummaries)
             tombs.clear(); tombs.addAll(savedTombstones)
             life.clear(); life.putAll(savedLife)
+            memIndex.restore(savedIndex)
             nextMessageId = savedMessageId
             nextMemId = savedMemId
             nextSumId = savedSumId
@@ -276,9 +331,21 @@ class InMemoryStore : Store {
     @Synchronized fun all(): List<Message> = messages.toList()
     @Synchronized override fun wipe(part: String) {
         when (part) {
-            "messages" -> messages.clear()
-            "memory" -> { mems.clear(); sums.clear(); tombs.clear() }
-            "life" -> life.clear()
+            "messages" -> {
+                messages.clear()
+                memIndex.clearTypes(setOf(IndexItemType.MSG, IndexItemType.EPISODE))
+                memIndex.clearEpisodes()
+                memIndex.clearProvenance()
+            }
+            "memory" -> {
+                mems.clear(); sums.clear(); tombs.clear()
+                memIndex.clearTypes(setOf(IndexItemType.MEMORY, IndexItemType.SUMMARY))
+                memIndex.clearProvenance()
+            }
+            "life" -> {
+                life.clear()
+                memIndex.clearBondEvents()
+            }
             "costs" -> costs.clear()
         }
         touched()

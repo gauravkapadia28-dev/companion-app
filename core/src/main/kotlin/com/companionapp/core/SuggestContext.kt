@@ -9,6 +9,7 @@ import java.util.Locale
 object SuggestFields {
     val NAMES = listOf("name", "age", "pronouns", "relationship", "userName", "city", "work",
         "personality", "values", "interests", "biography", "home", "family", "friends")
+    val FILL_NAMES = NAMES + listOf("gender", "appearance", "meeting")
 
     fun value(card: CharacterCard, field: String): String = when (field) {
         "name" -> card.name; "age" -> card.age; "gender" -> card.gender; "pronouns" -> card.pronouns
@@ -89,7 +90,8 @@ fun suggestContext(
             fieldFacts.isEmpty() && Facts.draftState(c, name, options, weekContent) == DraftState.NONE -> line(label, raw)
         }
     }
-    line("Name", c.name); line("Age", c.age); line("Gender", c.gender); line("Pronouns", c.pronouns)
+    line("Name", c.name); line("Age", c.age); c.heightCm?.let { line("Height", Measurements.format(it)) }
+    line("Gender", c.gender); line("Pronouns", c.pronouns)
     line("What they call you", c.userName); line("Lives in", c.city); fieldLine("Work", "work", c.work)
     fieldLine("Home", "home", c.home); fieldLine("Family", "family", c.family); fieldLine("Friends", "friends", c.friends)
     fieldLine("Personality", "personality", c.personality); fieldLine("Values", "values", c.values)
@@ -184,18 +186,66 @@ fun CompanionEngine.suggestContext(card: CharacterCard, canonicalOrder: Boolean 
  */
 suspend fun CompanionEngine.suggestField(draft: CharacterCard, field: String, shown: List<String> = emptyList(),
                                          seeds: List<String> = emptyList()): List<String> =
-    requestOptions(draft, field.trim(), SuggestFields.value(draft, field.trim()), shown, seeds)
+    legacyResult(suggestFieldResult(draft, field, shown, seeds), "field_suggest", emptyList())
 
-/** A supplemental detail has no card context. Only its text and previously shown ideas leave the dialog. */
-suspend fun CompanionEngine.suggestDetail(text: String, shown: List<String>): List<String> =
-    requestOptions(null, "detail", text, shown, emptyList())
-suspend fun CompanionEngine.suggestVoiceStyle(laugh: Boolean, current: String, shown: List<String>): List<String> = requestOptions(null, if (laugh) "how they laugh" else "emoji they use", current, shown, emptyList())
+/** [suggestField] as a typed result, telling a bad reply apart from a failed request. */
+suspend fun CompanionEngine.suggestFieldResult(draft: CharacterCard, field: String,
+                                               shown: List<String> = emptyList(),
+                                               seeds: List<String> = emptyList()): SuggestResult<List<String>> =
+    requestOptionsResult(draft, field.trim(), SuggestFields.value(draft, field.trim()), shown, seeds)
 
-suspend fun CompanionEngine.suggestSample(current: String, shown: List<String>): List<String> =
-    requestOptions(null, "sample message", current, shown, emptyList())
+/** A supplemental detail has no card context unless [draft] is given. */
+suspend fun CompanionEngine.suggestDetail(text: String, shown: List<String>,
+                                          draft: CharacterCard? = null): List<String> =
+    legacyResult(
+        if (draft == null) detailResult(text, shown, null, includeSaved = false)
+        else suggestDetailResult(text, shown, draft),
+        "field_suggest", emptyList()
+    )
 
-private suspend fun CompanionEngine.requestOptions(draft: CharacterCard?, f: String, current: String,
-                                                   shown: List<String>, seeds: List<String>): List<String> {
+suspend fun CompanionEngine.suggestDetailResult(text: String, shown: List<String>,
+                                                draft: CharacterCard? = null): SuggestResult<List<String>> =
+    detailResult(text, shown, draft, includeSaved = true)
+
+private suspend fun CompanionEngine.detailResult(text: String, shown: List<String>, draft: CharacterCard?,
+                                                 includeSaved: Boolean): SuggestResult<List<String>> =
+    requestOptionsResult(draft ?: if (includeSaved) character() else null, "detail", text, shown, emptyList())
+
+suspend fun CompanionEngine.suggestVoiceStyle(laugh: Boolean, current: String, shown: List<String>,
+                                              draft: CharacterCard? = null): List<String> =
+    legacyResult(
+        if (draft == null) voiceStyleResult(laugh, current, shown, null, includeSaved = false)
+        else suggestVoiceStyleResult(laugh, current, shown, draft),
+        "field_suggest", emptyList()
+    )
+
+suspend fun CompanionEngine.suggestVoiceStyleResult(laugh: Boolean, current: String, shown: List<String>,
+                                                    draft: CharacterCard? = null): SuggestResult<List<String>> =
+    voiceStyleResult(laugh, current, shown, draft, includeSaved = true)
+
+private suspend fun CompanionEngine.voiceStyleResult(laugh: Boolean, current: String, shown: List<String>,
+                                                     draft: CharacterCard?, includeSaved: Boolean): SuggestResult<List<String>> =
+    requestOptionsResult(draft ?: if (includeSaved) character() else null,
+        if (laugh) "how they laugh" else "emoji they use", current, shown, emptyList())
+
+suspend fun CompanionEngine.suggestSample(current: String, shown: List<String>,
+                                          draft: CharacterCard? = null): List<String> =
+    legacyResult(
+        if (draft == null) sampleResult(current, shown, null, includeSaved = false)
+        else suggestSampleResult(current, shown, draft),
+        "field_suggest", emptyList()
+    )
+
+suspend fun CompanionEngine.suggestSampleResult(current: String, shown: List<String>,
+                                                draft: CharacterCard? = null): SuggestResult<List<String>> =
+    sampleResult(current, shown, draft, includeSaved = true)
+
+private suspend fun CompanionEngine.sampleResult(current: String, shown: List<String>, draft: CharacterCard?,
+                                                 includeSaved: Boolean): SuggestResult<List<String>> =
+    requestOptionsResult(draft ?: if (includeSaved) character() else null, "sample message", current, shown, emptyList())
+
+private suspend fun CompanionEngine.requestOptionsResult(draft: CharacterCard?, f: String, current: String,
+                                                         shown: List<String>, seeds: List<String>): SuggestResult<List<String>> {
     val system = fill(behaviour().prompt("field_suggest_system"),
         mapOf("name" to (draft?.let { name(it) } ?: "the character"),
             "user" to (draft?.let { userName(it) } ?: "the user")))
@@ -220,23 +270,26 @@ private suspend fun CompanionEngine.requestOptions(draft: CharacterCard?, f: Str
     }
     return try {
         val r = router.call("field_suggest", listOf(ChatMessage("system", system), ChatMessage("user", user)))
-        val o = extractJsonObject(r.text) ?: return emptyList()
+        val o = extractJsonObject(r.text) ?: return SuggestResult.Failed(SuggestErrors.PARSE_MESSAGE, "bad_json")
         val already = shown.map { it.trim().lowercase() }.toSet()
         val out = mutableListOf<String>()
         (o["options"] as? JsonArray)?.forEach { el ->
             val v = (el as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim().orEmpty()
             if (v.isNotEmpty() && v.lowercase() !in already && out.none { it.equals(v, ignoreCase = true) }) out += v
         }
-        out.take(6)
+        SuggestResult.Ok(out.take(6))
     } catch (e: CancellationException) {
         throw e
-    } catch (e: CapReachedException) {
-        throw e
-    } catch (e: NoProviderException) {
-        throw e
-    } catch (_: Exception) {
-        emptyList()
+    } catch (e: Exception) {
+        SuggestErrors.fromException(e)
     }
+}
+
+private fun <T> CompanionEngine.legacyResult(result: SuggestResult<T>, job: String, fallback: T): T = when (result) {
+    is SuggestResult.Ok -> result.value
+    is SuggestResult.CapReached -> throw CapReachedException(router.spentToday(), result.capUsd)
+    is SuggestResult.NoProvider -> throw NoProviderException(JobRoles.roleOf(job), result.message)
+    is SuggestResult.Failed, is SuggestResult.Empty -> fallback
 }
 
 /** How many catalogue options a Suggest box is seeded with. */
@@ -276,9 +329,17 @@ fun CompanionEngine.optionSeeds(draft: CharacterCard, field: String, textOnly: B
  * returned, bad or missing JSON gives an empty map and never an error string in a field. A cap reached
  * throws [CapReachedException].
  */
-suspend fun CompanionEngine.fillRest(draft: CharacterCard): Map<String, String> {
-    val empty = SuggestFields.empty(draft)
-    if (empty.isEmpty()) return emptyMap()
+suspend fun CompanionEngine.fillRest(draft: CharacterCard): Map<String, String> =
+    legacyResult(fillRestResult(draft), "fill_rest", emptyMap())
+
+suspend fun CompanionEngine.fillRestResult(draft: CharacterCard,
+                                           includeOptional: Boolean = false): SuggestResult<Map<String, String>> {
+    val names = if (includeOptional) SuggestFields.FILL_NAMES else SuggestFields.NAMES
+    val empty = names.filter {
+        it !in draft.preferNotToSay && SuggestFields.value(draft, it).isBlank() &&
+            draft.picks[it].orEmpty().none { id -> id.isNotBlank() }
+    }
+    if (empty.isEmpty()) return SuggestResult.Ok(emptyMap())
     val system = fill(behaviour().prompt("fill_rest_system"), mapOf("name" to name(draft), "user" to userName(draft)))
     val user = buildString {
         appendLine("THE CARD")
@@ -289,20 +350,16 @@ suspend fun CompanionEngine.fillRest(draft: CharacterCard): Map<String, String> 
     }
     return try {
         val r = router.call("fill_rest", listOf(ChatMessage("system", system), ChatMessage("user", user)))
-        val o = extractJsonObject(r.text) ?: return emptyMap()
+        val o = extractJsonObject(r.text) ?: return SuggestResult.Failed(SuggestErrors.PARSE_MESSAGE, "bad_json")
         val out = linkedMapOf<String, String>()
         for (f in empty) {
             val v = (o[f] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
             if (v.isNotEmpty()) out[f] = v.take(400)
         }
-        out
+        SuggestResult.Ok(out)
     } catch (e: CancellationException) {
         throw e
-    } catch (e: CapReachedException) {
-        throw e
-    } catch (e: NoProviderException) {
-        throw e
-    } catch (_: Exception) {
-        emptyMap()
+    } catch (e: Exception) {
+        SuggestErrors.fromException(e)
     }
 }

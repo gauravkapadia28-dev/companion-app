@@ -50,6 +50,8 @@ data class WeekChoiceDef(
      * as a new choice in browsing or search.
      */
     val legacy: Boolean = false,
+    val far: List<String> = emptyList(),
+    val mutexGroup: String? = null,
 )
 
 @Serializable
@@ -77,6 +79,7 @@ data class WeekSideDef(
     val aka: List<String> = emptyList(),
     /** Round 4, A-D2: show the full stored assertion before a tap commits. */
     val qualify: Boolean = false,
+    val collapsed: Boolean = false,
 )
 
 @Serializable
@@ -172,6 +175,14 @@ class WeekContent(private val file: WeekContentFile = WeekContentFile()) {
             if ("library" in labels) add("library")
             if ("kitchen" in labels) add("kitchen")
         }
+    }
+
+    fun isGroupCollapsed(group: String): Boolean = file.sides.any { it.group == group && it.collapsed }
+
+    fun disciplineMismatch(activity: WeekActivity, option: WeekOption): Boolean {
+        if (option.appliesTo.isEmpty()) return false
+        val ctx = markers(activity)
+        return ctx.isNotEmpty() && option.appliesTo.none { it in ctx }
     }
 
     /** Side choices grouped in content order: Paid work, Skills, Food and markets, Events and people, Other income, Exclusive. */

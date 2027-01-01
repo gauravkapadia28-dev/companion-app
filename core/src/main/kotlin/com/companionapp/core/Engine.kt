@@ -41,6 +41,8 @@ data class ReadResult(
     val loopUpdates: List<LoopUpdate> = emptyList(),
     val eventNews: String = "",
     val reminders: List<ReminderAsk> = emptyList(),
+    /** Genuine emotional shifts caused by their message, from the read step. */
+    val companionSignals: List<EmotionSignal> = emptyList(),
 )
 
 @Serializable
@@ -110,7 +112,8 @@ class CompanionEngine(
     private val slips = Slips({ behaviour().voice.slips }, rnd)
     val guardrails = Guardrails { behaviour().guardrails }
     val memory = MemoryKeeper(store, router, behaviour, settings, clock) { character().let { name(it) to userName(it) } }
-    val life = LifeEngine(store, router, behaviour, settings, clock) { character() }
+    val life = LifeEngine(store, router, behaviour, settings, clock,
+        feelingsFriction = { feelingsOverrides()?.friction }) { character() }
     val feelings = InnerLife(life.records, clock, ::feelingsConfig,
         { at -> life.frictionNow(at) != null }, { SafetyFloor.effectivePressure(behaviour().voice, settings()) }, { character().usualMood })
     val reactions = Reactions(store)
@@ -212,7 +215,7 @@ class CompanionEngine(
         val stored = store.get(KEY_CHARACTER)
         if (profileDecision() is CardMigration.ProfileDecision.Unsupported) return false
         val before = stored?.let { decodeCard(it) }?.let { Homes.today(it, localDate()) }
-        val c = before?.let { Homes.followCity(it, card, localDate()) } ?: card
+        val followed = before?.let { Homes.followCity(it, card, localDate()) } ?: card
         if (stored != null && before == null) {
             if (store.get(KEY_UNREADABLE_NOTICE) == null) {
                 store.put(KEY_UNREADABLE_NOTICE, clock.now().toString())
@@ -220,11 +223,12 @@ class CompanionEngine(
             }
             return false
         }
+        val c = SupplementalDetails.convertToProfileEntries(followed)
         // Round 4, A-D3 (D12): the card and the reserved detail-ID counter commit together, so an
         // imported detail ID can never be allocated again by a later local add or approved return.
         store.transaction {
             store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), c))
-            SupplementalDetails.reserveIds(store, c)
+            SupplementalDetails.reserveIds(store, followed)
             WeekEdit.reserveIds(store, c)
             ProfileDetails.reserveIds(store, c)
             BondHistory.reserveIds(store, c)
@@ -276,14 +280,38 @@ class CompanionEngine(
                     val card = runCatching {
                         lenientJson.decodeFromString(CharacterCard.serializer(), result.card.toString())
                     }.getOrNull() ?: error("The supported card conversion produced an unreadable card")
+                    val converted = SupplementalDetails.convertToProfileEntries(card)
                     store.put(CardMigration.KEY_BEFORE, raw)
-                    store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), card))
+                    store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), converted))
+                    SupplementalDetails.reserveIds(store, card)
+                    ProfileDetails.reserveIds(store, converted)
                     if (result.profileWasInReplies) store.put(CardMigration.KEY_PROFILE_NOTE, "1")
+                } else if (raw != null) {
+                    val card = decodeCard(raw)
+                    if (card != null && card.additionalDetails.values.any { it.isNotEmpty() }) {
+                        val converted = SupplementalDetails.convertToProfileEntries(card)
+                        store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), converted))
+                        SupplementalDetails.reserveIds(store, card)
+                        ProfileDetails.reserveIds(store, converted)
+                    }
                 }
                 life.records.migrateFestivals(character().city)
                 evolution.migrateEdits()
                 store.put(CardMigration.KEY_DATA_VERSION, CardMigration.VERSION.toString())
                 true
+            }
+            is CardMigration.ProfileDecision.Current -> {
+                val raw = store.get(KEY_CHARACTER)
+                val card = raw?.let { decodeCard(it) }
+                if (card != null && card.additionalDetails.values.any { it.isNotEmpty() }) {
+                    val converted = SupplementalDetails.convertToProfileEntries(card)
+                    store.transaction {
+                        store.put(KEY_CHARACTER, lenientJson.encodeToString(CharacterCard.serializer(), converted))
+                        SupplementalDetails.reserveIds(store, card)
+                        ProfileDetails.reserveIds(store, converted)
+                    }
+                    true
+                } else false
             }
             else -> false
         }
@@ -345,7 +373,15 @@ class CompanionEngine(
         runCatching { lenientJson.decodeFromString(UserSettings.serializer(), it) }.getOrNull()
     } ?: settings()
 
-    fun feelingsOverrides(): FeelingsOverrides? = storedSettings().feelings
+    fun feelingsOverrides(): FeelingsOverrides? {
+        val stored = storedSettings().feelings ?: return null
+        val raw = store.get(KEY_SETTINGS)
+        val root = raw?.let { runCatching { lenientJson.parseToJsonElement(it) }.getOrNull() } as? JsonObject
+        val rawFeelings = root?.get("feelings") as? JsonObject
+        return if (rawFeelings != null && "feelingTaxonomyVersion" !in rawFeelings) {
+            stored.copy(feelingTaxonomyVersion = 1)
+        } else stored
+    }
 
     fun feelingsConfig(): FeelingsConfig = behaviour().feelings.resolve(feelingsOverrides())
 
@@ -353,7 +389,9 @@ class CompanionEngine(
         val resolved = behaviour().feelings.resolve(overrides)
         val clean = overrides?.copy(
             emotionHalfLifeHours = overrides.emotionHalfLifeHours?.let { resolved.emotionHalfLifeHours },
+            moodHalfLifeHours = overrides.moodHalfLifeHours?.let { resolved.moodHalfLifeHours },
             needBuildScale = overrides.needBuildScale?.let { resolved.needBuildScale },
+            feelingTaxonomyVersion = 2,
         )
         store.put(KEY_SETTINGS, lenientJson.encodeToString(UserSettings.serializer(), storedSettings().copy(feelings = clean)))
         feelings.refresh(clock.now())
@@ -734,7 +772,9 @@ class CompanionEngine(
 
     /** What they asked of its voice that still applies: firm limits, today's requests and lasting notes. */
     fun voicePreferences(): List<VoicePreference> = editFeedback.preferences(clock.now())
-    fun editVoicePreference(id: String, text: String) = editFeedback.edit(id, text, clock.now())
+    fun editVoicePreference(id: String, text: String, todayOnly: Boolean? = null) =
+        editFeedback.edit(id, text, clock.now(), todayOnly, clock.zoned(clock.now()).zone)
+    fun restoreVoicePreference(p: VoicePreference) = editFeedback.restore(p, clock.now())
     fun removeVoicePreference(id: String) = editFeedback.remove(id, clock.now())
 
     /** The note and teaching choice of a retry of [messageId] that hasn't succeeded yet. */
@@ -1112,6 +1152,9 @@ class CompanionEngine(
 
         var brushOffCause: String? = null
         var remindersSaved = true
+        var triggeredLabels = emptyList<String>()
+        val (en, st) = life.energyStressSnapshot(noticeAt)
+        feelings.syncEnergyStress(en, st, noticeAt)
         if (crisis) {
             // Nothing from a crisis exchange is kept as a memory unless they ask, and no picture follows one.
             incoming.forEach { store.updateMessage(it.copy(kind = Message.KIND_CRISIS, seenAt = it.seenAt ?: noticeAt)) }
@@ -1188,7 +1231,12 @@ class CompanionEngine(
             remindersSaved = reminderDesk.apply(effects.reminders, fresh, history + counted, loopMap, reminderRefs, agreedBefore, noticeAt)
             val afterUpdate = loops.open().map { it.id }.toSet()
             if (closing.any { it in afterAdd && it !in afterUpdate }) signals += Emotion.CONTENT
-            if (!aiQuestion) feelings.read(noticeAt, fresh.lastOrNull()?.id ?: reactionCue?.first ?: 0L, signals)
+            if (!aiQuestion) {
+                triggeredLabels = feelings.applyTriggers(fresh.joinToString("\n") { shownText(it) }, noticeAt)
+                val weighted = signals.distinct().map { EmotionSignal(it, 0.83) } +
+                    effects.companionSignals.filter { it.emotion in feelingsConfig().allowedEmotions }
+                feelings.readWeighted(noticeAt, fresh.lastOrNull()?.id ?: reactionCue?.first ?: 0L, weighted)
+            }
             // Read the story snapshot under the same lock that applies it.
             synchronized(loops) { loops.syncStories(life.records.storylines(), noticeAt) }
             loops.lapse(noticeAt)
@@ -1205,16 +1253,45 @@ class CompanionEngine(
         val picked = if (canBringUpContext) shaping.pick(read.topics, incoming.joinToString(" ") { shownText(it) }, noticeAt) else emptyList()
         val frictionToRaise = if (canBringUpContext) life.frictionToRaise(noticeAt) else null
         val raisingFriction = frictionToRaise != null
+        val fc = feelingsConfig()
         val allowFeelings = canBringUpContext && !raisingFriction &&
-            read.tone !in setOf("serious", "heavy") && read.situation !in setOf("comfort", "distress")
-        val feelingWords = if (allowFeelings) feelings.reply(noticeAt, picked.map { it.id }) else FeelingWords()
+            (fc.allowInSeriousChats || (read.tone !in setOf("serious", "heavy") && read.situation !in setOf("comfort", "distress")))
+        val repairNote = if (!crisis && !aiQuestion && life.frictionNow(noticeAt) != null) {
+            fc.friction.repairStyleNote
+        } else ""
+        val feelingWords = if (allowFeelings) feelings.reply(noticeAt, picked.map { it.id }).copy(
+            triggeredLabels = triggeredLabels,
+            baselineWarmth = fc.temperament.baselineWarmth,
+            expressionMode = fc.expressionMode,
+            copingStyles = fc.copingStyles,
+            copingNote = fc.copingNote,
+            repairStyleNote = repairNote,
+        ) else FeelingWords(repairStyleNote = repairNote)
         val baseStance = behaviour().stance
-        val stanceConfig = if (allowFeelings) baseStance.copy(rules = baseStance.rules + feelingsConfig().stanceRules) else baseStance
+        val stanceConfig = if (allowFeelings) baseStance.copy(rules = baseStance.rules + fc.stanceRules) else baseStance
         val stance = if (!quietAck && !crisis && !aiQuestion && stanceConfig.enabled) {
-            val facts = StanceFacts(read.situation, read.tone, read.matters, card.stage,
-                state.availability.name, clock.zoned(noticeAt).hour, followUp != null, raisingFriction,
-                feelingWords.mood, feelingWords.needs, card.relationshipKind.trim().lowercase().ifBlank { "close friend" })
-            val id = StancePicker.pick(stanceConfig, facts, recentStances(), noticeAt xor rnd.nextLong())
+            val bond = runCatching { evolution.bond() }.getOrNull()
+            val facts = StanceFacts(
+                situation = read.situation, tone = read.tone, matters = read.matters, stage = card.stage,
+                availability = state.availability.name, hour = clock.zoned(noticeAt).hour,
+                followUp = followUp != null, friction = raisingFriction,
+                mood = feelingWords.mood, needs = feelingWords.needs,
+                relationshipKind = card.relationshipKind.trim().lowercase().ifBlank { "close friend" },
+                energyBand = when {
+                    en < 0.35 -> "low"
+                    en > 0.72 -> "high"
+                    else -> "mid"
+                },
+                stressHigh = st > 0.65,
+                familiarity = bond?.familiarity ?: 0.5,
+                trust = bond?.trust ?: 0.5,
+                warmth = bond?.warmth ?: 0.5,
+                playfulness = bond?.playfulness ?: 0.5,
+            )
+            val id = StancePicker.pick(
+                stanceConfig, facts, recentStances(), noticeAt xor rnd.nextLong(),
+                stanceWeights = card.stanceWeights, repeatPenaltyOverride = card.stanceRepeatPenalty,
+            )
             stanceConfig.stances.firstOrNull { it.id == id }
         } else null
         var decision = ExchangeDecision(
@@ -1695,6 +1772,15 @@ class CompanionEngine(
         val o = extractJsonObject(text) ?: return ReadResult()
         fun s(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
         fun b(k: String) = (o[k] as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.content == "true") } ?: false
+        val companionSignals = (o["companion_signals"] as? JsonArray)?.mapNotNull { el ->
+            val sig = el as? JsonObject ?: return@mapNotNull null
+            val emotion = Emotion.fromWord((sig["emotion"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty())
+                ?: return@mapNotNull null
+            val raw = (sig["strength"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+            val strength = (if (raw != null && raw.isFinite()) raw else 0.55).coerceIn(0.1, 1.0)
+            val why = (sig["why"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            EmotionSignal(emotion, strength, why)
+        }?.take(2).orEmpty()
         return ReadResult(
             wants = s("wants"), mood = s("mood"), tone = s("tone").ifEmpty { "normal" },
             situation = s("situation").ifEmpty { "other" },
@@ -1717,6 +1803,7 @@ class CompanionEngine(
             loopUpdates = parseLoopUpdates(o["loop_updates"] as? JsonArray),
             eventNews = s("event_news").takeIf { it == "good" || it == "difficult" }.orEmpty(),
             reminders = reminderDesk.parse(o["reminders"] as? JsonArray),
+            companionSignals = companionSignals,
         )
     }
 
@@ -1912,6 +1999,15 @@ class CompanionEngine(
     /** One line written ahead, kept to their voice and limits as they are now; blank when none of it may be said. */
     fun polishPrepared(text: String): String = polisher.polish(listOf(text), character(), tired = false).joinToString(" ")
 
+    /** Applies the word limits and never/pressure sentence filters without changing casing or bubble count. */
+    internal fun sanitizeOutgoing(bubbles: List<String>, card: CharacterCard = character()): List<String> {
+        val v = behaviour().voice
+        val never = (v.neverPatterns + SafetyFloor.effectivePressure(v, settings()) +
+            card.neverWords.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { Regex.escape(it) })
+            .mapNotNull { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
+        return bubbles.map { polisher.removeSentencesMatching(WordLimits.apply(card, it), never) }
+    }
+
     // ---- prompt pieces ----
 
     fun name(card: CharacterCard) = card.name.ifBlank { "Sam" }
@@ -2077,7 +2173,11 @@ class CompanionEngine(
         isLate(at) || runCatching { life.isTired(at) }.getOrDefault(false)
 
     private fun moodLine(card: CharacterCard, at: Long): String =
-        runCatching { life.moodLine(at, isLate(at)) }.getOrElse {
+        runCatching {
+            val fc = feelingsConfig()
+            life.moodLine(at, isLate(at), includeMood = false,
+                includeEnergyStress = !(fc.emotionsOn || fc.moodOn))
+        }.getOrElse {
             if (isLate(at)) "It's late and you're a bit tired; easy conversation suits you." else ""
         }
 

@@ -26,25 +26,29 @@ private fun capAt(text: String, max: Int): String {
     return cut.substringBeforeLast(' ').trim().ifBlank { cut.trim() }
 }
 
+data class FieldDraftResult(val text: String, val notice: String? = null, val usedFallback: Boolean = false)
+
 /**
  * One or two sentences for [field], written from every picked option in bounded batches (grouped by part, at
  * most [BATCH_PICKS] per request) and merged deterministically. Every pick is preserved: a batch whose model
  * call fails, is capped or comes back blank falls back to that batch's plain joined texts, and the plain
  * fallback lists all of them. Never throws (except cancellation).
  */
-suspend fun CompanionEngine.writeFromPicks(draft: CharacterCard, field: String): String {
+suspend fun CompanionEngine.writeFromPicksResult(draft: CharacterCard, field: String): FieldDraftResult {
     val ids = draft.picks[field].orEmpty()
     val file = behaviour().options[field]
-    if (ids.isEmpty() || file == null) return ""
+    if (ids.isEmpty() || file == null) return FieldDraftResult("")
     val order = file.parts.map { it.id }
     val picked = ids.mapNotNull { file.byId(it) ?: OptionInterest.legacyItem(it, file) }.distinctBy { it.id }
         .sortedBy { order.indexOf(it.part).let { i -> if (i < 0) Int.MAX_VALUE else i } }
-    if (picked.isEmpty()) return ""
+    if (picked.isEmpty()) return FieldDraftResult("")
     val batches = picked.chunked(BATCH_PICKS)
     val system = fill(behaviour().prompt("field_from_picks_system"),
         mapOf("name" to name(draft), "user" to userName(draft)))
     val context = suggestContext(draft)
     var capped = false
+    var notice: String? = null
+    var usedFallback = false
     val all = behaviour().options
     val parts = batches.map { batch ->
         val plain = OptionFit.text(file, batch.map { it.id }, all = all, frequency = draft.interestFrequency)
@@ -69,10 +73,22 @@ suspend fun CompanionEngine.writeFromPicks(draft: CharacterCard, field: String):
             throw e
         } catch (e: CapReachedException) {
             capped = true
+            notice = SuggestErrors.capMessage(e.cap)
+            usedFallback = true
+            plain
+        } catch (e: NoProviderException) {
+            notice = e.message
+            usedFallback = true
             plain
         } catch (_: Exception) {
+            notice = "Couldn't rewrite with AI; joined your choices directly instead."
+            usedFallback = true
             plain
         }
     }
-    return parts.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+    val text = parts.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+    return FieldDraftResult(text, notice, usedFallback)
 }
+
+suspend fun CompanionEngine.writeFromPicks(draft: CharacterCard, field: String): String =
+    writeFromPicksResult(draft, field).text

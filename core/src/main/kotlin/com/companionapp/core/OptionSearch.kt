@@ -22,9 +22,11 @@ object OptionSearch {
         if (q.isEmpty()) return emptyList()
         val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
         val pickedAll = picks.values.flatten()
+        val hidden = OptionCatalog.hiddenParts(file.field, file, picks[file.field].orEmpty().toSet())
         return file.options.mapNotNull { o ->
             // Round 4, A4: legacy combined wordings and duplicate ids show only when already selected.
             if (o.legacy && o.id !in pickedAll) return@mapNotNull null
+            if (o.part in hidden && o.id !in pickedAll) return@mapNotNull null
             val ageOk = age == null || ((o.whenRule.ageMin ?: 0) <= age && age <= (o.whenRule.ageMax ?: Int.MAX_VALUE))
             val needsOk = o.whenRule.needsAny.isEmpty() || o.whenRule.needsAny.any { it in pickedAll }
             val kindOk = o.whenRule.relationshipKinds.isEmpty() || o.whenRule.relationshipKinds.any { it.trim().lowercase() == kind }

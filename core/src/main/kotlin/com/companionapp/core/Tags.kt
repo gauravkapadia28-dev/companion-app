@@ -18,12 +18,13 @@ data class Tag(
     /** Card values that picking this tag sets, by field: replyPace, textsFirst, fixTypos, usualMood, emojiRate, usualWordsMax, sleepShift, phoneAway. */
     val sets: Map<String, JsonPrimitive> = emptyMap(),
     val prompt: String = "",
+    val mutexGroup: String? = null,
 )
 
 /** Tags taken out of the vocabulary, with the other names they went by, so the card migration can drop them from cards. */
 object RemovedTags {
-    val LABELS = listOf("voice note sender", "voice notes", "rambling voice memo", "short voice notes", "meme fluent", "meme sender")
-    val OLD_NAMES = listOf("audio messages", "talker", "voice messages", "audio texter", "long voice notes", "audio essay",
+    val LABELS = listOf("voice note sender", "voice notes", "rambling voice memo", "short voice notes", "meme fluent", "meme sender", "long voice messages")
+    val OLD_NAMES = listOf("audio messages", "talker", "voice messages", "audio texter", "long voice notes", "audio essay", "audio essays", "rambles on audio",
         "quick audio", "clipped audio", "reaction images", "internet funny", "gif person", "joke forwarder")
     fun isRemoved(label: String): Boolean = label.trim().lowercase().let { it in LABELS || it in OLD_NAMES }
 }
@@ -122,10 +123,17 @@ class TagVocab(private val cfg: () -> TagsConfig) {
 
     fun format(labels: List<String>): String = labels.joinToString(", ")
 
-    /** Ids that are in `far` of any picked known tag. */
+    /** Ids hidden by any picked known tag: its `far`, tags that name it as `far`, and tags in its `mutexGroup`. */
     fun hidden(picked: List<String>): Set<String> {
         val out = mutableSetOf<String>()
-        for (p in picked) byLabel(p)?.let { out += it.far }
+        val all = tags()
+        for (label in picked) {
+            val p = byLabel(label) ?: continue
+            out += p.far
+            for (t in all) {
+                if (p.id in t.far || (p.mutexGroup != null && p.mutexGroup == t.mutexGroup && t.id != p.id)) out += t.id
+            }
+        }
         return out
     }
 
@@ -176,9 +184,11 @@ class TagVocab(private val cfg: () -> TagsConfig) {
         val q = query.trim().lowercase()
         if (q.isEmpty() || limit <= 0) return emptyList()
         val pickedLower = picked.map { it.trim().lowercase() }.toSet()
+        val pickedMutex = picked.mapNotNull { byLabel(it)?.mutexGroup }.toSet()
         val wordRe = Regex("""(?<![\p{L}\p{M}\p{N}_])${Regex.escape(q)}(?![\p{L}\p{M}\p{N}_])""", RegexOption.IGNORE_CASE)
         val scored = tags().mapIndexedNotNull { index, t ->
             if (t.label.trim().lowercase() in pickedLower) return@mapIndexedNotNull null
+            if (t.mutexGroup != null && t.mutexGroup in pickedMutex) return@mapIndexedNotNull null
             val label = t.label.trim()
             val rank = when {
                 label.lowercase().startsWith(q) -> 0
@@ -202,7 +212,7 @@ class TagVocab(private val cfg: () -> TagsConfig) {
 /** Suggests personality tags for a card with the model, mapped back onto the vocabulary where it can. */
 class TagAssist(private val engine: CompanionEngine) {
     /** [card] is the card as the screen has it, saved or not; the saved card is never read. */
-    suspend fun suggest(card: CharacterCard, query: String, picked: List<String>): List<String> {
+    suspend fun suggestResult(card: CharacterCard, query: String, picked: List<String>): SuggestResult<List<String>> {
         val system = fill(engine.behaviour().prompt("tag_suggest_system"),
             mapOf("name" to engine.name(card), "user" to engine.userName(card)))
         val pickedText = picked.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ").ifBlank { "(none)" }
@@ -218,7 +228,7 @@ class TagAssist(private val engine: CompanionEngine) {
         }
         return try {
             val r = engine.router.call("tag_suggest", listOf(ChatMessage("system", system), ChatMessage("user", user)))
-            val o = extractJsonObject(r.text) ?: return emptyList()
+            val o = extractJsonObject(r.text) ?: return SuggestResult.Failed(SuggestErrors.PARSE_MESSAGE, "bad_json")
             val pickedLower = picked.map { it.trim().lowercase() }.toSet()
             val vocab = engine.tagVocab
             val out = mutableListOf<String>()
@@ -233,13 +243,22 @@ class TagAssist(private val engine: CompanionEngine) {
                 if (key in pickedLower || !seen.add(key)) return@forEach
                 if (out.size < 5) out += label
             }
-            out
+            SuggestResult.Ok(out)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: NoProviderException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
+        } catch (e: Exception) {
+            SuggestErrors.fromException(e)
         }
     }
+
+    /** [card] is the card as the screen has it, saved or not; the saved card is never read. */
+    suspend fun suggest(card: CharacterCard, query: String, picked: List<String>): List<String> =
+        when (val res = suggestResult(card, query, picked)) {
+            is SuggestResult.Ok -> res.value
+            is SuggestResult.CapReached ->
+                throw CapReachedException(engine.router.spentToday(), res.capUsd)
+            is SuggestResult.NoProvider ->
+                throw NoProviderException(JobRoles.roleOf("tag_suggest"), res.message)
+            is SuggestResult.Failed, is SuggestResult.Empty -> emptyList()
+        }
 }

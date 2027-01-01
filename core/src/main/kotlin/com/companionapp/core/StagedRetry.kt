@@ -218,5 +218,7 @@ internal class StagedStore(private val base: Store) : Store {
     override fun deleteTombstone(id: Long) = if (live) base.deleteTombstone(id) else unsupported("allow a memory again")
 
     override fun changeRevision(): Long = base.changeRevision()
+    override fun index(): StoreIndex = if (live) base.index() else ReadOnlyStoreIndex(base.index())
+    override fun sharedUrls(): Set<String> = base.sharedUrls()
     override fun wipe(part: String) = if (live) base.wipe(part) else unsupported("wipe $part")
 }

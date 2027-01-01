@@ -165,7 +165,18 @@ class ShapingAssist(private val engine: CompanionEngine) {
         line("showsUp", e.showsUp)
     }.trim()
 
-    suspend fun suggest(draft: ShapingEvent, field: String): List<String> {
+    suspend fun suggest(draft: ShapingEvent, field: String, shown: List<String> = emptyList()): List<String> =
+        when (val res = suggestResult(draft, field, shown)) {
+            is SuggestResult.Ok -> res.value
+            is SuggestResult.CapReached ->
+                throw CapReachedException(engine.router.spentToday(), res.capUsd)
+            is SuggestResult.NoProvider ->
+                throw NoProviderException(JobRoles.roleOf("shaping_event_assist"), res.message)
+            is SuggestResult.Failed, is SuggestResult.Empty -> emptyList()
+        }
+
+    suspend fun suggestResult(draft: ShapingEvent, field: String,
+                              shown: List<String> = emptyList()): SuggestResult<List<String>> {
         val user = buildString {
             appendLine("THE CARD")
             appendLine(context())
@@ -173,19 +184,26 @@ class ShapingAssist(private val engine: CompanionEngine) {
             appendLine("THIS EVENT SO FAR")
             appendLine(eventLines(draft).ifBlank { "(nothing yet)" })
             appendLine()
+            if (shown.isNotEmpty()) {
+                appendLine("ALREADY SUGGESTED (do not repeat):")
+                shown.forEach { appendLine("- " + it.trim()) }
+            }
             append("SUGGEST: $field")
         }
         return try {
             val r = engine.router.call("shaping_event_assist", listOf(ChatMessage("system", systemPrompt()), ChatMessage("user", user)))
-            val o = extractJsonObject(r.text) ?: return emptyList()
-            (o["options"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
-                ?.filter { it.isNotBlank() }?.take(3) ?: emptyList()
+            val o = extractJsonObject(r.text) ?: return SuggestResult.Failed(SuggestErrors.PARSE_MESSAGE, "bad_json")
+            val already = shown.map { it.trim().lowercase() }.toSet()
+            val out = mutableListOf<String>()
+            (o["options"] as? JsonArray)?.forEach { el ->
+                val v = (el as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim().orEmpty()
+                if (v.isNotEmpty() && v.lowercase() !in already && out.none { it.equals(v, ignoreCase = true) }) out += v
+            }
+            SuggestResult.Ok(out.take(3))
         } catch (e: CancellationException) {
             throw e
-        } catch (e: NoProviderException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
+        } catch (e: Exception) {
+            SuggestErrors.fromException(e)
         }
     }
 
@@ -202,6 +220,8 @@ class ShapingAssist(private val engine: CompanionEngine) {
             val ev = o["event"] as? JsonObject ?: return null
             parseEvent(ev)
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: CapReachedException) {
             throw e
         } catch (e: NoProviderException) {
             throw e

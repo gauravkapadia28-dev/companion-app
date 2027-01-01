@@ -148,6 +148,8 @@ class Behaviour(
     val options: Map<String, OptionFile> = emptyMap(),
     /** Their week content (round 4, A3): settings/week_content.json. Empty on older releases. */
     val weekContent: WeekContent = WeekContent.EMPTY,
+    /** Cross-option rules (round 5): settings/option_rules.json. Empty on older releases. */
+    val optionRules: CrossOptionRules = CrossOptionRules(),
 ) {
     fun prompt(name: String): String = prompts[name] ?: error("missing prompt $name")
 
@@ -159,6 +161,9 @@ class Behaviour(
             "scout_queries_system", "scout_digest_system", "festival_check_system", "vision_system",
             "shared_history_system", "evolution_system", "consistency_system", "shaping_system", "impact_system",
             "replay_review_system", "sim_user_system", "sim_review_system", "shaping_event_assist_system",
+            // Older APKs already fill() tag_suggest_system: fill() substitutes {{name}} and ignores
+            // single-brace {name}, so shipping {{name}} via OTA fixes both old and new APKs without
+            // breaking older clients.
             "tag_suggest_system", "profile_draft_system", "companion_image_read_system", "image_prompt_system",
             "shaping_seed_system", "field_suggest_system", "fill_rest_system",
             "people_suggest_system", "storyline_suggest_system")
@@ -205,6 +210,7 @@ class Behaviour(
                 feelings = parse("settings/feelings.json", FeelingsConfig.serializer(), FeelingsConfig()),
                 options = OptionCatalog.load(read),
                 weekContent = WeekContent.load(read),
+                optionRules = runCatching { parse("settings/option_rules.json", CrossOptionRules.serializer(), CrossOptionRules()) }.getOrDefault(CrossOptionRules()),
             )
         }
     }
