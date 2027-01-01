@@ -22,6 +22,8 @@ interface Store {
 
     fun addCost(c: CostEntry)
     fun costSince(at: Long): Double
+    fun costSinceForJob(at: Long, job: String): Double =
+        recentCosts(Int.MAX_VALUE).filter { it.at >= at && it.job == job }.sumOf { it.costUsd }
     fun recentCosts(limit: Int): List<CostEntry>
 
     fun get(key: String): String?

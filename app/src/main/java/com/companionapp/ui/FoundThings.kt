@@ -14,6 +14,11 @@ import com.companionapp.core.forgetFind
 import com.companionapp.core.messageSharing
 import com.companionapp.core.undoForgetFind
 
+private fun isSafeWebUrl(raw: String): Boolean {
+    val s = raw.trim().lowercase()
+    return s.startsWith("https://") || s.startsWith("http://")
+}
+
 /** What they found: where it is from, when, why it was looked up and whether it reached the chat. */
 @Composable
 internal fun FoundThings(app: CompanionApp, finds: List<Find>, onMessage: (Long) -> Unit) {
@@ -24,13 +29,17 @@ internal fun FoundThings(app: CompanionApp, finds: List<Find>, onMessage: (Long)
         val name = f.title.ifBlank { f.topic.ifBlank { "this find" } }
         Column(Modifier.padding(vertical = 6.dp)) {
             Text(name)
-            Note(f.gist)
+            if (f.gist.isNotBlank()) Note(f.gist)
             Note("From ${f.site.ifBlank { f.url }}, found ${whenText(f.foundAt)}.")
             val why = f.query.ifBlank { f.topic }
             if (why.isNotBlank()) Note("Looked up: $why")
             Note(if (f.sharedAt == null) "Not shared with you." else "Shared with you ${whenText(f.sharedAt!!)}.")
             ChipGroup {
                 TextButton(modifier = Modifier.spoken("Open the source of $name"), onClick = {
+                    if (!isSafeWebUrl(f.url)) {
+                        messages.show("That link isn't a valid web address.")
+                        return@TextButton
+                    }
                     try {
                         links.openUri(f.url)
                     } catch (_: Exception) {

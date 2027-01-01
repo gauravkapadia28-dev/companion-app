@@ -213,6 +213,14 @@ class CompanionApp : Application() {
         }
     }
 
+    /** Explicit disable from Settings: revokes opt-in and cancels scheduled background jobs & alarms. */
+    fun disableBackgroundWork() {
+        if (!initialized) return
+        Entry.disableBackground(store)
+        runCatching { androidx.work.WorkManager.getInstance(this).cancelAllWork() }
+        OutreachAlarm.cancelAll(this)
+    }
+
     /** Holds restored data to what was forgotten since that backup. Null, with [startupProblem] set, when it failed. */
     private fun keepForgotten(): ForgottenCarry.Result? =
         runCatching { ForgottenCarry.apply(store, ForgottenCarry.file(recoveryPaths), clock) }.getOrElse {

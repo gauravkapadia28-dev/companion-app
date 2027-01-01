@@ -122,6 +122,11 @@ object Entry {
         store.put(KEY_BACKGROUND_OPTIN, generation.toString())
     }
 
+    /** Turns off background work for this installation immediately; survives restarts. */
+    fun disableBackground(store: Store) {
+        store.put(KEY_BACKGROUND_OPTIN, null)
+    }
+
     /**
      * One-time migration for active users: an installation that already had background work switched on
      * keeps it for its current generation. A fresh installation has nothing to migrate and stays off.

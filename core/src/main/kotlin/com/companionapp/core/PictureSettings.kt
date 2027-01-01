@@ -16,6 +16,12 @@ object PictureSettings {
         return base.copy(enabled = settings.imagesEnabled ?: base.enabled, maxUsdPerImage = limit)
     }
 
+    /** Whether spontaneous daily pictures are enabled; null falls back to requested imagesEnabled/config. */
+    fun spontaneousEnabled(settings: UserSettings, base: ImageGenConfig): Boolean {
+        val requested = config(settings, base).enabled
+        return settings.spontaneousImagesEnabled ?: requested
+    }
+
     /** "Off", or "On · 2 today · $0.02". */
     fun summary(on: Boolean, picturesToday: Int, costTodayUsd: Double): String =
         if (!on) "Off" else "On · $picturesToday today · $" + "%.2f".format(costTodayUsd)

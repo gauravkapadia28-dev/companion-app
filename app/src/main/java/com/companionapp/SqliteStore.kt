@@ -363,6 +363,12 @@ class SqliteStore(context: Context) : SQLiteOpenHelper(context, "companion.db", 
             if (it.moveToFirst()) it.getDouble(0) else 0.0
         }
 
+    override fun costSinceForJob(at: Long, job: String): Double =
+        readableDatabase.rawQuery(
+            "SELECT COALESCE(SUM(cost_usd), 0) FROM cost_log WHERE at >= ? AND job = ?",
+            arrayOf(at.toString(), job),
+        ).use { if (it.moveToFirst()) it.getDouble(0) else 0.0 }
+
     override fun recentCosts(limit: Int): List<CostEntry> =
         readableDatabase.rawQuery("SELECT * FROM cost_log ORDER BY at DESC LIMIT ?", arrayOf(limit.toString())).use { c ->
             val out = ArrayList<CostEntry>()

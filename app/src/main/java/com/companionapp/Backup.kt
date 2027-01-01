@@ -194,7 +194,11 @@ object Backup {
                         runCatching { androidx.work.WorkManager.getInstance(app).cancelAllWork().result.get(30, TimeUnit.SECONDS) }
                         OutreachAlarm.cancelAll(app)
                         synchronized(app.store) {
-                            ForgottenCarry.save(app.store, ForgottenCarry.file(paths))
+                            if (app.readiness() is com.companionapp.core.Readiness.Ready) {
+                                ForgottenCarry.save(app.store, ForgottenCarry.file(paths))
+                            } else {
+                                runCatching { ForgottenCarry.save(app.store, ForgottenCarry.file(paths)) }
+                            }
                             app.store.close()
                             storeClosed = true
                             // Don't discard a recovery journal or a WAL that might still hold live data.

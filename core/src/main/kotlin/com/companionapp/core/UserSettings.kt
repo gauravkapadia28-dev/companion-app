@@ -89,6 +89,10 @@ data class UserSettings(
     val pressureUserPatterns: List<String> = emptyList(),
     /** Behaviour-layer pressure patterns the user turned off. The compiled floor can never be disabled. */
     val pressureDisabledPatterns: List<String> = emptyList(),
+    /** Fetch and show link previews automatically in Chat. Off by default (tap to load instead). */
+    val linkPreviews: Boolean = false,
+    /** Separate toggle for spontaneous daily pictures; null falls back to imagesEnabled. */
+    val spontaneousImagesEnabled: Boolean? = null,
 ) {
     /** These settings with the change from [before] to [after] taken back, and anything set since left alone. */
     fun undoing(before: UserSettings, after: UserSettings): UserSettings {

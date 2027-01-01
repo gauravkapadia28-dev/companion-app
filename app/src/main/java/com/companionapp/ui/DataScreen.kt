@@ -142,7 +142,7 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
             OutlinedButton(onClick = { restore.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("Restore from a backup") }
 
             Section("Character card")
-            OutlinedButton(onClick = { exportCard.launch("${app.engine.name(app.engine.character())}-card.json") }) { Text("Save as a character card") }
+            OutlinedButton(onClick = { exportCard.launch("${runCatching { app.engine.name(app.engine.character()) }.getOrDefault("companion")}-card.json") }) { Text("Save as a character card") }
             Note("A character card file other apps can read; this app reads back all of their details, including their voice and samples.")
             OutlinedButton(onClick = { importCard.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
                 Text("Load a character card")
@@ -158,10 +158,10 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
             Text("Delete", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 16.dp))
             listOf(
-                Triple("Delete the chat", DataWiper.CHAT, "Delete every message, on both sides? Their memory of you stays."),
+                Triple("Delete the chat", DataWiper.CHAT, "Delete every message on both sides and any reminders tied to chat? Their memory of you stays."),
                 Triple("Delete their memory of you", DataWiper.MEMORY, "Delete everything they remember about you, their summaries included? Things you asked them to forget can be learned again."),
                 Triple("Reset their life", DataWiper.LIFE, "Delete their routine, people, storylines, diary, closeness and shared history? They set their life up again tonight."),
-                Triple("Delete the cost log", DataWiper.COSTS, "Delete the record of what every call cost? Today's cap starts again from zero."),
+                Triple("Delete the cost log", DataWiper.COSTS, "Delete the record of what every call cost, including any charges still being checked? Today's cap starts again from zero."),
             ).forEach { (label, part, question) ->
                 OutlinedButton(onClick = { confirm = question to (label to {
                     DataWiper.wipe(app.store, part, { path -> app.engine.deleteImageFile(path) },
@@ -172,7 +172,7 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
                 }
             }
             OutlinedButton(onClick = {
-                confirm = "Delete everything: chat, memory, their life, the character, settings, photos and all three keys? The app restarts empty, and this can't be undone. A backup is the only way back." to
+                confirm = "Delete everything: chat, memory, their life, the character, settings, photos and all saved keys? The app restarts empty, and this can't be undone. A backup is the only way back." to
                     ("Delete everything" to { Backup.deleteEverything(app) })
             }) { Text("Delete everything", color = MaterialTheme.colorScheme.error) }
         }
@@ -188,7 +188,11 @@ fun YourDataScreen(app: CompanionApp, onBack: () -> Unit, onShare: () -> Unit) {
             })
     }
     cardPreview?.let { p ->
-        ImportPreviewDialog(preview = p, hasDraft = false, draftName = "",
+        val draftReading = remember(version) { com.companionapp.core.FirstRun.readDraft(app.store) }
+        ImportPreviewDialog(
+            preview = p,
+            hasDraft = draftReading.real,
+            draftName = draftReading.state.card.name.trim(),
             confirmLabel = "Continue",
             onDismiss = { cardPreview = null },
             onOpen = { ok ->

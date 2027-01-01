@@ -32,6 +32,7 @@ import com.companionapp.CompanionApp
 import com.companionapp.core.KeyPromotion
 import com.companionapp.core.ProviderRole
 import com.companionapp.core.ProviderRoles
+import com.companionapp.core.ProviderService
 import com.companionapp.core.ProviderServices
 import com.companionapp.core.RoleText
 import com.companionapp.core.SavedKey
@@ -39,6 +40,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private fun keyHintFor(serviceId: String): String = when (serviceId) {
+    "openrouter" -> "sk-or-\u2026"
+    "deepseek" -> "sk-\u2026"
+    else -> "API key"
+}
 
 /** A field for a key: hidden while typed, and kept out of the keyboard's suggestions. */
 @Composable
@@ -137,7 +144,7 @@ fun KeysScreen(app: CompanionApp, onBack: () -> Unit, onHelp: () -> Unit) {
 @Composable
 private fun RoleChoice(app: CompanionApp, role: ProviderRole, tick: Int, onChanged: () -> Unit,
                        onStatus: (text: String?, done: Boolean) -> Unit) {
-    var typed by remember { mutableStateOf("") }
+    var typedByService by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var both by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf<Triple<KeyPromotion, KeyPromotion.Attempt, Job>?>(null) }
     val current = remember(tick) { app.roles.assignment(role) }
@@ -154,18 +161,18 @@ private fun RoleChoice(app: CompanionApp, role: ProviderRole, tick: Int, onChang
     DisposableEffect(Unit) {
         onDispose { running?.let { (promotion, attempt, job) -> promotion.abandon(attempt); job.cancel() } }
     }
-    fun check() {
+    fun check(service: ProviderService, typed: String) {
         if (typed.length <= 10 || running != null) return
         val roles = if (both && sharedWith != null) setOf(role, sharedWith) else setOf(role)
         val hadKey = current != null
-        val promotion = app.roles.promotion(roles, replace = true) { app.router.checkCandidate(it) }
+        val promotion = app.roles.promotion(roles, service = service, replace = true) { app.router.checkCandidate(it) }
         val attempt = promotion.begin(typed)
         onStatus(null, false)
         val job = app.scope.launch(Dispatchers.Main) {
             val outcome = withContext(Dispatchers.IO) { promotion.complete(attempt) }
             running = null
             val promoted = outcome is KeyPromotion.Outcome.Promoted
-            if (promoted) typed = ""
+            if (promoted) typedByService = typedByService - service.id
             onChanged()
             onStatus(RoleText.outcome(outcome, hadKey), promoted)
         }
@@ -174,6 +181,7 @@ private fun RoleChoice(app: CompanionApp, role: ProviderRole, tick: Int, onChang
 
     Column(Modifier.padding(start = 12.dp, bottom = 12.dp)) {
         ProviderServices.all.forEach { service ->
+            val typed = typedByService[service.id].orEmpty()
             Text(service.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
             val problem = service.problem(role.use)
             if (problem != null) {
@@ -190,14 +198,17 @@ private fun RoleChoice(app: CompanionApp, role: ProviderRole, tick: Int, onChang
                 }) { Text("Use the key that " + (app.roles.lastFour(key.id)?.let(RoleText::ending) ?: "is saved")) }
             }
             KeyField(if (current == null) "${service.name} key" else "Replace with another ${service.name} key", typed,
-                { typed = it.trim() }, hint = "sk-or-\u2026", enabled = running == null)
+                { typedByService = typedByService + (service.id to it.trim()) }, hint = keyHintFor(service.id), enabled = running == null)
+            if (typed.isNotBlank() && typed.length <= 10) {
+                Note("Paste the full key (more than 10 characters).")
+            }
             if (sharedWith != null) SwitchRow("Also change ${sharedWith.title}, which uses the same key", both, enabled = running == null) { both = it }
-            Note("The key is sent to ${service.name} with one short test message, which may cost a tiny amount. Nothing from your chats or profiles is sent.")
+            Note("Sends one short test ping (\"Reply with the single word: ok\") to ${service.name} to verify this key, which may cost a tiny amount. Nothing from your chats, memories or profiles is sent.")
             Row {
-                OutlinedButton(enabled = typed.length > 10 && running == null, onClick = { check() }) {
+                OutlinedButton(enabled = typed.length > 10 && running == null, onClick = { check(service, typed) }) {
                     Text(if (running != null) "Checking\u2026" else "Check and use for ${role.title}")
                 }
-                if (running != null) TextButton(onClick = { cancel(); typed = "" }) { Text("Cancel") }
+                if (running != null) TextButton(onClick = { cancel(); typedByService = typedByService - service.id }) { Text("Cancel") }
             }
             if (running != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp))
         }
