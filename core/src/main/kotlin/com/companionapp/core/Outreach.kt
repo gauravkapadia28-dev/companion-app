@@ -789,7 +789,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     /** A message written ahead is checked against the limits in force when it goes. */
     private fun withinLimits(bubbles: List<String>): List<String> {
         val card = engine.character()
-        return bubbles.map { WordLimits.apply(card, it) }.filter { it.isNotBlank() }
+        return engine.sanitizeOutgoing(bubbles, card).filter { it.isNotBlank() }
     }
 
     /** Only the reminders, for when the app is opened: they are checked again, and nothing else is sent. */
@@ -804,11 +804,15 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (o.kind != Message.KIND_PICTURE && o.bubbles.isNotEmpty() && withinLimits(o.bubbles).isEmpty()) return "it would break a word limit"
         if (engine.router.exclusions().states((listOf(o.topic, o.why) + o.bubbles).joinToString("\n"))) return DetailForgetting.FORGOTTEN_NOTE
         if (Interests.withdrawsOpening(engine.character(), o, engine.scout.finds())) return Interests.DROPPED_NOTE
-        // Round 3, D8: while something still hurts, no affectionate or initiating outreach goes out.
-        // F-18 review note: the current conservative default suppresses every opening kind (including factual
-        // its_news/share) while friction is active. Narrowing it to only affectionate kinds is an owner design
-        // choice; the safer default is kept and the exact gap is recorded in docs/round-3/repair-handoff.md.
-        if (engine.life.frictionNow(now) != null) return "things are still sore between you"
+        if (engine.life.frictionNow(now) != null) {
+            val mode = engine.feelingsConfig().friction.outreachFrictionMode
+            val affectionate = o.kind == "affection" || o.kind == Message.KIND_PICTURE
+            when (mode) {
+                "pause_all" -> return "things are still sore between you"
+                "allow_gentle" -> Unit
+                else -> if (affectionate) return "things are still sore between you" // default: "pause_affectionate" (Q1) — permits followup, its_news, share, callback
+            }
+        }
         if (paused()) return "waiting for you to reply to its last two"
         if (inQuietHours(now)) return "wait:${quietEndsAfter(now) + rnd.nextLong(5 * 60_000L)}"
         if (sentFirstOn(d) + promisedOn(d) >= perDay()) return "today's limit was reached"

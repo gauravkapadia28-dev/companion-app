@@ -736,7 +736,7 @@ class ExperienceJourneyTest {
         // Friction remains editable and reaches the intended control (an affectionate opening is held back).
         e.life.applyFriction(1, "they laughed at my gig plans", "none", emptyList(), clock.now())
         assertEquals("they laughed at my gig plans", e.life.frictionNow(clock.now())!!.cause)
-        val gateOp = Opening("o-fric", friday.toString(), at(friday, 20, 0), at(friday, 22, 0), "its_news", "a thing",
+        val gateOp = Opening("o-fric", friday.toString(), at(friday, 20, 0), at(friday, 22, 0), "affection", "a thing",
             "why", listOf("hi"), 0.7, at(friday, 7, 0), "pending")
         assertEquals("things are still sore between you", e.outreach.gate(gateOp, clock.now()))
 

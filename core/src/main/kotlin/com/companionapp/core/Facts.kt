@@ -401,14 +401,18 @@ object Facts {
     }
 
     fun contradictions(
-        card: CharacterCard, options: Map<String, OptionFile> = emptyMap(), weekContent: WeekContent = WeekContent.EMPTY,
+        card: CharacterCard,
+        options: Map<String, OptionFile> = emptyMap(),
+        weekContent: WeekContent = WeekContent.EMPTY,
+        crossRules: CrossOptionRules = CrossOptionRules(),
     ): List<Contradiction> {
         val out = mutableListOf<Contradiction>()
         val picked = card.picks.values.flatten().filter { it.isNotBlank() }.toSet()
-        for ((a, b) in OptionFit.pickedConflicts(picked, options)) {
+        for ((a, b) in OptionFit.pickedConflicts(picked, options, crossRules)) {
             val fieldA = card.picks.entries.firstOrNull { a in it.value }?.key.orEmpty()
             val fieldB = card.picks.entries.firstOrNull { b in it.value }?.key.orEmpty()
-            out += Contradiction("exclusive_picks", a, b, "These two picks are exclusive states.",
+            val reason = OptionRules.ruleReason(a, b, options, crossRules) ?: "These two picks are exclusive states."
+            out += Contradiction("exclusive_picks", a, b, reason,
                 field = if (fieldA == fieldB && fieldA.isNotEmpty()) fieldA else fieldA.ifEmpty { fieldB })
         }
         for (field in ALL_FIELDS) {

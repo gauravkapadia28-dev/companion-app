@@ -93,7 +93,7 @@ object OptionInterest {
  * the one review pair live here and are applied the same way in browsing, search and imported picks.
  */
 object OptionRules {
-    enum class Verdict { COMPATIBLE, EXCLUSIVE, REVIEW, DEFAULT, NONE }
+    enum class Verdict { COMPATIBLE, EXCLUSIVE, SOFT_TENSION, REVIEW, DEFAULT, NONE }
 
     private fun pair(a: String, b: String): Pair<String, String> = if (a <= b) a to b else b to a
 
@@ -163,27 +163,138 @@ object OptionRules {
         return field to item.part
     }
 
+    private fun allOptionRules(all: Map<String, OptionFile>, crossRules: CrossOptionRules): List<OptionRule> =
+        all.values.flatMap { it.rules } + crossRules.rules
+
+    private fun selectorMatchesItem(selector: String, id: String, item: OptionItem?): Boolean = when {
+        selector.startsWith("tag:") -> false
+        selector.startsWith("id:") -> id == selector.removePrefix("id:")
+        selector.startsWith("part:") -> item != null && item.part == selector.removePrefix("part:")
+        else -> id == selector
+    }
+
+    private fun itemSatisfiesCondition(rule: OptionRule, id: String, item: OptionItem?): Boolean {
+        if (rule.whenAll.isEmpty() && rule.whenAny.isEmpty()) return false
+        val allOk = rule.whenAll.all { selectorMatchesItem(it, id, item) }
+        val anyOk = rule.whenAny.isEmpty() || rule.whenAny.any { selectorMatchesItem(it, id, item) }
+        return allOk && anyOk
+    }
+
+    private fun itemMatchesTargets(rule: OptionRule, id: String, item: OptionItem?): Boolean =
+        rule.targets.any { selectorMatchesItem(it, id, item) }
+
+    private fun ruleMatchesPair(rule: OptionRule, a: String, b: String, all: Map<String, OptionFile>): Boolean {
+        val ia = find(a, all)
+        val ib = find(b, all)
+        return (itemSatisfiesCondition(rule, a, ia) && itemMatchesTargets(rule, b, ib)) ||
+            (itemSatisfiesCondition(rule, b, ib) && itemMatchesTargets(rule, a, ia))
+    }
+
+    private fun matchingRule(
+        a: String, b: String, type: String, all: Map<String, OptionFile>, crossRules: CrossOptionRules,
+    ): OptionRule? {
+        if (a == b) return null
+        return allOptionRules(all, crossRules).firstOrNull { it.type == type && ruleMatchesPair(it, a, b, all) }
+    }
+
+    private fun mutexGroupOf(a: String, b: String, all: Map<String, OptionFile>): OptionGroup? {
+        if (a == b) return null
+        for (file in all.values) {
+            val ia = file.byId(a) ?: continue
+            val ib = file.byId(b) ?: continue
+            if (ia.mutexGroups.isEmpty() || ib.mutexGroups.isEmpty()) continue
+            val shared = ia.mutexGroups.filter { it in ib.mutexGroups }
+            if (shared.isEmpty()) continue
+            file.groups.firstOrNull { it.kind == "mutex" && it.id in shared }?.let { return it }
+        }
+        return null
+    }
+
+    private fun selectorSatisfiedByState(
+        selector: String, picked: Set<String>, pickedTagIds: Set<String>, all: Map<String, OptionFile>,
+    ): Boolean = when {
+        selector.startsWith("tag:") -> selector.removePrefix("tag:") in pickedTagIds
+        selector.startsWith("id:") -> selector.removePrefix("id:") in picked
+        selector.startsWith("part:") -> {
+            val part = selector.removePrefix("part:")
+            picked.any { find(it, all)?.part == part }
+        }
+        else -> selector in picked
+    }
+
+    private fun conditionSatisfiedByState(
+        rule: OptionRule, picked: Set<String>, pickedTagIds: Set<String>, all: Map<String, OptionFile>,
+    ): Boolean {
+        if (rule.whenAll.isEmpty() && rule.whenAny.isEmpty()) return false
+        val allOk = rule.whenAll.all { selectorSatisfiedByState(it, picked, pickedTagIds, all) }
+        val anyOk = rule.whenAny.isEmpty() || rule.whenAny.any { selectorSatisfiedByState(it, picked, pickedTagIds, all) }
+        return allOk && anyOk
+    }
+
+    private fun selectorContributors(
+        selector: String, picked: Set<String>, pickedTagIds: Set<String>, all: Map<String, OptionFile>,
+    ): List<String> = when {
+        selector.startsWith("tag:") ->
+            selector.removePrefix("tag:").takeIf { it in pickedTagIds }?.let { listOf(it) }.orEmpty()
+        selector.startsWith("id:") ->
+            selector.removePrefix("id:").takeIf { it in picked }?.let { listOf(it) }.orEmpty()
+        selector.startsWith("part:") -> {
+            val part = selector.removePrefix("part:")
+            picked.filter { find(it, all)?.part == part }
+        }
+        else -> if (selector in picked) listOf(selector) else emptyList()
+    }
+
+    private fun itemSatisfiesConditionWithTags(
+        rule: OptionRule, id: String, item: OptionItem?, pickedTagIds: Set<String>,
+    ): Boolean {
+        if (rule.whenAll.isEmpty() && rule.whenAny.isEmpty()) return false
+        fun matches(sel: String): Boolean = if (sel.startsWith("tag:")) {
+            sel.removePrefix("tag:") in pickedTagIds
+        } else selectorMatchesItem(sel, id, item)
+        return rule.whenAll.all(::matches) && (rule.whenAny.isEmpty() || rule.whenAny.any(::matches))
+    }
+
     /** Conservative superset of both sides of every rule in exclusive, in catalogue order. */
-    internal fun possibleBlockers(items: List<OptionItem>) = items.filter {
-        it.id in LIVES_ALONE || it.id in NO_PETS || it.id in SIBLINGS_ONLY ||
-            it.part == "with" || it.part == "pets" || it.part == "siblings" || it.part == "hair_colour"
+    internal fun possibleBlockers(
+        items: List<OptionItem>,
+        all: Map<String, OptionFile> = emptyMap(),
+        crossRules: CrossOptionRules = CrossOptionRules(),
+    ): List<OptionItem> {
+        val selectors = (all.values.flatMap { it.rules } + crossRules.rules)
+            .filter { it.type == "excludes" }
+            .flatMap { it.whenAll + it.whenAny + it.targets }
+        return items.filter { item ->
+            val legacy = item.id in LIVES_ALONE || item.id in NO_PETS || item.id in SIBLINGS_ONLY ||
+                item.part == "with" || item.part == "pets" || item.part == "siblings" || item.part == "hair_colour"
+            legacy || item.mutexGroups.isNotEmpty() ||
+                selectors.any { selectorMatchesItem(it, item.id, item) }
+        }
     }
 
     /** Only linked pairs can have a far hint. Check both directions, including across fields.
      * Delegate the verdict so compatible, review-only and exclusive pairs keep their precedence. */
-    internal class FarHints(picked: List<OptionItem>, private val all: Map<String, OptionFile>) {
+    internal class FarHints(
+        picked: List<OptionItem>,
+        private val all: Map<String, OptionFile>,
+        private val crossRules: CrossOptionRules = CrossOptionRules(),
+    ) {
         private val ids = picked.mapTo(hashSetOf()) { it.id }
         private val incoming = buildMap<String, MutableList<String>> {
             for (item in picked) for (target in item.far) getOrPut(target) { mutableListOf() }.add(item.id)
         }
 
         fun matches(option: OptionItem): Boolean =
-            incoming[option.id].orEmpty().any { farHint(it, option.id, all) } ||
-                option.far.any { it in ids && farHint(it, option.id, all) }
+            incoming[option.id].orEmpty().any { farHint(it, option.id, all, crossRules) } ||
+                option.far.any { it in ids && farHint(it, option.id, all, crossRules) }
     }
 
-    fun exclusive(a: String, b: String, all: Map<String, OptionFile>): Boolean {
+    fun exclusive(
+        a: String, b: String, all: Map<String, OptionFile>, crossRules: CrossOptionRules = CrossOptionRules(),
+    ): Boolean {
         if (a == b) return false
+        if (mutexGroupOf(a, b, all) != null) return true
+        if (matchingRule(a, b, "excludes", all, crossRules) != null) return true
         val pa = partOf(a, all) ?: return false
         val pb = partOf(b, all) ?: return false
         fun coResident(id: String, p: Pair<String, String>) = p.first == "home" && p.second == "with" && id !in NOT_CO_RESIDENT
@@ -196,6 +307,60 @@ object OptionRules {
             (hairBase(a, pa) && hairBase(b, pb))
     }
 
+    /** The reason from an explicit excludes rule linking [a] and [b], or null. */
+    fun ruleReason(
+        a: String, b: String, all: Map<String, OptionFile>, crossRules: CrossOptionRules = CrossOptionRules(),
+    ): String? = matchingRule(a, b, "excludes", all, crossRules)?.reason
+
+    /** The reason from an explicit softens rule linking [a] and [b], or null. */
+    fun softTension(
+        a: String, b: String, all: Map<String, OptionFile>, crossRules: CrossOptionRules = CrossOptionRules(),
+    ): String? = matchingRule(a, b, "softens", all, crossRules)?.reason
+
+    /** Picked ids (and triggering tag ids) that block [optionId] by a rule, each with its reason. */
+    fun blockedByRule(
+        optionId: String,
+        picked: Set<String>,
+        all: Map<String, OptionFile>,
+        pickedTagIds: Set<String> = emptySet(),
+        crossRules: CrossOptionRules = CrossOptionRules(),
+    ): List<Pair<String, String>> {
+        val out = linkedSetOf<Pair<String, String>>()
+        val candidate = find(optionId, all)
+        val others = picked.filter { it != optionId }.toSet()
+        val otherItems = others.associateWith { find(it, all) }
+        val candidateFile = all.values.firstOrNull { it.byId(optionId) != null }
+        if (candidate != null && candidateFile != null && candidate.mutexGroups.isNotEmpty()) {
+            for (pid in others) {
+                val other = candidateFile.byId(pid) ?: continue
+                val shared = candidate.mutexGroups.firstOrNull { it in other.mutexGroups } ?: continue
+                val group = candidateFile.groups.firstOrNull { it.id == shared && it.kind == "mutex" } ?: continue
+                out += pid to group.label
+            }
+        }
+        val rules = (all.values.flatMap { it.rules } + crossRules.rules).filter { it.type == "excludes" }
+        for (rule in rules) {
+            if (itemMatchesTargets(rule, optionId, candidate) &&
+                conditionSatisfiedByState(rule, others, pickedTagIds, all)
+            ) {
+                for (selector in rule.whenAll + rule.whenAny) {
+                    for (contributor in selectorContributors(selector, others, pickedTagIds, all)) {
+                        out += contributor to rule.reason
+                    }
+                }
+            }
+            if (itemSatisfiesConditionWithTags(rule, optionId, candidate, pickedTagIds)) {
+                for (pid in others) {
+                    if (itemMatchesTargets(rule, pid, otherItems[pid])) out += pid to rule.reason
+                }
+                for (tag in pickedTagIds) {
+                    if ("tag:$tag" in rule.targets) out += tag to rule.reason
+                }
+            }
+        }
+        return out.toList()
+    }
+
     /** Whether the catalogue itself still carries a legacy far edge between the two (either direction). */
     fun legacyFarEdge(a: String, b: String, all: Map<String, OptionFile>): Boolean {
         val ia = OptionRules.find(a, all) ?: return false
@@ -203,23 +368,28 @@ object OptionRules {
         return b in ia.far || a in ib.far
     }
 
-    fun verdict(a: String, b: String, all: Map<String, OptionFile>): Verdict {
+    fun verdict(
+        a: String, b: String, all: Map<String, OptionFile>, crossRules: CrossOptionRules = CrossOptionRules(),
+    ): Verdict {
         if (a == b) return Verdict.NONE
-        if (exclusive(a, b, all)) return Verdict.EXCLUSIVE
+        if (exclusive(a, b, all, crossRules)) return Verdict.EXCLUSIVE
         val p = pair(a, b)
         if (p in COMPATIBLE_PAIRS) return Verdict.COMPATIBLE
         if (p in REVIEW_PAIRS) return Verdict.REVIEW
+        if (matchingRule(a, b, "softens", all, crossRules) != null) return Verdict.SOFT_TENSION
         if (legacyFarEdge(a, b, all)) return Verdict.DEFAULT
         return Verdict.NONE
     }
 
     /** Whether the pair deserves an optional "Do both apply?" line in View chosen (never a forced change). */
-    fun asksDoBothApply(a: String, b: String, all: Map<String, OptionFile>): Boolean =
-        verdict(a, b, all).let { it == Verdict.DEFAULT || it == Verdict.REVIEW }
+    fun asksDoBothApply(
+        a: String, b: String, all: Map<String, OptionFile>, crossRules: CrossOptionRules = CrossOptionRules(),
+    ): Boolean = verdict(a, b, all, crossRules).let { it == Verdict.DEFAULT || it == Verdict.REVIEW }
 
     /** A ranking hint only: far from a current pick, never a reason to hide. */
-    fun farHint(a: String, b: String, all: Map<String, OptionFile>): Boolean =
-        verdict(a, b, all) == Verdict.DEFAULT && legacyFarEdge(a, b, all)
+    fun farHint(
+        a: String, b: String, all: Map<String, OptionFile>, crossRules: CrossOptionRules = CrossOptionRules(),
+    ): Boolean = verdict(a, b, all, crossRules) == Verdict.DEFAULT && legacyFarEdge(a, b, all)
 
     /**
      * Round 4, A4: the groups open without "Add a detail" / More details. A folded group is included only

@@ -15,12 +15,19 @@ object PickerActions {
     }
 
     /** Options that block [id] through a true exclusive state, grouped by the field that owns each blocker. */
-    fun blockers(id: String, picks: Map<String, List<String>>, all: Map<String, OptionFile>): Map<String, List<String>> {
+    fun blockers(
+        id: String,
+        picks: Map<String, List<String>>,
+        all: Map<String, OptionFile>,
+        crossRules: CrossOptionRules = CrossOptionRules(),
+    ): Map<String, List<String>> {
         if (OptionRules.find(id, all) == null) return emptyMap()
         val out = linkedMapOf<String, MutableList<String>>()
         for ((field, ids) in picks) {
             for (pid in ids) {
-                if (pid != id && OptionRules.exclusive(pid, id, all)) out.getOrPut(field) { mutableListOf() }.add(pid)
+                if (pid != id && OptionRules.exclusive(pid, id, all, crossRules)) {
+                    out.getOrPut(field) { mutableListOf() }.add(pid)
+                }
             }
         }
         return out
@@ -35,12 +42,23 @@ object PickerActions {
     }
 
     /** Replace applies all cross-field removals and the addition in one action. */
-    fun replaceAndAdd(picks: Map<String, List<String>>, id: String, all: Map<String, OptionFile>): Map<String, List<String>> {
+    fun replaceAndAdd(
+        picks: Map<String, List<String>>,
+        id: String,
+        all: Map<String, OptionFile>,
+        crossRules: CrossOptionRules = CrossOptionRules(),
+    ): Map<String, List<String>> {
         val option = all.values.firstNotNullOfOrNull { it.byId(id) } ?: return picks
-        val owners = blockers(id, picks, all)
+        val owners = blockers(id, picks, all, crossRules)
         var out = picks
         for ((field, ids) in owners) out = out + (field to out[field].orEmpty().filterNot { it in ids })
         val owner = all.values.firstOrNull { it.byId(id) != null } ?: return out
+        val part = owner.part(option.part)
+        if (part != null && part.max == 1) {
+            out = out + (owner.field to out[owner.field].orEmpty().filterNot { existing ->
+                owner.byId(existing)?.part == option.part
+            })
+        }
         return out + (owner.field to (out[owner.field].orEmpty() + id))
     }
 

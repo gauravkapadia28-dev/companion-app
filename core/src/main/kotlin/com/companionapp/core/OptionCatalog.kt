@@ -248,13 +248,13 @@ object OptionFit {
     ): List<OptionItem> {
         val pickedItems = allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }
         val nearOfPicks = pickedItems.flatMap { it.near }.toSet()
-        val blockers = OptionRules.possibleBlockers(pickedItems)
-        val hints = OptionRules.FarHints(pickedItems, allOptions)
+        val blockers = OptionRules.possibleBlockers(pickedItems, allOptions, crossRules)
+        val hints = OptionRules.FarHints(pickedItems, allOptions, crossRules)
         val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
         val ok = file.options.filter { o ->
             o.id !in picked && !o.legacy &&
                 (part == null || o.part == part) &&
-                blockers.none { p -> OptionRules.exclusive(p.id, o.id, allOptions) } &&
+                blockers.none { p -> OptionRules.exclusive(p.id, o.id, allOptions, crossRules) } &&
                 (age == null || ((o.whenRule.ageMin ?: 0) <= age && age <= (o.whenRule.ageMax ?: Int.MAX_VALUE))) &&
                 (o.whenRule.needsAny.isEmpty() || o.whenRule.needsAny.any { it in picked }) &&
                 (o.whenRule.relationshipKinds.isEmpty() || o.whenRule.relationshipKinds.any { it.trim().lowercase() == kind })
@@ -320,7 +320,8 @@ object OptionFit {
         allOptions: Map<String, OptionFile> = mapOf(file.field to file),
         crossRules: CrossOptionRules = CrossOptionRules(),
     ): List<OptionConflict> {
-        val pickedItems = OptionRules.possibleBlockers(allOptions.values.flatMap { f -> f.options.filter { it.id in picked } })
+        val pickedItems = OptionRules.possibleBlockers(
+            allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }, allOptions, crossRules)
         val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
         return file.options.mapNotNull { o ->
             if (o.legacy || o.id in picked || (part != null && o.part != part)) return@mapNotNull null
@@ -328,7 +329,7 @@ object OptionFit {
                 (o.whenRule.needsAny.isEmpty() || o.whenRule.needsAny.any { it in picked }) &&
                 (o.whenRule.relationshipKinds.isEmpty() || o.whenRule.relationshipKinds.any { it.trim().lowercase() == kind })
             if (!eligible) return@mapNotNull null
-            val blocking = pickedItems.filter { p -> OptionRules.exclusive(p.id, o.id, allOptions) }
+            val blocking = pickedItems.filter { p -> OptionRules.exclusive(p.id, o.id, allOptions, crossRules) }
                 .map { it.id }.distinct()
             if (blocking.isEmpty()) null else OptionConflict(o, blocking)
         }
@@ -340,10 +341,11 @@ object OptionFit {
         allOptions: Map<String, OptionFile>,
         crossRules: CrossOptionRules = CrossOptionRules(),
     ): List<Pair<String, String>> {
-        val items = OptionRules.possibleBlockers(allOptions.values.flatMap { f -> f.options.filter { it.id in picked } })
+        val items = OptionRules.possibleBlockers(
+            allOptions.values.flatMap { f -> f.options.filter { it.id in picked } }, allOptions, crossRules)
         val out = linkedSetOf<Pair<String, String>>()
         for (a in items) for (b in items) {
-            if (a.id < b.id && OptionRules.exclusive(a.id, b.id, allOptions)) out += a.id to b.id
+            if (a.id < b.id && OptionRules.exclusive(a.id, b.id, allOptions, crossRules)) out += a.id to b.id
         }
         return out.toList()
     }
@@ -361,8 +363,8 @@ object OptionFit {
         val out = linkedSetOf<Pair<String, String>>()
         for (i in ids.indices) for (j in i + 1 until ids.size) {
             val a = ids[i]; val b = ids[j]
-            if (a < b) { if (OptionRules.asksDoBothApply(a, b, allOptions)) out += a to b }
-            else { if (OptionRules.asksDoBothApply(a, b, allOptions)) out += b to a }
+            if (a < b) { if (OptionRules.asksDoBothApply(a, b, allOptions, crossRules)) out += a to b }
+            else { if (OptionRules.asksDoBothApply(a, b, allOptions, crossRules)) out += b to a }
         }
         return out.toList()
     }

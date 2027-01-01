@@ -317,6 +317,7 @@ object Backup {
             val required = mutableSetOf("messages", "cost_log", "kv")
             if (version >= 2) required.addAll(listOf("memories", "summaries", "tombstones"))
             if (version >= 3) required += "life"
+            if (version >= 6) required.addAll(listOf("conversation_episodes", "exchange_provenance", "bond_events", "index_state", "shared_urls"))
             staged.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { tables ->
                 while (tables.moveToNext()) required.remove(tables.getString(0))
             }

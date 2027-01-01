@@ -36,6 +36,13 @@ class VoicePolisher(private val cfg: () -> VoiceConfig) {
         return out
     }
 
+    fun sanitizeOutgoing(bubbles: List<String>, card: CharacterCard): List<String> {
+        val never = (cfg().neverPatterns + cfg().pressurePatterns +
+            card.neverWords.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { Regex.escape(it) })
+            .mapNotNull { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
+        return bubbles.map { removeSentencesMatching(WordLimits.apply(card, it), never) }
+    }
+
     fun stripMarkdown(s: String): String = s
         .replace(Regex("""\*\*(.+?)\*\*"""), "$1")
         .replace(Regex("""(?m)^\s*[-•*]\s+"""), "")

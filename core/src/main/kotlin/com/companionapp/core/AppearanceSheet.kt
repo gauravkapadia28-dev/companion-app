@@ -25,8 +25,10 @@ object AppearanceSheet {
         // Only approved catalogue picks and local custom details reach a picture; an unknown imported id
         // stays an editable unverified detail in the editor and is never sent as a visual trait.
         val file = options["appearance"]
+        val height = card.heightCm
         val known = facts.filter { it.origin == FactOrigin.PICK && !it.sourceId.contains(":pick:custom:") }
             .map { it.sourceId.substringAfterLast(":pick:") }
+            .filter { height == null || !Measurements.isLegacyHeightPick(it) }
         val custom = facts.filter { it.origin == FactOrigin.PICK && it.sourceId.contains(":pick:custom:") }
             .flatMap { it.text.split(". ").map { p -> p.trim().trimEnd('.') } }
         val catalogue = if (file != null && known.isNotEmpty()) {
@@ -34,6 +36,7 @@ object AppearanceSheet {
         } else emptyList()
         val phrases = catalogue + custom.filter { it.isNotEmpty() }
         val parts = mutableListOf<String>()
+        if (height != null) parts += Measurements.describeForPrompt(height)
         if (typed.isNotBlank()) parts += typed.trimEnd('.')
         for (phrase in phrases) {
             // A phrase the typed text already says, in any case, is not said twice.

@@ -31,6 +31,8 @@ object UsNotes {
     private fun save(store: Store, note: UsNote) =
         store.putRecord(KIND, note.id, lenientJson.encodeToString(UsNote.serializer(), note))
 
+    fun restore(store: Store, note: UsNote) = save(store, note)
+
     fun add(store: Store, text: String, at: Long, source: String = ""): UsNote? {
         val t = text.trim()
         if (t.isEmpty()) return null

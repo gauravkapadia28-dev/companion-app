@@ -418,7 +418,7 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
     }
 
     private fun send(r: Reminder, now: Long, exchangeId: Long): Message? {
-        val text = wording(r) ?: run {
+        val text = wording(r)?.let { engine.sanitizeOutgoing(listOf(it)).firstOrNull() } ?: run {
             reminders.save(r.copy(checkAt = r.usefulUntil, why = ReminderWhy.NO_WORDS.name, updatedAt = now))
             return null
         }

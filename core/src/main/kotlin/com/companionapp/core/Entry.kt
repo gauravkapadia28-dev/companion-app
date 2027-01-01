@@ -146,6 +146,11 @@ object Entry {
         LinkState.revokeGrant(store)
         LinkState.invalidateGrant(store, old)
         store.put(LinkState.KEY_RESULT, null)
+        val idx = store.index()
+        val nowRev = 6
+        listOf("search_fts", "item_tags", "item_entities", "item_temporal", "shared_urls").forEach { name ->
+            idx.saveIndexState(IndexState(indexName = name, schemaRev = nowRev, lastItemId = 0L, dirtyCount = 1, rebuiltAt = 0L))
+        }
     }
 
     /** Marks unresolved provider work found in a restored database for Review pending message. */

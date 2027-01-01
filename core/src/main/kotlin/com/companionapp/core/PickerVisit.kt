@@ -36,8 +36,9 @@ data class PickerVisit(
         age: Int?,
         relationshipKind: String,
         prose: String = "",
+        crossRules: CrossOptionRules = CrossOptionRules(),
     ): PickerVisit {
-        val fresh = start(file, all, picks, age, relationshipKind, prose)
+        val fresh = start(file, all, picks, age, relationshipKind, prose, crossRules = crossRules)
         val out = order.toMutableMap()
         for ((part, ids) in fresh.order) {
             val existing = out[part].orEmpty()
@@ -64,14 +65,15 @@ data class PickerVisit(
             relationshipKind: String,
             prose: String = "",
             seed: Long? = null,
+            crossRules: CrossOptionRules = CrossOptionRules(),
         ): PickerVisit {
             val pickedIds = picks.values.flatten().toSet()
             val hidden = OptionCatalog.hiddenParts(file.field, file, picks[file.field].orEmpty().toSet(), prose)
                 .toMutableSet()
             val picked = all.values.flatMap { f -> f.options.filter { it.id in pickedIds } }
             val nearOfPicks = picked.flatMap { it.near }.toSet()
-            val blockers = OptionRules.possibleBlockers(picked)
-            val hints = OptionRules.FarHints(picked, all)
+            val blockers = OptionRules.possibleBlockers(picked, all, crossRules)
+            val hints = OptionRules.FarHints(picked, all, crossRules)
             val kind = relationshipKind.trim().lowercase().ifBlank { "close friend" }
             val proseTokens = Words.tokens(prose).filter { it.length >= 3 }.toSet()
             val order = file.parts.filter { it.id !in hidden }.associate { part ->
@@ -82,7 +84,7 @@ data class PickerVisit(
                         // Legacy combined wordings and duplicate ids are kept for old profiles only.
                         !o.legacy &&
                             // Only a true exclusive state blocks; a legacy far edge is just a ranking hint.
-                            blockers.none { p -> OptionRules.exclusive(p.id, o.id, all) } &&
+                            blockers.none { p -> OptionRules.exclusive(p.id, o.id, all, crossRules) } &&
                             (age == null || ((o.whenRule.ageMin ?: 0) <= age && age <= (o.whenRule.ageMax ?: Int.MAX_VALUE))) &&
                             (o.whenRule.needsAny.isEmpty() || o.whenRule.needsAny.any { it in pickedIds }) &&
                             (o.whenRule.relationshipKinds.isEmpty() || o.whenRule.relationshipKinds.any { it.trim().lowercase() == kind })
