@@ -83,6 +83,12 @@ fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: ()
     val capView = remember { BringIntoViewRequester() }
     var capText by remember(cap) { mutableStateOf(cap.toString()) }
     var capSaved by remember { mutableStateOf(false) }
+    var savedCap by remember { mutableStateOf<Double?>(null) }
+    val parsedCap = capText.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }?.coerceAtMost(50.0)
+    val capDirty = parsedCap != null && parsedCap != cap
+    LaunchedEffect(cap) {
+        if (capSaved && savedCap != cap) capSaved = false
+    }
     LaunchedEffect(focus) {
         if (focus == "cap") {
             delay(250)
@@ -91,11 +97,12 @@ fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: ()
         }
     }
     fun saveCap() {
-        val v = capText.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.coerceAtMost(50.0) ?: return
+        val v = parsedCap ?: return
         if (v == cap) return
         choices.saveSettings { it.copy(dailyCapUsd = v) }
         // Raising the cap lets a reply the cap held back go out now, without waiting for midnight.
         app.engine.wakeAfterCapRaise(v)?.let { app.scheduler.schedule(it) }
+        savedCap = v
         capSaved = true
     }
     val reply = s.replyModel ?: defaults.jobs["compose"]?.model.orEmpty()
@@ -138,13 +145,16 @@ fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: ()
             }
             Note("This week: $" + "%.2f".format(week?.costUsd ?: 0.0))
             Column(Modifier.bringIntoViewRequester(capView)) {
-                OutlinedTextField(
-                    value = capText, onValueChange = { capText = it; capSaved = false },
-                    label = { Text("Daily cap in dollars") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).focusRequester(capFocus)
-                        .onFocusChanged { st -> if (!st.isFocused) saveCap() },
-                )
-                if (capSaved) Note("Saved")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = capText, onValueChange = { capText = it; capSaved = false },
+                        label = { Text("Daily cap in dollars") }, singleLine = true,
+                        modifier = Modifier.weight(1f).padding(vertical = 4.dp).focusRequester(capFocus),
+                    )
+                    Button(enabled = capDirty, onClick = { saveCap() }, modifier = Modifier.padding(start = 8.dp)) { Text("Save cap") }
+                }
+                if (capText.isNotBlank() && parsedCap == null) Note("Enter a dollar amount above 0 (up to 50.00).")
+                if (capSaved) Note("Saved (" + "$%.2f".format(cap) + "/day). Resets at midnight local time.")
             }
             Note("When it reaches the cap, replies pause until midnight.")
             SummaryRow("Recent calls", if (recent.isEmpty()) "No model calls yet today" else "${recent.size} in the last 40",

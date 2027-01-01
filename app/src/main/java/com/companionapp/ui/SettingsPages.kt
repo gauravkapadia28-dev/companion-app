@@ -16,16 +16,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
@@ -59,7 +60,7 @@ fun PictureSettingsScreen(app: CompanionApp, onBack: () -> Unit) {
     val today = remember(version) { maker.sentToday(true) + maker.sentToday(false) }
     val costToday = remember(version) {
         val since = app.clock.startOfToday()
-        app.store.recentCosts(200).filter { it.job == "image_gen" && it.at >= since }.sumOf { it.costUsd }
+        app.store.costSinceForJob(since, "image_gen")
     }
     ChoicesScreen("Pictures", onBack = onBack) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
@@ -245,17 +246,19 @@ fun MessagesStartSettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: 
 private fun ChoiceTextField(label: String, initial: String, minLines: Int = 1, onCommit: (String) -> Unit) {
     var text by remember(initial) { mutableStateOf(initial) }
     var saved by remember(initial) { mutableStateOf(false) }
+    val latestText by rememberUpdatedState(text)
+    val latestInitial by rememberUpdatedState(initial)
+    val latestCommit by rememberUpdatedState(onCommit)
+    DisposableEffect(Unit) { onDispose { if (latestText != latestInitial) latestCommit(latestText) } }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         OutlinedTextField(
             value = text, onValueChange = { text = it; saved = false },
             label = { Text(label) }, minLines = minLines,
-            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                if (!state.isFocused && text != initial) {
-                    onCommit(text)
-                    saved = true
-                }
-            },
+            modifier = Modifier.fillMaxWidth(),
         )
+        if (text != initial) {
+            TextButton(onClick = { onCommit(text); saved = true }) { Text("Save") }
+        }
         if (saved) Note("Saved")
     }
 }
@@ -311,6 +314,9 @@ fun LookingThingsUpScreen(app: CompanionApp, onBack: () -> Unit, onMessage: (Lon
                 }
             } else {
                 KeyField(if (hasKey) "Replace DeepSeek key" else "DeepSeek key", keyField, { keyField = it.trim() }, hint = "sk-\u2026")
+                if (keyField.isNotBlank() && keyField.trim().length <= 10) {
+                    Note("Paste the full key (more than 10 characters).")
+                }
                 Row {
                     OutlinedButton(enabled = keyField.trim().length > 10, onClick = { saveKey() }) { Text("Save key") }
                     if (replacing) TextButton(onClick = { replacing = false; keyField = "" }) { Text("Cancel") }

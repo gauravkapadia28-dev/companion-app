@@ -74,21 +74,21 @@ fun SettingsScreen(
     }
     val picturesCost = remember(version, tick) {
         val since = app.clock.startOfToday()
-        app.store.recentCosts(200).filter { it.job == "image_gen" && it.at >= since }.sumOf { it.costUsd }
+        app.store.costSinceForJob(since, "image_gen")
     }
-    val lastShared = remember(version) { com.companionapp.core.LinkState.result(app.store).lastFullSuccessAt.takeIf { it > 0 }?.let { SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(it)) } }
+    val lastShared = remember(version) { com.companionapp.core.LinkState.result(app.store).lastFullSuccessAt.takeIf { it > 0 }?.let { backupFmt.format(Date(it)) } }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings", onBack = onBack) { TextButton(onClick = onHelp) { Text("Help") } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            // Round 4, A1.2: background life needs an explicit enable for this installation generation.
-            if (!app.backgroundAllowed()) {
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("Background life", style = MaterialTheme.typography.titleMedium)
-                        Note("Messages it starts, memory capture, nightly life and pictures while the app is closed are off until you turn them on. Sending, Suggest and Write still work while the app is open. Keys and chats stay on this phone.")
-                        androidx.compose.material3.Button(onClick = { app.enableBackgroundWork() }) { Text("Turn on background life") }
+            val bgAllowed = remember(version, tick) { app.backgroundAllowed() }
+            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    SwitchRow("Background work", bgAllowed) { on ->
+                        if (on) app.enableBackgroundWork() else app.disableBackgroundWork()
+                        tick++
                     }
+                    Note("When on, messages they start, memory capture, nightly life and spontaneous pictures may run while Companion is closed (within your daily cap). Turning this off stops scheduled calls immediately.")
                 }
             }
             warnings.forEachIndexed { i, w ->
@@ -111,6 +111,7 @@ fun SettingsScreen(
             SummaryRow("Your data",
                 SettingsText.yourData(lastBackupText(app)) + " · Companion 2 " + SettingsText.link(sharedOn, lastShared).replaceFirstChar { it.lowercaseChar() },
                 onClick = onData)
+            SummaryRow("Help & guide", "Search offline help for using Companion", onClick = onHelp)
             SummaryRow("Developer", SettingsText.DEVELOPER, onClick = onDeveloper)
             Note("Behaviour version ${app.behaviour.version} · App build ${com.companionapp.BuildConfig.VERSION_NAME}")
         }

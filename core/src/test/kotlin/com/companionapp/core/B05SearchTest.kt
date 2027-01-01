@@ -17,8 +17,8 @@ class B05SearchTest {
     private fun card(): CharacterCard {
         var card = CharacterCard(name = "Mina", biography = "She keeps tickets in a blue tin. Leela draws the route.",
             family = "Keepsakes matter.", friends = "Keepsakes matter.", tags = "rail fan, night owl")
-        card = SupplementalDetails.add(card, "family", "ad1", "A receipt from the bookshop", 0)
-        card = SupplementalDetails.add(card, "friends", "ad2", "A receipt from the bookshop", 0)
+        card = SupplementalDetails.add(card, "family", "ad1", "A receipt from the bookshop", 0, allowLegacyImport = true)
+        card = SupplementalDetails.add(card, "friends", "ad2", "A receipt from the bookshop", 0, allowLegacyImport = true)
         return SupplementalDetails.tag(card, "family", "ad1", "rail trips, rail trips ,")
     }
 
@@ -70,7 +70,7 @@ class B05SearchTest {
         val moved = SupplementalDetails.move(before, "family", "biography", "ad1")
         val opened = assertNotNull(ProfileSearch.open(moved, cast, ref))
         assertEquals("biography", opened.field)
-        assertEquals("Life so far \u00b7 detail", opened.title)
+        assertEquals("Bio \u00b7 detail", opened.title)
         assertEquals(listOf("rail trips"), SupplementalDetails.find(moved, "ad1")!!.second.tags)
     }
 
@@ -129,9 +129,9 @@ class B05SearchTest {
 
     @Test fun tagAndPersonFiltersMustBothMatch() {
         var c = CharacterCard(name = "Mina", biography = "Leela keeps a ticket.")
-        c = SupplementalDetails.add(c, "family", "ad1", "Leela keeps a ticket", 0)
+        c = SupplementalDetails.add(c, "family", "ad1", "Leela keeps a ticket", 0, allowLegacyImport = true)
         c = SupplementalDetails.tag(c, "family", "ad1", "rail trips")
-        c = SupplementalDetails.add(c, "friends", "ad2", "A ticket for Max", 0)
+        c = SupplementalDetails.add(c, "friends", "ad2", "A ticket for Max", 0, allowLegacyImport = true)
         c = SupplementalDetails.tag(c, "friends", "ad2", "rail trips")
         val hits = ProfileSearch.search(c, cast, "", tag = "rail trips", person = "c1")
         assertEquals(listOf("ad1"), hits.map { it.ref.key })

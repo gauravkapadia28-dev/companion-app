@@ -117,7 +117,7 @@ class AD3ImportTest {
         // Next local allocation skips the imported ID.
         val nextId = SupplementalDetails.nextDetailId(e.store, e.engine.character())
         assertEquals("ad2", nextId)
-        val added = SupplementalDetails.add(e.engine.character(), "work", nextId, "Runs a weekend stall", baseNow + 5)
+        val added = SupplementalDetails.add(e.engine.character(), "work", nextId, "Runs a weekend stall", baseNow + 5, allowLegacyImport = true)
         assertTrue(e.engine.saveCharacter(added))
         assertEquals(listOf("ad1", "ad2"), e.engine.character().additionalDetails.getValue("work").map { it.id })
 
@@ -127,7 +127,7 @@ class AD3ImportTest {
         assertEquals(0, edited.additionalDetails.getValue("work").first { it.id == "ad2" }.version)
         assertTrue(e.engine.saveCharacter(edited))
         assertFailsWith<IllegalArgumentException> {
-            SupplementalDetails.add(e.engine.character(), "interests", "ad1", "Duplicate", baseNow)
+            SupplementalDetails.add(e.engine.character(), "interests", "ad1", "Duplicate", baseNow, allowLegacyImport = true)
         }
 
         // Delete affects only that one detail.
@@ -225,7 +225,7 @@ class AD3ImportTest {
         val withoutReturned = SupplementalDetails.remove(card, "work", "ad2")
         val localId = SupplementalDetails.nextDetailId(e.store, withoutReturned)
         assertEquals("ad3", localId)
-        assertTrue(e.engine.saveCharacter(SupplementalDetails.add(withoutReturned, "work", localId, "Bakes on Sundays", baseNow + 150)))
+        assertTrue(e.engine.saveCharacter(SupplementalDetails.add(withoutReturned, "work", localId, "Bakes on Sundays", baseNow + 150, allowLegacyImport = true)))
 
         // Undo of the return reports ad2 as already removed and never touches ad1 or the new ad3.
         val undo = e.engine.evolution.undoWithResult(applied.changeId!!)

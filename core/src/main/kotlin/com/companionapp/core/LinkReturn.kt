@@ -103,7 +103,51 @@ object SupplementalDetails {
         candidate
     }
 
-    fun add(card: CharacterCard, topic: String, id: String, text: String, at: Long, source: String = ""): CharacterCard {
+    /** Idempotently converts all legacy SupplementalDetails to ProfileEntries under deterministic topic fields and clears additionalDetails. */
+    fun convertToProfileEntries(card: CharacterCard): CharacterCard {
+        if (card.additionalDetails.values.all { it.isEmpty() }) return card
+        var nextFields = card.profileFields
+        var nextEntries = card.profileEntries
+        for ((topic, list) in card.additionalDetails) {
+            val mappedTopic = when (topic) {
+                "work" -> Entry.Topic.WEEK.name
+                "family" -> Entry.Topic.FAMILY.name
+                "friends" -> Entry.Topic.FRIENDS.name
+                "home" -> Entry.Topic.HOME.name
+                "interests" -> Entry.Topic.INTERESTS.name
+                "values" -> Entry.Topic.VALUES.name
+                "personality" -> Entry.Topic.PERSONALITY.name
+                "biography" -> Entry.Topic.LIFE_SO_FAR.name
+                "appearance" -> Entry.Topic.LOOKS.name
+                "relationship" -> Entry.Topic.RELATIONSHIP.name
+                else -> EditorFields.topicFor(topic)?.name.orEmpty()
+            }
+            val fieldId = if (topic.isNotBlank()) "pf_supp_$topic" else ""
+            if (topic.isNotBlank() && nextFields.none { it.id == fieldId }) {
+                nextFields = nextFields + ProfileField(id = fieldId, label = "Additional details", topic = mappedTopic)
+            }
+            for (detail in list) {
+                val entryId = "supp_${topic}_${detail.id}"
+                if (nextEntries.any { it.id == entryId }) continue
+                nextEntries = nextEntries + ProfileEntry(
+                    id = entryId,
+                    text = detail.text,
+                    fieldId = fieldId,
+                    note = if (detail.source.isNotBlank()) "Imported from $topic (${detail.source})" else "Moved from $topic",
+                    tags = detail.tags,
+                    version = detail.version,
+                    at = detail.at,
+                )
+            }
+        }
+        return card.copy(profileFields = nextFields, profileEntries = nextEntries, additionalDetails = emptyMap())
+    }
+
+    fun add(
+        card: CharacterCard, topic: String, id: String, text: String, at: Long,
+        source: String = "", allowLegacyImport: Boolean = false,
+    ): CharacterCard {
+        require(allowLegacyImport) { "New supplemental details are disabled; add a ProfileEntry instead." }
         require(id.isNotBlank()) { "A detail needs an ID." }
         require(!hasId(card, id)) { "Duplicate detail ID: $id" }
         return card.copy(additionalDetails = card.additionalDetails + (topic to (all(card, topic) + SupplementalDetail(id, text, at, 0, source))))
@@ -312,7 +356,7 @@ object LinkReturn {
                 val topic = change.field.removePrefix("add_")
                 // Round 4, A-D3 (D12): collision-free with imported/local detail IDs, never reusing one.
                 val detailId = SupplementalDetails.nextDetailId(store, updated)
-                updated = SupplementalDetails.add(updated, topic, detailId, change.value, now, "companion2")
+                updated = SupplementalDetails.add(updated, topic, detailId, change.value, now, "companion2", allowLegacyImport = true)
                 undoDetails += LinkUndoDetail(topic, detailId, change.value, 0)
                 lines += "Additional $topic detail added"
             } else {

@@ -43,6 +43,7 @@ object Screens {
     const val FIRST_RUN = "first_run"
     const val CHAT = "chat"
     const val RECOVERY = "recovery"
+    const val RECOVERY_RESTORE = "recovery_restore"
     const val SETTINGS = "settings"
     const val MEMORY = "memory"
     const val MEMORY_ITEM = "memory_item"
@@ -192,7 +193,7 @@ fun Root(app: CompanionApp) {
             val sanitized = when {
                 !current || restored.isEmpty() -> listOf(first)
                 personExists -> restored.map { if (it.screen == Screens.FIRST_RUN) Route(Screens.CHAT) else it }
-                restored.any { it.screen !in setOf(Screens.FIRST_RUN, Screens.RECOVERY, Screens.GUIDE) } -> listOf(first)
+                restored.any { it.screen !in setOf(Screens.FIRST_RUN, Screens.RECOVERY, Screens.RECOVERY_RESTORE, Screens.GUIDE) } -> listOf(first)
                 else -> restored
             }
             sanitized.toMutableStateList()
@@ -265,14 +266,15 @@ fun Root(app: CompanionApp) {
                     Screens.FIRST_RUN -> FirstRunScreen(app, onDone = { destTick++; reset(Route(Screens.CHAT)) })
                     Screens.RECOVERY -> when (val currentReadiness = app.readiness()) {
                         is Readiness.UnsupportedVersion -> UnsupportedVersionScreen(app, currentReadiness,
-                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.RECOVERY_RESTORE)) })
                         is Readiness.MigrationFailed -> MigrationFailedScreen(app, currentReadiness.reason,
-                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.RECOVERY_RESTORE)) })
                         is Readiness.CorruptCard -> UnreadableCardScreen(app,
-                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                            onRetry = { app.retryStartupRecovery(); destTick++ }, onRestore = { push(Route(Screens.RECOVERY_RESTORE)) })
                         else -> InterruptedRestoreScreen(app,
-                            onRetry = { destTick++ }, onRestore = { push(Route(Screens.DATA)) })
+                            onRetry = { destTick++ }, onRestore = { push(Route(Screens.RECOVERY_RESTORE)) })
                     }
+                    Screens.RECOVERY_RESTORE -> IsolatedRestoreScreen(app, onBack = { pop() })
                     Screens.THEIR_PAGE -> TheirPageScreen(app, onBack = { pop() }, onOpen = { target -> push(pageRoute(target)) },
                         initialScroll = scrollMemory.offsets[Screens.THEIR_PAGE] ?: 0,
                         onScroll = { scrollMemory.offsets[Screens.THEIR_PAGE] = it })

@@ -16,12 +16,12 @@ object EditorFields {
     )
 
     val NAME = Spec("name", "Name")
-    val BIO = Spec("biography", "Life so far", minLines = 4, picks = true)
+    val BIO = Spec("biography", "Bio", minLines = 4, picks = true)
     val AGE = Spec("age", "Age")
     val GENDER = Spec("gender", "Gender")
     val PRONOUNS = Spec("pronouns", "Pronouns")
     val USER_NAME = Spec("userName", "What they call you")
-    val WORK = Spec("work", "What fills their week? (in their own words)", 2, "College, a job, caring, looking for work, or a mix")
+    val WORK = Spec("work", "Work & study", 2, "College, a job, caring, looking for work, or a mix")
     val CITY = Spec("city", "City", hint = "Where they live")
     val APPEARANCE = Spec("appearance", "How they look", minLines = 2, picks = true)
     val PERSONALITY = Spec("personality", "Personality", minLines = 3, picks = true)
@@ -38,9 +38,7 @@ object EditorFields {
 
     fun byId(id: String): Spec? = all.firstOrNull { it.id == id }
 
-    /** City is under Basics during creation and Home after activation. */
-    fun creationTopicFor(field: String): Entry.Topic? =
-        if (field == CITY.id) Entry.Topic.BASICS else topicFor(field)
+    fun creationTopicFor(field: String): Entry.Topic? = topicFor(field)
 
     fun topicFor(field: String): Entry.Topic? = when (field) {
         "name", "age", "gender", "pronouns" -> Entry.Topic.BASICS

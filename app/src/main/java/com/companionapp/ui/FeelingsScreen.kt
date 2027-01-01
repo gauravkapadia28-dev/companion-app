@@ -15,15 +15,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CompanionNeed
@@ -280,17 +281,19 @@ private fun <T> FeelingChoices(label: String, options: List<T>, selected: T, wor
 internal fun ChoiceNumberField(label: String, initial: String, onCommit: (String) -> Unit) {
     var text by remember(initial) { mutableStateOf(initial) }
     var saved by remember(initial) { mutableStateOf(false) }
+    val latestText by rememberUpdatedState(text)
+    val latestInitial by rememberUpdatedState(initial)
+    val latestCommit by rememberUpdatedState(onCommit)
+    DisposableEffect(Unit) { onDispose { if (latestText != latestInitial) latestCommit(latestText) } }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         OutlinedTextField(
             value = text, onValueChange = { text = it; saved = false },
             label = { Text(label) }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().onFocusChanged { state ->
-                if (!state.isFocused && text != initial) {
-                    onCommit(text)
-                    saved = true
-                }
-            },
+            modifier = Modifier.fillMaxWidth(),
         )
+        if (text != initial) {
+            TextButton(onClick = { onCommit(text); saved = true }) { Text("Save") }
+        }
         if (saved) Note("Saved")
     }
 }

@@ -1676,13 +1676,22 @@ class Evolution(private val engine: CompanionEngine) {
         }
         if (cardReadable) {
             for (d in undo.details) {
+                val entryId = "supp_${d.topic}_${d.id}"
                 val found = card.additionalDetails[d.topic].orEmpty().firstOrNull { it.id == d.id }
-                if (found == null) {
-                    skippedItems += "Additional ${d.topic} detail: already removed"
-                } else if (found.text != d.afterText || found.version != d.afterVersion) {
-                    skippedItems += "Additional ${d.topic} detail: changed"
-                } else {
-                    card = SupplementalDetails.remove(card, d.topic, d.id)
+                val entry = if (found == null) card.profileEntries.firstOrNull { it.id == entryId } else null
+                when {
+                    found == null && entry == null ->
+                        skippedItems += "Additional ${d.topic} detail: already removed"
+                    found != null -> if (found.text != d.afterText || found.version != d.afterVersion) {
+                        skippedItems += "Additional ${d.topic} detail: changed"
+                    } else {
+                        card = SupplementalDetails.remove(card, d.topic, d.id)
+                    }
+                    entry != null -> if (entry.text != d.afterText || entry.version != d.afterVersion) {
+                        skippedItems += "Additional ${d.topic} detail: changed"
+                    } else {
+                        card = card.copy(profileEntries = card.profileEntries.filterNot { it.id == entryId })
+                    }
                 }
             }
         } else if (undo.details.isNotEmpty()) {

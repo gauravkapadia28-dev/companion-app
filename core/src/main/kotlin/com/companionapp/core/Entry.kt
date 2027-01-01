@@ -16,19 +16,19 @@ object Entry {
      * older drafts saved instead, and the first topic with that step is the one they open.
      */
     enum class Topic(val legacyStep: Int, val title: String, val example: String) {
-        BASICS(FirstRun.STEP_BASICS, "Character", "Name, Bio, age, gender and pronouns"),
-        RELATIONSHIP(FirstRun.STEP_BASICS, "Relationship", "Who they are to you, what they call you, how you met"),
-        LOOKS(FirstRun.STEP_LOOKS, "Physical features", "A line or two for their pictures; can be left empty"),
-        LIFE_SO_FAR(FirstRun.STEP_STORY, "Life story", "What has happened to them so far"),
-        HOME(FirstRun.STEP_STORY, "Residence", "Their city, and where and how they live"),
-        PERSONALITY(FirstRun.STEP_PERSONALITY, "Behaviour", "Personality, and the tags that shape their voice"),
+        BASICS(FirstRun.STEP_BASICS, "Identity", "Name, Bio, age, gender and pronouns"),
+        RELATIONSHIP(FirstRun.STEP_BASICS, "Relationship", "Current bond, conversation style, how you met"),
+        LOOKS(FirstRun.STEP_LOOKS, "Appearance", "Height, looks, marks and outfits"),
+        LIFE_SO_FAR(FirstRun.STEP_STORY, "Life story", "Their story and formative events"),
+        HOME(FirstRun.STEP_STORY, "Homes & city", "City, homes and living arrangements"),
+        PERSONALITY(FirstRun.STEP_PERSONALITY, "Personality & traits", "Traits, tags and how they respond"),
         VALUES(FirstRun.STEP_PERSONALITY, "Values", "What matters to them"),
-        FRIENDS(FirstRun.STEP_STORY, "Friends", "Names and a line each"),
-        FAMILY(FirstRun.STEP_STORY, "Family", "Who is in their family"),
-        INTERESTS(FirstRun.STEP_PERSONALITY, "Interests", "What they are into"),
-        WEEK(FirstRun.STEP_BASICS, "Career and student life", "Work, study, caring, looking for work"),
-        HOW_THEY_TEXT(FirstRun.STEP_HOW_TEXT, "How they text", "Casing, usual words, emoji, samples and never-use words"),
-        ROUTINE(FirstRun.STEP_HOURS, "Routines", "When they wake, sleep and work, and their phone at work");
+        FRIENDS(FirstRun.STEP_STORY, "Friends", "Friends, groups and linked people"),
+        FAMILY(FirstRun.STEP_STORY, "Family", "Family and linked people"),
+        INTERESTS(FirstRun.STEP_PERSONALITY, "Interests", "Hobbies, frequency and web lookup"),
+        WEEK(FirstRun.STEP_BASICS, "Work & study", "Jobs, courses, caring and projects"),
+        HOW_THEY_TEXT(FirstRun.STEP_HOW_TEXT, "How they text", "Voice, pace, limits and feedback"),
+        ROUTINE(FirstRun.STEP_HOURS, "Routines & hours", "Sleep, regular hours and exceptions");
 
         companion object {
             fun of(name: String): Topic? = entries.firstOrNull { it.name == name }

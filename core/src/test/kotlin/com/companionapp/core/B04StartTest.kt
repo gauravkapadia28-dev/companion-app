@@ -16,8 +16,7 @@ class B04StartTest {
     @Test fun creationSharesFieldRoutesExceptForCity() {
         for (spec in EditorFields.all) {
             val topic = requireNotNull(EditorFields.topicFor(spec.id))
-            assertEquals(if (spec.id == "city") Entry.Topic.BASICS else topic,
-                EditorFields.creationTopicFor(spec.id), spec.id)
+            assertEquals(topic, EditorFields.creationTopicFor(spec.id), spec.id)
         }
         assertEquals(Entry.Topic.HOME, EditorFields.topicFor("city"))
         for (field in listOf("relationship", "meeting"))

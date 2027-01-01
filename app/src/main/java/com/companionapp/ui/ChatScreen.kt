@@ -586,7 +586,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                                     onLongPress = { if (m.kind != Message.KIND_PICTURE) acting = m },
                                     onShowOriginal = { showingOriginal = m },
                                     onQuoteTap = ::jumpToMessage, onReply = { replyTo(m) }, onDoubleTap = { heart(m) },
-                                    tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap)
+                                    tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap,
+                                    autoLoadLinks = settings.linkPreviews)
                                 if (m.role == Role.USER) ReminderUnderMessage(app, m.id, version, onPlans)
                                 if (m.id == lastUserId && settings.readReceipts && m.seenAt != null && m.seenAt!! <= now) {
                                     Text("Seen ${hhmm.format(Date(m.seenAt!!))}", style = MaterialTheme.typography.labelSmall,
@@ -771,12 +772,19 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     }
 
     showingOriginal?.let { m ->
+        val blocked = remember(m.id, version) { m.originalText?.let { ForgottenDraft.states(app.store, it) } == true }
         AlertDialog(
             onDismissRequest = { showingOriginal = null },
             title = { Text("Original message") },
-            text = { Text(m.originalText.orEmpty()) },
+            text = {
+                Column {
+                    Text(m.originalText.orEmpty())
+                    if (blocked) Text("This original message mentions something you asked them to forget.",
+                        color = MaterialTheme.colorScheme.error)
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !blocked, onClick = {
                     m.originalText?.let { original ->
                         scope.launch {
                             if (app.engine.editMessage(m.id, original)) app.memoryScheduler.schedule()
@@ -785,7 +793,12 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                     showingOriginal = null
                 }) { Text("Restore original") }
             },
-            dismissButton = { TextButton(onClick = { showingOriginal = null }) { Text("Close") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showingOriginal = null }) { Text("Close") }
+                    if (blocked) TextButton(onClick = { showingOriginal = null; onForgotten() }) { Text("Forgotten on purpose") }
+                }
+            },
         )
     }
 }
@@ -795,7 +808,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
 private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, flashed: Boolean,
                    outlined: Boolean, onTap: () -> Unit, onLongPress: () -> Unit, onShowOriginal: () -> Unit, onQuoteTap: (Long) -> Unit,
                    onReply: () -> Unit, onDoubleTap: () -> Unit, tryingNotice: Boolean = false,
-                   onTryAgain: () -> Unit = {}, onChangeCap: () -> Unit = {}) {
+                   onTryAgain: () -> Unit = {}, onChangeCap: () -> Unit = {}, autoLoadLinks: Boolean = false) {
     if (m.role == Role.SYSTEM) {
         if (m.kind == Message.KIND_NOTICE) NoticeLine(app, m, version, tryingNotice, onTryAgain, onChangeCap)
         else Text(m.text, style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
@@ -888,7 +901,7 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, flas
                             fontSize = if (reaction) 28.sp else 16.sp,
                         )
                         val url = remember(m.id) { if (reaction) null else LinkPreviewer.urlsIn(m.text).firstOrNull() }
-                        if (url != null) LinkCard(app, url, mine)
+                        if (url != null) LinkCard(app, url, mine, autoLoad = autoLoadLinks)
                     }
                 }
                 if (m.mark != null) {
@@ -1027,19 +1040,35 @@ private fun TypingBubble() {
 
 /** A small preview under a bubble with a link: the site's own title and picture, fetched from the phone. */
 @Composable
-private fun LinkCard(app: CompanionApp, url: String, mine: Boolean) {
-    val preview by produceState<LinkPreview?>(app.previewer.cached(url), url) {
-        if (value == null) value = runCatching { app.previewer.preview(url) }.getOrNull()
+private fun LinkCard(app: CompanionApp, url: String, mine: Boolean, autoLoad: Boolean) {
+    var requested by remember(url) { mutableStateOf(false) }
+    val preview by produceState<LinkPreview?>(app.previewer.cached(url), url, autoLoad, requested) {
+        if (value == null && (autoLoad || requested)) value = runCatching { app.previewer.preview(url) }.getOrNull()
+    }
+    val uri = LocalUriHandler.current
+    val colors = MaterialTheme.colorScheme
+    if (!autoLoad && !requested && preview == null) {
+        Column(Modifier.padding(top = 6.dp).widthIn(max = 276.dp)
+            .background(if (mine) colors.primaryContainer else colors.surface, RoundedCornerShape(10.dp))
+            .clickable { requested = true }.padding(8.dp)) {
+            Text(LinkPreviewer.host(url), style = MaterialTheme.typography.labelSmall,
+                color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant)
+            Text("Tap to load preview", style = MaterialTheme.typography.labelSmall,
+                color = if (mine) colors.onPrimaryContainer else colors.onSurfaceVariant)
+        }
+        return
     }
     val p = preview ?: return
     if (!p.ok) return
-    val uri = LocalUriHandler.current
-    val colors = MaterialTheme.colorScheme
     val imageUrl = if (p.isImage) p.url else p.image
-    val bmp by produceState<android.graphics.Bitmap?>(null, imageUrl) { value = imageUrl?.let { Images.remote(it) } }
+    val bmp by produceState<android.graphics.Bitmap?>(null, imageUrl, autoLoad, requested) {
+        value = if (autoLoad || requested) imageUrl?.let { Images.remote(it) } else null
+    }
+    val safeUrl = p.url.trim()
+    val openable = safeUrl.startsWith("http://", ignoreCase = true) || safeUrl.startsWith("https://", ignoreCase = true)
     Column(Modifier.padding(top = 6.dp).widthIn(max = 276.dp)
         .background(if (mine) colors.primaryContainer else colors.surface, RoundedCornerShape(10.dp))
-        .clickable { runCatching { uri.openUri(p.url) } }.padding(8.dp)) {
+        .clickable { if (openable) runCatching { uri.openUri(safeUrl) } }.padding(8.dp)) {
         bmp?.let {
             Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp).clip(RoundedCornerShape(8.dp)))

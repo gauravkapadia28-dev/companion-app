@@ -16,10 +16,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -266,6 +269,7 @@ private fun ModelsGroup(app: CompanionApp, version: Long, choices: Choices, s: c
     }
     var checks by remember { mutableStateOf<List<String>>(emptyList()) }
     var checking by remember { mutableStateOf(false) }
+    Note("Sends a live ping to each listed model (may count slightly toward today's cap).")
     OutlinedButton(enabled = !checking, modifier = Modifier.padding(top = 8.dp), onClick = {
         checking = true
         checks = listOf("Checking\u2026")
@@ -286,12 +290,22 @@ private fun ModelsGroup(app: CompanionApp, version: Long, choices: Choices, s: c
 @Composable
 private fun CommitField(label: String, initial: String, onCommit: (String) -> Unit) {
     var text by remember(initial) { mutableStateOf(initial) }
+    var saved by remember(initial) { mutableStateOf(false) }
+    val latestText by rememberUpdatedState(text)
+    val latestInitial by rememberUpdatedState(initial)
+    val latestCommit by rememberUpdatedState(onCommit)
+    DisposableEffect(Unit) {
+        onDispose { if (latestText != latestInitial) latestCommit(latestText) }
+    }
     OutlinedTextField(
-        value = text, onValueChange = { text = it },
+        value = text, onValueChange = { text = it; saved = false },
         label = { Text(label) }, singleLine = true,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).onFocusChanged { st ->
-            if (!st.isFocused && text != initial) onCommit(text)
+        trailingIcon = {
+            if (text != initial && !saved) {
+                TextButton(onClick = { onCommit(text); saved = true }) { Text("Save") }
+            }
         },
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
     )
 }
 
@@ -321,14 +335,18 @@ private fun BehaviourGroup(app: CompanionApp, version: Long, choices: Choices, s
             val repo = v.trim()
             if (repo.isNotBlank()) choices.saveSettings { it.copy(syncRepo = repo) }
         }
-        Note(if (app.githubVault.hasKey()) "A GitHub token is saved on this phone." else "No GitHub token yet, so it uses the app's own copy.")
+        var tokenTick by remember { mutableIntStateOf(0) }
+        val hasToken = remember(version, tokenTick) { app.githubVault.hasKey() }
+        Note(if (hasToken) "A GitHub token is saved on this phone." else "No GitHub token yet, so it uses the app's own copy.")
         var token by remember { mutableStateOf("") }
-        Field(if (app.githubVault.hasKey()) "Replace GitHub token" else "GitHub token (read-only)", token, { token = it.trim() }, hint = "github_pat_\u2026")
+        Field(if (hasToken) "Replace GitHub token" else "GitHub token (read-only)", token, { token = it.trim() }, hint = "github_pat_\u2026")
         OutlinedButton(enabled = token.length > 10, onClick = {
             app.githubVault.set(token)
             token = ""
+            tokenTick++
             messages.show("Token saved")
         }) { Text("Save token") }
+        if (hasToken) TextButton(onClick = { app.githubVault.set(null); tokenTick++; messages.show("Token removed") }) { Text("Remove token") }
     }
     var syncing by remember { mutableStateOf<String?>(null) }
     Row(Modifier.padding(top = 8.dp)) {

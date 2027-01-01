@@ -81,7 +81,7 @@ class HelperTest {
         val text = sent.joinToString("\n") { it.content }
         request.parts.forEach { assertTrue(it.text in text, it.title) }
         assertFalse("interview" in text)
-        assertTrue(bio in text && "field:pf4 | Career and student life › Campus › Borrowed bookmarks" in text)
+        assertTrue(bio in text && "field:pf4 | Work & study › Campus › Borrowed bookmarks" in text)
         assertTrue("{{" !in text)
     }
 
@@ -260,8 +260,8 @@ class HelperTest {
         val p = mina()
         r.ask(fillWeek, p, row("field:pf4", "Bus ticket"), row("question:act_2:job_commute", "Cycles in"))
         val renamed = p.card { c -> ProfileDetails.renameField(c, "pf2", "University shop").let { it.copy(week = WeekEdit.rename(it.week!!, "act_2", "Uni books", "")) } }
-        assertEquals("Career and student life › University shop › Borrowed bookmarks", r.at(renamed, "Bus ticket").path)
-        assertEquals("Career and student life › Uni books › How they get there", r.at(renamed, "Cycles in").path)
+        assertEquals("Work & study › University shop › Borrowed bookmarks", r.at(renamed, "Bus ticket").path)
+        assertEquals("Work & study › Uni books › How they get there", r.at(renamed, "Cycles in").path)
         val replaced = renamed.card { c ->
             val gone = WeekEdit.removalPreview(c.week!!, "act_2").plan
             ProfileDetails.removeField(c, "pf2").copy(week = WeekEdit.addActivity(gone, WeekKinds.JOB, "Bookshop", "Campus").first)
