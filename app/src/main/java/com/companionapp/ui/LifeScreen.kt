@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,6 +49,8 @@ import com.companionapp.core.People
 import com.companionapp.core.MonthClimate
 import com.companionapp.core.OpenLoop
 import com.companionapp.core.NoFixedPreview
+import com.companionapp.core.ProviderRole
+import com.companionapp.core.ProviderServices
 import com.companionapp.core.Routine
 import com.companionapp.core.RoutineBlock
 import com.companionapp.core.RoutineCheck
@@ -128,9 +131,11 @@ fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit, onVisits: () -> Un
     val plan = remember(version) { typedWeek ?: WeekPlan() }
     val saved = remember(version) { RoutinePlanner.start(life.routine(), WeekLinks.read(app.store)) }
     val table = remember(version) { life.timetable() }
-    var draft by remember(version) { mutableStateOf(saved) }
+    var draft by remember { mutableStateOf(saved) }
     val dirty = RoutinePlanner.changed(saved, draft)
+    LaunchedEffect(saved) { if (!dirty) draft = saved }
     var drafting by remember { mutableStateOf(false) }
+    var draftNote by remember { mutableStateOf<String?>(null) }
     var blockEdit by remember { mutableStateOf<Pair<String?, String?>?>(null) }
     var noFixed by remember { mutableStateOf<NoFixedPreview?>(null) }
     var assignKey by remember { mutableStateOf<String?>(null) }
@@ -138,7 +143,18 @@ fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit, onVisits: () -> Un
     fun draftNow() {
         if (drafting) return
         drafting = true
-        app.scope.launch { runCatching { life.draftLife() }; drafting = false }
+        draftNote = null
+        app.scope.launch {
+            try {
+                if (!life.draftLife()) draftNote = "Couldn't draft a routine this time."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                draftNote = com.companionapp.core.RoleText.callProblem(e) ?: "Couldn't draft a routine this time."
+            } finally {
+                drafting = false
+            }
+        }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar("Routine and hours", onBack = onBack) {
@@ -154,6 +170,7 @@ fun RoutineHoursScreen(app: CompanionApp, onBack: () -> Unit, onVisits: () -> Un
             } else {
                 Note("Sleep followed by each activity. Every question here is optional; nothing is written until you review and save.")
             }
+            draftNote?.let { Note(it) }
             SummaryRow("Jobs and visits", if (dirty) "Save or discard your changes first" else "A job ended, or one date is different",
                 onClick = onVisits, enabled = !dirty)
             RoutinePlanner.groups(plan, draft).forEach { group ->
@@ -296,7 +313,7 @@ private fun RoutineBlockCard(ref: BlockRef, linked: Boolean, onEdit: () -> Unit,
     }
 }
 
-/** The draft block editor: day chips, local start/end and phone Nearby or Away; nothing is written until Save. */
+/** The draft block editor: day chips, local start/end, start unknown and phone state; nothing is written until Save. */
 @Composable
 private fun RoutineBlockSheet(
     plan: WeekPlan, draft: RoutineDraft, key: String?, activityId: String?,
@@ -305,8 +322,10 @@ private fun RoutineBlockSheet(
     val existing = key?.let { k -> draft.routine.blocks.firstOrNull { WeekRoutine.key(it) == k } }
     val activity = activityId?.let { plan.activity(it) }
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    val phoneChoices = listOf("free" to "Free", "nearby" to "Nearby", "away" to "Away", "people" to "People")
     var days by remember(key, activityId) { mutableStateOf(existing?.days ?: "Mon,Wed") }
     var start by remember(key, activityId) { mutableStateOf(existing?.start ?: "10:00") }
+    var startUnknown by remember(key, activityId) { mutableStateOf(existing?.start?.isBlank() == true) }
     var end by remember(key, activityId) { mutableStateOf(existing?.end ?: "12:00") }
     var what by remember(key, activityId) { mutableStateOf(existing?.what ?: activity?.title.orEmpty()) }
     var where by remember(key, activityId) { mutableStateOf(existing?.where.orEmpty()) }
@@ -327,30 +346,37 @@ private fun RoutineBlockSheet(
                 ChipGroup {
                     weekdays.forEach { d -> FilterChip(selected = d in selected, onClick = { toggleDay(d) }, label = { Text(d) }) }
                 }
-                TimeField("Starts", start, { start = it; error = null })
+                FilterChip(selected = startUnknown, onClick = {
+                    startUnknown = !startUnknown
+                    if (startUnknown) start = "" else if (start.isBlank()) start = "10:00"
+                    error = null
+                }, label = { Text("Start time unknown") })
+                if (startUnknown) Note("Start time unknown: only the end time is set.")
+                else TimeField("Starts", start, { start = it; error = null })
                 TimeField("Ends", end, { end = it; error = null })
                 Field("What", what, { what = it; error = null })
                 Field("Where", where, { where = it })
                 Text("Phone", style = MaterialTheme.typography.labelLarge)
                 ChipGroup {
-                    listOf("nearby" to "Nearby", "away" to "Away").forEach { (p, label) ->
+                    phoneChoices.forEach { (p, label) ->
                         FilterChip(selected = phone == p, onClick = { phone = p }, label = { Text(label) })
                     }
                 }
-                if (phone !in setOf("nearby", "away")) Note("Phone: $phone")
+                if (phone !in phoneChoices.map { it.first }) Note("Phone: $phone")
                 error?.let { Note(it) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
+                val chosenStart = if (startUnknown) "" else start
                 val updated = RoutineBlock(
-                    days = days, start = start, end = end, what = what, where = where,
+                    days = days, start = chosenStart, end = end, what = what, where = where,
                     with = existing?.with.orEmpty(), phone = phone, kind = existing?.kind.orEmpty(),
                     feel = existing?.feel.orEmpty(), chance = existing?.chance ?: 1.0, jitterMinutes = 0,
                     id = existing?.id.orEmpty(),
                 )
                 val res = if (existing != null) RoutinePlanner.editBlock(draft, key!!, updated)
-                else RoutinePlanner.addHours(plan, draft, activityId.orEmpty(), days, start, end, what, where, phone, existing?.kind.orEmpty())
+                else RoutinePlanner.addHours(plan, draft, activityId.orEmpty(), days, chosenStart, end, what, where, phone, existing?.kind.orEmpty())
                 if (res.ok) { onDraft(res.draft!!); onDismiss() } else error = res.problem
             }) { Text(if (existing != null) "Done" else "Add") }
         },
@@ -402,6 +428,8 @@ fun PeopleScreen(app: CompanionApp, onBack: () -> Unit) {
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note("The people in their life. They talk about them as they would anyone they know; new ones appear now and then.")
+            val helpService = app.roles.assignment(ProviderRole.HELP)?.let { ProviderServices.byId(it.service) }
+            Note("Suggest people uses ${helpService?.name ?: "In-app help"} and makes a small paid call that counts toward today's cap.")
             note?.let { Note(it) }
             if (proposals.isNotEmpty()) {
                 Section("Suggested people")
@@ -494,6 +522,8 @@ fun StorylinesScreen(app: CompanionApp, onBack: () -> Unit) {
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note("Threads running through their life, a few at a time. The overnight update moves one or two on, a step at a time. Big changes wait for your yes on Big changes.")
+            val helpService = app.roles.assignment(ProviderRole.HELP)?.let { ProviderServices.byId(it.service) }
+            Note("Suggest one uses ${helpService?.name ?: "In-app help"} and makes a small paid call that counts toward today's cap.")
             note?.let { Note(it) }
             if (proposals.isNotEmpty()) {
                 Section("Suggested storylines")
@@ -542,11 +572,13 @@ fun StorylinesScreen(app: CompanionApp, onBack: () -> Unit) {
 private fun StorySheet(app: CompanionApp, s: Storyline, messages: BottomMessages, onDismiss: () -> Unit) {
     val life = app.engine.life
     val today = life.dateOf(app.clock.now()).toString()
+    val cast = life.records.people().sortedBy { it.name }
     var title by remember(s) { mutableStateOf(s.title) }
     var who by remember(s) { mutableStateOf(s.who) }
+    var whoId by remember(s) { mutableStateOf(s.whoId) }
     var kind by remember(s) { mutableStateOf(s.kind) }
     var next by remember(s) { mutableStateOf("") }
-    val dirty = listOf(title, who, kind, next) != listOf(s.title, s.who, s.kind, "")
+    val dirty = listOf(title, who, whoId, kind, next) != listOf(s.title, s.who, s.whoId, s.kind, "")
     EditSheet(
         title = if (s.id.isBlank()) "New storyline" else "Edit storyline",
         onDismiss = onDismiss, dirty = dirty, saveEnabled = title.isNotBlank(),
@@ -558,14 +590,30 @@ private fun StorySheet(app: CompanionApp, s: Storyline, messages: BottomMessages
         onSave = {
             val steps = if (next.isNotBlank()) s.steps + StoryStep(today, s.stage, next.trim()) else s.steps
             val nextWho = who.trim().ifBlank { "self" }
-            val nextWhoId = if (who.trim() != s.who.trim()) "" else s.whoId
+            val nextWhoId = if (nextWho == "self") "" else whoId
             life.records.saveStory(s.copy(id = s.id.ifBlank { life.records.newId("s") }, title = title.trim(),
                 who = nextWho, whoId = nextWhoId, kind = kind.trim().ifBlank { "other" }, steps = steps))
             onDismiss()
         },
     ) {
         Field("Title", title, { title = it })
-        Field("Whose (a person's name, or self)", who, { who = it })
+        Field("Whose (a person's name, or self)", who, {
+            who = it
+            if (!it.trim().equals(s.who.trim(), ignoreCase = true)) whoId = ""
+        })
+        Text("People", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            FilterChip(selected = who.trim().ifBlank { "self" } == "self",
+                onClick = { who = "self"; whoId = "" }, label = { Text("Self") })
+            cast.forEach { c ->
+                FilterChip(
+                    selected = (whoId.isNotBlank() && (whoId == c.id || whoId in c.allIds)) ||
+                        (whoId.isBlank() && who.trim().equals(c.name, ignoreCase = true)),
+                    onClick = { who = c.name; whoId = c.id },
+                    label = { Text(c.name) },
+                )
+            }
+        }
         Text("Kind", style = MaterialTheme.typography.labelLarge)
         ChipGroup {
             listOf("work", "friend", "family", "hobby", "home", "health", "other").forEach { k ->

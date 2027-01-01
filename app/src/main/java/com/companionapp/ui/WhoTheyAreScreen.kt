@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -41,6 +43,7 @@ import com.companionapp.core.CompanionEngine
 import com.companionapp.core.Entry
 import com.companionapp.core.Facts
 import com.companionapp.core.FieldValue
+import com.companionapp.core.HelpProfile
 import com.companionapp.core.LinkState
 import com.companionapp.core.ProfileEditSession
 import com.companionapp.core.helpCatalogue
@@ -60,10 +63,23 @@ private data class LocalPreview(val edits: Map<String, String>, val lines: List<
 internal val whoFieldLabels = mapOf(
     "name" to "Name", "age" to "Age", "gender" to "Gender", "pronouns" to "Pronouns", "relationship" to "Who they are to you",
     "relationshipKind" to "Talks to you like", "meeting" to "How you met",
-    "userName" to "What they call you", "city" to "City", "work" to "Work", "personality" to "Personality",
-    "values" to "Values", "interests" to "Interests", "biography" to "Bio", "home" to "Home",
+    "userName" to "What they call you", "city" to "City", "work" to "Work & study", "personality" to "Personality",
+    "values" to "Values", "interests" to "Interests", "biography" to "Bio", "home" to "Homes & city",
     "family" to "Family", "friends" to "Friends",
 )
+
+/** The words shown for one field in the conflict card, so saved and draft values can be compared. */
+private fun whoFieldValue(card: CharacterCard, field: String): String = when (field) {
+    "name" -> card.name; "age" -> card.age; "gender" -> card.gender; "pronouns" -> card.pronouns
+    "relationship" -> card.relationship; "relationshipKind" -> card.relationshipKind
+    "meeting" -> card.meeting; "userName" -> card.userName; "city" -> card.city
+    "work" -> card.work; "personality" -> card.personality; "values" -> card.values
+    "interests" -> card.interests; "biography" -> card.biography; "home" -> card.home
+    "family" -> card.family; "friends" -> card.friends; "appearance" -> card.appearance
+    "samples" -> card.samples; "neverWords" -> card.neverWords; "neverCallMe" -> card.neverCallMe
+    "neverDo" -> card.neverDo; "tags" -> card.tags
+    else -> ""
+}.ifBlank { "(empty)" }
 
 /**
  * Who they are: a list of topics that open one at a time, sharing one private draft and one Save. Back from a
@@ -76,7 +92,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                      onShaping: (() -> Unit)? = null, onHowTheyText: () -> Unit = {}, onRoutine: () -> Unit = {},
                      initialSearch: Boolean = false, initialTopic: String = "", onTopic: (String) -> Unit = {},
                      scrollOf: (String) -> Int = { 0 }, onScroll: (String, Int) -> Unit = { _, _ -> },
-                     onHelp: () -> Unit = {}) {
+                     onHelp: () -> Unit = {}, onOpenGuide: () -> Unit = {}, onOpenKeys: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     val engine = app.engine
     val saved = remember(version) { engine.character() }
@@ -84,6 +100,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     val events = remember(version) { engine.shaping.all() }
     val cast = remember(profileBook) { com.companionapp.core.People.profileChoices(profileBook) }
     val history = remember(version) { engine.evolution.fieldHistoryAll() }
+    val memories = remember(version) { app.store.memories() }
     val messages = LocalBottomMessages.current
     val context = LocalContext.current
     // Round 4, A-D1 (D8): one draft owner per person and visit; the draft card is persisted privately and
@@ -92,6 +109,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     val helperReviews = remember(personKey) {
         com.companionapp.core.HelperReviews(app.store, personKey, engine::helpCatalogue, app.clock::now)
     }
+    val helperPending = helperReviews.rows.size
     val session = remember(personKey) {
         ProfileEditSession(app.store, personKey, saved, app.clock::now, engine.evolution::dropEditReviews, helperReviews)
     }
@@ -147,6 +165,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
     val dirty = c != saved
     var saving by remember { mutableStateOf<String?>(null) }
     var overflow by remember { mutableStateOf(false) }
+    var showHelper by remember { mutableStateOf(false) }
     var showPresets by remember { mutableStateOf(false) }
     var restDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var restBusy by remember { mutableStateOf(false) }
@@ -310,6 +329,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         target = ""
         openTopic(null)
     }
+    Box(Modifier.fillMaxSize()) {
     FormScreen(
         title = topic?.title ?: "Who they are",
         onBack = if (topic != null) (::leaveTopic) else onBack,
@@ -343,6 +363,8 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     )
                     DropdownMenuItem(text = { Text("Start from an example") },
                         onClick = { overflow = false; showPresets = true })
+                    DropdownMenuItem(text = { Text("Ask helper") },
+                        onClick = { overflow = false; showHelper = true })
                 }
             }
         },
@@ -358,6 +380,7 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
             }) {
         saving?.let { Note(it) }
         restNote?.let { Note(it) }
+        if (c.name.isBlank()) Note("Save is disabled until they have a name.")
         if (restDrafts.isNotEmpty()) {
             RestDrafts(
                 drafts = restDrafts,
@@ -377,6 +400,10 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
                     Column(Modifier.padding(12.dp)) {
                         Text("Your draft needs a conflict check", style = MaterialTheme.typography.titleSmall)
                         Note("A newer saved edit changed ${restoreConflict.joinToString(", ") { whoFieldLabels[it] ?: it }}. Your private words are still here; nothing was overwritten.")
+                        restoreConflict.sorted().forEach { field ->
+                            val label = whoFieldLabels[field] ?: field
+                            Note("• $label — Saved: ${whoFieldValue(saved, field)} · Draft: ${whoFieldValue(c, field)}")
+                        }
                         Row {
                             TextButton(onClick = { settleConflict(session::keepSaved) }) { Text("Use saved values") }
                             TextButton(onClick = { settleConflict(session::keepMine) }) { Text("Keep mine") }
@@ -442,6 +469,25 @@ fun WhoTheyAreScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit,
         }
         }
     }
+    HelperFab(
+        onClick = { showHelper = true },
+        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 88.dp),
+        badgeCount = helperPending,
+    )
+    }
+    if (showHelper) {
+        HelperSheet(
+            app = app,
+            reviews = helperReviews,
+            profile = { HelpProfile(currentCard) },
+            currentTopic = topic,
+            memories = memories,
+            onAccept = { ids -> session.acceptHelp(ids).also { showDraft() } },
+            onOpenGuide = onOpenGuide,
+            onOpenKeys = onOpenKeys,
+            onDismiss = { showHelper = false },
+        )
+    }
     if (showPresets) {
         PresetPickerDialog(app,
             onDismiss = { showPresets = false },
@@ -492,13 +538,16 @@ internal fun RestDrafts(drafts: Map<String, String>, current: (String) -> String
         Section("Fill the rest")
         Note("Accept a draft to put it in its field, or Skip it. A draft only lands if its field is still empty when you accept it. Save commits the current form or choices; before Save, they remain a draft on this phone.")
         drafts.forEach { (field, text) ->
+            val filled = current(field).isNotBlank()
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Text(whoFieldLabels[field] ?: field, style = MaterialTheme.typography.labelLarge)
                     Text(text)
-                    if (current(field).isNotBlank()) Note("This field has been filled since; accepting it won't overwrite what's there.")
+                    if (filled) Note("This field has been filled since; this draft won't overwrite what's there.")
                     Row {
-                        TextButton(onClick = { onAccept(field, text) }) { Text("Accept") }
+                        TextButton(enabled = !filled, onClick = { onAccept(field, text) }) {
+                            Text(if (filled) "Already filled" else "Accept")
+                        }
                         TextButton(onClick = { onSkip(field) }) { Text("Skip") }
                     }
                 }

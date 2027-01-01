@@ -1,10 +1,9 @@
 package com.companionapp.ui
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,21 +44,21 @@ import androidx.compose.ui.unit.dp
 import com.companionapp.Backup
 import com.companionapp.CompanionApp
 import com.companionapp.Images
-import com.companionapp.Notifier
-import com.companionapp.OutreachAlarm
-import com.companionapp.core.CapReachedException
 import com.companionapp.core.CardImport
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.DraftWriter
 import com.companionapp.core.EditorFields
 import com.companionapp.core.Entry
 import com.companionapp.core.FirstRun
-import com.companionapp.core.KeyCheckText
-import com.companionapp.core.KeyPromotion
+import com.companionapp.core.HelpProfile
+import com.companionapp.core.HelperReviews
+import com.companionapp.core.LinkState
+import com.companionapp.core.RoleText
 import com.companionapp.core.TagLedger
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.tagOffers
 import com.companionapp.core.fillRest
+import com.companionapp.core.helpCatalogue
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
 import com.companionapp.core.writeFromPicks
@@ -75,8 +73,14 @@ import kotlinx.coroutines.launch
  * Finishing is one atomic save, never launches life drafting on its own, and returns straight to the chat.
  */
 @Composable
-fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
+fun FirstRunScreen(
+    app: CompanionApp, onDone: () -> Unit,
+    onConnectKeys: (() -> Unit)? = null, onHelp: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
+    val helperReviews = remember {
+        HelperReviews(app.store, HelperReviews.CREATING, app.engine::helpCatalogue, app.clock::now)
+    }
     val initialDraft = remember { FirstRun.readDraft(app.store) }
     if (remember { app.engine.hasCharacter() }) {
         LaunchedEffect(Unit) { onDone() }
@@ -97,7 +101,6 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     var returnTo by rememberSaveable { mutableStateOf(if (resumable) initialPlace.returnTo else "") }
     val topic = Entry.Topic.entries.firstOrNull { it.name == topicName }
     var wantName by remember { mutableStateOf(false) }
-    var guide by rememberSaveable { mutableStateOf(false) }
     val nameFocus = remember { FocusRequester() }
     val screens = rememberSaveableStateHolder()
     var unfiled by rememberSaveable { mutableStateOf(false) }
@@ -110,6 +113,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     val context = LocalContext.current
     var pendingPortraitPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showPresets by remember { mutableStateOf(false) }
+    var showHelper by remember { mutableStateOf(false) }
     // Round 4, A2: one ordered writer off the UI thread; typing coalesces for at most 250 ms.
     val writer = remember { DraftWriter<FirstRun.State>({ s -> FirstRun.write(app.store, s) }) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -139,7 +143,10 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
         // Optimistic reading for the UI only; durability is confirmed by flush before navigation/Save/background.
         draftReading = FirstRun.DraftReading(new, present = true, corrupt = false, real = FirstRun.isRealDraft(new))
     }
-    fun setCard(card: CharacterCard) = update(state.copy(card = card))
+    fun setCard(updated: CharacterCard) {
+        helperReviews.edited(HelpProfile(updated))
+        update(state.copy(card = updated))
+    }
     val fieldFocus = remember {
         FieldFocus(if (resumable) initialDraft.state.field else "") { id ->
             if (!finishing && state.field != id && !draftReading.corrupt) {
@@ -277,6 +284,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             notice = "Couldn't save your companion. Your draft is still here; try Start chatting again."
             return
         }
+        HelperReviews.moveTo(app.store, LinkState.person(app.store).orEmpty().ifBlank { "local" })
         pendingPortraitPath?.let {
             app.engine.companionImages.add(it)
             pendingPortraitPath = null
@@ -318,6 +326,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                 }
             },
             onCreate = { if (draftReading.corrupt || draftContent) confirmCreate = true else startNew() },
+            onConnectKeys = onConnectKeys,
             onRetry = { draftReading = FirstRun.readDraft(app.store) },
             onImport = { importPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
             onRestore = { restorePicker.launch(arrayOf("application/zip", "application/octet-stream")) },
@@ -339,69 +348,90 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                     go(FirstRun.SCREEN_SEARCH)
                 })
         }
-        screens.SaveableStateProvider("$screen:$topicName") {
-            CompositionLocalProvider(LocalFieldFocus provides fieldFocus,
-                LocalDetailHost provides DetailHost(state.detail) { update(state.copy(detail = it)) },
-                LocalStepHelp provides { guide = true }) {
-                ProfileDetailDialog(state.card) { edit ->
-                    if (state.detail != edit || finishing) false else {
-                        val next = com.companionapp.core.ProfileDetails.addFromDraft(
-                            app.store, state.card, edit, app.clock.now())
-                        update(state.copy(card = next, detail = null))
-                        true
+        Box(Modifier.fillMaxSize()) {
+            screens.SaveableStateProvider("$screen:$topicName") {
+                CompositionLocalProvider(LocalFieldFocus provides fieldFocus,
+                    LocalDetailHost provides DetailHost(state.detail) { update(state.copy(detail = it)) },
+                    LocalStepHelp provides onHelp,
+                    LocalAskHelper provides { showHelper = true }) {
+                    ProfileDetailDialog(state.card) { edit ->
+                        if (state.detail != edit || finishing) false else {
+                            val next = com.companionapp.core.ProfileDetails.addFromDraft(
+                                app.store, state.card, edit, app.clock.now())
+                            update(state.copy(card = next, detail = null))
+                            true
+                        }
                     }
-                }
-                when (screen) {
-                    FirstRun.SCREEN_CHARACTER -> CompositionLocalProvider(
-                        LocalStepNav provides StepNav(::skip, "Next \u00b7 Relationship") {
-                            notice = null
-                            go(FirstRun.SCREEN_TOPIC, Entry.Topic.RELATIONSHIP, ReturnGuided)
-                        }) {
-                        CharacterStep(app, scope, state.card, latestCard = { state.card },
-                            onBack = ::goBack, onCard = ::setCard,
-                            onStartFromPreset = { showPresets = true },
-                            onEditDetails = { notice = null; go(FirstRun.SCREEN_TOPICS) },
-                            onPhysical = {
+                    when (screen) {
+                        FirstRun.SCREEN_CHARACTER -> CompositionLocalProvider(
+                            LocalStepNav provides StepNav(::skip, "Next \u00b7 Relationship") {
                                 notice = null
-                                go(FirstRun.SCREEN_TOPIC, Entry.Topic.LOOKS, FirstRun.SCREEN_CHARACTER)
-                            },
-                            onStart = ::finishCharacter, finishing = finishing, notice = notice,
-                            nameFocus = nameFocus, wantName = wantName, onNameFocused = { wantName = false })
-                    }
-                    FirstRun.SCREEN_TOPICS -> TopicsStep(
-                        name = state.card.name.trim(), notice = notice, finishing = finishing,
-                        onBack = ::goBack, onStart = ::finishCharacter,
-                        onOpen = { notice = null; go(FirstRun.SCREEN_TOPIC, it, FirstRun.SCREEN_TOPICS) },
-                        details = actions,
-                    )
-                    FirstRun.SCREEN_SEARCH -> ProfileSearchScreen(state.card, emptyList(), onBack = ::goBack,
-                        onGoTo = ::openField, onEdit = ::setCard, initialUnfiled = unfiled,
-                        nextEntryId = { com.companionapp.core.ProfileDetails.nextEntryId(app.store, state.card) })
-                    else -> {
-                        val open = topic ?: Entry.Topic.BASICS
-                        val next = EditorFields.guidedNext(open).takeIf { returnTo == ReturnGuided }
-                        CompositionLocalProvider(
-                            LocalTopicDetails provides actions,
-                            LocalStepNav provides StepNav(::skip, next?.let { "Next \u00b7 ${it.title}" }, ::skip)) {
-                            TopicEditor(
-                                app = app, scope = scope, card = state.card, topic = open,
-                                onBack = ::goBack, onCard = ::setCard, onStart = ::finishCharacter,
-                                startEnabled = !finishing, finishing = finishing, notice = notice,
-                                ledger = state.tagLedger,
-                                previewLines = tagPreview,
-                                onTagsPicked = { newCard, newLedger, lines ->
-                                    update(state.copy(card = newCard, tagLedger = newLedger))
-                                    tagPreview = lines
+                                go(FirstRun.SCREEN_TOPIC, Entry.Topic.RELATIONSHIP, ReturnGuided)
+                            }) {
+                            CharacterStep(app, scope, state.card, latestCard = { state.card },
+                                onBack = ::goBack, onCard = ::setCard,
+                                onStartFromPreset = { showPresets = true },
+                                onEditDetails = { notice = null; go(FirstRun.SCREEN_TOPICS) },
+                                onPhysical = {
+                                    notice = null
+                                    go(FirstRun.SCREEN_TOPIC, Entry.Topic.LOOKS, FirstRun.SCREEN_CHARACTER)
                                 },
-                            )
+                                onStart = ::finishCharacter, finishing = finishing, notice = notice,
+                                nameFocus = nameFocus, wantName = wantName, onNameFocused = { wantName = false })
+                        }
+                        FirstRun.SCREEN_TOPICS -> TopicsStep(
+                            app = app, card = state.card, onCard = ::setCard,
+                            name = state.card.name.trim(), notice = notice, finishing = finishing,
+                            onBack = ::goBack, onStart = ::finishCharacter,
+                            onOpen = { notice = null; go(FirstRun.SCREEN_TOPIC, it, FirstRun.SCREEN_TOPICS) },
+                            details = actions,
+                        )
+                        FirstRun.SCREEN_SEARCH -> ProfileSearchScreen(state.card, emptyList(), onBack = ::goBack,
+                            onGoTo = ::openField, onEdit = ::setCard, initialUnfiled = unfiled,
+                            nextEntryId = { com.companionapp.core.ProfileDetails.nextEntryId(app.store, state.card) })
+                        else -> {
+                            val open = topic ?: Entry.Topic.BASICS
+                            val next = EditorFields.guidedNext(open).takeIf { returnTo == ReturnGuided }
+                            CompositionLocalProvider(
+                                LocalTopicDetails provides actions,
+                                LocalStepNav provides StepNav(::skip, next?.let { "Next \u00b7 ${it.title}" }, ::skip)) {
+                                TopicEditor(
+                                    app = app, scope = scope, card = state.card, topic = open,
+                                    onBack = ::goBack, onCard = ::setCard, onStart = ::finishCharacter,
+                                    startEnabled = !finishing, finishing = finishing, notice = notice,
+                                    ledger = state.tagLedger,
+                                    previewLines = tagPreview,
+                                    onTagsPicked = { newCard, newLedger, lines ->
+                                        update(state.copy(card = newCard, tagLedger = newLedger))
+                                        tagPreview = lines
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
+            HelperFab(
+                onClick = { showHelper = true },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 112.dp),
+                badgeCount = helperReviews.rows.size,
+            )
         }
     }
 
-    if (guide) GuideDialog(onDismiss = { guide = false }, onOpen = null, start = "details")
+    if (showHelper) {
+        HelperSheet(
+            app = app,
+            reviews = helperReviews,
+            profile = { HelpProfile(state.card) },
+            currentTopic = topic,
+            memories = emptyList(),
+            onAccept = { ids -> helperReviews.accept(HelpProfile(state.card), ids) { next -> setCard(next.card) } },
+            onOpenGuide = onHelp,
+            onOpenKeys = { onConnectKeys?.invoke() },
+            onDismiss = { showHelper = false },
+        )
+    }
 
     if (showPresets) PresetPickerDialog(app,
         onDismiss = { showPresets = false },
@@ -465,6 +495,7 @@ private class StepNav(val onSkip: () -> Unit, val nextLabel: String?, val onNext
 private val LocalTopicDetails = compositionLocalOf<(@Composable () -> Unit)?> { null }
 private val LocalStepNav = compositionLocalOf<StepNav?> { null }
 private val LocalStepHelp = compositionLocalOf<(() -> Unit)?> { null }
+private val LocalAskHelper = compositionLocalOf<(() -> Unit)?> { null }
 
 /** True when the only change is typing in one free-text field, so persistence can coalesce it. */
 private fun textOnlyChange(a: CharacterCard, b: CharacterCard): Boolean {
@@ -490,7 +521,9 @@ private fun textOnlyChange(a: CharacterCard, b: CharacterCard): Boolean {
 private fun StepScaffold(
     title: String, onBack: (() -> Unit)? = null, nextLabel: String? = null, nextEnabled: Boolean = true,
     onNext: (() -> Unit)? = null, startLabel: String? = null, startEnabled: Boolean = true,
-    onStart: (() -> Unit)? = null, extra: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+    onStart: (() -> Unit)? = null, extra: @Composable () -> Unit = {},
+    overflowItems: List<Pair<String, () -> Unit>> = emptyList(),
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -502,6 +535,9 @@ private fun StepScaffold(
             if (nextLabel != null && onNext != null) OutlinedButton(enabled = nextEnabled, onClick = onNext) { Text(nextLabel) }
             LocalStepHelp.current?.let { help -> TextButton(onClick = help) { Text("Help") } }
             LocalStepNav.current?.let { nav -> TextButton(onClick = nav.onSkip) { Text("Skip") } }
+            val askHelper = LocalAskHelper.current
+            val overflow = if (askHelper != null) overflowItems + ("Ask helper" to askHelper) else overflowItems
+            if (overflow.isNotEmpty()) OverflowMenu(overflow)
         }
         val scroll = rememberScrollState()
         // A first-run step holds at most one picker, which may defer what sits below its first choices.
@@ -526,8 +562,8 @@ private fun StepScaffold(
 @Composable
 private fun WelcomeStep(
     draft: FirstRun.State?, corruptDraft: Boolean, notice: String?,
-    onContinue: () -> Unit, onSkip: () -> Unit, onCreate: () -> Unit, onRetry: () -> Unit,
-    onImport: () -> Unit, onRestore: () -> Unit,
+    onContinue: () -> Unit, onSkip: () -> Unit, onCreate: () -> Unit,
+    onConnectKeys: (() -> Unit)? = null, onRetry: () -> Unit, onImport: () -> Unit, onRestore: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -551,6 +587,9 @@ private fun WelcomeStep(
             TextButton(onClick = onCreate) { Text("Start over") }
         } else {
             Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("Create someone") }
+            onConnectKeys?.let { connectKeys ->
+                OutlinedButton(onClick = connectKeys, modifier = Modifier.fillMaxWidth()) { Text("Connect API keys") }
+            }
             Note("Start with any detail. A name is enough to chat, and no key is needed yet.")
         }
         Text("Import character card (.json)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
@@ -562,17 +601,58 @@ private fun WelcomeStep(
     }
 }
 
-/** Your key: Save and check asks OpenRouter about the key, then the reply model, and moves on by itself once the key works; a refusal shows why, with Continue anyway. */
 /** Add details: a short list of topics in any order, each with what it changes; same primary action. */
 @Composable
 private fun TopicsStep(
-    name: String, notice: String?, finishing: Boolean,
+    app: CompanionApp, name: String, card: CharacterCard, onCard: (CharacterCard) -> Unit,
+    notice: String?, finishing: Boolean,
     onBack: () -> Unit, onOpen: (Entry.Topic) -> Unit, onStart: () -> Unit, details: @Composable () -> Unit,
 ) {
+    val latest by rememberUpdatedState(card)
+    fun set(updated: CharacterCard) = onCard(updated)
+    var restDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var restBusy by remember { mutableStateOf(false) }
+    var restNote by remember { mutableStateOf<String?>(null) }
+    fun fillRest() {
+        if (restBusy) return
+        restBusy = true
+        restNote = null
+        app.scope.launch {
+            val got = try {
+                app.engine.fillRest(latest)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                restNote = RoleText.callProblem(e)
+                emptyMap()
+            }
+            restBusy = false
+            if (got.isNotEmpty()) restDrafts = got
+            else if (restNote == null) restNote =
+                if (SuggestFields.empty(latest).isEmpty()) "Every field is filled in already."
+                else "Couldn't draft the empty fields this time."
+        }
+    }
+    val overflow = if (SuggestFields.empty(card).isNotEmpty()) listOf(
+        (if (restBusy) "Filling the rest\u2026" else "Fill the rest") to { fillRest() },
+    ) else emptyList()
     StepScaffold(title = if (name.isBlank()) "Edit details" else "Details for $name", onBack = onBack,
-        startLabel = "Start chatting", startEnabled = !finishing, onStart = onStart) {
+        startLabel = "Start chatting", startEnabled = !finishing, onStart = onStart, overflowItems = overflow) {
         Note("Open any topic in any order. What you write is kept on this phone as you go; nothing is scored. Start chatting saves it.")
         notice?.let { Note(it) }
+        restNote?.let { Note(it) }
+        if (restDrafts.isNotEmpty()) {
+            RestDrafts(
+                drafts = restDrafts,
+                current = { field -> SuggestFields.value(latest, field) },
+                onAccept = { field, text ->
+                    if (SuggestFields.value(latest, field).isBlank()) set(SuggestFields.apply(latest, field, text))
+                    restDrafts = restDrafts - field
+                },
+                onSkip = { field -> restDrafts = restDrafts - field },
+                onClose = { restDrafts = emptyMap() },
+            )
+        }
         details()
         Entry.Topic.entries.forEach { t ->
             SummaryRow(t.title, t.example, onClick = { onOpen(t) })
@@ -603,51 +683,6 @@ private fun TopicEditor(
         Entry.Topic.FRIENDS -> FriendsStep(app, scope, card, onBack, onCard, onStart, startEnabled, finishing, notice)
         Entry.Topic.ROUTINE -> HoursStep(app, card, onBack, onCard, onStart, startEnabled, finishing, notice)
         Entry.Topic.HOW_THEY_TEXT -> HowTheyTextStep(app, card, onBack, onCard, onStart, startEnabled, finishing, notice)
-    }
-}
-
-@Composable
-private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> Unit) {
-    var key by remember { mutableStateOf("") }
-    var checking by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-
-    fun saveAndCheck() {
-        val k = key.trim()
-        if (k.length <= 10 || checking) return
-        checking = true
-        problem = null
-        app.scope.launch {
-            // Round 2 item 1: the key is checked on its own first (free), then the reply model with reasoning off.
-            // Round 4, A-D3 (D7): the candidate is checked without changing the working vault/client and is
-            // only saved after it verifies and the durable write succeeds; a failure keeps the old key.
-            val outcome = app.keyPromotion.attempt(k)
-            checking = false
-            when (outcome) {
-                is KeyPromotion.Outcome.Promoted -> {
-                    messages.show(KeyCheckText.summary(outcome.check))
-                    onDone()
-                }
-                is KeyPromotion.Outcome.Refused -> problem = KeyCheckText.summary(outcome.check)
-                is KeyPromotion.Outcome.SaveFailed -> problem = "OpenRouter accepted the key, but it couldn't be saved. Try again."
-                is KeyPromotion.Outcome.Stale -> problem = "A newer key check replaced this one. Try again."
-                is KeyPromotion.Outcome.Abandoned -> problem = null
-            }
-        }
-    }
-
-    StepScaffold(title = "Your key", onBack = null,
-        nextLabel = if (checking) "Checking\u2026" else "Save and check",
-        nextEnabled = key.trim().length > 10 && !checking, onNext = { saveAndCheck() }) {
-        Note("Paste your OpenRouter key. It stays on this phone, locked by Android, and is only sent to OpenRouter. " +
-            "Every call asks for providers that don't keep a copy of your messages.")
-        Field("OpenRouter key", key, { key = it.trim() }, hint = "sk-or-\u2026")
-        problem?.let { Note(it) }
-        if (problem != null) {
-            Note("Save and check tries again. Or carry on and sort the key out later in Settings > Models and spending > Keys.")
-            OutlinedButton(onClick = onDone) { Text("Continue anyway") }
-        }
-        Note("A DeepSeek key isn't needed here: add one later in Settings for Looking things up.")
     }
 }
 
@@ -702,7 +737,7 @@ private fun BasicsTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSc
     val latest by rememberUpdatedState(card)
     @Composable
     fun field(spec: EditorFields.Spec) = SharedField(app, spec, card, { latest }, scope, onCard)
-    StepScaffold(title = "Basics", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.BASICS.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         field(EditorFields.NAME)
@@ -711,7 +746,6 @@ private fun BasicsTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSc
         field(EditorFields.PRONOUNS)
         RelationshipChoice(app, card) { onCard(it) }
         field(EditorFields.USER_NAME)
-        field(EditorFields.CITY)
     }
 }
 
@@ -720,7 +754,7 @@ private fun RelationshipTopic(app: CompanionApp, scope: kotlinx.coroutines.Corou
                               onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
                               startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val latest by rememberUpdatedState(card)
-    StepScaffold(title = "Relationship", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.RELATIONSHIP.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         RelationshipChoice(app, card) { onCard(it) }
@@ -742,7 +776,7 @@ private fun WeekTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
     fun set(updated: CharacterCard) = onCard(updated)
     fun suggest(field: String): suspend (List<String>) -> List<String> =
         { shown -> engine.suggestField(latest, field, shown, engine.optionSeeds(latest, field)) }
-    StepScaffold(title = "Their week", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.WEEK.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         Note("What fills their week, in your words. No employer or explanation is assumed.")
@@ -750,7 +784,6 @@ private fun WeekTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
         if (app.behaviour.weekContent.isUsable) {
             // Round 4, A3: their week made of activities; prose above stays independent and is never rewritten.
             WeekSection(app = app, card = card, latest = { latest }, onCard = { set(it) })
-            AdditionalDetails("work", card, { set(it) })
         } else {
             PickedField("work", card, app.behaviour.options, { latest }, { set(it) },
                 writeResult = { c, f -> engine.writeFromPicksResult(c, f) }) { c, f -> engine.writeFromPicks(c, f) }
@@ -767,7 +800,7 @@ private fun LooksStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
     fun set(updated: CharacterCard) = onCard(updated)
     val storeVersion by app.store.changes.collectAsState()
     val heightUnit = remember(storeVersion) { app.settings().heightUnit }
-    StepScaffold(title = "Looks", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.LOOKS.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         Note("A line or two on how they look. It grounds their pictures later. Leaving it empty is fine.")
@@ -788,7 +821,7 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
     var acceptedTags by rememberSaveable { mutableStateOf(listOf<String>()) }
-    StepScaffold(title = "Personality and tags", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.PERSONALITY.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         SharedField(app, EditorFields.PERSONALITY, card, { latest }, scope, { set(it) })
@@ -828,7 +861,7 @@ private fun ValuesStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSco
                        startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    StepScaffold(title = "Values", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.VALUES.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         SharedField(app, EditorFields.VALUES, card, { latest }, scope, { set(it) })
@@ -841,75 +874,24 @@ private fun InterestsStep(app: CompanionApp, scope: kotlinx.coroutines.Coroutine
                           startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    StepScaffold(title = "Interests", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.INTERESTS.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         SharedField(app, EditorFields.INTERESTS, card, { latest }, scope, { set(it) })
     }
 }
 
-/** Life so far: the story, with Fill the rest drafting only empty fields and each draft Accept or Skip. */
+/** Life so far: the story. */
 @Composable
 private fun LifeSoFarStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
                           onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onStart: () -> Unit,
                           startEnabled: Boolean, finishing: Boolean, notice: String?) {
-    val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    var restDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var restBusy by remember { mutableStateOf(false) }
-    var restNote by remember { mutableStateOf<String?>(null) }
-    fun fillRest() {
-        if (restBusy) return
-        restBusy = true
-        restNote = null
-        app.scope.launch {
-            val got = try {
-                engine.fillRest(latest)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: CapReachedException) {
-                restNote = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
-                emptyMap()
-            } catch (e: com.companionapp.core.NoProviderException) {
-                restNote = e.message
-                emptyMap()
-            } catch (_: Exception) {
-                emptyMap()
-            }
-            restBusy = false
-            if (got.isNotEmpty()) restDrafts = got
-            else if (restNote == null) restNote = if (SuggestFields.empty(latest).isEmpty()) "Every field is filled in already." else "Couldn't draft the empty fields this time."
-        }
-    }
-    StepScaffold(title = "Life so far", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
-        startEnabled = startEnabled, onStart = onStart, extra = {
-            TextButton(enabled = !restBusy, onClick = { fillRest() }) { Text(if (restBusy) "Filling\u2026" else "Fill the rest") }
-        }) {
+    StepScaffold(title = Entry.Topic.LIFE_SO_FAR.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+        startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         Note("A few lines of their story. Leaving this empty is fine; nothing is marked overdue.")
-        restNote?.let { Note(it) }
-        if (restDrafts.isNotEmpty()) {
-            Section("Fill the rest")
-            Note("Accept a draft to put it in its field, or Skip it. A draft only lands if its field is still empty when you accept it.")
-            restDrafts.forEach { (field, text) ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(com.companionapp.core.HistoryText.fieldLabel(field), style = MaterialTheme.typography.labelLarge)
-                        Text(text)
-                        if (SuggestFields.value(latest, field).isNotBlank()) Note("This field has been filled since; accepting it won't overwrite what's there.")
-                        Row {
-                            TextButton(onClick = {
-                                if (SuggestFields.value(latest, field).isBlank()) set(SuggestFields.apply(latest, field, text))
-                                restDrafts = restDrafts - field
-                            }) { Text("Accept") }
-                            TextButton(onClick = { restDrafts = restDrafts - field }) { Text("Skip") }
-                        }
-                    }
-                }
-            }
-            TextButton(onClick = { restDrafts = emptyMap() }) { Text("Close") }
-        }
         SharedField(app, EditorFields.BIO, card, { latest }, scope, { set(it) })
     }
 }
@@ -920,9 +902,10 @@ private fun HomeStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope
                      startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    StepScaffold(title = "Home", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.HOME.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
+        SharedField(app, EditorFields.CITY, card, { latest }, scope, { set(it) })
         SharedField(app, EditorFields.HOME, card, { latest }, scope, { set(it) })
     }
 }
@@ -933,7 +916,7 @@ private fun FamilyStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSco
                        startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    StepScaffold(title = "Family", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.FAMILY.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         SharedField(app, EditorFields.FAMILY, card, { latest }, scope, { set(it) })
@@ -946,7 +929,7 @@ private fun FriendsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSc
                         startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
-    StepScaffold(title = "Friends", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.FRIENDS.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         SharedField(app, EditorFields.FRIENDS, card, { latest }, scope, { set(it) })
@@ -957,7 +940,7 @@ private fun FriendsStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineSc
 @Composable
 private fun HoursStep(app: CompanionApp, card: CharacterCard, onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
                       onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
-    StepScaffold(title = "Routine and hours", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.ROUTINE.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         HoursFields(app, card, onCard)
@@ -968,41 +951,10 @@ private fun HoursStep(app: CompanionApp, card: CharacterCard, onBack: () -> Unit
 @Composable
 private fun HowTheyTextStep(app: CompanionApp, card: CharacterCard, onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
                             onStart: () -> Unit, startEnabled: Boolean, finishing: Boolean, notice: String?) {
-    StepScaffold(title = "How they text", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
+    StepScaffold(title = Entry.Topic.HOW_THEY_TEXT.title, onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         HowTheyTextFields(app, card, onCard)
     }
 }
 
-/**
- * So they can text you first: only shown while Messages they start is on. The four phone setup steps,
- * with the notification permission asked here; Done and Skip for now both lead to the chat.
- */
-@Composable
-private fun PhoneFirstRunStep(app: CompanionApp, onBack: () -> Unit, onDone: () -> Unit) {
-    val context = LocalContext.current
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 && !Notifier.canNotify(context)) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                Text("So they can text you first", style = MaterialTheme.typography.titleLarge)
-                Note("Optional, but this is what lets their messages arrive on time.")
-            }
-            Button(onClick = {
-                app.store.put(KEY_PHONE_SETUP_DONE, "1")
-                OutreachAlarm.schedule(app)
-                onDone()
-            }) { Text("Done") }
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            PhoneSetupSteps(app)
-            TextButton(onClick = onDone) { Text("Skip for now") }
-            Note("Skip keeps a reminder at the top of the chat until it's set up.")
-        }
-    }
-}
