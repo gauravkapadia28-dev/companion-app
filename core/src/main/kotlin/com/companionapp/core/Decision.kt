@@ -36,6 +36,9 @@ data class ExchangeDecision(
     val contextReasons: List<String> = emptyList(),
     val contextIncluded: List<String> = emptyList(),
     val contextExcluded: List<String> = emptyList(),
+    val provenanceExchangeId: Long? = null,
+    val interactionPrefUsed: String = "",
+    val feelingCause: String = "",
 )
 
 object DecisionText {
@@ -85,5 +88,23 @@ object DecisionText {
         if (d.quietAck) add("It didn't need to reply; seeing it was enough.")
         if (d.replyTo != null) add("It replied to a specific message.")
         for (r in d.contextReasons) if (r.isNotBlank()) add(r)
+    }
+
+    fun provenanceLines(p: ExchangeProvenance?, store: Store, guard: ExclusionGuard): List<String> {
+        if (p == null) return emptyList()
+        return buildList {
+            for (ref in p.memoryRefs) {
+                val m = store.memory(ref.id)
+                val usable = if (ref.id < 0L || ref.recollection == "REDACTED" || m == null) null else guard.usable(m.text)
+                if (ref.id < 0L || ref.recollection == "REDACTED" || m == null || usable == null) {
+                    add("A remembered detail was hidden (forgotten on purpose).")
+                } else if (m.version > ref.version) {
+                    add("Remembered (updated since this reply): $usable")
+                } else {
+                    add("Remembered: $usable")
+                }
+            }
+            for (qid in p.quotedMsgIds) add("Referenced quoted message #$qid and its follow-ups.")
+        }
     }
 }

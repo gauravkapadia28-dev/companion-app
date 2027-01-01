@@ -51,7 +51,8 @@ class MemoryClaims(private val store: Store, private val clock: Clock, private v
     fun confirm(id: Long): Memory? = store.transaction {
         val m = store.memory(id) ?: return@transaction null
         if (!m.isGuess) return@transaction m
-        store.updateMemory(grow(m, clock.now()).copy(source = Memory.SOURCE_YOU, derivedFrom = emptyList()))
+        store.updateMemory(grow(m, clock.now()).copy(source = Memory.SOURCE_YOU, derivedFrom = emptyList(),
+            version = m.version + 1))
         LinkReturn.bumpMemoryVersion(store, id)
         store.memory(id)
     }
@@ -86,7 +87,7 @@ class MemoryClaims(private val store: Store, private val clock: Clock, private v
         val m = store.memory(id) ?: return@transaction null
         val now = text.trim().take(280).ifBlank { return@transaction null }
         if (now != m.text) retract(m, now, emptyList())
-        store.updateMemory(byThem(m, now))
+        store.updateMemory(byThem(m, now).copy(version = m.version + 1))
         LinkReturn.bumpMemoryVersion(store, id)
         store.memory(id)
     }
@@ -97,9 +98,10 @@ class MemoryClaims(private val store: Store, private val clock: Clock, private v
         val m = store.memory(id) ?: return@transaction null
         val now = text.trim().take(280).ifBlank { return@transaction null }
         if (now != m.text) keepPast(m, since ?: clock.now(), since != null, emptyList())
-        store.updateMemory(byThem(m, now))
+        store.updateMemory(byThem(m, now).copy(version = m.version + 1, validFrom = since ?: clock.now()))
         saidAgain(now)
         LinkReturn.bumpMemoryVersion(store, id)
+        MemoryConsolidator(store, clock).onMemoryChangedOrForgotten(id)
         store.memory(id)
     }
 
@@ -117,8 +119,9 @@ class MemoryClaims(private val store: Store, private val clock: Clock, private v
         Exclusions.addWrong(store, WrongClaim(m.text, new, clock.now(), store.messagesAfter(0).maxOfOrNull { it.id } ?: 0L, by))
         Exclusions.bump(store)
         val g = ExclusionGuard(0, listOf(rule), emptyList())
-        store.summaries().filter { !it.needsRewrite && g.states(it.text) }
+        store.summaries().filter { m.id in it.sourceMemIds || (!it.needsRewrite && g.states(it.text)) }
             .forEach { store.updateSummary(it.copy(needsRewrite = true, embedding = null, embedModel = null)) }
+        store.index().deleteFts(IndexItemType.MEMORY, m.id)
     }
 
     /** Something they say is so can't stay marked as wrong. */
