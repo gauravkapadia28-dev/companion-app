@@ -38,7 +38,10 @@ import com.companionapp.core.CapReachedException
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.Effect
 import com.companionapp.core.HistoryText
+import com.companionapp.core.ProviderRole
+import com.companionapp.core.ProviderServices
 import com.companionapp.core.ShapingDraft
+import com.companionapp.core.SuggestFields
 import com.companionapp.core.TextDiff
 import com.companionapp.core.WhoDraftStore
 import kotlinx.coroutines.CancellationException
@@ -69,9 +72,10 @@ fun DescribeChangeScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> U
     val open = remember(version) { ev.drafts().firstOrNull { it.status == "open" } }
     val card = remember(version) { app.engine.character() }
     val name = app.engine.name(card)
+    val helpService = app.roles.assignment(ProviderRole.HELP)?.let { ProviderServices.byId(it.service) }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("Describe a change", onBack = onBack)
+        TopBar("Edit with AI", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             if (open != null) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 8.dp).clickable { onCheck() }) {
@@ -87,7 +91,8 @@ fun DescribeChangeScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> U
             }
             Note("Say in your own words what you'd like different about $name: their job, a sibling's name, a habit, " +
                 "how they talk. Nothing changes until you've seen every knock-on effect and pressed Apply.")
-            Field("Describe a change", request, { request = it; problem = null }, minLines = 3,
+            Note("Edit with AI uses ${helpService?.name ?: "In-app help"} and makes a paid call that counts toward today's cap.")
+            Field("Edit with AI", request, { request = it; problem = null }, minLines = 3,
                 hint = "She's taken up climbing and goes twice a week")
             Button(enabled = request.isNotBlank() && !working, modifier = Modifier.padding(top = 8.dp), onClick = {
                 val r = request
@@ -150,7 +155,7 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
     val conflicts = remember(d.id, version) { ev.draftConflicts(d.id) }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("Check what this changes", onBack = onBack) {
+        TopBar("Review changes", onBack = onBack) {
             OverflowMenu(listOf("Drop draft" to { dropping = true }), enabled = !revising && !askingBusy)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -158,6 +163,10 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             d.notes.forEach { Note(it) }
             if (d.request.isNotBlank()) Note("You asked: ${d.request}")
             if (d.edits.isEmpty() && d.cardAfter.isBlank()) Note("No field would change. Drop this draft and try saying it another way.")
+            if ((d.keptEdits().isNotEmpty() || (d.edits.isEmpty() && d.cardAfter.isNotBlank())) &&
+                card.profileText.isNotBlank() && card.profileSource.isNotBlank()) {
+                Note("Applying these changes will make the Shareable summary out of date. You can redraft it afterward.")
+            }
             if (conflicts.isNotEmpty()) {
                 Section("Changed since this draft was made")
                 Note("These saved fields changed after the draft was made. Nothing is applied until you choose one for each.")
@@ -227,7 +236,7 @@ fun CheckDraftScreen(app: CompanionApp, onBack: () -> Unit, onHistory: () -> Uni
             if (d.edits.isNotEmpty() && !hasKeptEdits) Note("Accept a field to apply a change, or drop this draft.")
             problem?.let { Note(it) }
         }
-        val hasKeptEdits = d.keptEdits().isNotEmpty() || d.cardAfter.isNotBlank()
+        val hasKeptEdits = d.keptEdits().isNotEmpty() || (d.edits.isEmpty() && d.cardAfter.isNotBlank())
         val waiting = ev.unconfirmed(d).size
         val ready = hasKeptEdits && waiting == 0 && conflicts.isEmpty() && editing == null && !revising && !askingBusy
         Surface(tonalElevation = 3.dp) {
@@ -313,40 +322,59 @@ private fun EffectCard(app: CompanionApp, d: ShapingDraft, e: Effect, enabled: B
     }
 }
 
-/** Before and after, word by word: removed words struck through, new words in bold. */
+private const val DIFF_NEWLINE = "\u0001"
+
+/** Before and after, word by word: removed words struck through, new words in bold, line breaks kept. */
 @Composable
 private fun FieldDiff(before: String, after: String) {
-    val words = remember(before, after) { TextDiff.words(before, after) }
+    fun marked(s: String) = s.replace("\r\n", "\n").replace('\r', '\n').replace("\n", " $DIFF_NEWLINE ")
+    val words = remember(before, after) { TextDiff.words(marked(before), marked(after)) }
     val removed = SpanStyle(textDecoration = TextDecoration.LineThrough, color = MaterialTheme.colorScheme.error)
     val added = SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
 
     Text(buildAnnotatedString {
         append("Before:")
         if (before.isBlank()) append(" (empty)")
+        var lineStart = false
         words.forEach { (op, word) ->
             if (op != '+') {
-                append(' ')
-                if (op == '-') withStyle(removed) { append(word) } else append(word)
+                if (word == DIFF_NEWLINE) { append('\n'); lineStart = true }
+                else {
+                    if (!lineStart) append(' ')
+                    if (op == '-') withStyle(removed) { append(word) } else append(word)
+                    lineStart = false
+                }
             }
         }
     })
     Text(buildAnnotatedString {
         append("After:")
         if (after.isBlank()) append(" (empty)")
+        var lineStart = false
         words.forEach { (op, word) ->
             if (op != '-') {
-                append(' ')
-                if (op == '+') withStyle(added) { append(word) } else append(word)
+                if (word == DIFF_NEWLINE) { append('\n'); lineStart = true }
+                else {
+                    if (!lineStart) append(' ')
+                    if (op == '+') withStyle(added) { append(word) } else append(word)
+                    lineStart = false
+                }
             }
         }
     })
 }
 
 private fun fieldValue(c: CharacterCard, k: String): String = when (k) {
-    "name" -> c.name; "age" -> c.age; "gender" -> c.gender; "pronouns" -> c.pronouns; "relationship" -> c.relationship; "stage" -> c.stage
-    "userName" -> c.userName; "city" -> c.city; "work" -> c.work; "home" -> c.home; "family" -> c.family
-    "friends" -> c.friends; "personality" -> c.personality; "values" -> c.values; "interests" -> c.interests
-    "biography" -> c.biography; "samples" -> c.samples; "neverWords" -> c.neverWords; "neverDo" -> c.neverDo
-    "relationshipKind" -> c.relationshipKind; "tags" -> c.tags
-    else -> ""
+    "stage" -> c.stage
+    "samples" -> c.samples
+    "neverWords" -> c.neverWords
+    "neverDo" -> c.neverDo
+    "relationshipKind" -> c.relationshipKind
+    "tags" -> c.tags
+    "neverCallMe" -> c.neverCallMe
+    "replyPace" -> c.replyPace
+    "textsFirst" -> c.textsFirst
+    "fixTypos" -> c.fixTypos
+    "usualMood" -> c.usualMood
+    else -> SuggestFields.value(c, k)
 }

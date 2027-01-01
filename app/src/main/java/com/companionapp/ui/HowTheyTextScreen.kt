@@ -1,24 +1,31 @@
 package com.companionapp.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.CharacterCard
@@ -38,11 +45,13 @@ import kotlinx.coroutines.launch
  * teach their style together; bible edits with knock-on effects go through Check what this changes.
  */
 @Composable
-fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit, onHistory: () -> Unit) {
+fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit, onHistory: () -> Unit,
+                      onOpenOutreachSettings: (() -> Unit)? = null) {
     val version by app.store.changes.collectAsState()
     val engine = app.engine
     val saved = remember(version) { engine.character() }
     val savedTeach = remember(version) { app.settings().editsTeachStyle }
+    val outreachOn = remember(version) { app.settings().outreach }
     val messages = LocalBottomMessages.current
     var c by remember { mutableStateOf(saved) }
     var teach by remember { mutableStateOf(savedTeach) }
@@ -100,14 +109,23 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                 // Round 4, A5a: failed consequence analysis is not a silent unconditional save.
                 result.isFailure -> messages.show((result.exceptionOrNull()?.let(com.companionapp.core.RoleText::callProblem) ?: "Couldn't check what this changes.") + " Nothing was saved.", "Retry") { save() }
                 draft == null -> saveDirect()
-                draft.effects.isNotEmpty() -> { saveSettings(); onCheck() }
+                draft.effects.isNotEmpty() -> {
+                    try { saveSettings() } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                        messages.show("Card saved. Try saving settings again.")
+                    }
+                    onCheck()
+                }
                 else -> {
                     val cs = runCatching { ev.applyDraft(draft.id) }.getOrNull()
                     if (cs == null) messages.show("Couldn't save that. Try again.")
                     else {
-                        saveSettings()
+                        var settingsSaved = true
+                        try { saveSettings() } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                            settingsSaved = false
+                            messages.show("Card saved. Try saving settings again.")
+                        }
                         c = engine.character()
-                        messages.show("Saved", "See history") { onHistory() }
+                        if (settingsSaved) messages.show("Saved", "See history") { onHistory() }
                     }
                 }
             }
@@ -165,10 +183,16 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
 
             Section("Sample messages")
             Note("Forty to sixty is ideal; a dozen is a fine start. One per line. Tag a line with its situation, like [banter], [comfort], [annoyed], [affection], [busy], [goodnight].")
-            SuggestField("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8,
-                scope = suggestionScope,
-                suggestResult = { shown -> engine.suggestSampleResult(c.samples, shown, draft = c) },
-                suggest = null)
+            var rawText by rememberSaveable { mutableStateOf(true) }
+            SwitchRow("Raw text", rawText) { rawText = it }
+            if (rawText) {
+                SuggestField("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8,
+                    scope = suggestionScope,
+                    suggestResult = { shown -> engine.suggestSampleResult(c.samples, shown, draft = c) },
+                    suggest = null)
+            } else {
+                SampleCards(c.samples) { c = c.copy(samples = it) }
+            }
             NeverFields(c) { c = it }
 
             Section("Their pace")
@@ -179,7 +203,14 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                 }
             }
             SetBy("replyPace", c, tags, tagLedger)
-            Text("How often they text first", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("How often they text first", style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f))
+                if (!outreachOn) RuleBadge("Off in Settings")
+            }
+            if (!outreachOn) {
+                TextButton(onClick = { onOpenOutreachSettings?.invoke() }) { Text("Messages they start") }
+            }
             ChipGroup {
                 listOf("rarely" to "Rarely", "sometimes" to "Sometimes", "often" to "Often").forEach { (key, label) ->
                     FilterChip(selected = c.textsFirst.ifBlank { "sometimes" } == key, onClick = { c = c.copy(textsFirst = key) }, label = { Text(label) })
@@ -267,10 +298,106 @@ internal fun SetBy(key: String, card: CharacterCard, tags: List<Tag>, ledger: co
 @Composable
 internal fun NeverFields(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
     NeverCallMeField(card, onChange)
-    Section("Words they never use")
+    RuleSection("Words they never use", RuleBadges.HARD_FILTER)
     Note("Any sentence holding one of these words is dropped before it's sent. One per line.")
     Field("Words they never use", card.neverWords, { onChange(card.copy(neverWords = it)) }, minLines = 2)
-    Section("Things they don't do")
+    RuleSection("Things they don't do", RuleBadges.GUIDANCE)
     Note("Guidance they follow, never a filter. One per line.")
     Field("Things they don't do", card.neverDo, { onChange(card.copy(neverDo = it)) }, minLines = 3)
+}
+
+private val sampleTagPattern = Regex("""^\s*\[([^\]]+)]\s*(.*)$""")
+
+private fun parseSampleLine(line: String): Pair<String, String> {
+    val match = sampleTagPattern.matchEntire(line) ?: return "" to line
+    return match.groupValues[1].trim() to match.groupValues[2]
+}
+
+private fun sampleLine(tag: String, text: String): String {
+    val clean = tag.trim().trim('[', ']').trim()
+    return if (clean.isEmpty()) text else "[$clean] $text"
+}
+
+/** Collapsible per-sample cards; each line is kept as its `[tag] text` raw form. */
+@Composable
+private fun SampleCards(samples: String, onChange: (String) -> Unit) {
+    val lines = remember(samples) {
+        if (samples.isBlank()) emptyList() else samples.trimEnd().split('\n')
+    }
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    fun write(next: List<String>) = onChange(next.joinToString("\n"))
+    if (lines.isEmpty() && !adding) Note("No sample messages yet.")
+    lines.forEachIndexed { index, line ->
+        SampleCard(
+            line = line,
+            expanded = open == index,
+            onToggle = { open = if (open == index) null else index },
+            onChange = { value ->
+                val next = lines.toMutableList()
+                next[index] = value
+                write(next)
+            },
+            onRemove = {
+                open = null
+                write(lines.filterIndexed { i, _ -> i != index })
+            },
+        )
+    }
+    if (adding) {
+        SampleCard(
+            line = "",
+            expanded = true,
+            onToggle = { adding = false },
+            onChange = { value ->
+                if (value.isNotBlank()) {
+                    adding = false
+                    open = lines.size
+                    write(lines + value)
+                }
+            },
+            onRemove = { adding = false },
+        )
+    }
+    TextButton(onClick = { adding = true; open = null }) { Text("Add a sample message") }
+}
+
+@Composable
+private fun SampleCard(
+    line: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onChange: (String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val (tag, text) = remember(line) { parseSampleLine(line) }
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (line.isBlank()) "New sample message" else line,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(if (expanded) "▾" else "▸", style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            }
+            if (expanded) {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                    Field("When would they say this? (optional)", tag, { onTag ->
+                        onChange(sampleLine(onTag, text))
+                    })
+                    Field("Message", text, { onText ->
+                        onChange(sampleLine(tag, onText))
+                    })
+                    TextButton(onClick = onRemove) { Text("Remove") }
+                }
+            }
+        }
+    }
 }

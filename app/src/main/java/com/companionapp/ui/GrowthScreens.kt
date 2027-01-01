@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -30,7 +31,9 @@ import com.companionapp.core.HistoryText
 import com.companionapp.core.ModelNames
 import com.companionapp.core.Proposal
 import com.companionapp.core.ProposalCheck
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -45,9 +48,10 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
     val open = remember(version) { ev.drafts().firstOrNull { it.status == "open" && it.edits.isNotEmpty() } }
     val trial = remember { app.behaviour.models.replyTrialModels }
     val model = app.engine.settings().replyModel ?: app.behaviour.models.jobs["compose"]?.model ?: "z-ai/glm-5.3-flash"
-    var text by remember { mutableStateOf("Hi, it was nice meeting you at the reading club. Want to grab a coffee this weekend?") }
-    var compare by remember { mutableStateOf(compareInitially) }
+    var text by rememberSaveable { mutableStateOf("Hi, it was nice meeting you at the reading club. Want to grab a coffee this weekend?") }
+    var compare by rememberSaveable { mutableStateOf(compareInitially) }
     var running by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
     var answer by remember { mutableStateOf<String?>(null) }
     var after by remember { mutableStateOf<String?>(null) }
     var compared by remember { mutableStateOf<List<Triple<String, String, String?>>>(emptyList()) }
@@ -58,43 +62,49 @@ fun TryMessageScreen(app: CompanionApp, onBack: () -> Unit, compareInitially: Bo
     Column(Modifier.fillMaxSize()) {
         TopBar("Try a message", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            Note("Your message is sent to " + (if (compare) "the trial models below" else "the current model") + " to get an answer. Nothing is remembered.")
+            Note("Standard Try sends ONLY the sample text above. 'Preview with waiting change' also sends your draft character card and voice (separate cost). Nothing is remembered.")
             Field("Your message", text, { text = it }, minLines = 2)
             SwitchRow("Compare models", compare) { if (it && !compare) { after = null }; compare = it }
             if (compare) Note("One answer from each trial model: " + trial.joinToString(", ") { ModelNames.friendly(it) } + ".")
             Note("Recipients: " + recipients.joinToString(", ") + ".")
             Note("Estimated cost for this sample: $" + String.format("%.4f", estimatedUsd) + " USD. This is only an estimate shown before sending; it has not been charged or reserved.")
-            Button(enabled = text.isNotBlank() && !running, modifier = Modifier.padding(top = 8.dp), onClick = {
-                val t = text
-                running = true
-                answer = null; after = null; compared = emptyList()
-                app.scope.launch {
-                    suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): Pair<String?, String?> =
-                        runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") to null }.getOrElse {
-                            if (it is CancellationException) throw it
-                            null to (com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer.")
+            Row {
+                Button(enabled = text.isNotBlank() && !running, modifier = Modifier.padding(top = 8.dp), onClick = {
+                    val t = text
+                    running = true
+                    answer = null; after = null; compared = emptyList()
+                    job = app.scope.launch {
+                        suspend fun ask(tryModel: String, card: com.companionapp.core.CharacterCard? = null): Pair<String?, String?> =
+                            runCatching { app.engine.preview(t, tryModel, card).joinToString("\n") to null }.getOrElse {
+                                if (it is CancellationException) throw it
+                                null to (com.companionapp.core.RoleText.callProblem(it) ?: "Couldn't get an answer.")
+                            }
+                        try {
+                            if (compare) compared = trial.map { m ->
+                                val (got, problem) = ask(m)
+                                Triple(m, got ?: "", problem)
+                            } else {
+                                val (got, problem) = ask(model)
+                                answer = got ?: problem ?: "Couldn't get an answer."
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } finally {
+                            running = false
                         }
-                    try {
-                        if (compare) compared = trial.map { m ->
-                            val (got, problem) = ask(m)
-                            Triple(m, got ?: "", problem)
-                        } else {
-                            val (got, problem) = ask(model)
-                            answer = got ?: problem ?: "Couldn't get an answer."
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } finally {
-                        running = false
                     }
-                }
-            }) { Text(if (running) "Writing…" else "Try it") }
+                }) { Text(if (running) "Writing…" else "Try it") }
+                if (running) TextButton(modifier = Modifier.padding(top = 8.dp), onClick = {
+                    job?.cancel()
+                    running = false
+                }) { Text("Cancel") }
+            }
             if (open != null && !compare && text.isNotBlank() && !running) {
                 OutlinedButton(modifier = Modifier.padding(top = 8.dp), onClick = {
                     val t = text
                     running = true
                     after = null
-                    app.scope.launch {
+                    job = app.scope.launch {
                         try {
                             after = runCatching { app.engine.preview(t, model, ev.cardWith(open.edits)).joinToString("\n") }.getOrElse {
                                 if (it is CancellationException) throw it
@@ -144,9 +154,9 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
     var reviewing by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
-    fun decide(p: Proposal, yes: Boolean) {
+    fun decide(p: Proposal, yes: Boolean, startsOn: LocalDate? = null) {
         if (!yes) ev.decline(p.id)
-        else if (!ev.approve(p.id, ev.offeredStart(p))) {
+        else if (!ev.approve(p.id, startsOn ?: ev.offeredStart(p))) {
             messages.show(ev.needingReview().firstOrNull { it.id == p.id }?.reviewReason ?: "Couldn't approve that one.")
             return
         }
@@ -165,6 +175,7 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
             Section("Waiting for you")
             if (pending.isEmpty()) Note("Nothing waiting. The weekly review may suggest changes in their life.")
             pending.forEach { p ->
+                var startOverride by rememberSaveable(p.id) { mutableStateOf("") }
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
                         Text(p.title, style = MaterialTheme.typography.titleSmall)
@@ -173,9 +184,14 @@ fun BigChangesScreen(app: CompanionApp, onBack: () -> Unit) {
                         p.edits.forEach { (k, v) -> Note(HistoryText.fieldLabel(k) + " becomes: $v") }
                         p.place?.let { Note("Stays in ${it.place} from ${it.start} to ${it.end}") }
                         p.story?.let { Note("Lead-up: $it") }
-                        ev.offeredStart(p)?.let { Note("That date has passed. Yes starts it on $it instead.") }
+                        ev.offeredStart(p)?.let {
+                            Note("That date has passed. Yes starts it on $it instead.")
+                            DateField("Start date for Yes", startOverride, onChange = { startOverride = it })
+                        }
                         Row(Modifier.padding(top = 4.dp)) {
-                            Button(onClick = { decide(p, true) }, modifier = Modifier.spoken("Yes to ${p.title}")) { Text("Yes") }
+                            Button(onClick = {
+                                decide(p, true, runCatching { LocalDate.parse(startOverride) }.getOrNull())
+                            }, modifier = Modifier.spoken("Yes to ${p.title}")) { Text("Yes") }
                             TextButton(onClick = { decide(p, false) }, modifier = Modifier.spoken("No to ${p.title}")) { Text("No") }
                         }
                     }
@@ -283,6 +299,7 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
     val list = remember(version) { ev.history() }
     var asking by remember { mutableStateOf<Pair<ChangeSet, List<ChangeSet>>?>(null) }
     var separating by remember { mutableStateOf<ChangeSet?>(null) }
+    var expandedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
 
     fun doUndo(cs: ChangeSet, assign: Map<String, String> = emptyMap()) {
         val r = ev.undoWithResult(cs.id, assign)
@@ -313,8 +330,13 @@ fun HistoryScreen(app: CompanionApp, onBack: () -> Unit) {
                     Column(Modifier.padding(12.dp)) {
                         Text(cs.title, style = MaterialTheme.typography.titleSmall)
                         Note(whenText(cs.at) + " · " + HistoryText.sourceLabel(cs.source) + if (cs.undone) " · undone" else "")
-                        cs.lines.take(8).forEach { Note(HistoryText.line(it)) }
-                        if (cs.lines.size > 8) Note("and ${cs.lines.size - 8} more")
+                        val expanded = cs.id in expandedIds
+                        (if (expanded) cs.lines else cs.lines.take(8)).forEach { Note(HistoryText.line(it)) }
+                        if (cs.lines.size > 8) {
+                            TextButton(onClick = {
+                                expandedIds = if (expanded) expandedIds - cs.id else expandedIds + cs.id
+                            }) { Text(if (expanded) "Show fewer" else "Show all ${cs.lines.size}") }
+                        }
                         if (!cs.undone) TextButton(onClick = { undo(cs) }) { Text("Undo") }
                     }
                 }

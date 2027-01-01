@@ -3,13 +3,17 @@ package com.companionapp.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
@@ -31,6 +35,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.companionapp.core.CastMember
 import com.companionapp.core.CharacterCard
+import com.companionapp.core.Entry
 import com.companionapp.core.LinkKind
 import com.companionapp.core.PassageState
 import com.companionapp.core.People
@@ -47,10 +52,12 @@ import com.companionapp.core.ShapingEvent
 internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, onBack: () -> Unit,
                                  onGoTo: (String) -> Unit, onEdit: (CharacterCard) -> Unit,
                                  nextEntryId: () -> String, initialUnfiled: Boolean = false,
-                                 profileBook: PeopleBook = PeopleBook(), events: List<ShapingEvent> = emptyList()) {
+                                 profileBook: PeopleBook = PeopleBook(), events: List<ShapingEvent> = emptyList(),
+                                 now: () -> Long = { System.currentTimeMillis() }) {
     var query by rememberSaveable { mutableStateOf("") }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     var person by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTopic by rememberSaveable { mutableStateOf<Entry.Topic?>(null) }
     var unfiled by rememberSaveable { mutableStateOf(initialUnfiled) }
     var openRef by rememberSaveable { mutableStateOf<String?>(null) }
     var trail by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -63,11 +70,19 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
     }
     BackHandler(enabled = ref != null) { back() }
     Column(Modifier.fillMaxSize()) {
-        TopBar(if (ref == null) "Search profile" else "Passage",
+        TopBar(if (ref == null) "Search details" else "Passage",
             onBack = ::back)
         if (ref == null) {
             Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
                 Field("Words, a name or a tag", query, { query = it })
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Entry.Topic.entries.forEach { t ->
+                        FilterChip(selected = selectedTopic == t,
+                            onClick = { selectedTopic = if (selectedTopic == t) null else t },
+                            label = { Text(t.title) })
+                    }
+                }
                 if (unfiled || card.profileEntries.any { com.companionapp.core.ProfileDetails.isUnfiled(card, it) }) {
                     FilterChip(selected = unfiled, onClick = { unfiled = !unfiled }, label = { Text("Unfiled") })
                 }
@@ -96,18 +111,29 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
                         }
                     }
                 }
-                val hits = remember(card, cast, query, tag, person, unfiled) {
-                    ProfileSearch.search(card, cast, query, tag, person, unfiled)
+                val hits = remember(card, cast, query, tag, person, unfiled, selectedTopic) {
+                    ProfileSearch.search(card, cast, query, tag, person, unfiled, topic = selectedTopic?.name)
                 }
-                val asked = query.isNotBlank() || unfiled || tag != null || person != null
+                val filters = unfiled || tag != null || person != null || selectedTopic != null
+                val asked = query.isNotBlank() || filters
                 if (!asked) Note("Search everything written about them, on this phone.")
                 else if (hits.isEmpty()) {
-                    Note(if (unfiled || tag != null || person != null) "Nothing matches with these filters." else "Nothing matches.")
-                    if (unfiled || tag != null || person != null) {
-                        TextButton(onClick = { unfiled = false; tag = null; person = null }) { Text("Clear filters") }
+                    Note(if (filters) "Nothing matches with these filters." else "Nothing matches.")
+                    if (filters) {
+                        TextButton(onClick = { unfiled = false; tag = null; person = null; selectedTopic = null }) { Text("Clear filters") }
+                    }
+                    if (query.isNotBlank()) {
+                        TextButton(onClick = {
+                            onEdit(ProfileDetails.add(card, nextEntryId(), query.trim(), at = now()))
+                        }) { Text("Add \"$query\" as a detail") }
                     }
                 }
                 hits.forEach { hit ->
+                    if (hit.badges.isNotEmpty()) {
+                        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            hit.badges.forEach { Badge(it) }
+                        }
+                    }
                     val tagged = if (hit.tags.isEmpty()) "" else " \u00b7 " + hit.tags.joinToString(", ")
                     SummaryRow(hit.title + tagged, hit.snippet, onClick = { openRef = hit.ref.encode() })
                 }
@@ -123,6 +149,14 @@ internal fun ProfileSearchScreen(card: CharacterCard, cast: List<CastMember>, on
             }
         }
     }
+}
+
+@Composable
+private fun Badge(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
 @OptIn(ExperimentalFoundationApi::class)

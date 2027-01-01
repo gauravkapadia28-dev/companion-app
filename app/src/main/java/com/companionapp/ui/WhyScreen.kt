@@ -26,11 +26,21 @@ import com.companionapp.core.Message
 
 /**
  * Why they said this (flow F8): the message, Did this sound like them?, Why they wrote first (only for
- * messages they started), What they remembered (each one tappable into What they remember), and What they
- * decided. Not quite offers Retry this reply, since that is usually what the person wants next.
+ * messages they started), Messages & quotes used, What they remembered (each one tappable into What they
+ * remember), Profile & life details used, and What they decided. Not quite offers Retry this reply, since
+ * that is usually what the person wants next.
  */
 @Composable
-fun WhyScreen(app: CompanionApp, messageId: Long, onBack: () -> Unit, onMemory: (String) -> Unit, onPlans: () -> Unit = {}) {
+fun WhyScreen(
+    app: CompanionApp,
+    messageId: Long,
+    onBack: () -> Unit,
+    onMemoryItem: (Long) -> Unit = {},
+    onMemorySearch: (String) -> Unit = {},
+    onMessage: (Long) -> Unit = {},
+    onPlans: () -> Unit = {},
+    onToday: () -> Unit = {},
+) {
     val version by app.store.changes.collectAsState()
     val m = remember(version) { app.store.message(messageId) }
     if (m == null) {
@@ -41,7 +51,11 @@ fun WhyScreen(app: CompanionApp, messageId: Long, onBack: () -> Unit, onMemory: 
         return
     }
     var retrying by remember { mutableStateOf<Message?>(null) }
-    val remembered = remember(m.id, version) { m.exchangeId?.let { app.engine.recalledFor(it) } ?: emptyList() }
+    val provenance = remember(m.id, version) { m.exchangeId?.let { app.store.index().provenance(it) } }
+    val guard = remember(m.id, version) { app.engine.router.exclusions() }
+    val legacyRemembered = remember(m.id, version, provenance) {
+        if (provenance == null) m.exchangeId?.let { app.engine.recalledFor(it) } ?: emptyList() else emptyList()
+    }
     val decided = remember(m.id, version) {
         m.exchangeId?.let { app.engine.decisionFor(it) }?.let { DecisionText.lines(it) }.orEmpty()
     }
@@ -71,16 +85,74 @@ fun WhyScreen(app: CompanionApp, messageId: Long, onBack: () -> Unit, onMemory: 
             if (notQuite && canRetry) {
                 TextButton(onClick = { retrying = m }) { Text("Retry this reply") }
             }
-            if (!why.isNullOrBlank()) {
+            if (!why.isNullOrBlank() || m.kind == Message.KIND_OPENING) {
                 Section("Why they wrote first")
-                Text(why, style = MaterialTheme.typography.bodyMedium)
+                if (!why.isNullOrBlank()) Text(why, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onPlans) { Text("Open plan") }
             }
+
+            Section("Messages & quotes used")
+            val quoted = provenance?.quotedMsgIds.orEmpty().distinct()
+            val retrieved = provenance?.retrievedMsgIds.orEmpty().filter { it !in quoted }.distinct()
+            if (quoted.isEmpty() && retrieved.isEmpty()) {
+                Note("Nothing from messages or quotes this time.")
+            } else {
+                (quoted.map { it to "Quoted" } + retrieved.map { it to "Earlier message" }).forEach { (id, label) ->
+                    val msg = app.store.message(id)
+                    val preview = if (msg != null && msg.deletedAt == null) msg.text else "Message unavailable"
+                    Text("$label: $preview", style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().clickable { onMessage(id) }.padding(vertical = 6.dp))
+                }
+            }
+
             Section("What they remembered")
-            if (remembered.isEmpty()) Note("Nothing from memory this time.")
-            remembered.forEach { line ->
-                Text(line, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().clickable { onMemory(line) }.padding(vertical = 6.dp))
+            if (provenance != null) {
+                if (provenance.memoryRefs.isEmpty()) Note("Nothing from memory this time.")
+                provenance.memoryRefs.forEach { ref ->
+                    val hidden = ref.id < 0L || ref.recollection == "REDACTED"
+                    val current = if (hidden) null else app.store.memory(ref.id)
+                    val usable = if (hidden || current == null) null else guard.usable(current.text)
+                    when {
+                        hidden || (current != null && usable == null) -> {
+                            Text("Hidden (forgotten on purpose)", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+                        }
+                        current == null -> {
+                            Text("Source unavailable", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+                        }
+                        else -> {
+                            Column(Modifier.fillMaxWidth().clickable { onMemoryItem(ref.id) }.padding(vertical = 6.dp)) {
+                                Text(usable.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                                if (current.version > ref.version) Note("Updated since this reply")
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (legacyRemembered.isEmpty()) Note("Nothing from memory this time.")
+                legacyRemembered.forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().clickable { onMemorySearch(line) }.padding(vertical = 6.dp))
+                }
             }
+
+            Section("Profile & life details used")
+            val profileFacts = provenance?.profileFactIds.orEmpty()
+            val lifeDates = provenance?.lifeDates.orEmpty()
+            if (profileFacts.isEmpty() && lifeDates.isEmpty()) {
+                Note("Nothing from your profile or life details this time.")
+            } else {
+                profileFacts.forEach { id ->
+                    Text("Profile: $id", style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().clickable { onToday() }.padding(vertical = 6.dp))
+                }
+                lifeDates.forEach { date ->
+                    Text("Life date: $date", style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().clickable { onToday() }.padding(vertical = 6.dp))
+                }
+            }
+
             Section("What they decided")
             if (decided.isEmpty()) Note("Nothing recorded for this one.")
             decided.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp)) }

@@ -17,11 +17,15 @@ import androidx.compose.ui.unit.dp
 import com.companionapp.core.TagOffer
 
 /**
- * The settings picked tags suggest. Nothing changes until "Also change"; "Keep tag only" folds the offer to one
+ * The settings picked tags suggest. Nothing changes until "Also apply setting"; "Keep tag only" folds the offer to one
  * line that opens it again. Offers come from `engine.tagOffers(card, accepted, ledger)`.
  */
 @Composable
-internal fun TagOfferCards(offers: List<TagOffer>, onAccept: (String) -> Unit) {
+internal fun TagOfferCards(
+    offers: List<TagOffer>,
+    onAccept: (String) -> Unit,
+    onKeepOnly: ((String) -> Unit)? = null,
+) {
     var kept by rememberSaveable { mutableStateOf(listOf<String>()) }
     offers.forEach { offer ->
         if (offer.tag in kept) {
@@ -31,8 +35,11 @@ internal fun TagOfferCards(offers: List<TagOffer>, onAccept: (String) -> Unit) {
                 Text(offer.tag)
                 offer.lines.forEach { Note(it) }
                 ChipGroup {
-                    TextButton(onClick = { kept = kept + offer.tag }) { Text("Keep tag only") }
-                    Button(onClick = { onAccept(offer.tag) }) { Text("Also change") }
+                    TextButton(onClick = {
+                        kept = kept + offer.tag
+                        onKeepOnly?.invoke(offer.tag)
+                    }) { Text("Keep tag only") }
+                    Button(onClick = { onAccept(offer.tag) }) { Text("Also apply setting") }
                 }
             }
         }

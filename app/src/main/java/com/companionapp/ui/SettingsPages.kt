@@ -31,7 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.OutreachAlarm
+import com.companionapp.core.Interests
 import com.companionapp.core.ModelNames
+import com.companionapp.core.Outreach
 import com.companionapp.core.PictureSettings
 import com.companionapp.core.PressurePattern
 import com.companionapp.core.SafetyFloor
@@ -76,16 +78,25 @@ fun PictureSettingsScreen(app: CompanionApp, onBack: () -> Unit) {
                     }
                 }
             }
-            SwitchRow("Make pictures of their day", on) { v ->
+            SwitchRow("Requested pictures", on) { v ->
                 choices.saveSettings { it.copy(imagesEnabled = v) }
             }
+            SwitchRow("Spontaneous pictures of their day", s.spontaneousImagesEnabled ?: on) { v ->
+                choices.saveSettings { it.copy(spontaneousImagesEnabled = v) }
+            }
             if (on) {
-                Note("They can send 2 to 4 pictures a day, and you can ask for one in the chat. Each picture is made twice and you keep one take; about $0.02 a picture.")
+                Note("They can send ${cfg.perDayMin} to ${cfg.perDayMax} pictures a day, and you can ask for one in the chat. Each picture is made twice and you keep one take; about $" + "%.2f".format(cfg.maxUsdPerImage) + " a picture.")
+                Note("A picture service may keep what it receives.")
             } else {
-                PicturesEnableOffer(onEnable = {
-                    choices.saveSettings { it.copy(imagesEnabled = true) }
-                    messages.show("Pictures are on.")
-                })
+                PicturesEnableOffer(
+                    onEnable = {
+                        choices.saveSettings { it.copy(imagesEnabled = true) }
+                        messages.show("Pictures are on.")
+                    },
+                    perDayMin = cfg.perDayMin,
+                    perDayMax = cfg.perDayMax,
+                    maxUsdPerImage = cfg.maxUsdPerImage,
+                )
             }
             Section("How they're made")
             Note("Two takes each: " + cfg.models.filter { it.isNotBlank() }.joinToString(", then ") { ModelNames.friendly(it) } + ". You keep one.")
@@ -118,6 +129,10 @@ fun ChatSettingsScreen(app: CompanionApp, onBack: () -> Unit) {
             SwitchRow("Show \"Seen\" under your messages", s.readReceipts) { v ->
                 choices.saveSettings { it.copy(readReceipts = v) }
             }
+            SwitchRow("Link previews in Chat", s.linkPreviews) { v ->
+                choices.saveSettings { it.copy(linkPreviews = v) }
+            }
+            Note("Off shows a tappable host chip so links never load automatically.")
             SwitchRow("Pace replies like a person", s.pacing) { v ->
                 choices.saveSettings { it.copy(pacing = v) }
             }
@@ -217,6 +232,16 @@ fun MessagesStartSettingsScreen(app: CompanionApp, onBack: () -> Unit, onPhone: 
     ChoicesScreen("Messages they start", onBack = onBack) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note("How often they like to text first is theirs, set on How they text. This page sets the app's limits: the cap and quiet hours below.")
+            val bgAllowed = remember(version, tick) { app.backgroundAllowed() }
+            SwitchRow("Background work", bgAllowed) { v ->
+                if (v) app.enableBackgroundWork() else app.disableBackgroundWork()
+                tick++
+            }
+            Note("When on, messages they start, memory capture, nightly life and spontaneous pictures may run while Companion is closed (within your daily cap). Turning this off stops scheduled calls immediately.")
+            val lastDelivery = remember(version, tick) { app.store.get(Outreach.KEY_LAST)?.split("|") }
+            Note(lastDelivery?.let { p ->
+                "Last delivery check: " + (p.getOrNull(0)?.toLongOrNull()?.let { SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(it)) } ?: "?") + ", " + p.drop(1).joinToString(", ")
+            } ?: "Last delivery check: not yet")
             SwitchRow("Let them text you first now and then", s.outreach) { v ->
                 choices.saveSettings { it.copy(outreach = v) }
                 OutreachAlarm.schedule(app)
@@ -299,6 +324,26 @@ fun LookingThingsUpScreen(app: CompanionApp, onBack: () -> Unit, onMessage: (Lon
             }
             ChoiceTextField("Never search for (one word or name per line)", s.neverSearch, minLines = 3) { v ->
                 choices.saveSettings { it.copy(neverSearch = v) }
+            }
+            SwitchRow("Strict search blocklist", s.strictScoutBlocklist) { v ->
+                choices.saveSettings { it.copy(strictScoutBlocklist = v) }
+            }
+            Note("Off allows ordinary hobby nouns while still strictly blocking your name, identifiers, Never search words and forgotten items. On blocks personal terms strictly.")
+            Section("Excluded interests")
+            val excludedInterests = remember(version) { Interests.of(app.engine.character()).filter { it.excluded } }
+            if (excludedInterests.isEmpty()) {
+                Note("None.")
+            } else {
+                excludedInterests.forEach { item ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.text, modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            val before = app.engine.character()
+                            Interests.setExcluded(before, item.id, excluded = false, now = app.clock.now())
+                                ?.let { after -> app.engine.evolution.saveInterests(before, after) }
+                        }) { Text("Allow again") }
+                    }
+                }
             }
 
             Section("DeepSeek key")

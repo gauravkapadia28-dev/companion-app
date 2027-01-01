@@ -12,6 +12,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,13 +76,16 @@ fun guideRoute(destination: GuideDestination): Route = when (destination) {
  * opens only when its button is tapped.
  */
 @Composable
-fun GuideScreen(context: GuideContext, links: Boolean, onBack: () -> Unit, onOpen: (GuideDestination) -> Unit) {
+fun GuideScreen(context: GuideContext, links: Boolean, onBack: () -> Unit, onOpen: (Route) -> Unit,
+                onClose: (() -> Unit)? = null) {
     BackHandler(onBack = onBack)
     var query by rememberSaveable { mutableStateOf("") }
     var openId by rememberSaveable { mutableStateOf("") }
     val keysOnly = context == GuideContext.KEYS
     Column(Modifier.fillMaxSize()) {
-        TopBar("Help", onBack = onBack)
+        TopBar("Help", onBack = onBack, actions = {
+            if (onClose != null) TextButton(onClick = onClose) { Text("Close") }
+        })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             @Composable
             fun topic(t: GuideTopic) {
@@ -92,7 +96,7 @@ fun GuideScreen(context: GuideContext, links: Boolean, onBack: () -> Unit, onOpe
                         if (open) {
                             t.steps.forEachIndexed { i, step -> Text("${i + 1}. $step", modifier = Modifier.padding(top = 6.dp)) }
                             if (links && !keysOnly) t.destinations.forEach { d ->
-                                OutlinedButton(onClick = { onOpen(d) }, modifier = Modifier.padding(top = 8.dp)) {
+                                OutlinedButton(onClick = { onOpen(guideRoute(d)) }, modifier = Modifier.padding(top = 8.dp)) {
                                     Text("Open ${d.label}")
                                 }
                             }
@@ -105,6 +109,22 @@ fun GuideScreen(context: GuideContext, links: Boolean, onBack: () -> Unit, onOpe
             } else {
                 Field("How do I…?", query, { query = it; openId = "" })
                 val found = Guide.search(query)
+                if (links && query.isNotBlank() && found.size >= 2) {
+                    val first = found[0].destinations.firstOrNull()
+                    val second = found[1].destinations.firstOrNull()
+                    if (first != null && second != null && first != second) {
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text("Two ways to do this:", style = MaterialTheme.typography.titleSmall)
+                                listOf(first, second).forEach { dest ->
+                                    OutlinedButton(onClick = { onOpen(guideRoute(dest)) }, modifier = Modifier.padding(top = 8.dp)) {
+                                        Text("Open ${dest.label}")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (found.isNotEmpty()) {
                     found.take(8).forEach { topic(it) }
                 } else {

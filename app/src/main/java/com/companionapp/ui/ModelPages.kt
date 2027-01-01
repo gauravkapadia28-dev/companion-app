@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,12 +41,15 @@ import com.companionapp.core.ModelNames
 import com.companionapp.core.ReplayRun
 import com.companionapp.core.ReplayRunner
 import com.companionapp.core.ProviderRole
+import com.companionapp.core.ProviderUse
 import com.companionapp.core.RoleText
 import com.companionapp.core.SettingsText
+import com.companionapp.core.SpendLedger
 import com.companionapp.core.Wellbeing
 import com.companionapp.core.wakeAfterCapRaise
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,17 +165,17 @@ fun ModelsSpendingScreen(app: CompanionApp, onBack: () -> Unit, onReplyModel: ()
                 onClick = onRecentCalls)
 
             Section("Reply model")
-            SummaryRow("Reply model", ModelNames.friendly(reply), onClick = onReplyModel)
+            SummaryRow("Reply model", ModelNames.friendly(reply), onClick = onReplyModel, summaryMaxLines = Int.MAX_VALUE)
             SummaryRow("Try models on a message", "See how each trial model answers, without sending", onClick = onTryMessage)
             ProviderRole.entries.joinToString("\n") { "${it.title}: ${RoleText.summary(app.roles, it)}" }
-                .let { SummaryRow("Keys", it, onClick = onKeys) }
+                .let { SummaryRow("Keys", it, onClick = onKeys, summaryMaxLines = Int.MAX_VALUE) }
 
             Section("Advanced")
             val poolChecked = remember(version) { app.router.poolKeeper.lastRun() }
             SummaryRow("Model pool",
                 if (poolChecked == 0L) "Not checked yet" else "Checked " + callFmt.format(Date(poolChecked)),
                 onClick = onPool)
-            SummaryRow("The model that reads your messages", ModelNames.friendly(read), onClick = onReadModel)
+            SummaryRow("Reading model", ModelNames.friendly(read), onClick = onReadModel, summaryMaxLines = Int.MAX_VALUE)
         }
     }
 }
@@ -203,21 +207,31 @@ fun ModelChooserScreen(app: CompanionApp, onBack: () -> Unit, readModel: Boolean
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     val runner = remember { ReplayRunner(app.engine) }
 
-    fun switchTo(model: String, label: String) {
+    fun switchTo(model: String?, label: String) {
         val before = app.settings()
         val after = if (readModel) before.copy(readModel = model) else before.copy(replyModel = model)
         if (after == before) return
         app.saveSettings(after)
         messages.show(label, "Undo") { app.saveSettings(before) }
     }
-    fun pick(model: String) {
-        if (model == current || busy) return
+    fun pick(model: String?) {
+        if (busy) return
+        if (model == null) {
+            if (pinned == null) return
+            switchTo(null, if (readModel) "Reading model set to automatic" else "Reply model set to automatic")
+            picking = null
+            result = null
+            status = null
+            expanded = emptySet()
+            return
+        }
+        if (pinned != null && model == current) return
         if (readModel) switchTo(model, "Read model changed")
         else { picking = model; result = null; status = null; expanded = emptySet() }
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(if (readModel) "The model that reads your messages" else "Reply model", onBack = onBack)
+        TopBar(if (readModel) "Reading model" else "Reply model", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
             Note(if (readModel) "Reads each of your messages for what it means before they answer." else "This is the voice that answers you. Every call asks for providers that don't keep a copy.")
             Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -232,19 +246,27 @@ fun ModelChooserScreen(app: CompanionApp, onBack: () -> Unit, readModel: Boolean
                     }
                 }
             }
+            Row(Modifier.fillMaxWidth().clickable(enabled = pinned != null && !busy) { pick(null) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = pinned == null, onClick = { pick(null) }, enabled = pinned != null && !busy)
+                Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                    Text("Automatic (from pool)")
+                    Note("Lets the pool pick a model for each call.")
+                }
+                if (pinned == null) Note("In use")
+            }
             trial.forEach { m ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { pick(m) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = m == current, onClick = { pick(m) }, enabled = !busy)
+                    RadioButton(selected = pinned != null && m == current, onClick = { pick(m) }, enabled = !busy)
                     Column(Modifier.weight(1f).padding(start = 4.dp)) {
                         Text(ModelNames.friendly(m))
                         Note(m)
                     }
-                    if (m == current) Note(if (pinned == null) "Automatic" else "In use (pinned)")
+                    if (pinned != null && m == current) Note("In use (pinned)")
                 }
             }
             Section("Other model")
             Field("Model id", other, { other = it.trim() })
-            OutlinedButton(enabled = other.isNotBlank() && other != current && !busy, onClick = { pick(other) }) { Text("Use this model") }
+            OutlinedButton(enabled = other.isNotBlank() && (pinned == null || other != current) && !busy, onClick = { pick(other) }) { Text("Use this model") }
             if (!readModel) {
                 TextButton(onClick = onTry, enabled = !busy) { Text("Try it first") }
                 Note("See how each one answers a message of yours, without sending it.")
@@ -266,6 +288,7 @@ private fun TestBeforeSwitching(
 ) {
     val cfg = app.behaviour.testing
     val cases = remember { cfg.cases.associateBy { it.id } }
+    var testJob by remember { mutableStateOf<Job?>(null) }
     Card(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text("Test before switching", style = MaterialTheme.typography.titleMedium)
@@ -276,20 +299,23 @@ private fun TestBeforeSwitching(
                 onStatus("Starting\u2026")
                 onResult(null)
                 runner.progress = { onStatus(it) }
-                app.scope.launch {
+                testJob = app.scope.launch {
                     try {
                         val r = runner.run(model)
                         onResult(r)
                         onStatus("The test is done.")
                     } catch (e: CancellationException) {
+                        onStatus("The test was cancelled.")
                         throw e
                     } catch (e: Exception) {
                         onStatus(RoleText.callProblem(e) ?: "Couldn't run the test. Try again.")
                     } finally {
                         onBusy(false)
+                        testJob = null
                     }
                 }
             }) { Text(if (busy) "Running the test\u2026" else "Run the test") }
+            if (busy) TextButton(modifier = Modifier.padding(top = 8.dp), onClick = { testJob?.cancel() }) { Text("Cancel") }
             status?.let { Note(it) }
             result?.let { r ->
                 val same = r.sameness
@@ -330,22 +356,46 @@ fun RecentCallsScreen(app: CompanionApp, onBack: () -> Unit) {
     val costs = remember(version) { app.store.recentCosts(40) }
     val held = remember(version) { runCatching { app.router.ledger.beingChecked() }.getOrDefault(emptyList()) }
     var open by remember { mutableStateOf<Long?>(null) }
+    var purpose by remember { mutableStateOf<ProviderUse?>(null) }
+    val shownHeld = if (purpose == null) held else held.filter { RoleText.useOf(it.entry) == purpose }
+    val shownCosts = if (purpose == null) costs else costs.filter { RoleText.useOf(it) == purpose }
     Column(Modifier.fillMaxSize()) {
         TopBar("Recent calls", onBack = onBack)
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            ChipGroup {
+                listOf<Pair<ProviderUse?, String>>(
+                    null to "All",
+                    ProviderUse.CHAT to "Chat",
+                    ProviderUse.HELP to "Help",
+                    ProviderUse.SEARCH to "Search",
+                    ProviderUse.PICTURES to "Pictures",
+                    ProviderUse.CHECK to "Check",
+                ).forEach { (use, label) ->
+                    FilterChip(selected = purpose == use, onClick = { purpose = use }, label = { Text(label) })
+                }
+            }
+        }
         if (costs.isEmpty() && held.isEmpty()) Note("No model calls yet today.")
+        else if (shownCosts.isEmpty() && shownHeld.isEmpty()) Note("No calls for this purpose.")
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            items(held, key = { "held-${it.id}" }) { h ->
+            items(shownHeld, key = { "held-${it.id}" }) { h ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(callFmt.format(Date(h.entry.at)) + "  " + RoleText.useLabel(RoleText.useOf(h.entry)) + "  " + ModelNames.friendly(h.entry.model))
+                        Text(callFmt.format(Date(h.entry.at)) + "  " + RoleText.useLabel(RoleText.useOf(h.entry)) + "  " + ModelNames.friendly(h.entry.model) + "  · Late bill")
                         Note("Charge still being checked, up to $" + "%.4f".format(h.entry.costUsd))
                     }
                 }
             }
-            items(costs, key = { it.id }) { c ->
+            items(shownCosts, key = { it.id }) { c ->
+                val tag = when {
+                    c.ok -> null
+                    c.error == SpendLedger.NO_ANSWER || c.error == SpendLedger.NEVER_CONFIRMED -> "Late bill"
+                    else -> "Retry attempt"
+                }
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { open = if (open == c.id) null else c.id }) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(callFmt.format(Date(c.at)) + "  " + RoleText.useLabel(RoleText.useOf(c)) + "  " + ModelNames.friendly(c.model) + "  $" + "%.4f".format(c.costUsd))
+                        Text(callFmt.format(Date(c.at)) + "  " + RoleText.useLabel(RoleText.useOf(c)) + "  " + ModelNames.friendly(c.model) + "  $" + "%.4f".format(c.costUsd) + if (tag != null) "  · $tag" else "")
+                        if (!c.ok) c.error?.takeIf { it.isNotBlank() }?.let { Note(it) }
                         if (open == c.id) {
                             Note("Job: ${c.job}")
                             Note("Provider: ${c.provider ?: "unknown"}")

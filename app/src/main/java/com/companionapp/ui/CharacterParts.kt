@@ -87,6 +87,35 @@ internal fun FieldHistory(values: List<FieldValue>, onUse: (String) -> Unit) {
     }
 }
 
+/** A short subtitle for tags that also suggest a setting change. */
+private fun tagEffectHint(keys: Set<String>): String? = when {
+    keys.isEmpty() -> null
+    "sleepShift" in keys -> "moves hours"
+    "phoneAway" in keys -> "sets phone away"
+    "replyPace" in keys -> "adjusts pace"
+    "textsFirst" in keys -> "changes who texts first"
+    "usualMood" in keys -> "adjusts mood"
+    "emojiRate" in keys -> "sets emoji share"
+    "usualWordsMax" in keys -> "sets message length"
+    "fixTypos" in keys -> "sets typo fixing"
+    else -> "changes a setting"
+}
+
+@Composable
+private fun TagChipLabel(label: String, hint: String?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label)
+        if (hint != null) {
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+    }
+}
+
 /** The tag picker: chosen tags as removable chips, Find a tag, suggestions, Suggest tags, Add as my own, Show clashing tags too, Suggest more. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -115,6 +144,8 @@ internal fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChang
             vocab.format(vocab.parse(current).filterNot { it.equals(label, ignoreCase = true) })
         }
     }
+
+    fun hintFor(label: String): String? = tagEffectHint(vocab.byLabel(label)?.sets?.keys.orEmpty())
 
     fun suggest(ask: String) {
         if (suggesting) return
@@ -146,11 +177,12 @@ internal fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChang
 
     Column(Modifier.padding(top = 8.dp)) {
         Text("Personality tags")
-        Note("Tap to add. Tags that clash with ones you've picked are hidden.")
+        Note("Tap to add. Tags that clash with ones you've picked are hidden. A small label like \"adjusts pace\" or \"moves hours\" means the tag also suggests a setting change; you choose whether to apply it.")
         if (picked.isNotEmpty()) {
             FlowRow {
                 picked.forEach { label ->
-                    InputChip(selected = true, onClick = { remove(label) }, label = { Text(label) },
+                    InputChip(selected = true, onClick = { remove(label) },
+                        label = { TagChipLabel(label, hintFor(label)) },
                         modifier = Modifier.padding(end = 8.dp))
                 }
             }
@@ -165,11 +197,14 @@ internal fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChang
         if (chips.isNotEmpty()) {
             FlowRow {
                 chips.forEach { label ->
-                    FilterChip(selected = false, onClick = { add(label) }, label = { Text(label) },
+                    FilterChip(selected = false, onClick = { add(label) },
+                        label = { TagChipLabel(label, hintFor(label)) },
                         modifier = Modifier.padding(end = 8.dp))
                 }
             }
         }
+        val helpService = app.roles.assignment(ProviderRole.HELP)?.let { ProviderServices.byId(it.service) }
+        Note("Suggest tags uses ${helpService?.name ?: "In-app help"} and makes a small paid call that counts toward today's cap.")
         if (q.isNotEmpty() && chips.isEmpty()) {
             FlowRow {
                 AssistChip(onClick = { suggest(q) }, enabled = !suggesting,
@@ -184,7 +219,8 @@ internal fun PersonalityTags(app: CompanionApp, card: CharacterCard, onTagsChang
         if (remainingSuggested.isNotEmpty()) {
             FlowRow {
                 remainingSuggested.forEach { label ->
-                    FilterChip(selected = false, onClick = { add(label) }, label = { Text(label) },
+                    FilterChip(selected = false, onClick = { add(label) },
+                        label = { TagChipLabel(label, hintFor(label)) },
                         modifier = Modifier.padding(end = 8.dp))
                 }
             }

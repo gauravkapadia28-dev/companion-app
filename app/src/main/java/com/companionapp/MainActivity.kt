@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = CompanionApp.instance
-        if (app.initialized) probe = editorProbe(app, intent)
+        if (BuildConfig.DEBUG && app.initialized) probe = editorProbe(app, intent)
         setContent {
             CompanionTheme {
                 // A restore that can't be verified stops before the store opens: only recovery and Retry show.

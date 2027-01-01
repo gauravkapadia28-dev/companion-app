@@ -1,10 +1,14 @@
 package com.companionapp.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -14,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.companionapp.CompanionApp
 import com.companionapp.core.suggestDetail
@@ -33,7 +38,7 @@ internal fun ProfileDetailActions(card: CharacterCard, onEdit: (CharacterCard) -
                                  topic: Entry.Topic? = null) {
     val host = checkNotNull(LocalDetailHost.current)
     Row {
-        TextButton(onClick = { onSearch(false) }) { Text("Search profile") }
+        TextButton(onClick = { onSearch(false) }) { Text("Search details") }
         TextButton(enabled = host.edit == null, onClick = {
             host.change(DetailEdit(topic = "", filing = DetailFiling(topic = topic?.name.orEmpty())))
         }) { Text("Add a detail") }
@@ -90,11 +95,18 @@ internal fun ProfileDetailDialog(card: CharacterCard, cast: List<CastMember> = e
                 Field("Add to a field (optional)", filing.query, {
                     choose(filing.copy(query = it, create = false, fieldId = ""))
                 })
+                if (filing.query.isNotBlank() && !filing.create) {
+                    TextButton(
+                        onClick = { choose(filing.copy(fieldId = "", create = true)) },
+                        modifier = Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)),
+                    ) { Text("Create new field: \"${filing.query.trim()}\"") }
+                }
                 val labels = fieldLabels(card)
                 val selected = labels[filing.fieldId]?.takeIf { filing.fieldId.isNotEmpty() }
                 when {
                     filing.create -> {
-                        val location = Entry.Topic.of(filing.topic)?.title ?: "Edit details"
+                        val location = Entry.Topic.of(filing.topic)?.title ?: "Top level (no topic)"
                         Note("New field · $location › ${filing.query.trim()}")
                     }
                     filing.fieldId.isEmpty() && filing.query.isBlank() -> Note("This detail will go in Unfiled.")
@@ -104,11 +116,6 @@ internal fun ProfileDetailDialog(card: CharacterCard, cast: List<CastMember> = e
                 }
                 if (filing.query.isNotBlank() || filing.fieldId.isNotEmpty()) {
                     TextButton(onClick = { choose(filing.copy(query = "", fieldId = "", create = false)) }) { Text("Use Unfiled") }
-                }
-                if (filing.query.isNotBlank() && !filing.create) {
-                    TextButton(onClick = { choose(filing.copy(fieldId = "", create = true)) }) {
-                        Text("Create field")
-                    }
                 }
                 ProfileDetails.matchingFields(card, filing.query).forEach { field ->
                     TextButton(onClick = {

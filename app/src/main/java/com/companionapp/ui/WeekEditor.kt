@@ -63,6 +63,7 @@ fun WeekSection(
     card: CharacterCard,
     latest: () -> CharacterCard,
     onCard: (CharacterCard) -> Unit,
+    onEditHours: ((String) -> Unit)? = null,
 ) {
     val content = app.behaviour.weekContent
     val options = app.behaviour.options
@@ -149,7 +150,7 @@ fun WeekSection(
         val leadWithProse = current.work.isNotBlank() && plan.activities.isEmpty() && !addOpen
         if (leadWithProse) {
             Text("What fills their week?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-            Note("Your own words above lead; nothing is guessed from them. Add activities only if you want structure for later.")
+            Note("Your own words come first. Nothing is guessed from them. Add activities if you want more structure later.")
             OutlinedButton(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Add an activity") }
         } else if (addOpen || plan.activities.isEmpty() || query.isNotBlank()) {
             Text("What fills their week?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
@@ -160,7 +161,7 @@ fun WeekSection(
                 FilterChip(selected = false, onClick = { openKind(WeekKinds.OTHER, "Something else") }, label = { Text("Something else") })
                 FilterChip(selected = false, onClick = { proseHint = true }, label = { Text("Write it myself") })
             }
-            if (proseHint) Note("Write it in their own words in the field above. Nothing there is turned into an activity for you.")
+            if (proseHint) Note("Write it in their own words above. It stays as written, not an activity.")
             Field("Search or add", query, { query = it; showAllHits = false }, hint = "college, nurse, books, driving, retired\u2026")
         } else {
             OutlinedButton(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Add an activity") }
@@ -178,16 +179,16 @@ fun WeekSection(
                 }
             }
             val shown = if (showAllHits) result.hits else result.hits.take(8)
-            if (result.hits.isEmpty()) Note("Nothing matches that yet. You can add it in your own words below.")
+            if (result.hits.isEmpty()) Note("Nothing matches yet. Add it in your own words below.")
             shown.forEach { hit ->
                 SummaryRow(title = hit.option.label, summary = "${hit.path} \u00b7 ${hit.option.meaning}",
                     onClick = { chooseOption(hit.option) })
             }
             if (result.hits.size > 8 && !showAllHits) TextButton(onClick = { showAllHits = true }) { Text("Show 8 more") }
-            if (result.hits.isNotEmpty()) Note("Searching never changes what is selected or saved.")
+            if (result.hits.isNotEmpty()) Note("Searching never changes anything saved.")
             if (result.suggestCustom) {
                 OutlinedButton(onClick = { openKind(WeekKinds.OTHER, query.trim()) }) {
-                    Text("Add \u201c${query.trim()}\u201d in my own words as a draft until Save")
+                    Text("Add \"${query.trim()}\"")
                 }
             }
         }
@@ -214,13 +215,14 @@ fun WeekSection(
                     onEdit = { editingId = activity.id },
                     onMoveUp = { setPlan(WeekEdit.moveUp(plan, activity.id)) },
                     onRemove = { removal = WeekEdit.removalPreview(plan, activity.id, links, routine) },
+                    onEditHours = onEditHours,
                 )
             }
             if (plan.activities.isNotEmpty()) {
                 OutlinedButton(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     Text("Add another activity")
                 }
-                Note("The first activity is only the lead for summaries. Every activity keeps its own questions.")
+                Note("The first activity leads summaries. Each activity keeps its own questions.")
             }
         }
 
@@ -246,7 +248,7 @@ fun WeekSection(
         // Other week details: old facts with more than one possible owner, or no known owner.
         if (editingId == null && plan.unassigned.isNotEmpty()) {
             Text("Other week details", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-            Note("Saved details with more than one possible owner, or no known owner. Assign or remove each one; nothing is guessed.")
+            Note("Saved details with no clear owner. Assign or remove each one; nothing is guessed.")
             plan.unassigned.forEach { detail ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(detail.text, modifier = Modifier.weight(1f))
@@ -268,11 +270,11 @@ fun WeekSection(
             text = {
                 Column {
                     Text((existing?.title ?: "That activity") + " already holds these details.")
-                    Note("Never create a duplicate automatically. Add the detail there, or add a separate activity with an optional distinguishing label.")
+                    Note("We won't create a duplicate. Add the detail there, or add a separate activity with a label.")
                 }
             },
             confirmButton = {
-                Row {
+                Column {
                     TextButton(onClick = {
                         val next = when (o) {
                             is Offer.FromStarter -> WeekEdit.addStarterTo(plan, o.activityId, o.starter, content)
@@ -349,7 +351,7 @@ fun WeekSection(
             text = {
                 Column {
                     Text(side.label + " \u00b7 " + side.meaning)
-                    Note("It keeps its original wording and leaves the list, so there is only one assertion.")
+                    Note("It keeps its wording and leaves this list, so it only appears once.")
                     ChipGroup {
                         WeekKinds.ALL.forEach { k ->
                             FilterChip(selected = false, onClick = {
@@ -372,7 +374,7 @@ fun WeekSection(
             text = {
                 Column {
                     detail?.let { Text(it.text) }
-                    Note("Choose the activity it belongs to. Only compatible detail kinds are attached.")
+                    Note("Choose the activity it belongs to. Only compatible details are attached.")
                     ChipGroup {
                         plan.activities.forEach { a ->
                             FilterChip(selected = false, onClick = {
@@ -396,6 +398,7 @@ fun WeekSection(
 private fun ActivityCard(
     content: WeekContent, activity: WeekActivity, past: Boolean, index: Int, routine: Routine?, links: WeekLinks,
     onEdit: () -> Unit, onMoveUp: () -> Unit, onRemove: () -> Unit,
+    onEditHours: ((String) -> Unit)? = null,
 ) {
     val blocks = WeekRoutine.refs(activity.id, routine, links)
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onEdit)) {
@@ -415,6 +418,7 @@ private fun ActivityCard(
             if (past) Note(activity.pastNote.ifBlank { "An earlier period." } + " It does not set current availability.")
             Row {
                 TextButton(onClick = onEdit) { Text("Edit") }
+                if (onEditHours != null) TextButton(onClick = { onEditHours(activity.id) }) { Text("Edit hours") }
                 TextButton(onClick = onRemove) { Text("Remove") }
             }
         }

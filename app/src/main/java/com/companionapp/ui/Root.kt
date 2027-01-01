@@ -345,7 +345,9 @@ fun Root(app: CompanionApp) {
                         MemoryItemScreen(app, memoryId = id, onBack = { pop() },
                             onMessage = { msgId -> push(Route(Screens.CHAT, arg = msgId)) })
                     }
-                    Screens.MEMORY_SUMMARIES -> MemorySummariesScreen(app, onBack = { pop() })
+                    Screens.MEMORY_SUMMARIES -> MemorySummariesScreen(app, onBack = { pop() },
+                        onMessage = { msgId -> push(Route(Screens.CHAT, arg = msgId)) },
+                        onMemory = { id -> push(Route(Screens.MEMORY_ITEM, arg = id)) })
                     Screens.MEMORY_FORGOTTEN -> MemoryForgottenScreen(app, onBack = { pop() })
                     Screens.MEMORY_HOW -> HowTheyRememberScreen(app, onBack = { pop() })
                     Screens.TODAY -> TodayScreen(app, onBack = { pop() })
@@ -364,7 +366,7 @@ fun Root(app: CompanionApp) {
                         onBackgroundSettings = { push(Route(Screens.SETTINGS)) })
                     Screens.WHY -> shown.arg?.let { id ->
                         WhyScreen(app, messageId = id, onBack = { pop() },
-                            onMemory = { text -> push(Route(Screens.MEMORY, text = text)) },
+                            onMemorySearch = { text -> push(Route(Screens.MEMORY, text = text)) },
                             onPlans = { push(Route(Screens.FOLLOW_UPS)) })
                     }
                     else -> key(app.installationGeneration, personExists, draftOwner) {
@@ -387,8 +389,7 @@ fun Root(app: CompanionApp) {
                         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
                             guideState.SaveableStateProvider(Screens.GUIDE) {
                                 GuideScreen(context, links = personExists && context != GuideContext.KEYS, onBack = { pop() },
-                                    onOpen = { destination ->
-                                        val route = guideRoute(destination)
+                                    onOpen = { route ->
                                         if (route.screen == shown.screen) pop() else push(route)
                                     })
                             }

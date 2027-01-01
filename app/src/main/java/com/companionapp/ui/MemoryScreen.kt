@@ -25,9 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +54,8 @@ private val timeOfDay = SimpleDateFormat("d MMM, HH:mm", Locale.getDefault())
 private const val FILTER_ALL = "all"
 private const val FILTER_PINNED = "pinned"
 
+private data class SummarySource(val isMessage: Boolean, val id: Long, val excerpt: String?)
+
 /**
  * What they remember (step 22, flow F13): a search box and wrapping filter chips, each card showing the
  * memory, who it is about and how sure they are today in plain words. + opens Tell them something to
@@ -64,23 +66,51 @@ fun MemoryScreen(app: CompanionApp, onBack: () -> Unit, focus: String? = null,
                  onOpen: (Long) -> Unit = {}, onSummaries: () -> Unit = {},
                  onForgotten: () -> Unit = {}, onHow: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
-    var query by remember { mutableStateOf(focus.orEmpty()) }
-    var filter by remember { mutableStateOf(FILTER_ALL) }
+    var query by rememberSaveable { mutableStateOf(focus.orEmpty()) }
+    var filter by rememberSaveable { mutableStateOf(FILTER_ALL) }
+    var tagFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAllTags by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val keeper = app.engine.memory
     fun reembed() = app.scope.launch { runCatching { keeper.embedMissing() } }
     val all = remember(version) { app.store.memories() }
     val kinds = remember(version) { Memory.KINDS.filter { k -> all.any { it.kind == k } } }
-    val shown = remember(version, query, filter) {
+    val allTags = remember(version) {
+        val counts = linkedMapOf<String, Pair<String, Int>>()
+        all.forEach { m ->
+            m.tags.forEach { raw ->
+                val tag = raw.trim()
+                if (tag.isNotEmpty()) {
+                    val key = tag.lowercase()
+                    val prev = counts[key]
+                    counts[key] = if (prev == null) tag to 1 else prev.first to prev.second + 1
+                }
+            }
+        }
+        counts.values.sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
+            .map { it.first }
+    }
+    val visibleTags = if (showAllTags) allTags else allTags.take(8)
+    val shown = remember(version, query, filter, tagFilter) {
         all.filter { m ->
             val matches = when (filter) {
                 FILTER_ALL -> true
                 FILTER_PINNED -> m.pinned
                 else -> m.kind == filter
             }
-            matches && (query.isBlank() || Words.overlap(query, m.about + " " + m.text) > 0 ||
+            val tagMatches = tagFilter == null || m.tags.any { it.equals(tagFilter, ignoreCase = true) }
+            matches && tagMatches && (query.isBlank() || Words.overlap(query, m.about + " " + m.text) > 0 ||
                 (m.about + " " + m.text).contains(query, ignoreCase = true))
         }.sortedWith(compareByDescending<Memory> { it.pinned }.thenByDescending { it.updatedAt })
+    }
+    val waitingSummaries = remember(version) { app.store.summaries().count { it.needsRewrite } }
+    val pendingEmbeddings = remember(version) {
+        val model = runCatching { app.engine.router.jobConfig("embed").model }.getOrNull()
+        if (model == null) 0 else
+            all.count { it.embedding == null || it.embedModel != model } +
+                app.store.summaries().count {
+                    !it.needsRewrite && it.text.isNotBlank() && (it.embedding == null || it.embedModel != model)
+                }
     }
     val now = app.clock.now()
 
@@ -96,12 +126,41 @@ fun MemoryScreen(app: CompanionApp, onBack: () -> Unit, focus: String? = null,
             ))
         }
         Column(Modifier.padding(horizontal = 12.dp)) {
+            val status = buildString {
+                append("${all.size} ${if (all.size == 1) "memory" else "memories"} indexed")
+                if (pendingEmbeddings > 0) {
+                    append(" · $pendingEmbeddings pending ${if (pendingEmbeddings == 1) "embedding" else "embeddings"}")
+                }
+                if (waitingSummaries > 0) {
+                    append(" · $waitingSummaries ${if (waitingSummaries == 1) "summary" else "summaries"} waiting for an update ›")
+                }
+            }
+            Text(
+                status,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+                    .then(if (waitingSummaries > 0) Modifier.clickable { onSummaries() } else Modifier)
+                    .padding(top = 2.dp, bottom = 4.dp),
+            )
             Field("Search", query, { query = it })
             ChipGroup {
                 FilterChip(selected = filter == FILTER_ALL, onClick = { filter = FILTER_ALL }, label = { Text("All") })
                 FilterChip(selected = filter == FILTER_PINNED, onClick = { filter = FILTER_PINNED }, label = { Text("Pinned") })
                 kinds.forEach { k ->
                     FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(k) })
+                }
+                visibleTags.forEach { tag ->
+                    FilterChip(
+                        selected = tagFilter.equals(tag, ignoreCase = true),
+                        onClick = { tagFilter = if (tagFilter.equals(tag, ignoreCase = true)) null else tag },
+                        label = { Text(tag) },
+                    )
+                }
+                if (allTags.size > 8) {
+                    TextButton(onClick = { showAllTags = !showAllTags }) {
+                        Text(if (showAllTags) "Fewer tags" else "More tags")
+                    }
                 }
             }
         }
@@ -113,7 +172,15 @@ fun MemoryScreen(app: CompanionApp, onBack: () -> Unit, focus: String? = null,
                         Text("Tell them something to remember")
                     }
                 } else {
-                    Note("Nothing matches.")
+                    val active = buildList {
+                        if (query.isNotBlank()) add("search “$query”")
+                        if (filter != FILTER_ALL) add(if (filter == FILTER_PINNED) "Pinned" else filter)
+                        tagFilter?.let { add("tag “$it”") }
+                    }
+                    Note(if (active.isEmpty()) "Nothing matches." else "Nothing matches. Active filters: ${active.joinToString(", ")}.")
+                    TextButton(onClick = { query = ""; filter = FILTER_ALL; tagFilter = null }) {
+                        Text("Clear search and filters")
+                    }
                 }
             }
             items(shown, key = { it.id }) { m ->
@@ -145,7 +212,7 @@ fun MemoryScreen(app: CompanionApp, onBack: () -> Unit, focus: String? = null,
 /**
  * A memory's own screen (step 22, flow F13), a Form: the text, Importance as a 1 to 10 slider, Pin it and
  * Never forget this, and Where it came from (each message tappable, jumping to it in the chat). Save in the
- * top bar; Delete in the overflow forgets it at once with Undo on the bottom message.
+ * top bar; Forget in the overflow forgets it at once with Undo on the bottom message.
  */
 @Composable
 fun MemoryItemScreen(app: CompanionApp, memoryId: Long, onBack: () -> Unit, onMessage: (Long) -> Unit) {
@@ -160,13 +227,12 @@ fun MemoryItemScreen(app: CompanionApp, memoryId: Long, onBack: () -> Unit, onMe
     val kept = remember(m.id) { MemoryEditDraft.read(app.store, m.id, m.text) }
     var text by rememberSaveable(m.id, m.text) { mutableStateOf(kept?.text ?: m.text) }
     var importance by rememberSaveable(m.id, m.text) { mutableStateOf(kept?.importance ?: m.importance) }
-    var pinned by rememberSaveable(m.id, m.text) { mutableStateOf(kept?.pinned ?: m.pinned) }
-    var never by rememberSaveable(m.id, m.text) { mutableStateOf(kept?.neverForget ?: m.neverForget) }
     var forgetting by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    val dirty = text != m.text || importance != m.importance || pinned != m.pinned || never != m.neverForget
-    LaunchedEffect(text, importance, pinned, never) {
-        MemoryEditDraft.write(app.store, m.id, if (dirty) MemoryEditDraft(text, importance, pinned, never, m.text) else null)
+    val dirty = text != m.text || importance != m.importance
+    LaunchedEffect(text, importance, m.pinned, m.neverForget) {
+        MemoryEditDraft.write(app.store, m.id,
+            if (dirty) MemoryEditDraft(text, importance, m.pinned, m.neverForget, m.text) else null)
     }
     val sources = remember(m.id, version) { claims.sourcesOf(m) }
     val past = remember(m.id, version) { claims.pastOf(m.id) }
@@ -177,10 +243,26 @@ fun MemoryItemScreen(app: CompanionApp, memoryId: Long, onBack: () -> Unit, onMe
         onBack()
     }
     fun finish() {
-        keeper.edit(m.id, text, importance, pinned, never)
+        keeper.edit(m.id, text, importance, m.pinned, m.neverForget)
         messages.show("Saved")
         app.scope.launch { runCatching { keeper.embedMissing() } }
         leave()
+    }
+    fun setPinned(value: Boolean) {
+        val before = app.store.memory(m.id) ?: return
+        keeper.edit(before.id, before.text, before.importance, value, before.neverForget)
+        messages.show(if (value) "Pinned" else "Unpinned", "Undo") {
+            val cur = app.store.memory(m.id) ?: return@show
+            keeper.edit(cur.id, cur.text, cur.importance, before.pinned, cur.neverForget)
+        }
+    }
+    fun setNeverForget(value: Boolean) {
+        val before = app.store.memory(m.id) ?: return
+        keeper.edit(before.id, before.text, before.importance, before.pinned, value)
+        messages.show(if (value) "Never forget on" else "Never forget off", "Undo") {
+            val cur = app.store.memory(m.id) ?: return@show
+            keeper.edit(cur.id, cur.text, cur.importance, cur.pinned, before.neverForget)
+        }
     }
 
     FormScreen(
@@ -201,7 +283,7 @@ fun MemoryItemScreen(app: CompanionApp, memoryId: Long, onBack: () -> Unit, onMe
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             if (m.isGuess) {
                 Note("$who worked this out. It stays a guess until you confirm it. To correct it, change the words and save.")
-                OutlinedButton(onClick = { claims.confirm(m.id) }) { Text("Confirm") }
+                OutlinedButton(onClick = { claims.confirm(m.id); messages.show("Confirmed") }) { Text("Confirm") }
             }
             Field("What they remember", text, { text = it }, minLines = 3)
             Text("Importance: $importance of 10", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
@@ -211,8 +293,8 @@ fun MemoryItemScreen(app: CompanionApp, memoryId: Long, onBack: () -> Unit, onMe
                 valueRange = 1f..10f, steps = 8,
                 modifier = Modifier.semantics { contentDescription = "Importance" },
             )
-            SwitchRow("Pin it (always in mind)", pinned) { pinned = it }
-            SwitchRow("Never forget this", never) { never = it }
+            SwitchRow("Pin it (prioritise when relevant)", m.pinned, onChange = ::setPinned)
+            SwitchRow("Never forget this", m.neverForget, onChange = ::setNeverForget)
             OutlinedButton(onClick = { forgetting = true }, modifier = Modifier.padding(top = 8.dp)) { Text("Forget all or part of this") }
             if (past.isNotEmpty()) Section("Before")
             past.forEach { Note("Until " + day.format(Date(it.until)) + (if (it.dated) "" else " (when you mentioned it)") + ": " + it.text) }
@@ -244,15 +326,15 @@ fun MemoryItemScreen(app: CompanionApp, memoryId: Long, onBack: () -> Unit, onMe
 
 /** Tell them something to remember (step 22, flow F13): what, who or what it concerns, kind, importance, Save. */
 @Composable
-private fun AddMemory(app: CompanionApp, onDone: () -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var about by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf(Memory.KIND_FACT) }
-    var importance by remember { mutableIntStateOf(6) }
+private fun AddMemory(app: CompanionApp, onDone: () -> Unit, initialText: String = "", initialAbout: String = "") {
+    var text by rememberSaveable(initialText) { mutableStateOf(initialText) }
+    var about by rememberSaveable(initialAbout) { mutableStateOf(initialAbout) }
+    var kind by rememberSaveable { mutableStateOf(Memory.KIND_FACT) }
+    var importance by rememberSaveable { mutableStateOf(6) }
     EditSheet(
         title = "Tell them something to remember",
         onDismiss = onDone,
-        dirty = text.isNotBlank() || about.isNotBlank() || kind != Memory.KIND_FACT || importance != 6,
+        dirty = text != initialText || about != initialAbout || kind != Memory.KIND_FACT || importance != 6,
         onSave = {
             app.engine.memory.addByYou(text, kind, about, importance)
             onDone()
@@ -279,24 +361,88 @@ private fun AddMemory(app: CompanionApp, onDone: () -> Unit) {
 
 /** Summaries (step 22): the daily, weekly and monthly write-ups, newest first. */
 @Composable
-fun MemorySummariesScreen(app: CompanionApp, onBack: () -> Unit) {
+fun MemorySummariesScreen(app: CompanionApp, onBack: () -> Unit,
+                          onMessage: (Long) -> Unit = {}, onMemory: (Long) -> Unit = {}) {
     val version by app.store.changes.collectAsState()
+    val keeper = app.engine.memory
+    val messages = LocalBottomMessages.current
+    val scope = rememberCoroutineScope()
+    var rebuilding by remember { mutableStateOf(false) }
+    val backgroundOn = remember(version) { app.backgroundAllowed() }
     val sums = remember(version) { app.store.summaries().sortedByDescending { it.start } }
+    val waiting = sums.count { it.needsRewrite }
     Column(Modifier.fillMaxSize()) {
         TopBar("Summaries", onBack = onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            if (waiting > 0) item {
+                OutlinedButton(
+                    onClick = {
+                        if (rebuilding) return@OutlinedButton
+                        rebuilding = true
+                        scope.launch {
+                            val result = runCatching { keeper.rewriteFlagged() }
+                            rebuilding = false
+                            result.onSuccess { n ->
+                                messages.show(when (n) {
+                                    0 -> "Nothing to rebuild"
+                                    1 -> "Rebuilt 1 summary"
+                                    else -> "Rebuilt $n summaries"
+                                })
+                            }.onFailure {
+                                messages.show("Couldn't rebuild the waiting summaries. Check your connection and try again.")
+                            }
+                        }
+                    },
+                    enabled = !rebuilding,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                ) { Text(if (rebuilding) "Rebuilding…" else "Rebuild waiting summaries") }
+            }
             if (sums.isEmpty()) item {
                 Note("Daily summaries appear after the overnight update; weekly and monthly ones follow as weeks and months end.")
             }
             items(sums, key = { it.id }) { s ->
+                var expanded by rememberSaveable(s.id) { mutableStateOf(false) }
+                val sources = remember(s.id, version) {
+                    val guard = Exclusions.guard(app.store)
+                    s.sourceMsgIds.map { id ->
+                        val msg = app.store.message(id)
+                        SummarySource(true, id, msg?.takeIf { it.deletedAt == null }?.let { guard.usable(it.text) })
+                    } + s.sourceMemIds.map { id ->
+                        val mem = app.store.memory(id)
+                        SummarySource(false, id, mem?.let { guard.usable(it.text) })
+                    }
+                }
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
                         Text(when (s.period) {
                             "day" -> day.format(Date(s.start))
                             else -> "${s.period.replaceFirstChar { it.uppercase() }} of ${day.format(Date(s.start))}"
                         }, style = MaterialTheme.typography.labelLarge)
-                        if (s.needsRewrite) Note("Left out of their memory until it's rewritten tonight, because it mentions something you deleted.")
-                        else Text(s.text)
+                        if (s.needsRewrite) {
+                            Note("Waiting for an update" +
+                                if (backgroundOn) " · Runs tonight when Background work is on" else "")
+                        } else {
+                            Text(s.text)
+                            if (sources.isNotEmpty()) {
+                                TextButton(onClick = { expanded = !expanded }) {
+                                    Text(if (expanded) "Hide sources" else "Sources (${sources.size})")
+                                }
+                                if (expanded) sources.forEach { source ->
+                                    val excerpt = source.excerpt
+                                    if (excerpt == null) Note("Source unavailable")
+                                    else Card(
+                                        Modifier.fillMaxWidth().padding(vertical = 2.dp).clickable {
+                                            if (source.isMessage) onMessage(source.id) else onMemory(source.id)
+                                        },
+                                    ) {
+                                        Column(Modifier.padding(8.dp)) {
+                                            Text(excerpt)
+                                            Note(if (source.isMessage) "Message" else "Memory")
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -311,6 +457,7 @@ fun MemoryForgottenScreen(app: CompanionApp, onBack: () -> Unit) {
     val keeper = app.engine.memory
     val tombs = remember(version) { app.store.tombstones().sortedByDescending { it.deletedAt } }
     val details = remember(version) { Exclusions.all(app.store) }
+    var readding by remember { mutableStateOf<Pair<String, String>?>(null) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Forgotten on purpose", onBack = onBack)
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -325,11 +472,28 @@ fun MemoryForgottenScreen(app: CompanionApp, onBack: () -> Unit) {
                     Column(Modifier.padding(12.dp)) {
                         Text(t.text)
                         Note("deleted " + day.format(Date(t.deletedAt)))
-                        TextButton(onClick = { keeper.allowAgain(t.id) }) { Text("Let them learn this again") }
+                        ChipGroup {
+                            TextButton(onClick = { keeper.allowAgain(t.id) }) { Text("Let them learn this again") }
+                            TextButton(onClick = {
+                                keeper.allowAgain(t.id)
+                                readding = t.text to t.about
+                            }) { Text("Allow & re-add") }
+                        }
                     }
                 }
             }
         }
+    }
+    readding?.let { (initialText, initialAbout) ->
+        AddMemory(
+            app,
+            onDone = {
+                readding = null
+                app.scope.launch { runCatching { keeper.embedMissing() } }
+            },
+            initialText = initialText,
+            initialAbout = initialAbout,
+        )
     }
 }
 
@@ -357,6 +521,10 @@ fun HowTheyRememberScreen(app: CompanionApp, onBack: () -> Unit) {
                 choices.saveSettings { it.copy(protectSensitiveMemories = v) }
             }
             Note("Allergies, a loss, health: things they would regret forgetting stay with them.")
+            Section("Search and privacy")
+            Note("Search and filtering happen on this phone using local keywords and the FTS5 index. " +
+                "Meaning-based matching can optionally use remote embeddings from your model provider; " +
+                "without them, local keyword search still works.")
         }
     }
 }

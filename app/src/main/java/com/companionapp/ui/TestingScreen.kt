@@ -23,16 +23,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.companionapp.CompanionApp
 import com.companionapp.core.ModelNames
 import com.companionapp.core.ReplayRunner
 import com.companionapp.core.Simulation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -59,13 +62,24 @@ fun DeveloperScreen(app: CompanionApp, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Developer", onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp)) {
-            TestingGroup(app, version, busy) { busy = it }
-            RunNowGroup(app, version, busy) { busy = it }
-            PeekGroup(app, version)
-            ModelsGroup(app, version, choices, s)
-            BehaviourGroup(app, version, choices, s)
+            CollapsibleSection("Testing") { TestingGroup(app, version, busy) { busy = it } }
+            CollapsibleSection("Run it now") { RunNowGroup(app, version, busy) { busy = it } }
+            CollapsibleSection("Peek") { PeekGroup(app, version) }
+            CollapsibleSection("Models") { ModelsGroup(app, version, choices, s) }
+            CollapsibleSection("Behaviour") { BehaviourGroup(app, version, choices, s) }
         }
     }
+}
+
+/** A section header that opens and closes its content, closed by default. */
+@Composable
+private fun CollapsibleSection(title: String, content: @Composable () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text((if (open) "\u25be " else "\u25b8 ") + title, style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+    }
+    if (open) content()
 }
 
 /** Testing: the fixed test conversations and a simulated week. Switching the reply model lives only in its chooser. */
@@ -76,22 +90,26 @@ private fun TestingGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy
     val cfg = app.behaviour.testing
     val current = app.router.jobConfig("compose").model
     var model by remember { mutableStateOf(current) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var replayStatus by remember { mutableStateOf<String?>(null) }
+    var simStatus by remember { mutableStateOf<String?>(null) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
     var showChat by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     val cases = remember { cfg.cases.associateBy { it.id } }
 
-    Section("Testing")
+    if (busy) TextButton(onClick = { activeJob?.cancel() }) { Text("Cancel") }
     Note("${cfg.cases.size} fixed messages are answered without touching the chat, then compared with the last run by a reviewer model. About $0.01\u20130.03 a run.")
     Field("Model to test", model, { model = it.trim() })
     OutlinedButton(enabled = !busy && model.isNotBlank(), onClick = {
         onBusy(true)
-        status = "Starting\u2026"
-        runner.progress = { status = it }
-        app.scope.launch {
-            status = runCatching { runner.run(model) }.fold({ "Done." }, {
-                "Couldn't: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Try again.")
+        replayStatus = "Starting\u2026"
+        runner.progress = { replayStatus = it }
+        activeJob = app.scope.launch {
+            replayStatus = runCatching { runner.run(model) }.fold({ "Done." }, {
+                if (it is CancellationException) "Cancelled." else
+                    "Couldn't: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Try again.")
             })
+            activeJob = null
             onBusy(false)
         }
     }) { Text("Run the test conversations") }
@@ -122,22 +140,25 @@ private fun TestingGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy
             }
         }
     }
-    status?.let { Note(it) }
+    replayStatus?.let { Note(it) }
 
     Note("A simulated week: a copy of them lives a week in a few minutes on ${ModelNames.friendly(cfg.simModel)}, with a stand-in " +
         "texting ${cfg.simSessions.size} times a day, then a reviewer reads the week. Your chat, memory and life are not touched. " +
         "The run spends at most $" + "%.2f".format(cfg.simBudgetUsd) + ", which counts against today's cap.")
     OutlinedButton(enabled = !busy, onClick = {
         onBusy(true)
-        status = "Starting\u2026"
-        sim.progress = { status = it }
-        app.scope.launch {
-            status = runCatching { sim.run() }.fold({ "Week done${it.stopped?.let { s -> ", $s" } ?: ""}." }, {
-                "Couldn't: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Try again.")
+        simStatus = "Starting\u2026"
+        sim.progress = { simStatus = it }
+        activeJob = app.scope.launch {
+            simStatus = runCatching { sim.run() }.fold({ "Week done${it.stopped?.let { s -> ", $s" } ?: ""}." }, {
+                if (it is CancellationException) "Cancelled." else
+                    "Couldn't: " + (com.companionapp.core.RoleText.callProblem(it) ?: "Try again.")
             })
+            activeJob = null
             onBusy(false)
         }
     }) { Text("Simulate a week") }
+    simStatus?.let { Note(it) }
     val reports = remember(version) { sim.reports() }
     reports.firstOrNull()?.let { r ->
         Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -161,7 +182,6 @@ private fun TestingGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy
 @Composable
 private fun RunNowGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy: (Boolean) -> Unit) {
     var result by remember { mutableStateOf<String?>(null) }
-    Section("Run it now")
     val lastNightly = remember(version) { app.store.get(com.companionapp.NightlyWorker.LAST_NIGHTLY)?.split("|") }
     Note("Overnight update: " + (lastNightly?.let { p ->
         "last ran " + (p.getOrNull(0)?.toLongOrNull()?.let { devFmt.format(Date(it)) } ?: "?") + ", ${p.getOrNull(1) ?: 0} summaries, " +
@@ -225,7 +245,6 @@ private fun RunNowGroup(app: CompanionApp, version: Long, busy: Boolean, onBusy:
 @Composable
 private fun PeekGroup(app: CompanionApp, version: Long) {
     var peek by remember { mutableStateOf(false) }
-    Section("Peek")
     OutlinedButton(onClick = { peek = !peek }) { Text(if (peek) "Hide what's planned" else "Show what's planned") }
     if (peek) {
         Note("Spoils the surprise.")
@@ -241,7 +260,6 @@ private fun PeekGroup(app: CompanionApp, version: Long) {
 /** Models for each job (model and take turns list, Turns each day or each call) and Check models. */
 @Composable
 private fun ModelsGroup(app: CompanionApp, version: Long, choices: Choices, s: com.companionapp.core.UserSettings) {
-    Section("Models")
     Note("Leave a box empty to use the behaviour layer's choice. To take turns, list two or more models separated by commas; each falls back to the job's own models if it fails. The reply model never takes turns.")
     ChipGroup {
         listOf("day" to "Turns each day", "call" to "Turns each call").forEach { (v, label) ->
@@ -313,7 +331,6 @@ private fun CommitField(label: String, initial: String, onCommit: (String) -> Un
 @Composable
 private fun BehaviourGroup(app: CompanionApp, version: Long, choices: Choices, s: com.companionapp.core.UserSettings) {
     val messages = LocalBottomMessages.current
-    Section("Behaviour")
     Note("The prompts and settings that shape how they behave come from the app itself, or from a newer release, either tagged in the GitHub repo or published to your update server. A release is checked before it's used, and if replies keep failing in the two days after a switch it goes back to the last good one. It looks when the app opens and each night. The GitHub repo needs a read-only token, which stays on this phone.")
     val syncState = remember(version) { app.sync.state() }
     Note("In use: ${app.sync.describe()}." + (syncState.lastResult.takeIf { it.isNotBlank() }?.let { " Last check" +

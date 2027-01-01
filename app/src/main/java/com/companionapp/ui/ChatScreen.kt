@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.produceState
@@ -80,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.companionapp.CompanionApp
@@ -100,6 +103,8 @@ import com.companionapp.core.NoticeKind
 import com.companionapp.core.Notices
 import com.companionapp.core.PictureMoments
 import com.companionapp.core.PictureTakes
+import com.companionapp.core.ProviderRole
+import com.companionapp.core.ProviderServices
 import com.companionapp.core.Role
 import com.companionapp.core.TheirPage
 import com.companionapp.core.canTryAgain
@@ -121,6 +126,7 @@ private sealed interface ChatRow {
 }
 
 private val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault())
+private val dayMonth = SimpleDateFormat("EEE d MMM", Locale.getDefault())
 
 /** Where the list stands: the lowest message showing and how far it is scrolled, or no message at the very bottom. */
 private data class ReadingPlace(val messageId: Long?, val offset: Int)
@@ -134,12 +140,6 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                focusMessage: Long? = null, onPlans: () -> Unit = {}, onForgotten: () -> Unit = {}) {
     val version by app.store.changes.collectAsState()
     var now by remember { mutableLongStateOf(app.clock.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(400)
-            now = app.clock.now()
-        }
-    }
     // Round 4, A-D1 (D9): one composer owner; a Send consumes its revision once, blank text never submits,
     // and text typed while a send completes is kept as the next revision.
     val generation = remember { app.installationGeneration }
@@ -169,6 +169,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val card = remember(version) { app.engine.character() }
     val noService = remember(now / 1_000) { app.roles.problem(com.companionapp.core.ProviderRole.CHAT) }
     val hasKey = noService == null
+    val chatProviderName = app.roles.assignment(ProviderRole.CHAT)?.service
+        ?.let { ProviderServices.byId(it)?.name ?: it } ?: "your provider"
     val reviewPending = remember(version) { app.engine.reviewPending() }
     val showWayBack = remember(version, card.name) { card.name.isNotBlank() && app.store.get(KEY_WAY_BACK) == null }
     // A message held for deletion is hidden while its five seconds run.
@@ -203,6 +205,13 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
     val turnInProgress = remember(version, stateTick) { app.engine.turnInProgress() }
     val forcedWaiting = remember(version, stateTick) { app.engine.forcedWaitingNow(now) }
     val gettingReply = replying || turnInProgress || forcedWaiting
+    val fastTick = typing || gettingReply || forcedAt != null || (dueNow != null && dueNow - now <= 20_000L)
+    LaunchedEffect(fastTick) {
+        while (true) {
+            now = app.clock.now()
+            delay(if (fastTick) 400L else 15_000L)
+        }
+    }
     LaunchedEffect(replying) { if (replying) sawReplying = true }
     LaunchedEffect(version, now, replying) {
         if (forcedAt != null && !gettingReply) {
@@ -421,7 +430,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
         }
         if (!hasKey) {
             // No usable key: the message stays an unsent local draft, never sent or charged.
-            messages.show("Connect a key to send. Your message stays here.")
+            onConnect()
             return
         }
         when (val sent = app.engine.sendDraft(composer) { Images.fileInDir(app, it) != null }) {
@@ -583,7 +592,7 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                                 Bubble(app, m, now = now, version = version, flashed = flashId == m.id,
                                     outlined = m.id in retryOutline,
                                     onTap = { if (choosingQuote && quote == DraftQuote.Gone && m.kind != Message.KIND_REACTION) replyTo(m) },
-                                    onLongPress = { if (m.kind != Message.KIND_PICTURE) acting = m },
+                                    onLongPress = { if (m.kind != Message.KIND_PICTURE || app.engine.pictureMoments.keptPath(m.id.toString()) != null) acting = m },
                                     onShowOriginal = { showingOriginal = m },
                                     onQuoteTap = ::jumpToMessage, onReply = { replyTo(m) }, onDoubleTap = { heart(m) },
                                     tryingNotice = tryingNotice == m.id, onTryAgain = { tryAgain(m) }, onChangeCap = onCap,
@@ -653,8 +662,10 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                         Image(it.asImageBitmap(), contentDescription = "Photo to send", contentScale = ContentScale.Crop,
                             modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)))
                     }
-                    Text("Photo ready to send", style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                        Text("Photo ready to send", style = MaterialTheme.typography.bodySmall)
+                        Note("Sent to $chatProviderName to describe.")
+                    }
                     TextButton(onClick = { composer.attachPhoto(null); keepDraft(); Images.delete(app, path) },
                         modifier = Modifier.semantics { contentDescription = "Remove photo" }) { Text("✕") }
                 }
@@ -664,10 +675,12 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
             null -> Unit
             is DraftQuote.Here -> {
                 val who = if (q.message.role == Role.USER) app.engine.userName(card) else app.engine.name(card)
+                val sentAt = if (q.message.role == Role.COMPANION) q.message.deliverAt else q.message.createdAt
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Replying to $who" + (if (q.edited) " · Edited: " else ": ") +
-                        QuoteText.preview(card, ChatHistory.quoteText(app.store, q.message.id)).take(60),
-                        style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    Text("Replying to $who · ${dayMonth.format(Date(sentAt))}" +
+                        (if (q.edited) " · Edited" else "") + ": " +
+                        QuoteText.preview(card, ChatHistory.quoteText(app.store, q.message.id)).take(140),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).clickable { jumpToMessage(q.message.id) })
                     TextButton(onClick = { replyTo(null) },
                         modifier = Modifier.semantics { contentDescription = "Stop replying to this message" }) { Text("✕") }
@@ -709,6 +722,8 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
 
     acting?.let { m ->
         val canChange = app.engine.canChangeMessage(m)
+        val canDelete = canChange || (m.canDelete && m.visibleAt(now) && m.kind == Message.KIND_PICTURE &&
+            app.engine.pictureMoments.keptPath(m.id.toString()) != null)
         MessageSheet(
             app = app,
             m = m,
@@ -720,13 +735,16 @@ fun ChatScreen(app: CompanionApp, onTheirPage: () -> Unit, onSettings: () -> Uni
                 messages.show("Copied")
                 acting = null
             }) else null,
-            onSavePhoto = if (m.kind == Message.KIND_IMAGE) ({
-                val ok = savePhotoToPictures(app, app.engine.imagePath(m.id).orEmpty())
+            onSavePhoto = if (m.kind == Message.KIND_IMAGE ||
+                (m.kind == Message.KIND_PICTURE && app.engine.pictureMoments.keptPath(m.id.toString()) != null)) ({
+                val path = if (m.kind == Message.KIND_IMAGE) app.engine.imagePath(m.id)
+                    else app.engine.pictureMoments.keptPath(m.id.toString())
+                val ok = savePhotoToPictures(app, path.orEmpty())
                 messages.show(if (ok) "Saved to your photos" else "Couldn't save that photo.")
                 acting = null
             }) else null,
             onEdit = if (canChange) ({ editing = m; acting = null }) else null,
-            onDelete = if (canChange) ({
+            onDelete = if (canDelete) ({
                 acting = null
                 // Held for about five seconds so Undo leaves the message and its memories as they were.
                 val deadline = app.engine.holdDelete(m.id)
@@ -823,6 +841,7 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, flas
     val quote = remember(quoteTarget, now / 1000, version) {
         quoteTarget?.let { id -> QuoteText.preview(app.engine.character(), ChatHistory.quoteText(app.store, id)) }
     }
+    val quoteMessage = remember(quoteTarget, version) { quoteTarget?.let { app.store.message(it) } }
     val reactions = remember(m.id, now / 1000, version) { app.engine.reactions.on(m.id, now) }
     // Swipe right to reply: a short slide with a reply arrow behind it, a haptic tick at the threshold, then it springs back.
     val haptic = LocalHapticFeedback.current
@@ -873,13 +892,27 @@ private fun Bubble(app: CompanionApp, m: Message, now: Long, version: Long, flas
                     Modifier
                         .widthIn(max = 300.dp)
                         .combinedClickable(onClick = onTap, onLongClick = onLongPress, onDoubleClick = onDoubleTap)
+                        .then(if (!reaction) Modifier.semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction("Reply") { onReply(); true },
+                                CustomAccessibilityAction("Toggle heart") { onDoubleTap(); true },
+                            )
+                        } else Modifier)
                         .then(if (outlined) Modifier.border(1.dp, colors.primary, bubbleShape) else Modifier)
                         .then(if (background != null) Modifier.background(background, bubbleShape) else Modifier)
                         .padding(horizontal = if (reaction) 4.dp else 12.dp, vertical = if (reaction) 0.dp else 8.dp)
                 ) {
                     Column {
                         if (quote != null && quoteTarget != null) {
-                            Text("↪ " + quote.take(60), style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            val header = quoteMessage?.let { target ->
+                                val who = if (target.role == Role.USER) app.engine.userName(app.engine.character())
+                                    else app.engine.name(app.engine.character())
+                                val sentAt = if (target.role == Role.COMPANION) target.deliverAt else target.createdAt
+                                "Replying to $who · ${dayMonth.format(Date(sentAt))}" +
+                                    (if (target.editedAt != null) " · Edited" else "") + ": "
+                            }.orEmpty()
+                            Text("↪ $header" + quote.take(140), style = MaterialTheme.typography.labelSmall, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 color = content.copy(alpha = 0.7f), modifier = Modifier.clickable { onQuoteTap(quoteTarget) })
                         }
                         if (m.kind == Message.KIND_PICTURE) {

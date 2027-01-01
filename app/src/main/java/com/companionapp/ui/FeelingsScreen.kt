@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,14 +51,20 @@ import com.companionapp.core.CharacterCard
 import com.companionapp.core.CompanionNeed
 import com.companionapp.core.CopingStyle
 import com.companionapp.core.Emotion
+import com.companionapp.core.EmotionGroup
 import com.companionapp.core.EmotionPulse
 import com.companionapp.core.ExpressionMode
 import com.companionapp.core.FeelingStrength
+import com.companionapp.core.FeelingTrigger
 import com.companionapp.core.FeelingsConfig
 import com.companionapp.core.FeelingsOverrides
+import com.companionapp.core.FrictionTuning
 import com.companionapp.core.InnerState
+import com.companionapp.core.NeedTuning
+import com.companionapp.core.PerEmotionTuning
 import com.companionapp.core.PreferenceText
 import com.companionapp.core.SafetyFloor
+import com.companionapp.core.StanceRule
 import com.companionapp.core.TagEffects
 import com.companionapp.core.TemperamentConfig
 import com.companionapp.core.checkStudioReason
@@ -455,70 +462,420 @@ fun FeelingsScreen(app: CompanionApp, onBack: () -> Unit) {
                 CopingNoteField(config.copingNote) { note -> save { it.copy(copingNote = note) } }
             }
 
-            // Lower settings sections (Part B upgrades these in place).
-            Section("Emotions")
-            SwitchRow("Short-lived emotions", config.emotionsOn) { on -> save { it.copy(emotionsOn = on) } }
-            if (config.emotionsOn) {
-                FeelingChoices("Emotion strength", FeelingStrength.entries, config.emotionStrength, { it.word }) { s -> save { it.copy(emotionStrength = s) } }
-                FeelingChoices("How fast they fade", listOf(1.0, 3.0, 6.0, 12.0), config.emotionHalfLifeHours,
-                    { "fades after about ${it.toInt()} hours" }) { h -> save { it.copy(emotionHalfLifeHours = h) } }
-                Note("Allowed emotions")
-                ChipGroup {
-                    Emotion.entries.forEach { emotion ->
-                        val allowed = emotion in config.allowedEmotions
-                        FilterChip(selected = allowed, onClick = {
-                            save {
-                                val current = engine.feelingsConfig().allowedEmotions
-                                it.copy(allowedEmotions = if (emotion in current) current - emotion else current + emotion)
-                            }
-                        }, label = { Text(emotion.word) })
+            // Lower tuning sections: all start collapsed, and advanced options sit behind one toggle.
+            var advancedOpen by remember { mutableStateOf(false) }
+            var emotionsExpanded by remember { mutableStateOf(false) }
+            var moodExpanded by remember { mutableStateOf(false) }
+            var needsExpanded by remember { mutableStateOf(false) }
+            var triggersExpanded by remember { mutableStateOf(false) }
+            var frictionExpanded by remember { mutableStateOf(false) }
+            var biasesExpanded by remember { mutableStateOf(false) }
+            var tuneEmotion by remember { mutableStateOf<Emotion?>(null) }
+            var triggerEditorOpen by remember { mutableStateOf(false) }
+            var editingTrigger by remember { mutableStateOf<FeelingTrigger?>(null) }
+
+            SwitchRow("Advanced tuning", advancedOpen) { advancedOpen = it }
+            Note("Shows per-emotion tuning and response biases.")
+
+            // Emotions: master switch, strength, fade, and 26 emotions grouped into 5 cards.
+            val allowedEmotions = config.allowedEmotions
+            val emotionsSummary = when {
+                !config.emotionsOn -> "Off"
+                else -> "${strengthWord(config.emotionStrength)} · ${durationText(config.emotionHalfLifeHours)} · " +
+                    "${allowedEmotions.size} of ${Emotion.entries.size} on"
+            }
+            FeelingsSectionCard(
+                title = "Emotions",
+                summary = emotionsSummary,
+                expanded = emotionsExpanded,
+                onToggle = { emotionsExpanded = !emotionsExpanded },
+            ) {
+                SwitchRow("Short-lived emotions", config.emotionsOn) { on -> save { it.copy(emotionsOn = on) } }
+                if (config.emotionsOn) {
+                    Text("Emotion strength", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                    ChipGroup {
+                        FeelingStrength.entries.forEach { strength ->
+                            FilterChip(
+                                selected = config.emotionStrength == strength,
+                                onClick = { save { it.copy(emotionStrength = strength) } },
+                                label = { Text(strengthWord(strength)) },
+                            )
+                        }
+                    }
+                    TuningSlider(
+                        label = "How fast emotions fade",
+                        value = config.emotionHalfLifeHours,
+                        range = 0.5f..18f,
+                        valueText = { "fades after about ${durationText(it)}" },
+                        onCommit = { v -> save { it.copy(emotionHalfLifeHours = v) } },
+                    )
+                    Note("Emotion half-life: shorter fades faster, longer holds feelings near.")
+                    EmotionGroup.entries.forEach { group ->
+                        val groupEmotions = Emotion.entries.filter { it.group == group }
+                        EmotionGroupCard(
+                            group = group,
+                            emotions = groupEmotions,
+                            allowed = config.allowedEmotions,
+                            advanced = advancedOpen,
+                            onSetAllowed = { emotion, on ->
+                                save { cur ->
+                                    val current = engine.feelingsConfig().allowedEmotions
+                                    val next = if (on) current + emotion else current - emotion
+                                    if (next.isEmpty()) cur else cur.copy(allowedEmotions = next)
+                                }
+                            },
+                            onGroupAll = { on ->
+                                save { cur ->
+                                    val current = engine.feelingsConfig().allowedEmotions
+                                    val next = if (on) current + groupEmotions else current - groupEmotions
+                                    if (next.isEmpty()) cur else cur.copy(allowedEmotions = next)
+                                }
+                            },
+                            onTune = { emotion -> tuneEmotion = emotion },
+                        )
+                    }
+                    Note("At least one emotion stays on.")
+                }
+            }
+
+            // Mood inertia.
+            val moodSummary = when {
+                !config.moodOn -> "Off"
+                else -> "${strengthWord(config.moodStrength)} · lasts ${durationText(config.moodHalfLifeHours)}"
+            }
+            FeelingsSectionCard(
+                title = "Mood Inertia",
+                summary = moodSummary,
+                expanded = moodExpanded,
+                onToggle = { moodExpanded = !moodExpanded },
+            ) {
+                SwitchRow("Underlying mood", config.moodOn) { on -> save { it.copy(moodOn = on) } }
+                if (config.moodOn) {
+                    Text("Mood strength", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                    ChipGroup {
+                        FeelingStrength.entries.forEach { strength ->
+                            FilterChip(
+                                selected = config.moodStrength == strength,
+                                onClick = { save { it.copy(moodStrength = strength) } },
+                                label = { Text(strengthWord(strength)) },
+                            )
+                        }
+                    }
+                    TuningSlider(
+                        label = "How long mood lasts",
+                        value = config.moodHalfLifeHours,
+                        range = 12f..336f,
+                        valueText = { durationText(it) },
+                        onCommit = { v -> save { it.copy(moodHalfLifeHours = v) } },
+                    )
+                    Note("Mood settles toward their resting temperament over this half-life.")
+                }
+            }
+
+            // Needs and energy.
+            val needsSummary = if (!config.needsOn) "Off" else
+                "${strengthWord(config.needStrength)} · ${config.enabledNeeds.size} of ${CompanionNeed.entries.size} on"
+            FeelingsSectionCard(
+                title = "Needs & Energy",
+                summary = needsSummary,
+                expanded = needsExpanded,
+                onToggle = { needsExpanded = !needsExpanded },
+            ) {
+                SwitchRow("Needs", config.needsOn) { on -> save { it.copy(needsOn = on) } }
+                if (config.needsOn) {
+                    Text("Need strength", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                    ChipGroup {
+                        FeelingStrength.entries.forEach { strength ->
+                            FilterChip(
+                                selected = config.needStrength == strength,
+                                onClick = { save { it.copy(needStrength = strength) } },
+                                label = { Text(strengthWord(strength)) },
+                            )
+                        }
+                    }
+                    CompanionNeed.entries.forEach { need ->
+                        val tuning = config.perNeed[need] ?: NeedTuning(buildHours = defaultBuildHours(need))
+                        val needOn = need in config.enabledNeeds && tuning.enabled
+                        NeedTuningRow(
+                            need = need,
+                            tuning = tuning,
+                            enabled = needOn,
+                            defaultThreshold = config.needStrength.threshold,
+                            onToggleEnabled = { on ->
+                                save { cur ->
+                                    val effective = engine.feelingsConfig()
+                                    val current = effective.perNeed[need]
+                                        ?: NeedTuning(buildHours = defaultBuildHours(need))
+                                    val enabledNeeds = if (on) effective.enabledNeeds + need else effective.enabledNeeds - need
+                                    cur.copy(
+                                        enabledNeeds = enabledNeeds,
+                                        perNeed = effective.perNeed + (need to current.copy(enabled = on)),
+                                    )
+                                }
+                            },
+                            onUpdate = { change ->
+                                save { cur ->
+                                    val effective = engine.feelingsConfig()
+                                    val current = effective.perNeed[need]
+                                        ?: NeedTuning(buildHours = defaultBuildHours(need))
+                                    cur.copy(perNeed = effective.perNeed + (need to change(current)))
+                                }
+                            },
+                        )
                     }
                 }
             }
 
-            Section("Mood")
-            SwitchRow("Underlying mood", config.moodOn) { on -> save { it.copy(moodOn = on) } }
-            if (config.moodOn) {
-                FeelingChoices("Mood strength", FeelingStrength.entries, config.moodStrength, { it.word }) { s -> save { it.copy(moodStrength = s) } }
-            }
-
-            Section("Needs")
-            SwitchRow("Needs", config.needsOn) { on -> save { it.copy(needsOn = on) } }
-            if (config.needsOn) {
-                FeelingChoices("Need strength", FeelingStrength.entries, config.needStrength, { it.word }) { s -> save { it.copy(needStrength = s) } }
-                FeelingChoices("How quickly needs build", listOf(0.5, 1.0, 2.0), config.needBuildScale,
-                    { if (it < 1.0) "slower" else if (it > 1.0) "faster" else "usual" }) { s -> save { it.copy(needBuildScale = s) } }
-                CompanionNeed.entries.forEach { need ->
-                    SwitchRow(need.word.replaceFirstChar { it.uppercase() }, need in config.enabledNeeds) { on ->
-                        save {
-                            val current = engine.feelingsConfig().enabledNeeds
-                            it.copy(enabledNeeds = if (on) current + need else current - need)
+            // Triggers and sensitivities.
+            val triggerList = config.triggers
+            val triggerSummary = if (triggerList.isEmpty()) "None" else
+                "${triggerList.count { it.enabled }} of ${triggerList.size} on"
+            FeelingsSectionCard(
+                title = "Triggers & Sensitivities",
+                summary = triggerSummary,
+                expanded = triggersExpanded,
+                onToggle = { triggersExpanded = !triggersExpanded },
+            ) {
+                if (triggerList.isEmpty()) {
+                    Note("No custom triggers yet. Add a phrase or keyword that nudges a feeling or mood.")
+                }
+                triggerList.forEach { trigger ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(trigger.phrase.ifBlank { trigger.id }, style = MaterialTheme.typography.labelLarge)
+                                Note(triggerDescription(trigger))
+                            }
+                            Switch(
+                                checked = trigger.enabled,
+                                onCheckedChange = { on ->
+                                    save { cur ->
+                                        val current = engine.feelingsConfig().triggers
+                                        cur.copy(triggers = current.map { if (it.id == trigger.id) it.copy(enabled = on) else it })
+                                    }
+                                },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Enable trigger ${trigger.phrase.ifBlank { trigger.id }}"
+                                },
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { editingTrigger = trigger; triggerEditorOpen = true }) { Text("Edit") }
+                            TextButton(onClick = {
+                                write({
+                                    val before = engine.feelingsConfig().triggers
+                                    engine.saveFeelingsOverrides(
+                                        (engine.feelingsOverrides() ?: FeelingsOverrides()).copy(
+                                            triggers = before.filterNot { it.id == trigger.id },
+                                        ),
+                                    )
+                                    before
+                                }) { before ->
+                                    messages.show("Trigger deleted", "Undo") {
+                                        write({
+                                            engine.saveFeelingsOverrides(
+                                                (engine.feelingsOverrides() ?: FeelingsOverrides()).copy(triggers = before),
+                                            )
+                                        })
+                                    }
+                                }
+                            }) { Text("Delete") }
                         }
                     }
                 }
+                OutlinedButton(
+                    onClick = { editingTrigger = null; triggerEditorOpen = true },
+                    modifier = Modifier.padding(top = 6.dp),
+                ) { Text("Add trigger") }
             }
 
-            // Moved from Settings: how their hurt works.
-            Section("Hurt and making up")
+            // Hurt and making up: friction overrides plus legacy settings.friction kept in step.
             val settings = remember(version) { app.settings() }
-            val defaults = app.behaviour.life.friction
-            SwitchRow("Let them get a little hurt when something you say gives them a reason (it fades, or you talk it through)", settings.friction) { on ->
-                choices.saveSettings { it.copy(friction = on) }
+            val frictionTuning = config.friction
+            val frictionOn = settings.friction && frictionTuning.enabled
+            fun saveFriction(change: (FrictionTuning) -> FrictionTuning) {
+                val base = frictionTuning.copy(enabled = frictionOn)
+                write({
+                    val current = engine.feelingsOverrides() ?: FeelingsOverrides()
+                    val next = change(base)
+                    engine.saveFeelingsOverrides(current.copy(friction = next))
+                    app.saveSettings(app.settings().copy(friction = next.enabled))
+                    next
+                })
             }
-            ChoiceNumberField("Mild hurt fades after (hours)", (settings.frictionMildHours ?: defaults.mildHours).toString()) { t ->
-                t.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it in 1.0..24.0 }?.let { v ->
-                    choices.saveSettings { it.copy(frictionMildHours = v) }
+            val frictionSummary = if (!frictionOn) "Off" else
+                "Mild ${durationText(frictionTuning.mildHours)} · max ${durationText(frictionTuning.maxHours)} · " +
+                    frictionModeLabel(frictionTuning.outreachFrictionMode)
+            FeelingsSectionCard(
+                title = "Hurt & Making Up",
+                summary = frictionSummary,
+                expanded = frictionExpanded,
+                onToggle = { frictionExpanded = !frictionExpanded },
+            ) {
+                SwitchRow(
+                    "Let them get a little hurt when something you say gives them a reason (it fades, or you talk it through)",
+                    frictionOn,
+                ) { on -> saveFriction { it.copy(enabled = on) } }
+                if (frictionOn) {
+                    Text("Spontaneous messages while hurt", style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(top = 6.dp))
+                    ChipGroup {
+                        listOf(
+                            "pause_affectionate" to "Pause affectionate",
+                            "pause_all" to "Pause all spontaneous",
+                            "allow_gentle" to "Allow gentle",
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = frictionTuning.outreachFrictionMode == mode,
+                                onClick = { saveFriction { it.copy(outreachFrictionMode = mode) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Note("Pause affectionate is the default: warm outreach waits, ordinary news can still arrive.")
+                    TuningSlider(
+                        label = "Hurt sensitivity",
+                        value = frictionTuning.sensitivity,
+                        range = 0.25f..2f,
+                        valueText = { "${decimal2(it)}x" },
+                        onCommit = { v -> saveFriction { it.copy(sensitivity = v) } },
+                    )
+                    TuningSlider(
+                        label = "Mild hurt lasts",
+                        value = frictionTuning.mildHours,
+                        range = 1f..48f,
+                        valueText = { durationText(it) },
+                        onCommit = { v -> saveFriction { it.copy(mildHours = v) } },
+                    )
+                    TuningSlider(
+                        label = "Longest any hurt lasts",
+                        value = frictionTuning.maxHours,
+                        range = 4f..96f,
+                        valueText = { durationText(it) },
+                        onCommit = { v -> saveFriction { it.copy(maxHours = v) } },
+                    )
+                    TuningSlider(
+                        label = "Raise a hurt after",
+                        value = frictionTuning.raiseAfterHours,
+                        range = 0.5f..24f,
+                        valueText = { durationText(it) },
+                        onCommit = { v -> saveFriction { it.copy(raiseAfterHours = v) } },
+                    )
+                    TuningSlider(
+                        label = "Heal after raising it",
+                        value = frictionTuning.healAfterRaisedHours,
+                        range = 1f..48f,
+                        valueText = { durationText(it) },
+                        onCommit = { v -> saveFriction { it.copy(healAfterRaisedHours = v) } },
+                    )
+                    TuningSlider(
+                        label = "Partial repair share",
+                        value = frictionTuning.partialRepairShare,
+                        range = 0.1f..0.9f,
+                        valueText = { decimal2(it) },
+                        onCommit = { v -> saveFriction { it.copy(partialRepairShare = v) } },
+                    )
+                    TuningSlider(
+                        label = "Apology responsiveness",
+                        value = frictionTuning.apologyResponsiveness,
+                        range = 0.5f..2f,
+                        valueText = { "${decimal2(it)}x" },
+                        onCommit = { v -> saveFriction { it.copy(apologyResponsiveness = v) } },
+                    )
+                    TuningSlider(
+                        label = "Afterglow after making up",
+                        value = frictionTuning.afterglowHours,
+                        range = 0f..24f,
+                        valueText = { durationText(it) },
+                        onCommit = { v -> saveFriction { it.copy(afterglowHours = v) } },
+                    )
+                    NoteTextField(
+                        label = "Repair style note",
+                        initial = frictionTuning.repairStyleNote,
+                        placeholder = "How they like to make up (optional)",
+                        onCommit = { note -> saveFriction { it.copy(repairStyleNote = note) } },
+                    )
                 }
             }
-            ChoiceNumberField("Longest any hurt lasts (hours)", (settings.frictionMaxHours ?: defaults.maxHours).toString()) { t ->
-                t.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it in 6.0..72.0 }?.let { v ->
-                    choices.saveSettings { it.copy(frictionMaxHours = v) }
+
+            // Response biases: advanced only, displayed in plain English.
+            if (advancedOpen) {
+                val stanceRules = config.stanceRules
+                val biasesSummary = if (stanceRules.isEmpty()) "None" else
+                    "${stanceRules.count { it.enabled }} of ${stanceRules.size} on"
+                FeelingsSectionCard(
+                    title = "Response Biases",
+                    summary = biasesSummary,
+                    expanded = biasesExpanded,
+                    onToggle = { biasesExpanded = !biasesExpanded },
+                ) {
+                    Note("Rules that nudge how they respond based on feelings, needs and the moment.")
+                    if (stanceRules.isEmpty()) Note("No response rules are set.")
+                    stanceRules.forEach { rule ->
+                        ResponseBiasRow(
+                            rule = rule,
+                            onToggle = { on ->
+                                save { cur ->
+                                    val current = engine.feelingsConfig().stanceRules
+                                    cur.copy(stanceRules = current.map {
+                                        if (it.id == rule.id) it.copy(enabled = on) else it
+                                    })
+                                }
+                            },
+                            onWeight = { weight ->
+                                save { cur ->
+                                    val current = engine.feelingsConfig().stanceRules
+                                    cur.copy(stanceRules = current.map {
+                                        if (it.id == rule.id) it.copy(weight = weight) else it
+                                    })
+                                }
+                            },
+                        )
+                    }
+                    if (stanceRules.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { save { it.copy(stanceRules = null) } },
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) { Text("Reset") }
+                    }
                 }
             }
-            ChoiceNumberField("Afterglow after making up (hours)", (settings.frictionAfterglowHours ?: defaults.afterglowHours).toString()) { t ->
-                t.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..12.0 }?.let { v ->
-                    choices.saveSettings { it.copy(frictionAfterglowHours = v) }
-                }
+
+            tuneEmotion?.let { emotion ->
+                val tuning = config.perEmotion[emotion] ?: PerEmotionTuning()
+                PerEmotionTuneDialog(
+                    emotion = emotion,
+                    tuning = tuning,
+                    defaultThreshold = config.emotionStrength.threshold,
+                    onDismiss = { tuneEmotion = null },
+                    onSave = { updated ->
+                        write({
+                            val current = engine.feelingsConfig().perEmotion
+                            val next = if (updated == null) current - emotion else current + (emotion to updated)
+                            engine.saveFeelingsOverrides(
+                                (engine.feelingsOverrides() ?: FeelingsOverrides()).copy(perEmotion = next),
+                            )
+                        }) { tuneEmotion = null }
+                    },
+                )
+            }
+
+            if (triggerEditorOpen) {
+                TriggerDialog(
+                    initial = editingTrigger,
+                    onDismiss = { triggerEditorOpen = false },
+                    onSave = { saved ->
+                        write({
+                            val current = engine.feelingsConfig().triggers
+                            val next = if (current.any { it.id == saved.id }) {
+                                current.map { if (it.id == saved.id) saved else it }
+                            } else current + saved
+                            engine.saveFeelingsOverrides(
+                                (engine.feelingsOverrides() ?: FeelingsOverrides()).copy(triggers = next),
+                            )
+                        }) { triggerEditorOpen = false }
+                    },
+                )
             }
 
             TextButton(onClick = { confirmDefaults = true }, modifier = Modifier.padding(top = 12.dp)) { Text("Restore feelings defaults") }
@@ -645,7 +1002,7 @@ fun FeelingsScreen(app: CompanionApp, onBack: () -> Unit) {
                 TextButton(onClick = {
                     confirmDefaults = false
                     val before = engine.feelingsOverrides()
-                    write({ engine.saveFeelingsOverrides(null) }) {
+                    write({ engine.saveFeelingsOverrides(FeelingsOverrides(feelingTaxonomyVersion = 2)) }) {
                         messages.show("Restored", "Undo") { engine.saveFeelingsOverrides(before) }
                     }
                 }) { Text("Restore defaults") }
@@ -891,6 +1248,439 @@ private fun <T> FeelingChoices(label: String, options: List<T>, selected: T, wor
         options.forEach { option ->
             FilterChip(selected = selected == option, onClick = { onPick(option) }, label = { Text(word(option)) })
         }
+    }
+}
+
+private fun strengthWord(strength: FeelingStrength): String =
+    strength.word.replaceFirstChar { it.uppercase() }
+
+private fun durationText(hours: Double): String = when {
+    hours < 1.0 -> "${(hours * 60).roundToInt()} min"
+    hours % 1.0 == 0.0 -> "${hours.roundToInt()} h"
+    else -> String.format(Locale.US, "%.1f h", hours)
+}
+
+private fun defaultBuildHours(need: CompanionNeed): Double = when (need) {
+    CompanionNeed.CONNECTION -> 40.0
+    CompanionNeed.REST -> 22.0
+    CompanionNeed.NOVELTY -> 72.0
+    CompanionNeed.AUTONOMY -> 48.0
+}
+
+private fun frictionModeLabel(mode: String): String = when (mode) {
+    "pause_all" -> "Pause all spontaneous"
+    "allow_gentle" -> "Allow gentle"
+    else -> "Pause affectionate"
+}
+
+private fun triggerDescription(trigger: FeelingTrigger): String {
+    val parts = buildList {
+        if (trigger.keywords.isNotEmpty()) add("keywords: ${trigger.keywords.joinToString(", ")}")
+        val emotion = trigger.emotion
+        if (emotion == null) add("mood only") else add("feels ${emotion.word} at ${decimal2(trigger.strength)}")
+        if (trigger.valenceDelta != 0.0) add("mood ${signed2(trigger.valenceDelta)}")
+        trigger.needEffect?.let { add("${it.word} ${signed2(trigger.needDelta)}") }
+        if (!trigger.enabled) add("off")
+    }
+    return parts.joinToString(" · ")
+}
+
+private fun stanceRulePlainEnglish(rule: StanceRule): String {
+    val stance = rule.stance.replace('_', ' ').trim().ifBlank { "respond" }
+        .replaceFirstChar { it.uppercase() }
+    val parts = buildList {
+        if (rule.situation.isNotEmpty()) add("when ${rule.situation.joinToString(" or ")}")
+        if (rule.tone.isNotEmpty()) add("in a ${rule.tone.joinToString(" or ")} tone")
+        if (rule.mattersMin != 0 || rule.mattersMax != 5) add("when it matters ${rule.mattersMin}–${rule.mattersMax}")
+        if (rule.stage.isNotEmpty()) add("at the ${rule.stage.joinToString(" or ")} stage")
+        if (rule.relationshipKinds.isNotEmpty()) add("with ${rule.relationshipKinds.joinToString(" or ")}")
+        if (rule.availability.isNotEmpty()) add("when ${rule.availability.joinToString(" or ").lowercase().replace('_', ' ')}")
+        if (rule.hourFrom != null || rule.hourTo != null) {
+            add("between ${rule.hourFrom ?: 0}:00 and ${rule.hourTo ?: 23}:00")
+        }
+        rule.needsFollowUp?.let { add(if (it) "when follow-up is needed" else "when no follow-up is needed") }
+        rule.friction?.let { add(if (it) "while there is hurt between you" else "when there is no hurt between you") }
+        if (rule.mood.isNotEmpty()) add("when mood is ${rule.mood.joinToString(" or ")}")
+        if (rule.needs.isNotEmpty()) add("when needing ${rule.needs.joinToString(" or ") { it.word }}")
+        if (rule.energyBand.isNotEmpty()) add("when energy is ${rule.energyBand.joinToString(" or ")}")
+        rule.stressHigh?.let { add(if (it) "when stress is high" else "when stress is not high") }
+    }
+    val condition = if (parts.isEmpty()) "in any moment" else parts.joinToString(", ")
+    return "${if (rule.enabled) "" else "Off · "}$stance $condition."
+}
+
+@Composable
+private fun TuningSlider(
+    label: String,
+    value: Double,
+    range: ClosedFloatingPointRange<Float>,
+    valueText: (Double) -> String,
+    onCommit: (Double) -> Unit,
+) {
+    var draft by remember(value) { mutableStateOf(value) }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
+            Text(valueText(draft), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = draft.toFloat().coerceIn(range.start, range.endInclusive),
+            onValueChange = {
+                draft = round2(it.toDouble()).coerceIn(range.start.toDouble(), range.endInclusive.toDouble())
+            },
+            onValueChangeFinished = { if (draft != value) onCommit(draft) },
+            valueRange = range,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun NoteTextField(label: String, initial: String, placeholder: String, onCommit: (String) -> Unit) {
+    var text by remember(initial) { mutableStateOf(initial) }
+    val latestText by rememberUpdatedState(text)
+    val latestInitial by rememberUpdatedState(initial)
+    val latestCommit by rememberUpdatedState(onCommit)
+    DisposableEffect(Unit) { onDispose { if (latestText.trim() != latestInitial) latestCommit(latestText.trim()) } }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { if (it.length <= 240) text = it },
+            label = { Text(label) },
+            placeholder = { Text(placeholder) },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (text.trim() != initial) {
+            TextButton(onClick = { onCommit(text.trim()) }) { Text("Save note") }
+        }
+    }
+}
+
+@Composable
+private fun EmotionGroupCard(
+    group: EmotionGroup,
+    emotions: List<Emotion>,
+    allowed: Set<Emotion>,
+    advanced: Boolean,
+    onSetAllowed: (Emotion, Boolean) -> Unit,
+    onGroupAll: (Boolean) -> Unit,
+    onTune: (Emotion) -> Unit,
+) {
+    var open by remember(group) { mutableStateOf(false) }
+    val onCount = emotions.count { it in allowed }
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(group.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.padding(end = 6.dp),
+                ) {
+                    Text(
+                        "$onCount of ${emotions.size} on",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+                Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (open) {
+                Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { onGroupAll(true) }) { Text("All") }
+                        TextButton(onClick = { onGroupAll(false) }) { Text("None") }
+                    }
+                    ChipGroup {
+                        emotions.forEach { emotion ->
+                            val on = emotion in allowed
+                            FilterChip(
+                                selected = on,
+                                onClick = { onSetAllowed(emotion, !on) },
+                                label = { Text(emotion.word) },
+                            )
+                        }
+                    }
+                    if (advanced) {
+                        Note("Per-emotion tuning")
+                        ChipGroup {
+                            emotions.forEach { emotion ->
+                                TextButton(onClick = { onTune(emotion) }) { Text("Tune ${emotion.word}") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeedTuningRow(
+    need: CompanionNeed,
+    tuning: NeedTuning,
+    enabled: Boolean,
+    defaultThreshold: Double,
+    onToggleEnabled: (Boolean) -> Unit,
+    onUpdate: (((NeedTuning) -> NeedTuning) -> Unit),
+) {
+    var expanded by remember(need) { mutableStateOf(false) }
+    val label = need.word.replaceFirstChar { it.uppercase() }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${if (enabled) "On" else "Off"} · builds in ${durationText(tuning.buildHours)} · target ${decimal2(tuning.target)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(if (expanded) "▾" else "▸", style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        SwitchRow("$label need on", enabled) { onToggleEnabled(it) }
+        if (expanded) {
+            TuningSlider(
+                label = "Time to build",
+                value = tuning.buildHours,
+                range = 4f..168f,
+                valueText = { durationText(it) },
+                onCommit = { v -> onUpdate { it.copy(buildHours = v) } },
+            )
+            TuningSlider(
+                label = "Recovery factor",
+                value = tuning.recoveryFactor,
+                range = 0f..1f,
+                valueText = { decimal2(it) },
+                onCommit = { v -> onUpdate { it.copy(recoveryFactor = v) } },
+            )
+            TuningSlider(
+                label = "Target level",
+                value = tuning.target,
+                range = 0f..1f,
+                valueText = { decimal2(it) },
+                onCommit = { v -> onUpdate { it.copy(target = v) } },
+            )
+            val threshold = tuning.threshold ?: defaultThreshold
+            TuningSlider(
+                label = "Notice threshold",
+                value = threshold,
+                range = 0f..1f,
+                valueText = { "${(it * 100).roundToInt()}%" },
+                onCommit = { v -> onUpdate { it.copy(threshold = v) } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PerEmotionTuneDialog(
+    emotion: Emotion,
+    tuning: PerEmotionTuning,
+    defaultThreshold: Double,
+    onDismiss: () -> Unit,
+    onSave: (PerEmotionTuning?) -> Unit,
+) {
+    var sensitivity by remember(emotion, tuning) { mutableStateOf(tuning.sensitivity) }
+    var decayScale by remember(emotion, tuning) { mutableStateOf(tuning.decayScale) }
+    var threshold by remember(emotion, tuning) { mutableStateOf(tuning.surfaceThreshold ?: defaultThreshold) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tune ${emotion.word}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Sensitivity ${decimal2(sensitivity)}x", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = sensitivity.toFloat().coerceIn(0.2f, 2.5f),
+                    onValueChange = { sensitivity = round2(it.toDouble()).coerceIn(0.2, 2.5) },
+                    valueRange = 0.2f..2.5f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Decay scale ${decimal2(decayScale)}x", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = decayScale.toFloat().coerceIn(0.25f, 4.0f),
+                    onValueChange = { decayScale = round2(it.toDouble()).coerceIn(0.25, 4.0) },
+                    valueRange = 0.25f..4.0f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Surface threshold ${decimal2(threshold)}", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = threshold.toFloat().coerceIn(0.15f, 0.9f),
+                    onValueChange = { threshold = round2(it.toDouble()).coerceIn(0.15, 0.9) },
+                    valueRange = 0.15f..0.90f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Note("Sensitivity scales how strongly this emotion reacts. Decay scales how long it lasts. " +
+                    "The threshold is the intensity needed before it shows in replies.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(PerEmotionTuning(
+                    sensitivity = round2(sensitivity),
+                    decayScale = round2(decayScale),
+                    surfaceThreshold = round2(threshold),
+                ))
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onSave(null) }) { Text("Reset") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun TriggerDialog(
+    initial: FeelingTrigger?,
+    onDismiss: () -> Unit,
+    onSave: (FeelingTrigger) -> Unit,
+) {
+    val base = remember(initial) {
+        initial ?: FeelingTrigger(id = "trg_${java.util.UUID.randomUUID()}", phrase = "")
+    }
+    var phrase by remember(initial) { mutableStateOf(base.phrase) }
+    var keywordsText by remember(initial) { mutableStateOf(base.keywords.joinToString(", ")) }
+    var emotion by remember(initial) { mutableStateOf(base.emotion) }
+    var valenceDelta by remember(initial) { mutableStateOf(base.valenceDelta) }
+    var strength by remember(initial) { mutableStateOf(base.strength) }
+    var needEffect by remember(initial) { mutableStateOf(base.needEffect) }
+    var needDelta by remember(initial) { mutableStateOf(base.needDelta) }
+    var enabled by remember(initial) { mutableStateOf(base.enabled) }
+    val parsedKeywords = keywordsText.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Add trigger" else "Edit trigger") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = phrase,
+                    onValueChange = { phrase = it },
+                    label = { Text("Phrase") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = keywordsText,
+                    onValueChange = { keywordsText = it },
+                    label = { Text("Keywords (comma separated)") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+                Text("Emotion", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                ChipGroup {
+                    FilterChip(
+                        selected = emotion == null,
+                        onClick = { emotion = null },
+                        label = { Text("Mood only") },
+                    )
+                    Emotion.entries.forEach { e ->
+                        FilterChip(
+                            selected = emotion == e,
+                            onClick = { emotion = e },
+                            label = { Text(e.word) },
+                        )
+                    }
+                }
+                Note(if (emotion == null) "Mood only shifts mood, not a named emotion." else
+                    "Adds ${emotion?.word.orEmpty()} when the phrase or keyword is said.")
+                Text("Valence shift ${signed2(valenceDelta)}", style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 8.dp))
+                Slider(
+                    value = valenceDelta.toFloat().coerceIn(-1f, 1f),
+                    onValueChange = { valenceDelta = round2(it.toDouble()).coerceIn(-1.0, 1.0) },
+                    valueRange = -1f..1f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Strength ${decimal2(strength)}", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = strength.toFloat().coerceIn(0f, 1f),
+                    onValueChange = { strength = round2(it.toDouble()).coerceIn(0.0, 1.0) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Need impact", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                ChipGroup {
+                    FilterChip(
+                        selected = needEffect == null,
+                        onClick = { needEffect = null },
+                        label = { Text("None") },
+                    )
+                    CompanionNeed.entries.forEach { n ->
+                        FilterChip(
+                            selected = needEffect == n,
+                            onClick = { needEffect = n },
+                            label = { Text(n.word) },
+                        )
+                    }
+                }
+                if (needEffect != null) {
+                    Text("Need change ${signed2(needDelta)}", style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Slider(
+                        value = needDelta.toFloat().coerceIn(-1f, 1f),
+                        onValueChange = { needDelta = round2(it.toDouble()).coerceIn(-1.0, 1.0) },
+                        valueRange = -1f..1f,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                SwitchRow("Enabled", enabled) { enabled = it }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = phrase.isNotBlank() || parsedKeywords.isNotEmpty(),
+                onClick = {
+                    onSave(base.copy(
+                        phrase = phrase.trim(),
+                        keywords = parsedKeywords,
+                        emotion = emotion,
+                        valenceDelta = round2(valenceDelta),
+                        strength = round2(strength),
+                        needEffect = needEffect,
+                        needDelta = if (needEffect != null) round2(needDelta) else 0.0,
+                        enabled = enabled,
+                    ))
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ResponseBiasRow(rule: StanceRule, onToggle: (Boolean) -> Unit, onWeight: (Double) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stanceRulePlainEnglish(rule),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = rule.enabled,
+                onCheckedChange = onToggle,
+                modifier = Modifier.semantics { contentDescription = "Enable response bias ${rule.id}" },
+            )
+        }
+        TuningSlider(
+            label = "Weight",
+            value = rule.weight,
+            range = 0.1f..3f,
+            valueText = { "${decimal2(it)}x" },
+            onCommit = onWeight,
+        )
     }
 }
 

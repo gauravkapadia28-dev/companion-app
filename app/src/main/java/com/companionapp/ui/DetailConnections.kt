@@ -91,6 +91,7 @@ internal fun DetailLinks(card: CharacterCard, cast: List<CastMember>, owner: Str
     val supported = links.filter { it.kind == LinkKind.ENTRY || it.kind == LinkKind.PERSON }
     if (supported.isEmpty() && people.isEmpty() && entries.keys.none { it != owner } && stories.isEmpty()) return
     var expanded by rememberSaveable(owner) { mutableStateOf(false) }
+    var filter by rememberSaveable(owner) { mutableStateOf("") }
     for (link in supported) {
         val name = if (link.kind == LinkKind.ENTRY) entries[link.targetId]
             else cast.firstOrNull { it.id == link.targetId || link.targetId in it.allIds }?.let { people[it.id] }
@@ -104,26 +105,32 @@ internal fun DetailLinks(card: CharacterCard, cast: List<CastMember>, owner: Str
         Text(if (expanded) "Hide links" else if (stories.isEmpty()) "People and details" else "People, stories and details")
     }
     if (!expanded) return
-    if (people.isNotEmpty()) Text("People")
-    cast.forEach { person ->
+    val otherEntries = entries.filter { it.key != owner }
+    val total = cast.size + stories.size + otherEntries.size
+    val query = if (total > 8) filter.trim() else ""
+    if (total > 8) Field("Filter links", filter, { filter = it })
+    fun matches(label: String) = query.isEmpty() || label.contains(query, ignoreCase = true)
+    val shownPeople = cast.filter { matches(people.getValue(it.id)) }
+    if (shownPeople.isNotEmpty()) Text("People")
+    shownPeople.forEach { person ->
         val existing = supported.filter { it.kind == LinkKind.PERSON &&
             (it.targetId == person.id || it.targetId in person.allIds) }
         val target = existing.firstOrNull() ?: ProfileLink(LinkKind.PERSON, person.id)
         FilterChip(selected = existing.isNotEmpty(), onClick = { onToggle(target) },
             label = { Text(people.getValue(person.id)) })
     }
-    if (stories.isNotEmpty()) Text("Life stories")
-    stories.forEach { (id, label) ->
+    val shownStories = stories.filterValues { matches(it) }
+    if (shownStories.isNotEmpty()) Text("Life stories")
+    shownStories.forEach { (id, label) ->
         val target = ProfileLink(LinkKind.EVENT, id)
         FilterChip(selected = target in links, onClick = { onToggle(target) },
             enabled = ProfileDetails.available(card, cast, target, events), label = { Text(label) })
     }
-    if (entries.keys.any { it != owner }) Text("Other details")
-    entries.forEach { (id, label) ->
-        if (id != owner) {
-            val target = ProfileLink(LinkKind.ENTRY, id)
-            FilterChip(selected = target in links, onClick = { onToggle(target) }, label = { Text(label) })
-        }
+    val shownEntries = otherEntries.filterValues { matches(it) }
+    if (shownEntries.isNotEmpty()) Text("Other details")
+    shownEntries.forEach { (id, label) ->
+        val target = ProfileLink(LinkKind.ENTRY, id)
+        FilterChip(selected = target in links, onClick = { onToggle(target) }, label = { Text(label) })
     }
 }
 

@@ -30,7 +30,7 @@ internal fun ManageProfileFields(card: CharacterCard, nextFieldId: () -> String,
     var open by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { open = true }) { Text("Manage fields") }
     if (!open) return
-    var page by rememberSaveable(card) { mutableStateOf(FieldPage.LIST) }
+    var page by rememberSaveable { mutableStateOf(FieldPage.LIST) }
     var id by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var typo by rememberSaveable { mutableStateOf(false) }
@@ -106,7 +106,7 @@ internal fun ManageProfileFields(card: CharacterCard, nextFieldId: () -> String,
                     }
                     if (page == FieldPage.MOVE) {
                         Note("The whole field moves with its details and nested fields.")
-                        (listOf("" to "Edit details") + Entry.Topic.entries.map { it.name to it.title }).forEach { (code, title) ->
+                        (listOf("" to "Top level (no topic)") + Entry.Topic.entries.map { it.name to it.title }).forEach { (code, title) ->
                             FilterChip(selected = topic == code, enabled = field.parentId.isNotEmpty() || field.topic != code,
                                 onClick = { topic = code; destination = null }, label = { Text(title) })
                         }
