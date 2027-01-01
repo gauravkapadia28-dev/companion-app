@@ -44,8 +44,19 @@ data class Home(
     val former: Boolean = false,
     /** The highest number a detail here has used. */
     val retiredDetailNumber: Int = 0,
+    val movedInYear: Int? = null,
+    val movedInMonth: Int? = null,
 ) {
     val name: String get() = label.ifBlank { city.ifBlank { "Home" } }
+
+    fun durationLabel(currentYear: Int): String? = movedInYear?.let { y ->
+        val years = (currentYear - y).coerceAtLeast(0)
+        when (years) {
+            0 -> "Moved in $y"
+            1 -> "Moved in $y (1 year)"
+            else -> "Moved in $y ($years years)"
+        }
+    }
 }
 
 /** The card after a change to their homes, or why it can't be made. What was typed stays with the caller. */

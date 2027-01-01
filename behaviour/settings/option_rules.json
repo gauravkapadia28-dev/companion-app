@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "home_with_parents_vs_died",
+      "type": "excludes",
+      "whenAny": ["family_parents_died"],
+      "targets": ["id:home_with_parents", "id:home_with_mother", "id:home_with_father"],
+      "reason": "Both parents have died, so they can't currently live with them."
+    },
+    {
+      "id": "work_auto_driver_vs_remote",
+      "type": "excludes",
+      "whenAny": ["work_job_auto_driver"],
+      "targets": ["id:work_setup_remote", "id:work_commute_wfh"],
+      "reason": "Driving an auto-rickshaw can't be done remotely."
+    },
+    {
+      "id": "work_wfh_vs_commute",
+      "type": "excludes",
+      "whenAny": ["work_commute_wfh", "work_setup_remote"],
+      "targets": ["id:work_commute_long_drive", "id:work_commute_local_train"],
+      "reason": "Working from home has no long commute."
+    },
+    {
+      "id": "home_pets_allergic_soft",
+      "type": "softens",
+      "whenAny": ["home_pets_allergic"],
+      "targets": ["id:home_pets_dog", "id:home_pets_cats"],
+      "reason": "Allergic to pets — hypoallergenic or kept anyway?"
+    },
+    {
+      "id": "tag_night_owl_vs_early_work",
+      "type": "softens",
+      "whenAny": ["tag:qui_night_owl"],
+      "targets": ["id:work_setup_early"],
+      "reason": "Night owl usually contrasts with early-morning work starts."
+    },
+    {
+      "id": "tag_hermit_vs_hosts",
+      "type": "softens",
+      "whenAny": ["tag:soc_hermit"],
+      "targets": ["id:home_with_flatmates"],
+      "reason": "Hermit usually contrasts with living with flatmates."
+    }
+  ]
+}

@@ -24,14 +24,25 @@ internal data class HeldMemory(
     val left: String = "",
     /** What stops it being learned again, when it went because it depended on the detail. */
     val tombstoneId: Long? = null,
+    val memoryType: MemoryType = MemoryType.SEMANTIC,
+    val confidence: Confidence = if (source == Memory.SOURCE_YOU) Confidence.CONFIRMED else Confidence.ASSERTED,
+    val validFrom: Long? = null,
+    val validUntil: Long? = null,
+    val supersededBy: Long? = null,
+    val tags: List<String> = emptyList(),
+    val entityRefs: List<EntityRef> = emptyList(),
+    val episodeId: Long? = null,
+    val version: Int = 1,
 ) {
     fun memory() = Memory(id, kind, about, text, importance, strength, mentions, createdAt, updatedAt, lastUsedAt, eventAt,
-        sourceIds, source, pinned, neverForget, protected, derivedFrom)
+        sourceIds, source, pinned, neverForget, protected, derivedFrom, null, null, memoryType, confidence, validFrom,
+        validUntil, supersededBy, tags, entityRefs, episodeId, version)
 
     companion object {
         fun of(m: Memory, left: String, tombstoneId: Long? = null) = HeldMemory(m.id, m.kind, m.about, m.text, m.importance,
             m.strength, m.mentions, m.createdAt, m.updatedAt, m.lastUsedAt, m.eventAt, m.sourceIds, m.source, m.pinned,
-            m.neverForget, m.protected, m.derivedFrom, left, tombstoneId)
+            m.neverForget, m.protected, m.derivedFrom, left, tombstoneId, m.memoryType, m.confidence, m.validFrom,
+            m.validUntil, m.supersededBy, m.tags, m.entityRefs, m.episodeId, m.version)
     }
 }
 

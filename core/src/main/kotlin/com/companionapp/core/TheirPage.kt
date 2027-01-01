@@ -23,6 +23,8 @@ object TheirPage {
 
     /** The mood in one word, from its present feelings. */
     fun moodWord(e: CompanionEngine, now: Long): String {
+        val current = runCatching { e.feelings.current(now).moodWord(e.feelingsConfig()) }.getOrNull()
+        if (current != null) return current.ifBlank { "off" }
         val mood = runCatching { e.life.feelings(now).f.mood }.getOrNull() ?: return "steady"
         return when {
             mood >= 0.62 -> "upbeat"
@@ -47,7 +49,7 @@ object TheirPage {
     }
 
     fun people(e: CompanionEngine): String {
-        val n = runCatching { e.life.records.people().size }.getOrDefault(0)
+        val n = runCatching { People.everyone(e.life.records.peopleBook()).size }.getOrDefault(0)
         return if (n == 0) "No one yet" else plural(n, "person", "people")
     }
 
@@ -65,7 +67,16 @@ object TheirPage {
             }
             return "Away in ${away.place} until $until"
         }
-        return e.character().city.trim().ifBlank { "No city yet" }
+        val homes = runCatching { Homes.on(e.character(), today) }.getOrDefault(emptyList())
+        val places = homes.map { it.city.trim().ifBlank { it.label.trim() } }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+        val place = when {
+            places.size > 1 -> places.joinToString(" & ")
+            places.size == 1 -> places[0]
+            else -> e.character().city.trim()
+        }
+        return place.ifBlank { "No city yet" }
     }
 
     fun storylines(e: CompanionEngine): String {
@@ -206,11 +217,21 @@ object TheirPage {
         return casingWord(v.casing) + ", " + emojiWord(v.emojiRate)
     }
 
-    fun feelings(e: CompanionEngine, now: Long): String = moodWord(e, now)
+    fun feelings(e: CompanionEngine, now: Long): String {
+        val c = e.feelingsConfig()
+        if (!c.moodOn) return "Mood off"
+        val mood = moodWord(e, now)
+        val top = runCatching {
+            if (!c.emotionsOn) null
+            else e.feelings.current(now).emotions.maxByOrNull { it.value.intensity }?.key?.word
+        }.getOrNull()
+        return if (top.isNullOrBlank()) mood else "$mood \u00b7 $top"
+    }
 
     /** "At work, feeling steady": mood and what they're doing, on one line. */
     fun rightNow(e: CompanionEngine, now: Long): String {
         val doing = today(e, now)
+        if (!e.feelingsConfig().moodOn) return doing.ifBlank { "Mood off" }
         return if (doing.isBlank()) "Feeling ${moodWord(e, now)}" else "$doing, feeling ${moodWord(e, now)}"
     }
 

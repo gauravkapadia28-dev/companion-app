@@ -93,6 +93,41 @@ data class UserSettings(
     val linkPreviews: Boolean = false,
     /** Separate toggle for spontaneous daily pictures; null falls back to imagesEnabled. */
     val spontaneousImagesEnabled: Boolean? = null,
+    // --- Locked cross-phase fields (#28) ---
+    /** Strict Scout memory blocklist (Q4). False allows ordinary hobby nouns while still blocking names/identifiers/Exclusions. */
+    val strictScoutBlocklist: Boolean = false,
+    /** Display unit for CharacterCard.heightCm: "cm" or "ft_in" (matching Measurements.UNIT_FT_IN). */
+    val heightUnit: String = "cm",
+    /** Dynamic reply context token preset: "compact", "balanced", or "deep". */
+    val contextPreset: String = "balanced",
+
+    // --- Phase 3 emulation customisation knobs ---
+    /** Enabled outreach kinds; null uses behaviour/settings/outreach.json default. */
+    val outreachKindsEnabled: Set<String>? = null,
+    /** Override outreach.json pauseAfterUnanswered; null uses behaviour default. */
+    val outreachPauseAfterUnanswered: Int? = null,
+    /** Override outreach.json minGapMinutes; null uses behaviour default. */
+    val outreachMinGapMinutes: Int? = null,
+    /** Override outreach.json earliest (HH:mm); null uses behaviour default. */
+    val outreachEarliest: String? = null,
+    /** Override outreach.json latest (HH:mm); null uses behaviour default. */
+    val outreachLatest: String? = null,
+    /** Override outreach.json rareDayChance (0.0..1.0); null uses behaviour default. */
+    val outreachRareDayChance: Double? = null,
+    /** Override outreach.json reminderUsefulMinutes; null uses behaviour default. */
+    val reminderUsefulMinutes: Int? = null,
+    /** Explicit opt-in allowing user-requested reminders inside quiet hours. Default false. */
+    val reminderBypassQuietHours: Boolean = false,
+    /** Life event density preset: "quiet", "normal", or "busy". */
+    val lifeEventsDensity: String = "normal",
+    /** Toggle random companion illness events. Default true. */
+    val illnessEnabled: Boolean = true,
+    /** Override life.json illness.perYear; null uses behaviour default. */
+    val illnessPerYearOverride: Double? = null,
+    /** Days back LifeEngine.askedDays() searches for past plans/events. */
+    val askedDaysLookback: Int = 90,
+    /** Allowed evolution small-change categories; null uses all behaviour defaults. */
+    val allowedSmallCategories: Set<String>? = null,
 ) {
     /** These settings with the change from [before] to [after] taken back, and anything set since left alone. */
     fun undoing(before: UserSettings, after: UserSettings): UserSettings {

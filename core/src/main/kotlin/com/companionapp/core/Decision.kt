@@ -68,6 +68,10 @@ object DecisionText {
         if (CompanionNeed.CONNECTION in d.feelings.needs) add("It was feeling sociable.")
         if (CompanionNeed.REST in d.feelings.needs) add("It was low on rest.")
         if (CompanionNeed.NOVELTY in d.feelings.needs) add("It felt ready for a change of pace.")
+        if (CompanionNeed.AUTONOMY in d.feelings.needs) add("It wanted some quiet space.")
+        if (d.feelings.energy < 0.30) add("It was low on energy.")
+        if (d.feelings.stress > 0.65) add("It was feeling stretched.")
+        d.feelings.triggeredLabels.forEach { add("Triggered: $it") }
         if (d.followUpLine.isNotBlank()) add("It followed up on an open loop: ${d.followUpLine}")
         if (d.frictionCause.isNotBlank()) add("Something still bothered it: ${d.frictionCause}")
         if (d.reacted) add("It reacted with an emoji.")

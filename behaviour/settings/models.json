@@ -265,7 +265,7 @@
     "shaping_event_assist": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
-      "maxTokens": 700,
+      "maxTokens": 1000,
       "temperature": 0.8,
       "reasoning": {
         "enabled": false
@@ -292,7 +292,7 @@
     "field_suggest": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
-      "maxTokens": 300,
+      "maxTokens": 600,
       "temperature": 0.9,
       "reasoning": {
         "enabled": false
@@ -301,7 +301,7 @@
     "field_from_picks": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
-      "maxTokens": 200,
+      "maxTokens": 350,
       "temperature": 0.5,
       "reasoning": {
         "enabled": false
@@ -310,7 +310,7 @@
     "fill_rest": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
-      "maxTokens": 900,
+      "maxTokens": 1800,
       "temperature": 0.7,
       "reasoning": {
         "enabled": false
@@ -328,7 +328,7 @@
     "people_suggest": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
-      "maxTokens": 400,
+      "maxTokens": 700,
       "temperature": 0.7,
       "reasoning": {
         "enabled": false
@@ -337,7 +337,7 @@
     "storyline_suggest": {
       "model": "deepseek/deepseek-v4.1-flash-1214",
       "fallback": "deepseek/deepseek-v4.1-flash-1017",
-      "maxTokens": 400,
+      "maxTokens": 700,
       "temperature": 0.7,
       "reasoning": {
         "enabled": false

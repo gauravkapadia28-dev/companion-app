@@ -8,8 +8,23 @@
   "emotionHalfLifeHours": 3.0,
   "moodHalfLifeHours": 96.0,
   "needBuildScale": 1.0,
-  "allowedEmotions": ["PROUD", "WORRIED", "HURT", "EXCITED", "RELIEVED", "IRRITATED", "GRATEFUL", "CONTENT"],
-  "enabledNeeds": ["CONNECTION", "REST", "NOVELTY"],
+  "allowedEmotions": ["PROUD", "WORRIED", "HURT", "EXCITED", "RELIEVED", "IRRITATED", "GRATEFUL", "CONTENT", "AMUSED", "AFFECTIONATE", "HOPEFUL", "CALM", "NOSTALGIC", "CURIOUS", "PLAYFUL", "TOUCHED", "TENDER", "WISTFUL", "LONELY", "TIRED", "FLAT", "DISAPPOINTED", "DISCOURAGED", "BORED", "OVERWHELMED", "RESTLESS"],
+  "enabledNeeds": ["CONNECTION", "REST", "NOVELTY", "AUTONOMY"],
+  "expressionMode": "SUBTLE",
+  "emotionCooldownReplies": 2,
+  "allowInSeriousChats": false,
+  "temperament": { "baselineValence": 0.0, "baselineEnergy": 0.55, "baselineWarmth": 0.6, "steadiness": 0.65, "reactivity": 1.0, "emotionalRange": 0.85, "stressTolerance": 1.0 },
+  "copingStyles": [],
+  "copingNote": "",
+  "friction": { "enabled": true, "sensitivity": 1.0, "mildHours": 6.0, "maxHours": 24.0, "raiseAfterHours": 2.0, "healAfterRaisedHours": 8.0, "afterglowHours": 2.0, "partialRepairShare": 0.4, "apologyResponsiveness": 1.0, "repairStyleNote": "", "outreachFrictionMode": "pause_affectionate" },
+  "presets": [
+    { "id": "grounded", "label": "Steady & grounded", "description": "Even baseline, moderate reactions, open & direct.", "overrides": { "feelingTaxonomyVersion": 2, "expressionMode": "SUBTLE", "temperament": { "baselineValence": 0.05, "baselineEnergy": 0.55, "baselineWarmth": 0.65, "steadiness": 0.75, "reactivity": 1.0, "emotionalRange": 0.8, "stressTolerance": 1.1 }, "copingStyles": ["OPEN", "DIRECT"] } },
+    { "id": "bright_expressive", "label": "Bright & expressive", "description": "Upbeat, lively, shares feelings readily.", "overrides": { "feelingTaxonomyVersion": 2, "expressionMode": "EXPRESSIVE", "emotionCooldownReplies": 1, "temperament": { "baselineValence": 0.28, "baselineEnergy": 0.72, "baselineWarmth": 0.8, "steadiness": 0.55, "reactivity": 1.35, "emotionalRange": 0.95, "stressTolerance": 1.0 }, "copingStyles": ["OPEN", "VENT_FIRST"] } },
+    { "id": "quiet_guarded", "label": "Quiet & guarded", "description": "Calm, reserved, values space before opening up.", "overrides": { "feelingTaxonomyVersion": 2, "expressionMode": "SUBTLE", "temperament": { "baselineValence": -0.08, "baselineEnergy": 0.42, "baselineWarmth": 0.45, "steadiness": 0.8, "reactivity": 0.85, "emotionalRange": 0.65, "stressTolerance": 1.2 }, "copingStyles": ["GUARDED", "WITHDRAW", "SUBTLE"] } },
+    { "id": "sensitive_deep", "label": "Sensitive & deep", "description": "Feels things strongly and holds moods longer.", "overrides": { "feelingTaxonomyVersion": 2, "expressionMode": "NATURAL", "moodHalfLifeHours": 120.0, "emotionCooldownReplies": 1, "allowInSeriousChats": true, "temperament": { "baselineValence": 0.0, "baselineEnergy": 0.5, "baselineWarmth": 0.75, "steadiness": 0.35, "reactivity": 1.55, "emotionalRange": 1.0, "stressTolerance": 0.75 }, "copingStyles": ["OPEN", "SUBTLE"] } },
+    { "id": "playful_changeable", "label": "Playful & changeable", "description": "Quick mood shifts, uses humour when stressed.", "overrides": { "feelingTaxonomyVersion": 2, "expressionMode": "NATURAL", "emotionHalfLifeHours": 2.0, "temperament": { "baselineValence": 0.18, "baselineEnergy": 0.75, "baselineWarmth": 0.7, "steadiness": 0.3, "reactivity": 1.3, "emotionalRange": 0.9, "stressTolerance": 0.95 }, "copingStyles": ["HUMOR_DEFLECT"] } },
+    { "id": "low_key_minimal", "label": "Low-key & minimal", "description": "Gentle emotions, lighter simulation.", "overrides": { "feelingTaxonomyVersion": 2, "emotionStrength": "GENTLE", "moodHalfLifeHours": 48.0, "needsOn": false, "expressionMode": "SUBTLE", "temperament": { "baselineValence": 0.0, "baselineEnergy": 0.5, "baselineWarmth": 0.55, "steadiness": 0.85, "reactivity": 0.65, "emotionalRange": 0.5, "stressTolerance": 1.3 }, "copingStyles": ["DIRECT"] } }
+  ],
   "stanceRules": [
     {
       "id": "feelings-connection",

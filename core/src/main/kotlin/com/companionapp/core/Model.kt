@@ -23,12 +23,22 @@ data class Message(
     val editedAt: Long? = null,
     val originalText: String? = null,
     val deletedAt: Long? = null,
+    /** IANA zone ID of sender when written (e.g. "Asia/Kolkata"); null on legacy pre-v6 rows. */
+    val zoneId: String? = null,
+    /** Sender's local date "YYYY-MM-DD" when written; anchors relative dates like "tomorrow". */
+    val localDate: String? = null,
+    /** FK to conversation_episodes.id; null until segmented. */
+    val episodeId: Long? = null,
 ) {
     fun visibleAt(now: Long) = deletedAt == null && deliverAt <= now
 
     val canEditOrDelete: Boolean
         get() = deletedAt == null && role != Role.SYSTEM &&
             kind in setOf(KIND_TEXT, KIND_OPENING, KIND_HOLDING, KIND_CORRECTION)
+
+    /** True when the bubble may be deleted from chat (includes kept companion pictures without enabling text editing). */
+    val canDelete: Boolean
+        get() = deletedAt == null && (canEditOrDelete || (role == Role.COMPANION && kind == KIND_PICTURE))
 
     companion object {
         const val KIND_TEXT = "text"
@@ -176,6 +186,14 @@ data class CharacterCard(
     val schedule: SimpleSchedule = SimpleSchedule(),
     /** Optional self-description, independent of pronouns. */
     val gender: String = "",
+    /** Numeric height in cm (120..230), null when unset. Legacy appearance_height_* picks stay untouched until set (Q6). */
+    val heightCm: Int? = null,
+    /** Standing user interaction preferences (e.g. "When I'm overwhelmed, listen first"). */
+    val interactionPreferences: List<String> = emptyList(),
+    /** Optional per-character stance weight overrides (stanceId -> multiplier). */
+    val stanceWeights: Map<String, Double> = emptyMap(),
+    /** Optional per-character stance repeat penalty override (0.0..1.0); null uses stance.json default. */
+    val stanceRepeatPenalty: Double? = null,
 )
 
 /**

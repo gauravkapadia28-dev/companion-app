@@ -2,6 +2,19 @@ package com.companionapp.core
 
 import kotlinx.serialization.Serializable
 
+@Serializable
+enum class MemoryType { EPISODIC, SEMANTIC, PROCEDURAL }
+
+@Serializable
+enum class Confidence { ASSERTED, CONFIRMED, INFERRED, TENTATIVE }
+
+@Serializable
+data class EntityRef(
+    val kind: String, // "person" | "home" | "activity" | "interest" | "loop" | "reminder" | "place_text"
+    val id: String,
+    val ambiguous: Boolean = false,
+)
+
 /**
  * One thing it remembers. [strength] is how many days the memory holds before it starts to fade
  * (a stability, in the forgetting-curve sense); it grows each time the fact is mentioned or used.
@@ -31,6 +44,15 @@ data class Memory(
     val derivedFrom: List<Long> = emptyList(),
     val embedding: FloatArray? = null,
     val embedModel: String? = null,
+    val memoryType: MemoryType = MemoryType.SEMANTIC,
+    val confidence: Confidence = if (source == SOURCE_YOU) Confidence.CONFIRMED else Confidence.ASSERTED,
+    val validFrom: Long? = null,
+    val validUntil: Long? = null,
+    val supersededBy: Long? = null,
+    val tags: List<String> = emptyList(),
+    val entityRefs: List<EntityRef> = emptyList(),
+    val episodeId: Long? = null,
+    val version: Int = 1,
 ) {
     companion object {
         const val KIND_FACT = "fact"
@@ -48,7 +70,9 @@ data class Memory(
     }
 
     override fun equals(other: Any?) = other is Memory && other.id == id && other.text == text &&
-        other.updatedAt == updatedAt && other.strength == strength && other.pinned == pinned
+        other.updatedAt == updatedAt && other.strength == strength && other.pinned == pinned &&
+        other.version == version && other.supersededBy == supersededBy && other.validUntil == validUntil &&
+        other.tags == tags && other.entityRefs == entityRefs
     override fun hashCode() = id.hashCode()
 }
 
@@ -65,8 +89,14 @@ data class Summary(
     val needsRewrite: Boolean = false,
     val embedding: FloatArray? = null,
     val embedModel: String? = null,
+    /** '' for time periods (day/week/month); 'topic:<slug>' or 'entity:<id>' for rollups. */
+    val scopeKey: String = "",
+    val sourceMsgIds: List<Long> = emptyList(),
+    val sourceMemIds: List<Long> = emptyList(),
+    val contentHash: String = "",
 ) {
-    override fun equals(other: Any?) = other is Summary && other.id == id && other.text == text && other.needsRewrite == needsRewrite
+    override fun equals(other: Any?) = other is Summary && other.id == id && other.text == text &&
+        other.needsRewrite == needsRewrite && other.scopeKey == scopeKey && other.contentHash == contentHash
     override fun hashCode() = id.hashCode()
 }
 
@@ -127,4 +157,17 @@ data class MemoryConfig(
     val curateContextMemories: Int = 40,
     /** Regexes (case-insensitive) that mark a memory as one that would hurt to forget. */
     val protectedPatterns: List<String> = emptyList(),
+    val tagWeight: Double = 0.18,
+    val entityWeight: Double = 0.22,
+    val bm25Weight: Double = 0.28,
+    val temporalWeight: Double = 0.15,
+    val pinBoost: Double = 0.35,
+    val minRelevance: Double = 0.14,
+    val recencyHalfLifeDays: Double = 30.0,
+    val embeddingFloors: Map<String, Double> = emptyMap(),
+    val defaultEmbeddingFloor: Double = 0.30,
+    val rollupMinMemories: Int = 6,
+    val rollupMinEpisodes: Int = 4,
+    val rollupMinSpanDays: Int = 14,
+    val episodeCaptureTags: Boolean = true,
 )

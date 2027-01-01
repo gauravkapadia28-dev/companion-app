@@ -23,6 +23,9 @@ data class StanceRule(
     val friction: Boolean? = null,
     val mood: List<String> = emptyList(),
     val needs: Set<CompanionNeed> = emptySet(),
+    val enabled: Boolean = true,
+    val energyBand: List<String> = emptyList(),
+    val stressHigh: Boolean? = null,
 )
 
 @Serializable
@@ -52,16 +55,32 @@ data class StanceFacts(
     val needs: Set<CompanionNeed> = emptySet(),
     /** friend, close friend or partner (blank reads as close friend). */
     val relationshipKind: String = "",
+    val energyBand: String = "mid",
+    val stressHigh: Boolean = false,
+    val familiarity: Double = 0.5,
+    val trust: Double = 0.5,
+    val warmth: Double = 0.5,
+    val playfulness: Double = 0.5,
 )
 
 object StancePicker {
-    fun pick(cfg: StanceConfig, facts: StanceFacts, recent: List<String>, seed: Long): String? {
+    fun pick(
+        cfg: StanceConfig,
+        facts: StanceFacts,
+        recent: List<String>,
+        seed: Long,
+        stanceWeights: Map<String, Double> = emptyMap(),
+        repeatPenaltyOverride: Double? = null,
+    ): String? {
         if (!cfg.enabled || cfg.topN <= 0) return null
         val repeated = recent.takeLast(2)
+        val repeatPenalty = (repeatPenaltyOverride ?: cfg.repeatPenalty).coerceIn(0.0, 1.0)
         val scores = linkedMapOf<String, Double>()
         for (rule in cfg.rules) {
-            if (!rule.matches(facts)) continue
-            val score = rule.weight * if (rule.stance in repeated) cfg.repeatPenalty else 1.0
+            if (!rule.enabled || !rule.matches(facts)) continue
+            val cardWeight = (stanceWeights[rule.stance] ?: 1.0).coerceIn(0.1, 3.0)
+            val bondBoost = bondBoost(rule.stance, facts)
+            val score = rule.weight * cardWeight * bondBoost * (if (rule.stance in repeated) repeatPenalty else 1.0)
             if (score.isFinite() && score > 0.0) {
                 scores[rule.stance] = maxOf(scores[rule.stance] ?: 0.0, score)
             }
@@ -77,12 +96,24 @@ object StancePicker {
         return top.last().key
     }
 
+    private fun bondBoost(stance: String, facts: StanceFacts): Double {
+        val s = stance.lowercase()
+        return when {
+            "playful" in s || "tease" in s -> 0.85 + 0.3 * facts.playfulness.coerceIn(0.0, 1.0)
+            "warm" in s || "comfort" in s -> 0.85 + 0.3 * facts.warmth.coerceIn(0.0, 1.0)
+            else -> 1.0
+        }
+    }
+
     private fun StanceRule.matches(f: StanceFacts): Boolean {
         val from = hourFrom ?: 0
         val to = hourTo ?: 23
         val inWindow = if (from <= to) f.hour in from..to else f.hour >= from || f.hour <= to
         val kind = f.relationshipKind.trim().lowercase().ifBlank { "close friend" }
-        return (relationshipKinds.isEmpty() || relationshipKinds.any { it.trim().lowercase() == kind }) &&
+        return enabled &&
+            (energyBand.isEmpty() || f.energyBand in energyBand) &&
+            (stressHigh == null || stressHigh == f.stressHigh) &&
+            (relationshipKinds.isEmpty() || relationshipKinds.any { it.trim().lowercase() == kind }) &&
             (situation.isEmpty() || f.situation in situation) &&
             (tone.isEmpty() || f.tone in tone) &&
             f.matters in mattersMin..mattersMax &&

@@ -52,6 +52,7 @@ class LifeEngine(
     private val behaviour: () -> Behaviour,
     private val settings: () -> UserSettings,
     private val clock: Clock,
+    private val feelingsFriction: () -> FrictionTuning? = { null },
     private val character: () -> CharacterCard,
 ) {
     val records = LifeRecords(store)
@@ -885,26 +886,35 @@ class LifeEngine(
         return FeelingsNow(f.clamped(), strongest?.second, ill)
     }
 
+    fun energyStressSnapshot(now: Long): Pair<Double, Double> =
+        feelings(now).f.let { it.energy to it.stress }
+
     fun isTired(now: Long): Boolean = feelings(now).f.energy < 0.35
 
     /** The one plain line the compose call gets; the numbers themselves never reach the model. */
-    fun moodLine(now: Long, lateNight: Boolean): String {
+    fun moodLine(now: Long, lateNight: Boolean, includeMood: Boolean = true, includeEnergyStress: Boolean = true): String {
         val (f, because, ill) = feelings(now)
         val words = mutableListOf<String>()
-        when {
-            f.energy < 0.3 || (lateNight && f.energy < 0.5) -> words += "tired"
-            f.energy < 0.42 -> words += "a bit low on energy"
-            f.energy > 0.8 -> words += "full of energy"
+        if (includeEnergyStress) {
+            when {
+                f.energy < 0.3 || (lateNight && f.energy < 0.5) -> words += "tired"
+                f.energy < 0.42 -> words += "a bit low on energy"
+                f.energy > 0.8 -> words += "full of energy"
+            }
         }
-        when {
-            f.mood < 0.35 -> words += "flat"
-            f.mood < 0.47 -> words += "a little flat"
-            f.mood > 0.8 -> words += "in a really good mood"
-            f.mood > 0.7 -> words += "in a good mood"
+        if (includeMood) {
+            when {
+                f.mood < 0.35 -> words += "flat"
+                f.mood < 0.47 -> words += "a little flat"
+                f.mood > 0.8 -> words += "in a really good mood"
+                f.mood > 0.7 -> words += "in a good mood"
+            }
         }
-        when {
-            f.stress > 0.65 -> words += "stressed"
-            f.stress > 0.5 -> words += "a bit wound up"
+        if (includeEnergyStress) {
+            when {
+                f.stress > 0.65 -> words += "stressed"
+                f.stress > 0.5 -> words += "a bit wound up"
+            }
         }
         if (f.social < 0.3) words += "peopled out"
         val parts = mutableListOf<String>()
@@ -913,8 +923,8 @@ class LifeEngine(
             val line = words.joinToString(", ").replaceFirstChar { it.uppercase() } +
                 (because?.let { " after $it" } ?: "")
             val wants = when {
-                f.energy < 0.35 || f.mood < 0.4 || f.social < 0.3 -> "; you'd like easy conversation"
-                f.mood > 0.7 && f.energy > 0.6 -> "; you're chatty"
+                (includeEnergyStress && f.energy < 0.35) || (includeMood && f.mood < 0.4) || f.social < 0.3 -> "; you'd like easy conversation"
+                includeMood && f.mood > 0.7 && (!includeEnergyStress || f.energy > 0.6) -> "; you're chatty"
                 else -> ""
             }
             parts += "$line$wants."
@@ -945,12 +955,30 @@ class LifeEngine(
     /** The friction settings in force: the user's overrides (clamped) over the behaviour layer's numbers. */
     fun frictionCfg(): FrictionConfig {
         val b = cfg().friction
-        val s = settings()
-        fun pick(user: Double?, fallback: Double) = if (user != null && user.isFinite()) user else fallback
-        val mild = pick(s.frictionMildHours, b.mildHours).coerceIn(1.0, 24.0)
-        val max = pick(s.frictionMaxHours, b.maxHours).coerceIn(6.0, 72.0).coerceAtLeast(mild)
-        val afterglow = pick(s.frictionAfterglowHours, b.afterglowHours).coerceIn(0.0, 12.0)
-        return b.copy(mildHours = mild, maxHours = max, afterglowHours = afterglow)
+        val ft = feelingsFriction()
+        if (ft == null) {
+            val s = settings()
+            fun pick(user: Double?, fallback: Double) = if (user != null && user.isFinite()) user else fallback
+            val mild = pick(s.frictionMildHours, b.mildHours).coerceIn(1.0, 24.0)
+            val max = pick(s.frictionMaxHours, b.maxHours).coerceIn(6.0, 72.0).coerceAtLeast(mild)
+            val afterglow = pick(s.frictionAfterglowHours, b.afterglowHours).coerceIn(0.0, 12.0)
+            return b.copy(mildHours = mild, maxHours = max, afterglowHours = afterglow)
+        }
+        fun value(v: Double, fallback: Double) = if (v.isFinite()) v else fallback
+        val mild = value(ft.mildHours, b.mildHours).coerceIn(1.0, 48.0)
+        val max = value(ft.maxHours, b.maxHours).coerceIn(4.0, 96.0).coerceAtLeast(mild)
+        val raiseAfter = value(ft.raiseAfterHours, b.raiseAfterHours).coerceIn(0.5, 24.0)
+        val heal = value(ft.healAfterRaisedHours, b.healAfterRaisedHours).coerceIn(1.0, 48.0)
+        val afterglow = value(ft.afterglowHours, b.afterglowHours).coerceIn(0.0, 24.0)
+        val share = value(ft.partialRepairShare, b.partialRepairShare).coerceIn(0.1, 0.9)
+        return b.copy(
+            mildHours = mild,
+            maxHours = max,
+            raiseAfterHours = raiseAfter,
+            healAfterRaisedHours = heal,
+            afterglowHours = afterglow,
+            partialRepairShare = share,
+        )
     }
 
     /** When this friction ends: the earliest of its level's limit (shortened by partial repairs) and the hard cap. */
@@ -966,7 +994,7 @@ class LifeEngine(
     }
 
     fun frictionNow(now: Long): Friction? {
-        if (!cfg().friction.enabled || !settings().friction) return null
+        if (!cfg().friction.enabled || !settings().friction || feelingsFriction()?.enabled == false) return null
         val f = records.friction() ?: return null
         if (now < f.since) return null
         val c = frictionCfg()
@@ -983,7 +1011,7 @@ class LifeEngine(
      * shortens its life. Returns the cleared friction, or null.
      */
     fun applyFriction(level: Int, cause: String, repairQuality: String, sourceIds: List<Long>, now: Long): Friction? {
-        if (!cfg().friction.enabled || !settings().friction) return null
+        if (!cfg().friction.enabled || !settings().friction || feelingsFriction()?.enabled == false) return null
         val existing = frictionNow(now)
         if (existing != null) {
             // The same words read again, after a failed reply, neither restart the hurt nor help a second time.
@@ -1005,7 +1033,9 @@ class LifeEngine(
                 }
                 "partial" -> {
                     val c = frictionCfg()
-                    val share = c.partialRepairShare / (1 + existing.repairs)
+                    val ft = feelingsFriction()
+                    val responsiveness = ft?.apologyResponsiveness?.takeIf { it.isFinite() }?.coerceIn(0.5, 2.0) ?: 1.0
+                    val share = (c.partialRepairShare / (1 + existing.repairs) * responsiveness).coerceAtMost(0.95)
                     val remaining = (endsAt(existing) - now).coerceAtLeast(0L) / 3_600_000.0
                     val shorten = share * remaining
                     records.saveFriction(existing.copy(repairs = existing.repairs + 1, shortenedBy = existing.shortenedBy + shorten))
@@ -1014,10 +1044,13 @@ class LifeEngine(
             }
         }
         if (level >= 1 && cause.isNotBlank()) {
-            val lv = level.coerceAtMost(2)
+            val ft = feelingsFriction()
+            val sens = ft?.sensitivity?.takeIf { it.isFinite() }?.coerceIn(0.25, 2.0) ?: 1.0
+            val lv = if (level == 1 && sens >= 1.5) 2 else level.coerceAtMost(2)
             if (existing == null || lv >= existing.level) {
                 val c = frictionCfg()
-                val hours = if (lv <= 1) c.mildHours else c.maxHours
+                val baseHours = if (lv <= 1) c.mildHours else c.maxHours
+                val hours = (baseHours * sens).coerceIn(1.0, c.maxHours)
                 records.saveFriction(Friction(lv, cause.trim().trimEnd('.'), now, null, sourceIds,
                     endsBy = now + (hours * 3_600_000.0).toLong()))
             }
