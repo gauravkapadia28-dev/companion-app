@@ -390,7 +390,9 @@
       "stress": 0.05,
       "social": -0.15
     },
-    "seasonFactor": 2.0
+    "seasonFactor": 2.0,
+    "workBlockLabel": "resting at home, unwell",
+    "restPhone": "free"
   },
   "storyPace": {
     "friend": [
@@ -461,5 +463,7 @@
   },
   "continuityCheck": "life_claims",
   "diaryDaysInPrompt": 2,
-  "festivalsLookAheadDays": 3
+  "festivalsLookAheadDays": 3,
+  "eventCooldownDays": 7,
+  "askedDaysMaxLookback": 90
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.companionapp.CompanionApp
 import com.companionapp.core.suggestDetail
+import com.companionapp.core.suggestDetailResult
 import com.companionapp.core.CharacterCard
 import com.companionapp.core.DetailEdit
 import com.companionapp.core.DetailFiling
@@ -61,8 +62,9 @@ internal fun ProfileDetailDialog(card: CharacterCard, cast: List<CastMember> = e
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val app = LocalContext.current.applicationContext as CompanionApp
                 SuggestField("The detail", edit.text, { host.change(edit.copy(text = it)) },
-                    minLines = 3, scope = rememberCoroutineScope()) { shown ->
-                    app.engine.suggestDetail(edit.text, shown)
+                    minLines = 3, scope = rememberCoroutineScope(),
+                    suggestResult = { shown -> app.engine.suggestDetailResult(edit.text, shown, draft = card) }) { shown ->
+                    app.engine.suggestDetail(edit.text, shown, draft = card)
                 }
                 filing.source?.let { source ->
                     Text("From Bio")

@@ -26,8 +26,8 @@ import com.companionapp.core.EditStyle
 import com.companionapp.core.Tag
 import com.companionapp.core.TagText
 import com.companionapp.core.VoiceProfile
-import com.companionapp.core.suggestVoiceStyle
-import com.companionapp.core.suggestSample
+import com.companionapp.core.suggestVoiceStyleResult
+import com.companionapp.core.suggestSampleResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -131,21 +131,28 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
                     FilterChip(selected = v.casing == cs, onClick = { changed { it.copy(casing = cs) } }, label = { Text(cs) })
                 }
             }
-            Field("Usual words per message, fewest", v.usualWordsMin.toString(),
-                { t -> t.toIntOrNull()?.let { n -> changed { it.copy(usualWordsMin = n.coerceIn(1, 60)) } } })
-            Field("Usual words per message, most", v.usualWordsMax.toString(),
-                { t -> t.toIntOrNull()?.let { n -> changed { it.copy(usualWordsMax = n.coerceIn(1, 120)) } } })
-            Field("Most bubbles in a row", v.maxBubbles.toString(),
-                { t -> t.toIntOrNull()?.let { n -> changed { it.copy(maxBubbles = n.coerceIn(1, 10)) } } })
+            WordRangeField(
+                minWords = v.usualWordsMin,
+                maxWords = v.usualWordsMax,
+                maxBubbles = v.maxBubbles,
+                onMinChange = { n -> changed { it.copy(usualWordsMin = n) } },
+                onMaxChange = { n -> changed { it.copy(usualWordsMax = n) } },
+                onBubblesChange = { n -> changed { it.copy(maxBubbles = n) } },
+                showBubbles = true,
+            )
             val suggestionScope = rememberCoroutineScope()
             SuggestField("How they laugh in text", v.laugh, { changed { p -> p.copy(laugh = it) } },
-                hint = "haha, lol, hahaha, 😂", scope = suggestionScope) { shown ->
-                engine.suggestVoiceStyle(laugh = true, current = v.laugh, shown = shown)
-            }
+                hint = "haha, lol, hahaha, 😂", scope = suggestionScope,
+                suggestResult = { shown ->
+                    engine.suggestVoiceStyleResult(laugh = true, current = v.laugh, shown = shown, draft = c)
+                },
+                suggest = null)
             SuggestField("Emoji they use", v.emoji, { changed { p -> p.copy(emoji = it) } },
-                scope = suggestionScope) { shown ->
-                engine.suggestVoiceStyle(laugh = false, current = v.emoji, shown = shown)
-            }
+                scope = suggestionScope,
+                suggestResult = { shown ->
+                    engine.suggestVoiceStyleResult(laugh = false, current = v.emoji, shown = shown, draft = c)
+                },
+                suggest = null)
             Text("How often they use emoji: " + TagText.shareText(v.emojiRate), style = MaterialTheme.typography.labelLarge)
             Slider(
                 value = (v.emojiRate * 100).toFloat().coerceIn(0f, 100f),
@@ -159,7 +166,9 @@ fun HowTheyTextScreen(app: CompanionApp, onBack: () -> Unit, onCheck: () -> Unit
             Section("Sample messages")
             Note("Forty to sixty is ideal; a dozen is a fine start. One per line. Tag a line with its situation, like [banter], [comfort], [annoyed], [affection], [busy], [goodnight].")
             SuggestField("Samples", c.samples, { c = c.copy(samples = it) }, minLines = 8,
-                scope = suggestionScope) { shown -> engine.suggestSample(c.samples, shown) }
+                scope = suggestionScope,
+                suggestResult = { shown -> engine.suggestSampleResult(c.samples, shown, draft = c) },
+                suggest = null)
             NeverFields(c) { c = it }
 
             Section("Their pace")

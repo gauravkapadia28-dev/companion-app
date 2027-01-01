@@ -65,8 +65,8 @@ import com.companionapp.core.WeekKindsHours
 import com.companionapp.core.WeekLinks
 import com.companionapp.core.WeekPlan
 import com.companionapp.core.WeekRoutine
-import com.companionapp.core.suggestPeople
-import com.companionapp.core.suggestStorylines
+import com.companionapp.core.suggestPeopleResult
+import com.companionapp.core.suggestStorylinesResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -327,8 +327,8 @@ private fun RoutineBlockSheet(
                 ChipGroup {
                     weekdays.forEach { d -> FilterChip(selected = d in selected, onClick = { toggleDay(d) }, label = { Text(d) }) }
                 }
-                Field("Starts", start, { start = it; error = null }, hint = "07:30")
-                Field("Ends", end, { end = it; error = null })
+                TimeField("Starts", start, { start = it; error = null })
+                TimeField("Ends", end, { end = it; error = null })
                 Field("What", what, { what = it; error = null })
                 Field("Where", where, { where = it })
                 Text("Phone", style = MaterialTheme.typography.labelLarge)
@@ -376,22 +376,24 @@ fun PeopleScreen(app: CompanionApp, onBack: () -> Unit) {
         suggesting = true
         note = null
         app.scope.launch {
-            val got = try {
-                app.engine.suggestPeople()
+            val res = try {
+                app.engine.suggestPeopleResult()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: com.companionapp.core.CapReachedException) {
-                note = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
-                emptyList()
-            } catch (e: com.companionapp.core.NoProviderException) {
-                note = e.message
-                emptyList()
             } catch (_: Exception) {
-                emptyList()
+                com.companionapp.core.SuggestResult.Failed(com.companionapp.core.SuggestErrors.NETWORK_MESSAGE)
             }
             suggesting = false
-            proposals = got
-            if (got.isEmpty() && note == null) note = "No new people this time."
+            when (res) {
+                is com.companionapp.core.SuggestResult.Ok -> {
+                    proposals = res.value
+                    if (res.value.isEmpty() && note == null) note = "No new people this time."
+                }
+                else -> {
+                    proposals = emptyList()
+                    note = com.companionapp.core.SuggestErrors.userMessage(res)
+                }
+            }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -466,22 +468,24 @@ fun StorylinesScreen(app: CompanionApp, onBack: () -> Unit) {
         suggesting = true
         note = null
         app.scope.launch {
-            val got = try {
-                app.engine.suggestStorylines()
+            val res = try {
+                app.engine.suggestStorylinesResult()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: com.companionapp.core.CapReachedException) {
-                note = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
-                emptyList()
-            } catch (e: com.companionapp.core.NoProviderException) {
-                note = e.message
-                emptyList()
             } catch (_: Exception) {
-                emptyList()
+                com.companionapp.core.SuggestResult.Failed(com.companionapp.core.SuggestErrors.NETWORK_MESSAGE)
             }
             suggesting = false
-            proposals = got
-            if (got.isEmpty() && note == null) note = "No ideas this time."
+            when (res) {
+                is com.companionapp.core.SuggestResult.Ok -> {
+                    proposals = res.value
+                    if (res.value.isEmpty() && note == null) note = "No ideas this time."
+                }
+                else -> {
+                    proposals = emptyList()
+                    note = com.companionapp.core.SuggestErrors.userMessage(res)
+                }
+            }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -562,7 +566,12 @@ private fun StorySheet(app: CompanionApp, s: Storyline, messages: BottomMessages
     ) {
         Field("Title", title, { title = it })
         Field("Whose (a person's name, or self)", who, { who = it })
-        Field("Kind", kind, { kind = it }, hint = "work, friend, family, hobby, home, health")
+        Text("Kind", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            listOf("work", "friend", "family", "hobby", "home", "health", "other").forEach { k ->
+                FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) })
+            }
+        }
         Field(if (s.id.isBlank()) "How it starts" else "Add what happened next (optional)", next, { next = it }, minLines = 2)
     }
 }
@@ -683,6 +692,9 @@ fun TheirPastScreen(app: CompanionApp, onBack: () -> Unit) {
                         } catch (e: com.companionapp.core.NoProviderException) {
                             draftError = e.message
                             null
+                        } catch (e: com.companionapp.core.CapReachedException) {
+                            draftError = com.companionapp.core.SuggestErrors.capMessage(e.cap)
+                            null
                         } catch (_: Exception) {
                             null
                         }
@@ -750,23 +762,39 @@ private fun TheirPastSheet(app: CompanionApp, ev: ShapingEvent, messages: Bottom
         },
     ) {
         SuggestField("Title", title, { title = it }, scope = app.scope,
-            suggest = { engine.shapingAssist.suggest(currentDraft(), "title") })
+            suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "title", shown) },
+            suggest = { shown -> engine.shapingAssist.suggest(currentDraft(), "title", shown) })
         SuggestField("When", whenText, { whenText = it }, hint = "when she was 14, or a year", scope = app.scope,
-            suggest = { engine.shapingAssist.suggest(currentDraft(), "whenText") })
+            suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "whenText", shown) },
+            suggest = { shown -> engine.shapingAssist.suggest(currentDraft(), "whenText", shown) })
         SuggestField("What happened", whatHappened, { whatHappened = it }, minLines = 3, scope = app.scope,
-            suggest = { engine.shapingAssist.suggest(currentDraft(), "whatHappened") })
+            suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "whatHappened", shown) },
+            suggest = { shown -> engine.shapingAssist.suggest(currentDraft(), "whatHappened", shown) })
         SuggestField("People", people, { people = it }, hint = "names, comma separated", scope = app.scope,
-            listField = true, suggest = { engine.shapingAssist.suggest(currentDraft(), "people") })
-        SuggestField("How far they've come with it", processed, { processed = it },
-            hint = "raw, working through it, mostly at peace, resolved", scope = app.scope,
-            suggest = { engine.shapingAssist.suggest(currentDraft(), "processed") })
+            listField = true,
+            suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "people", shown) },
+            suggest = { shown -> engine.shapingAssist.suggest(currentDraft(), "people", shown) })
+        Text("How far they've come with it", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            listOf("raw", "working through it", "mostly at peace", "resolved").forEach { p ->
+                FilterChip(selected = processed == p, onClick = { processed = p }, label = { Text(p) })
+            }
+        }
         Field("Notes on that", processedNotes, { processedNotes = it })
         SuggestField("How it shows now", effectNow, { effectNow = it }, minLines = 2,
             hint = "a behaviour today, e.g. goes quiet when plans change last minute", scope = app.scope,
-            suggest = { engine.shapingAssist.suggest(currentDraft(), "effectNow") })
+            suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "effectNow", shown) },
+            suggest = { shown -> engine.shapingAssist.suggest(currentDraft(), "effectNow", shown) })
         SuggestField("What brings it up", triggers, { triggers = it }, hint = "topics or situations, comma separated",
-            scope = app.scope, listField = true, suggest = { engine.shapingAssist.suggest(currentDraft(), "triggers") })
-        Field("How often it surfaces", showsUp, { showsUp = it }, hint = "rarely, sometimes, often")
+            scope = app.scope, listField = true,
+            suggestResult = { shown -> engine.shapingAssist.suggestResult(currentDraft(), "triggers", shown) },
+            suggest = { shown -> engine.shapingAssist.suggest(currentDraft(), "triggers", shown) })
+        Text("How often it surfaces", style = MaterialTheme.typography.labelLarge)
+        ChipGroup {
+            listOf("rarely", "sometimes", "often").forEach { s ->
+                FilterChip(selected = showsUp == s, onClick = { showsUp = s }, label = { Text(s) })
+            }
+        }
         error?.let { Note(it) }
     }
 }
@@ -995,7 +1023,12 @@ private fun LoopSheet(app: CompanionApp, loop: OpenLoop?, messages: BottomMessag
         Field("When (as you'd say it)", whenText, { whenText = it })
         if (isNew) {
             Field("Whose (you or them)", owner, { owner = it })
-            Field("Kind", kind, { kind = it }, hint = loopKinds.joinToString(", "))
+            Text("Kind", style = MaterialTheme.typography.labelLarge)
+            ChipGroup {
+                loopKinds.forEach { k ->
+                    FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) })
+                }
+            }
             Field("Importance 1 to 5", importance, { importance = it })
         } else {
             Field("Outcome", outcome, { outcome = it }, minLines = 2)
@@ -1147,7 +1180,7 @@ private fun FestivalSheet(app: CompanionApp, city: String, year: Int, festivals:
             }
         },
     ) {
-        Field("Date", date, { date = it }, hint = "$year-12-25")
+        DateField("Date", date, { date = it }, optional = false)
         Field("Name", name, { name = it })
         Field("Note", note, { note = it })
         error?.let { Note(it) }

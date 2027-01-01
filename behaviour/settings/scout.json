@@ -10,5 +10,6 @@
   "findsInPrompt": 4,
   "freshDays": 10,
   "festivalChecksMax": 12,
-  "commonWords": []
+  "commonWords": [],
+  "strictBlocklistDefault": false
 }

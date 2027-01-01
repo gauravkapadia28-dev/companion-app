@@ -44,5 +44,18 @@
     "\\bmedication\\b",
     "\\bpregnan",
     "\\bsurgery\\b"
-  ]
+  ],
+  "tagWeight": 0.18,
+  "entityWeight": 0.22,
+  "bm25Weight": 0.28,
+  "temporalWeight": 0.15,
+  "pinBoost": 0.35,
+  "minRelevance": 0.14,
+  "recencyHalfLifeDays": 30.0,
+  "defaultEmbeddingFloor": 0.30,
+  "embeddingFloors": {},
+  "rollupMinMemories": 6,
+  "rollupMinEpisodes": 4,
+  "rollupMinSpanDays": 14,
+  "episodeCaptureTags": true
 }

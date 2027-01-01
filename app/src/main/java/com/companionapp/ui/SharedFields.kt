@@ -31,7 +31,9 @@ import com.companionapp.core.Facts
 import com.companionapp.core.SuggestFields
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
+import com.companionapp.core.suggestFieldResult
 import com.companionapp.core.writeFromPicks
+import com.companionapp.core.writeFromPicksResult
 import kotlinx.coroutines.CoroutineScope
 
 /** B04.3: where a creation screen hears which field is in use, and says which one to reopen. */
@@ -69,13 +71,15 @@ internal fun SharedField(
             minLines = spec.minLines, hint = hint, scope = scope,
             bioSelection = spec.id == EditorFields.BIO.id && LocalDetailHost.current != null,
             readyMade = { engine.optionSeeds(latest(), spec.id, textOnly = true) },
-            suggest = { shown ->
+            suggestResult = { shown ->
                 val now = latest()
-                engine.suggestField(now, spec.id, shown, engine.optionSeeds(now, spec.id))
-            })
+                engine.suggestFieldResult(now, spec.id, shown, engine.optionSeeds(now, spec.id))
+            },
+            suggest = null)
         if (spec.id == EditorFields.BIO.id) EditorFields.bioNote(card.biography)?.let { Note(it) }
         if (choices && spec.picks) {
-            PickedField(spec.id, card, app.behaviour.options, latest, onCard, conflicts) { c, f ->
+            PickedField(spec.id, card, app.behaviour.options, latest, onCard, conflicts,
+                writeResult = { c, f -> engine.writeFromPicksResult(c, f) }) { c, f ->
                 engine.writeFromPicks(c, f)
             }
         }

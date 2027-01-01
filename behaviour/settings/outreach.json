@@ -16,5 +16,8 @@
   "jitterMinutes": 7,
   "coveredOverlap": 0.5,
   "memoriesInPrompt": 14,
-  "transcriptMessages": 40
+  "transcriptMessages": 40,
+  "frictionMode": "pause_affectionate",
+  "semanticCoveredThreshold": 0.62,
+  "kindsEnabled": ["followup", "its_news", "share", "callback", "affection", "picture"]
 }

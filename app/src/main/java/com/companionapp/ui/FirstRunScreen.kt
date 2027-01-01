@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.companionapp.Backup
 import com.companionapp.CompanionApp
+import com.companionapp.Images
 import com.companionapp.Notifier
 import com.companionapp.OutreachAlarm
 import com.companionapp.core.CapReachedException
@@ -58,10 +59,12 @@ import com.companionapp.core.KeyCheckText
 import com.companionapp.core.KeyPromotion
 import com.companionapp.core.TagLedger
 import com.companionapp.core.SuggestFields
+import com.companionapp.core.tagOffers
 import com.companionapp.core.fillRest
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
 import com.companionapp.core.writeFromPicks
+import com.companionapp.core.writeFromPicksResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -104,6 +107,9 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     var stagedRestore by remember { mutableStateOf<Backup.StagedRestore?>(null) }
     var confirmCreate by remember { mutableStateOf(false) }
     var tagPreview by remember { mutableStateOf<List<String>>(emptyList()) }
+    val context = LocalContext.current
+    var pendingPortraitPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPresets by remember { mutableStateOf(false) }
     // Round 4, A2: one ordered writer off the UI thread; typing coalesces for at most 250 ms.
     val writer = remember { DraftWriter<FirstRun.State>({ s -> FirstRun.write(app.store, s) }) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -161,6 +167,8 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
         }
     }
     fun startNew() {
+        pendingPortraitPath?.let { Images.delete(context, it) }
+        pendingPortraitPath = null
         state = FirstRun.State(step = FirstRun.STEP_BASICS)
         notice = null
         welcome = false
@@ -269,6 +277,10 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
             notice = "Couldn't save your companion. Your draft is still here; try Start chatting again."
             return
         }
+        pendingPortraitPath?.let {
+            app.engine.companionImages.add(it)
+            pendingPortraitPath = null
+        }
         // Start chatting opens the chat directly: no life drafting, greeting or phone setup runs here.
         onDone()
     }
@@ -347,6 +359,7 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
                         }) {
                         CharacterStep(app, scope, state.card, latestCard = { state.card },
                             onBack = ::goBack, onCard = ::setCard,
+                            onStartFromPreset = { showPresets = true },
                             onEditDetails = { notice = null; go(FirstRun.SCREEN_TOPICS) },
                             onPhysical = {
                                 notice = null
@@ -389,6 +402,21 @@ fun FirstRunScreen(app: CompanionApp, onDone: () -> Unit) {
     }
 
     if (guide) GuideDialog(onDismiss = { guide = false }, onOpen = null, start = "details")
+
+    if (showPresets) PresetPickerDialog(app,
+        onDismiss = { showPresets = false },
+        onSelect = { presetCard, keptPortraitPath ->
+            showPresets = false
+            if (keptPortraitPath != null) {
+                pendingPortraitPath?.takeIf { it != keptPortraitPath }?.let { Images.delete(context, it) }
+                pendingPortraitPath = keptPortraitPath
+            } else {
+                pendingPortraitPath?.let { Images.delete(context, it) }
+                pendingPortraitPath = null
+            }
+            tagPreview = emptyList()
+            update(state.copy(card = presetCard, tagLedger = TagLedger()))
+        })
 
     confirmCreate.takeIf { it }?.let {
         NewCompanionConfirmDialog(draftName = draftReading.state.card.name.trim(),
@@ -630,7 +658,8 @@ private fun KeyStep(app: CompanionApp, messages: BottomMessages, onDone: () -> U
 @Composable
 private fun CharacterStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScope, card: CharacterCard,
                           latestCard: () -> CharacterCard,
-                          onBack: () -> Unit, onCard: (CharacterCard) -> Unit, onEditDetails: () -> Unit,
+                          onBack: () -> Unit, onCard: (CharacterCard) -> Unit,
+                          onStartFromPreset: () -> Unit, onEditDetails: () -> Unit,
                           onPhysical: () -> Unit, onStart: () -> Unit, finishing: Boolean, notice: String?,
                           nameFocus: FocusRequester, wantName: Boolean, onNameFocused: () -> Unit) {
     var more by rememberSaveable {
@@ -661,6 +690,7 @@ private fun CharacterStep(app: CompanionApp, scope: kotlinx.coroutines.Coroutine
         } else {
             Note("Age, gender, pronouns and appearance")
         }
+        TextButton(onClick = onStartFromPreset) { Text("Start from a preset") }
         TextButton(onClick = onEditDetails) { Text("Edit details \u00b7 Choose any topic") }
     }
 }
@@ -722,7 +752,8 @@ private fun WeekTopic(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
             WeekSection(app = app, card = card, latest = { latest }, onCard = { set(it) })
             AdditionalDetails("work", card, { set(it) })
         } else {
-            PickedField("work", card, app.behaviour.options, { latest }, { set(it) }) { c, f -> engine.writeFromPicks(c, f) }
+            PickedField("work", card, app.behaviour.options, { latest }, { set(it) },
+                writeResult = { c, f -> engine.writeFromPicksResult(c, f) }) { c, f -> engine.writeFromPicks(c, f) }
         }
     }
 }
@@ -734,10 +765,14 @@ private fun LooksStep(app: CompanionApp, scope: kotlinx.coroutines.CoroutineScop
                       startEnabled: Boolean, finishing: Boolean, notice: String?) {
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
+    val storeVersion by app.store.changes.collectAsState()
+    val heightUnit = remember(storeVersion) { app.settings().heightUnit }
     StepScaffold(title = "Looks", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
         Note("A line or two on how they look. It grounds their pictures later. Leaving it empty is fine.")
+        HeightField(card.heightCm, heightUnit, { set(latest.copy(heightCm = it)) },
+            { u -> app.saveSettings(app.settings().copy(heightUnit = u)) })
         SharedField(app, EditorFields.APPEARANCE, card, { latest }, scope, { set(it) })
     }
 }
@@ -752,6 +787,7 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
     val engine = app.engine
     val latest by rememberUpdatedState(card)
     fun set(updated: CharacterCard) = onCard(updated)
+    var acceptedTags by rememberSaveable { mutableStateOf(listOf<String>()) }
     StepScaffold(title = "Personality and tags", onBack = onBack, startLabel = if (finishing) "Saving\u2026" else "Start chatting",
         startEnabled = startEnabled, onStart = onStart) {
         notice?.let { Note(it) }
@@ -760,13 +796,26 @@ private fun PersonalityStep(app: CompanionApp, scope: kotlinx.coroutines.Corouti
             val before = engine.tagVocab.parse(card.tags)
             val newTags = update(card.tags)
             val after = engine.tagVocab.parse(newTags)
-            val added = after.filter { t -> before.none { it.equals(t, true) } }
             val removed = before.filter { t -> after.none { it.equals(t, true) } }
-            // Same preview and plan as the later editor (A2 §6): the ledger records prior values and source.
-            val plan = FirstRun.planTags(engine, card, card.copy(tags = newTags), added, removed, ledger)
-            onTagsPicked(plan.card, plan.ledger, plan.effectLines + listOfNotNull(plan.note.takeIf { it.isNotBlank() }))
-            plan.card.tags
+            if (removed.isEmpty()) {
+                // Adding tags changes only the tag text; tag settings stay opt-in through the offer cards.
+                onTagsPicked(card.copy(tags = newTags), ledger, emptyList())
+            } else {
+                // Removing a tag still plans so an accepted tag setting restores; added tags wait for opt-in.
+                val plan = FirstRun.planTags(engine, card, card.copy(tags = newTags),
+                    added = emptyList(), removed = removed, ledger = ledger)
+                acceptedTags = acceptedTags.filterNot { tag -> removed.any { it.equals(tag, true) } }
+                onTagsPicked(plan.card, plan.ledger,
+                    plan.effectLines + listOfNotNull(plan.note.takeIf { it.isNotBlank() }))
+            }
+            newTags
         }
+        TagOfferCards(offers = engine.tagOffers(card, acceptedTags.toSet(), ledger), onAccept = { tag ->
+            acceptedTags = if (acceptedTags.any { it.equals(tag, true) }) acceptedTags else acceptedTags + tag
+            val plan = FirstRun.planTags(engine, card, card, added = listOf(tag), removed = emptyList(), ledger = ledger)
+            onTagsPicked(plan.card, plan.ledger,
+                plan.effectLines + listOfNotNull(plan.note.takeIf { it.isNotBlank() }))
+        })
         previewLines.forEach { Note(it) }
         com.companionapp.core.TagText.pickedLines(card, app.behaviour.tags.tags).forEach { Note(it) }
         Note("A tag with no setting only guides how they write.")
@@ -821,6 +870,9 @@ private fun LifeSoFarStep(app: CompanionApp, scope: kotlinx.coroutines.Coroutine
                 throw e
             } catch (e: CapReachedException) {
                 restNote = "Today's cap of " + '$' + "%.2f".format(e.cap) + " is reached. It resets at midnight."
+                emptyMap()
+            } catch (e: com.companionapp.core.NoProviderException) {
+                restNote = e.message
                 emptyMap()
             } catch (_: Exception) {
                 emptyMap()

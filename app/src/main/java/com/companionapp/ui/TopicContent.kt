@@ -39,9 +39,13 @@ import com.companionapp.core.VoiceProfile
 import com.companionapp.core.WorkHoursCopy
 import com.companionapp.core.optionSeeds
 import com.companionapp.core.suggestField
+import com.companionapp.core.suggestFieldResult
 import com.companionapp.core.suggestVoiceStyle
+import com.companionapp.core.suggestVoiceStyleResult
 import com.companionapp.core.suggestSample
+import com.companionapp.core.suggestSampleResult
 import com.companionapp.core.writeFromPicks
+import com.companionapp.core.writeFromPicksResult
 
 private const val BIO_LABEL = "Bio (their life so far)"
 
@@ -63,12 +67,16 @@ internal fun TopicContent(
     app: CompanionApp, topic: Entry.Topic, card: CharacterCard, onCard: (CharacterCard) -> Unit,
     onTags: ((String) -> String) -> Unit, conflicts: List<Facts.Contradiction>,
     tagPreview: List<String> = emptyList(), history: Map<String, List<FieldValue>> = emptyMap(),
+    tagOffers: List<com.companionapp.core.TagOffer> = emptyList(),
+    onAcceptTagOffer: ((String) -> Unit)? = null,
     nameFocus: FocusRequester? = null, onShaping: (() -> Unit)? = null,
 ) {
     val engine = app.engine
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(card)
     val save by rememberUpdatedState(onCard)
+    val storeVersion by app.store.changes.collectAsState()
+    val heightUnit = remember(storeVersion) { app.settings().heightUnit }
 
     @Composable
     fun earlier(field: String) = FieldHistory(history[field].orEmpty()) { save(SuggestFields.apply(latest, field, it)) }
@@ -86,7 +94,8 @@ internal fun TopicContent(
     @Composable
     fun textWithChoices(field: String, label: String, minLines: Int = 2, hint: String? = null) {
         text(field, label, minLines, hint, showEarlier = false)
-        PickedField(field, card, app.behaviour.options, { latest }, { save(it) }, conflicts) { c, f -> engine.writeFromPicks(c, f) }
+        PickedField(field, card, app.behaviour.options, { latest }, { save(it) }, conflicts,
+            writeResult = { c, f -> engine.writeFromPicksResult(c, f) }) { c, f -> engine.writeFromPicks(c, f) }
         earlier(field)
     }
 
@@ -99,17 +108,23 @@ internal fun TopicContent(
             text("pronouns", "Pronouns")
         }
         Entry.Topic.RELATIONSHIP -> {
+            val relScope = rememberCoroutineScope()
             RelationshipChoice(card) { save(it) }
             earlier("relationship")
             text("userName", "What they call you")
             FocusField("meeting") {
                 SuggestField("How you met", card.meeting, { save(latest.copy(meeting = it)) }, minLines = 2,
-                    hint = "At a college film club six years ago…", scope = scope) { shown -> engine.suggestField(latest, "meeting", shown) }
+                    hint = "At a college film club six years ago…", scope = relScope,
+                    suggestResult = { shown -> engine.suggestFieldResult(latest, "meeting", shown) },
+                    suggest = null)
             }
             WordCount("meeting", card.meeting)
         }
         Entry.Topic.LOOKS -> {
             Note("A line or two on how they look. It grounds their pictures later. Leaving it empty is fine.")
+            HeightField(card.heightCm, heightUnit,
+                { save(latest.copy(heightCm = it)) },
+                { u -> app.saveSettings(app.settings().copy(heightUnit = u)) })
             textWithChoices("appearance", "How they look")
         }
         Entry.Topic.LIFE_SO_FAR -> {
@@ -127,6 +142,9 @@ internal fun TopicContent(
         Entry.Topic.PERSONALITY -> {
             textWithChoices("personality", "Personality", minLines = 3)
             PersonalityTags(app, card) { onTags(it) }
+            if (onAcceptTagOffer != null && tagOffers.isNotEmpty()) {
+                TagOfferCards(offers = tagOffers, onAccept = onAcceptTagOffer)
+            }
             tagPreview.forEach { Note(it) }
             TagText.pickedLines(card, app.behaviour.tags.tags).forEach { Note(it) }
             Note("A tag with no setting only guides how they write.")
@@ -164,10 +182,14 @@ internal fun WordCount(field: String, text: String) {
 @Composable
 internal fun RelationshipChoice(card: CharacterCard, onChange: (CharacterCard) -> Unit) {
     val labels = mapOf("friend" to "Friend", "close friend" to "Close friend", "partner" to "Partner")
+    val relScope = rememberCoroutineScope()
+    val latestCard by rememberUpdatedState(card)
     FocusField("relationship") {
         val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as CompanionApp
         SuggestField("Who are they to you now?", card.relationship, { onChange(card.copy(relationship = it)) }, minLines = 2,
-            hint = "Best friend from college, flatmate of three years…", scope = rememberCoroutineScope()) { shown -> app.engine.suggestField(card, "relationship", shown) }
+            hint = "Best friend from college, flatmate of three years…", scope = relScope,
+            suggestResult = { shown -> app.engine.suggestFieldResult(latestCard, "relationship", shown) },
+            suggest = null)
     }
     WordCount("relationship", card.relationship)
     Text("Talks to you like", style = MaterialTheme.typography.labelLarge)
@@ -191,7 +213,7 @@ internal fun HoursFields(card: CharacterCard, onCard: (CharacterCard) -> Unit) {
     Note("These seed their routine, which can be changed later in Routine and hours. A night owl or early bird tag has already moved them.")
     TimeField("Wakes at", s.wake) { setSchedule(s.copy(wake = it)) }
     TimeField("Sleeps at", s.sleep) { setSchedule(s.copy(sleep = it)) }
-    Field(copy.daysLabel, s.workDays, { setSchedule(s.copy(workDays = it)) }, hint = "Mon,Tue,Wed,Thu,Fri")
+    WeekdayChips(copy.daysLabel, s.workDays) { setSchedule(s.copy(workDays = it)) }
     TimeField(copy.startLabel, s.workStart) { setSchedule(s.copy(workStart = it)) }
     TimeField(copy.endLabel, s.workEnd) { setSchedule(s.copy(workEnd = it)) }
     Text(copy.phoneLabel, style = MaterialTheme.typography.labelLarge)
@@ -207,6 +229,7 @@ internal fun HoursFields(card: CharacterCard, onCard: (CharacterCard) -> Unit) {
 @Composable
 internal fun HowTheyTextFields(app: CompanionApp, card: CharacterCard, onCard: (CharacterCard) -> Unit) {
     val v = card.voice
+    val latest by rememberUpdatedState(card)
     fun setVoice(updated: VoiceProfile) = onCard(card.copy(voice = updated))
     var more by remember { mutableStateOf(false) }
     val version by app.store.changes.collectAsState()
@@ -226,18 +249,23 @@ internal fun HowTheyTextFields(app: CompanionApp, card: CharacterCard, onCard: (
             FilterChip(selected = v.casing == cs, onClick = { setVoice(v.copy(casing = cs)) }, label = { Text(cs) })
         }
     }
-    Field("Usual words per message, fewest", v.usualWordsMin.toString(),
-        { t -> t.toIntOrNull()?.let { n -> setVoice(v.copy(usualWordsMin = n.coerceIn(1, 60))) } })
-    Field("Usual words per message, most", v.usualWordsMax.toString(),
-        { t -> t.toIntOrNull()?.let { n -> setVoice(v.copy(usualWordsMax = n.coerceIn(1, 120))) } })
-    SuggestField("Emoji they use", v.emoji, { setVoice(v.copy(emoji = it)) }, hint = "\ud83d\ude2d \ud83d\ude44 \u2728", scope = rememberCoroutineScope()) { shown -> app.engine.suggestVoiceStyle(false, v.emoji, shown) }
-    SuggestField("How they laugh", v.laugh, { setVoice(v.copy(laugh = it)) }, hint = "haha, lol, hahaha", scope = rememberCoroutineScope()) { shown -> app.engine.suggestVoiceStyle(true, v.laugh, shown) }
+    WordRangeField(v.usualWordsMin, v.usualWordsMax, showBubbles = false,
+        onMinChange = { setVoice(v.copy(usualWordsMin = it)) },
+        onMaxChange = { setVoice(v.copy(usualWordsMax = it)) })
+    SuggestField("Emoji they use", v.emoji, { setVoice(v.copy(emoji = it)) }, hint = "\ud83d\ude2d \ud83d\ude44 \u2728", scope = rememberCoroutineScope(),
+        suggestResult = { shown -> app.engine.suggestVoiceStyleResult(false, v.emoji, shown, draft = latest) },
+        suggest = null)
+    SuggestField("How they laugh", v.laugh, { setVoice(v.copy(laugh = it)) }, hint = "haha, lol, hahaha", scope = rememberCoroutineScope(),
+        suggestResult = { shown -> app.engine.suggestVoiceStyleResult(true, v.laugh, shown, draft = latest) },
+        suggest = null)
     TextButton(onClick = { more = !more }) { Text(if (more) "Show less" else "Add more (optional)") }
     if (more) {
         Section("Sample messages (optional)")
         Note("A dozen is a fine start, one per line. Add [banter], [comfort], [annoyed] and the like to show when each one fits.")
         SuggestField("Sample messages", card.samples, { onCard(card.copy(samples = it)) }, minLines = 6,
-            scope = rememberCoroutineScope()) { shown -> app.engine.suggestSample(card.samples, shown) }
+            scope = rememberCoroutineScope(),
+            suggestResult = { shown -> app.engine.suggestSampleResult(card.samples, shown, draft = latest) },
+            suggest = null)
         NeverFields(card, onCard)
     }
 }

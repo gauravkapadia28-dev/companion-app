@@ -1,0 +1,28 @@
+{
+  "presets": {
+    "compact": {
+      "totalBudget": 2800, "quoteBudget": 400, "loopBudget": 250,
+      "recentBudget": 700, "recentMinTurns": 4, "recentMaxTurns": 12,
+      "retrievedBudget": 450, "memoryBudget": 350, "profileBudget": 250,
+      "lifeBudget": 250, "fillBudget": 150, "readBudget": 1200
+    },
+    "balanced": {
+      "totalBudget": 5000, "quoteBudget": 600, "loopBudget": 350,
+      "recentBudget": 1100, "recentMinTurns": 4, "recentMaxTurns": 30,
+      "retrievedBudget": 900, "memoryBudget": 650, "profileBudget": 450,
+      "lifeBudget": 450, "fillBudget": 350, "readBudget": 1800
+    },
+    "deep": {
+      "totalBudget": 9600, "quoteBudget": 1000, "loopBudget": 500,
+      "recentBudget": 2400, "recentMinTurns": 6, "recentMaxTurns": 60,
+      "retrievedBudget": 1800, "memoryBudget": 1200, "profileBudget": 800,
+      "lifeBudget": 800, "fillBudget": 600, "readBudget": 2600
+    }
+  },
+  "episodeGapMinutes": 90,
+  "topicShiftThreshold": 0.12,
+  "quoteSurroundTurns": 2,
+  "decisionTriggerRatio": 1.6,
+  "decisionMaxCandidates": 8,
+  "maxFeelingPulsesInPrompt": 3
+}
