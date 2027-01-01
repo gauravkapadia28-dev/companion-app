@@ -48,6 +48,7 @@ class MemoryKeeper(
     val details = DetailForgetting(store, clock)
     /** Guesses, corrections and what used to be so. */
     val claims = MemoryClaims(store, clock) { m, at -> forgetting.grow(m, cfg().correctionGrowth, at) }
+    private val consolidator by lazy { MemoryConsolidator(store, clock) { cfg() } }
     private val mutex = Mutex()
 
     private val revisions = CaptureRevisions(store)
@@ -57,6 +58,17 @@ class MemoryKeeper(
     internal fun messageChanged(before: Message, deleted: Boolean) {
         revisions.invalidate(before, deleted)
         claims.messageChanged(before.id)
+        if (deleted) {
+            store.index().purgeIndexFor(IndexItemType.MSG, before.id)
+        } else {
+            val current = store.message(before.id)
+            val safe = current?.let { router.exclusions().usable(it.text) }
+            if (safe == null) store.index().purgeIndexFor(IndexItemType.MSG, before.id)
+            else store.index().upsertFts(IndexItemType.MSG, before.id, "", safe, "")
+        }
+        store.summaries().filter { !it.needsRewrite && before.id in it.sourceMsgIds }.forEach { s ->
+            store.updateSummary(s.copy(needsRewrite = true, embedding = null, embedModel = null))
+        }
         val at = time(before)
         // A month can also contain a weekly summary whose first or last days fall outside that month.
         val thursday = clock.zoned(at).toLocalDate()
@@ -215,23 +227,37 @@ class MemoryKeeper(
                     val evidenced = sources.isNotEmpty() && (fromUser || kind == Memory.KIND_PROMISE)
                     if (txt.isBlank() || !evidenced || forgotten(txt, tombs, guard)) { dropped++; continue }
                     val about = item.str("about").trim().take(60)
-                    val dupe = store.memories().firstOrNull { it.isDuplicate(kind, txt, c.duplicateOverlap) }
-                    if (dupe != null) {
-                        if (protectUserMemories && dupe.source == Memory.SOURCE_YOU) continue
-                        if (strengthen(dupe, sources, byId, now)) strengthened++
-                        continue
-                    }
+                    val memType = item.str("memory_type").trim().uppercase().let { raw ->
+                        runCatching { MemoryType.valueOf(raw) }.getOrNull()
+                    } ?: MemoryType.SEMANTIC
+                    val conf = item.str("confidence").trim().uppercase().let { raw ->
+                        runCatching { Confidence.valueOf(raw) }.getOrNull()
+                    } ?: Confidence.ASSERTED
+                    val tags = item.strings("tags")
+                    val entityRefs = item.entityRefs("entity_refs")
+                    val validFrom = item.date("valid_from") ?: item.long("valid_from")
+                    val validUntil = item.date("valid_until") ?: item.long("valid_until")
                     val importance = (item.int("importance") ?: 3).coerceIn(1, 10)
                     val extracted = Memory(
                         kind = kind, about = about, text = txt, importance = importance,
                         strength = forgetting.initialStrength(importance), createdAt = now,
                         eventAt = item.date("event_date"), sourceIds = sources, source = Memory.SOURCE_CHAT,
                         protected = item.bool("protect") || isProtected(txt + " " + about),
+                        memoryType = memType, confidence = conf, validFrom = validFrom, validUntil = validUntil,
+                        tags = tags, entityRefs = entityRefs,
                     )
+                    val dupe = consolidator.findDuplicate(extracted, store.memories())
+                        ?: store.memories().firstOrNull { it.isDuplicate(kind, txt, c.duplicateOverlap) }
+                    if (dupe != null) {
+                        if (protectUserMemories && dupe.source == Memory.SOURCE_YOU) continue
+                        if (strengthen(dupe, sources, byId, now)) strengthened++
+                        continue
+                    }
                     if (protectUserMemories && revisions.replacePending(extracted, c.duplicateOverlap)) {
                         updated++
                     } else {
-                        store.addMemory(extracted)
+                        val newId = store.addMemory(extracted)
+                        store.memory(newId)?.let { consolidator.indexMemory(it, guard) }
                         added++
                     }
                 }
@@ -259,17 +285,41 @@ class MemoryKeeper(
                     val growth = if (!news) 1.0 else if (op == "correct") c.correctionGrowth else c.mentionGrowth
                     val importance = item.int("importance")?.coerceIn(1, 10)
                         ?: if (op == "correct") (m.importance + 1).coerceAtMost(10) else m.importance
-                    store.updateMemory(forgetting.grow(m, growth, now).copy(
+                    val nextTags = (m.tags + item.strings("tags")).distinct()
+                    val nextEntities = (m.entityRefs + item.entityRefs("entity_refs")).distinct()
+                    val updatedMem = forgetting.grow(m, growth, now).copy(
                         text = txt, importance = importance, mentions = m.mentions + if (news) 1 else 0,
                         eventAt = item.date("event_date") ?: m.eventAt,
                         sourceIds = (m.sourceIds + sources).distinct(),
                         source = if (m.isGuess) Memory.SOURCE_CHAT else m.source,
                         protected = m.protected || item.bool("protect") || isProtected(txt),
                         embedding = null, embedModel = null,
-                    ))
+                        tags = nextTags, entityRefs = nextEntities,
+                        validFrom = item.date("valid_from") ?: item.long("valid_from") ?: m.validFrom,
+                        validUntil = item.date("valid_until") ?: item.long("valid_until") ?: m.validUntil,
+                        version = m.version + 1,
+                    )
+                    store.updateMemory(updatedMem)
+                    consolidator.indexMemory(updatedMem, guard)
                     updated++
                 }
                 else -> dropped++
+            }
+        }
+        if (c.episodeCaptureTags) {
+            val patches = (o["turn_tags"] as? JsonArray)?.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val mid = obj.long("message_id") ?: return@mapNotNull null
+                TurnTagPatch(
+                    messageId = mid,
+                    topicTags = obj.strings("topic_tags"),
+                    eventKey = obj.str("event_key"),
+                    episodeLabel = obj.str("episode_label"),
+                    speechActs = obj.strings("speech_acts"),
+                )
+            }.orEmpty()
+            if (patches.isNotEmpty()) {
+                MessageTagger(store, clock).applyCaptureTurnTags(patches, byId.keys, guard)
             }
         }
         return CaptureReport(added, updated, strengthened, dropped)
@@ -299,8 +349,14 @@ class MemoryKeeper(
     private fun relatedMemories(text: String): List<Memory> {
         val all = store.memories()
         if (all.isEmpty()) return emptyList()
-        val hits = KeywordIndex(all.map { it.id to (it.about + " " + it.text) }).search(text)
-        val top = hits.entries.sortedByDescending { it.value }.take(cfg().curateContextMemories).map { it.key }.toSet()
+        val idxState = store.index().indexState("search_fts")
+        val top = if (idxState != null && idxState.dirtyCount == 0) {
+            store.index().searchFts(text, setOf(IndexItemType.MEMORY), cfg().curateContextMemories)
+                .map { it.itemId }.toSet()
+        } else {
+            val hits = KeywordIndex(all.map { it.id to (it.about + " " + it.text) }).search(text)
+            hits.entries.sortedByDescending { it.value }.take(cfg().curateContextMemories).map { it.key }.toSet()
+        }
         val recent = all.sortedByDescending { it.updatedAt }.take(10).map { it.id }
         val ids = top + recent
         return all.filter { it.id in ids }.sortedBy { it.id }
@@ -309,7 +365,16 @@ class MemoryKeeper(
     // ---- recall ----
 
     /** Recalls what may matter for a reply; embedding the query is skipped if it fails or [embed] is false. */
-    suspend fun recallFor(query: String, windowStartId: Long, embed: Boolean = true): List<Recalled> {
+    suspend fun recallFor(
+        query: String,
+        windowStartId: Long,
+        embed: Boolean = true,
+        queryTags: Set<String> = emptySet(),
+        queryEntities: Set<Pair<String, String>> = emptySet(),
+        queryDates: Set<String> = emptySet(),
+        historicalQuery: Boolean = false,
+        linkedMemoryIds: Set<Long> = emptySet(),
+    ): List<Recalled> {
         if (store.memories().isEmpty() && store.summaries().isEmpty()) return emptyList()
         var vec: FloatArray? = null
         var model: String? = null
@@ -324,7 +389,11 @@ class MemoryKeeper(
                 e.rethrowIfCancellation()
             }
         }
-        return recall.recall(query, vec, model, windowStartId, clock.now())
+        return recall.recall(
+            query = query, queryVector = vec, queryModel = model, windowStartId = windowStartId, now = clock.now(),
+            queryTags = queryTags, queryEntities = queryEntities, queryDates = queryDates,
+            historicalQuery = historicalQuery, linkedMemoryIds = linkedMemoryIds,
+        )
     }
 
     /** A memory that shows up in what it actually said counts as used, which strengthens it. */
@@ -409,7 +478,12 @@ class MemoryKeeper(
                     val text = summaryCall(period, periodLabel(period, start), input)
                     // It was kept out of the question, so an account that says it anyway isn't kept. Tried again next time.
                     check(!router.exclusions().states(text)) { "The $period summary said something forgotten" }
-                    store.addSummary(Summary(period = period, start = start, end = end, text = text, createdAt = now))
+                    val srcMsgs = if (period == "day") capturable(store.messagesBetween(start, end), now).map { it.id } else emptyList()
+                    val sumId = store.addSummary(Summary(
+                        period = period, start = start, end = end, text = text, createdAt = now,
+                        sourceMsgIds = srcMsgs,
+                    ))
+                    store.index().upsertFts(IndexItemType.SUMMARY, sumId, period, text, "")
                     made++
                 }
             }
@@ -425,7 +499,48 @@ class MemoryKeeper(
         val thisMonth = today.withDayOfMonth(1)
         ranges("month", (3 downTo 1).map { thisMonth.minusMonths(it.toLong()) }) { it.plusMonths(1) }
             .forEach { (start, end) -> build("month", start, end) }
+
+        // Topic and entity rollups
+        val guard = router.exclusions()
+        for (scope in consolidator.eligibleRollupScopes()) {
+            val period = if (scope.startsWith("entity:")) "entity" else "topic"
+            val mems = rollupMemoriesFor(scope)
+            if (mems.isEmpty()) continue
+            val mat = mems.mapNotNull { m -> guard.usable("${m.about}: ${m.text}") }.joinToString("\n").ifBlank { null } ?: continue
+            val text = summaryCall(period, scope, mat)
+            check(!guard.states(text)) { "The $period rollup said something forgotten" }
+            val start = mems.minOf { it.createdAt }
+            val end = mems.maxOf { it.updatedAt.coerceAtLeast(it.createdAt) }
+            val hash = consolidator.rollupHash(mems)
+            val prev = store.summaries().firstOrNull { it.scopeKey == scope }
+            if (prev != null) {
+                store.updateSummary(prev.copy(
+                    period = period, start = start, end = end, text = text, createdAt = now,
+                    needsRewrite = false, embedding = null, embedModel = null,
+                    sourceMemIds = mems.map { it.id }, contentHash = hash,
+                ))
+                store.index().upsertFts(IndexItemType.SUMMARY, prev.id, scope, text, scope)
+            } else {
+                val sumId = store.addSummary(Summary(
+                    period = period, start = start, end = end, text = text, createdAt = now,
+                    scopeKey = scope, sourceMemIds = mems.map { it.id }, contentHash = hash,
+                ))
+                store.index().upsertFts(IndexItemType.SUMMARY, sumId, scope, text, scope)
+            }
+            made++
+        }
         return made
+    }
+
+    private fun rollupMemoriesFor(scope: String): List<Memory> {
+        val active = store.memories().filter { it.supersededBy == null }
+        return if (scope.startsWith("entity:")) {
+            val eid = scope.removePrefix("entity:")
+            active.filter { m -> m.entityRefs.any { it.id == eid && !it.ambiguous } }
+        } else {
+            val slug = scope.removePrefix("topic:").lowercase()
+            active.filter { m -> m.tags.any { it.removePrefix("topic:").trim().lowercase() == slug } }
+        }
     }
 
     private suspend fun summaryCall(period: String, label: String, material: String): String {
@@ -443,7 +558,7 @@ class MemoryKeeper(
     }
 
     /** What a period's account is written from: its messages for a day, the shorter accounts for the rest. */
-    private fun material(period: String, start: Long, end: Long, now: Long): String? {
+    private fun material(period: String, start: Long, end: Long, now: Long, summary: Summary? = null): String? {
         val guard = router.exclusions()
         fun parts(l: List<Summary>) = l.sortedBy { it.start }
             .mapNotNull { s -> guard.usable(s.text)?.takeIf { s.text.isNotBlank() }?.let { "${dayLabel(s.start)}: $it" } }
@@ -455,6 +570,12 @@ class MemoryKeeper(
                 if (msgs.size < 2) null else guard.usable(lines(msgs, name, user, ids = false))
             }
             "week" -> parts(store.summaries().filter { it.period == "day" && it.start in start until end && !it.needsRewrite })
+            "topic", "entity" -> {
+                val mems = summary?.sourceMemIds?.mapNotNull { store.memory(it) }?.ifEmpty {
+                    summary.scopeKey.takeIf { it.isNotBlank() }?.let { rollupMemoriesFor(it) } ?: emptyList()
+                }.orEmpty()
+                mems.mapNotNull { m -> guard.usable("${m.about}: ${m.text}") }.joinToString("\n").ifBlank { null }
+            }
             else -> {
                 val summaries = store.summaries().filter { !it.needsRewrite }
                 // A week belongs to the month its Thursday falls in.
@@ -467,9 +588,10 @@ class MemoryKeeper(
     private fun thursdayOf(weekStart: Long): Long =
         clock.zoned(weekStart).toLocalDate().plusDays(3).atStartOfDay(clock.zone()).toInstant().toEpochMilli()
 
-    private fun periodLabel(period: String, start: Long) = when (period) {
+    private fun periodLabel(period: String, start: Long, scopeKey: String = "") = when (period) {
         "day" -> dayLabel(start)
         "week" -> "the week of ${dayLabel(start)}"
+        "topic", "entity" -> scopeKey.ifBlank { period }
         else -> clock.zoned(start).format(MONTH)
     }
 
@@ -480,12 +602,17 @@ class MemoryKeeper(
     suspend fun rewriteFlagged(): Int {
         var n = 0
         val now = clock.now()
-        for (s in store.summaries().filter { it.needsRewrite }.sortedBy { listOf("day", "week", "month").indexOf(it.period) }) {
-            val text = material(s.period, s.start, s.end, now)?.let { summaryCall(s.period, periodLabel(s.period, s.start), it) }.orEmpty()
+        val order = listOf("day", "week", "month", "topic", "entity")
+        for (s in store.summaries().filter { it.needsRewrite }.sortedBy { order.indexOf(it.period).let { idx -> if (idx < 0) Int.MAX_VALUE else idx } }) {
+            val text = material(s.period, s.start, s.end, now, s)?.let { summaryCall(s.period, periodLabel(s.period, s.start, s.scopeKey), it) }.orEmpty()
             val current = store.summaries().firstOrNull { it.id == s.id && it.needsRewrite && it.text == s.text } ?: continue
             // With nothing left to write from, or an account that still says it, the words go.
             val said = Recall.matchesTombstone(text, null, null, store.tombstones(), 0.85) || router.exclusions().states(text)
-            store.updateSummary(current.copy(text = if (said) "" else text, needsRewrite = false, embedding = null, embedModel = null)); n++
+            val finalText = if (said) "" else text
+            store.updateSummary(current.copy(text = finalText, needsRewrite = false, embedding = null, embedModel = null))
+            if (finalText.isBlank()) store.index().purgeIndexFor(IndexItemType.SUMMARY, current.id)
+            else store.index().upsertFts(IndexItemType.SUMMARY, current.id, current.scopeKey.ifBlank { current.period }, finalText, current.scopeKey)
+            n++
         }
         return n
     }
@@ -550,7 +677,7 @@ class MemoryKeeper(
                         counted += d.sourceIds
                         if (news) d.mentions else 0
                     }
-                    store.updateMemory(keep.copy(
+                    val mergedKeep = keep.copy(
                         text = txt, importance = (drops.map { it.importance } + keep.importance).max(),
                         strength = (drops.map { it.strength } + keep.strength).max(), mentions = mentions,
                         sourceIds = (keep.sourceIds + drops.flatMap { it.sourceIds }).distinct(),
@@ -559,12 +686,18 @@ class MemoryKeeper(
                         protected = keep.protected || drops.any { it.protected },
                         updatedAt = now, embedding = if (txt == keep.text) keep.embedding else null,
                         embedModel = if (txt == keep.text) keep.embedModel else null,
-                    ))
+                        tags = (keep.tags + drops.flatMap { it.tags }).distinct(),
+                        entityRefs = (keep.entityRefs + drops.flatMap { it.entityRefs }).distinct(),
+                        version = keep.version + 1,
+                    )
+                    store.updateMemory(mergedKeep)
                     // Anything worked out from a merged memory now hangs off the one kept.
                     store.memories().filter { m -> m.derivedFrom.any { d -> drops.any { it.id == d } } }.forEach { m ->
                         store.updateMemory(m.copy(derivedFrom = (m.derivedFrom.filter { d -> drops.none { it.id == d } } + keep.id).distinct()))
                     }
                     store.deleteMemories(drops.map { it.id })
+                    drops.forEach { consolidator.onMemoryChangedOrForgotten(it.id) }
+                    consolidator.indexMemory(mergedKeep, guard)
                     n++
                 }
                 "update" -> {
@@ -577,9 +710,12 @@ class MemoryKeeper(
                         if (MemoryClaims.tentative(told)) continue
                         if (WrongRule(m.text, txt) { false }.differs) claims.keepPast(m, told.maxOf { it.createdAt }, false, sources)
                     }
-                    store.updateMemory(m.copy(text = txt, updatedAt = now, sourceIds = (m.sourceIds + sources).distinct(),
+                    val updatedMem = m.copy(text = txt, updatedAt = now, sourceIds = (m.sourceIds + sources).distinct(),
                         source = if (m.isGuess) Memory.SOURCE_CHAT else m.source,
-                        eventAt = op.date("event_date") ?: m.eventAt, embedding = null, embedModel = null))
+                        eventAt = op.date("event_date") ?: m.eventAt, embedding = null, embedModel = null,
+                        version = m.version + 1)
+                    store.updateMemory(updatedMem)
+                    consolidator.indexMemory(updatedMem, guard)
                     n++
                 }
                 "add" -> {
@@ -590,13 +726,14 @@ class MemoryKeeper(
                     val kind = op.str("kind").lowercase().takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT
                     if (store.memories().any { it.isDuplicate(kind, txt, c.duplicateOverlap) }) continue
                     val importance = (op.int("importance") ?: 3).coerceIn(1, 10)
-                    store.addMemory(Memory(
+                    val newId = store.addMemory(Memory(
                         kind = kind,
                         about = op.str("about").take(60), text = txt, importance = importance,
                         strength = forgetting.initialStrength(importance), createdAt = now, sourceIds = sources,
                         source = Memory.SOURCE_CURATOR, derivedFrom = from, protected = isProtected(txt),
                         eventAt = op.date("event_date"),
                     ))
+                    store.memory(newId)?.let { consolidator.indexMemory(it, guard) }
                     n++
                 }
                 "importance" -> {
@@ -676,6 +813,7 @@ class MemoryKeeper(
             .distinctBy { it.text }.map { store.addTombstone(it) }
         val tombstoneIds = past + gone.map { store.addTombstone(Tombstone(text = it.text, about = it.about, deletedAt = now, embedding = it.embedding, embedModel = it.embedModel)) }
         store.deleteMemories(gone.map { it.id })
+        gone.forEach { consolidator.onMemoryChangedOrForgotten(it.id) }
         val flagged = mutableListOf<Long>()
         for (s in store.summaries()) {
             if (s.needsRewrite) continue
@@ -701,6 +839,8 @@ class MemoryKeeper(
         absent.forEach { store.restoreMemory(it) }
         forgotten.tombstoneIds.forEach { store.deleteTombstone(it) }
         Exclusions.bump(store)
+        val guard = Exclusions.guard(store)
+        absent.forEach { consolidator.indexMemory(it, guard) }
         DetailForgetting.clearFlags(store, forgotten.summariesFlagged)
         true
     }
@@ -735,8 +875,11 @@ class MemoryKeeper(
             source = if (changedText) Memory.SOURCE_YOU else m.source,
             embedding = if (changedText) null else m.embedding, embedModel = if (changedText) null else m.embedModel,
             protected = m.protected || isProtected(text),
+            version = m.version + 1,
         )
         store.updateMemory(updated)
+        consolidator.onMemoryChangedOrForgotten(id)
+        consolidator.indexMemory(updated, Exclusions.guard(store))
         // Round 4, A8.2: a user edit increments the memory's own version so conditional Undo leaves it alone.
         if (updated.text != m.text || updated.importance != m.importance || updated.pinned != m.pinned ||
             updated.neverForget != m.neverForget) LinkReturn.bumpMemoryVersion(store, id)
@@ -746,9 +889,11 @@ class MemoryKeeper(
     fun addByYou(text: String, kind: String, about: String, importance: Int): Long {
         val now = clock.now()
         val imp = importance.coerceIn(1, 10)
-        return store.addMemory(Memory(kind = kind.takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT, about = about.trim().take(60),
+        val id = store.addMemory(Memory(kind = kind.takeIf { it in Memory.KINDS } ?: Memory.KIND_FACT, about = about.trim().take(60),
             text = text.trim().take(280), importance = imp, strength = forgetting.initialStrength(imp) * 4,
             createdAt = now, source = Memory.SOURCE_YOU, protected = isProtected(text)))
+        store.memory(id)?.let { consolidator.indexMemory(it, Exclusions.guard(store)) }
+        return id
     }
 
     // ---- formatting ----
@@ -777,6 +922,18 @@ class MemoryKeeper(
         is JsonPrimitive -> listOfNotNull(v.longOrNull ?: v.content.trim('#').toLongOrNull())
         else -> emptyList()
     }
+    private fun JsonObject.strings(k: String): List<String> = when (val v = this[k]) {
+        is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        is JsonPrimitive -> v.content.trim().takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: emptyList()
+        else -> emptyList()
+    }
+    private fun JsonObject.entityRefs(k: String): List<EntityRef> =
+        (this[k] as? JsonArray)?.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val kind = obj.str("kind").trim()
+            val id = obj.str("id").trim()
+            if (kind.isEmpty() || id.isEmpty()) null else EntityRef(kind, id, obj.bool("ambiguous"))
+        }.orEmpty()
     private fun JsonObject.date(k: String): Long? = str(k).trim().takeIf { it.isNotEmpty() }?.let {
         runCatching { LocalDate.parse(it.take(10)).atStartOfDay(clock.zone()).toInstant().toEpochMilli() }.getOrNull()
     }
