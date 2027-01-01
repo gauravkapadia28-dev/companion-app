@@ -160,11 +160,19 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
                 tombstones[m.id] = store.addTombstone(Tombstone(text = m.text, about = m.about, deletedAt = now))
         }
         store.deleteMemories(p.gone.map { it.id })
+        p.gone.forEach { store.index().purgeIndexFor(IndexItemType.MEMORY, it.id) }
+        val reindexed = mutableListOf<Memory>()
         for ((m, left) in p.rewritten) if (left != m.text) {
             val about = if (named.any { it.lowercase() in m.about.lowercase() }) "" else m.about
-            store.updateMemory(m.copy(text = left, about = about, updatedAt = now, embedding = null, embedModel = null))
+            val rewritten = m.copy(text = left, about = about, updatedAt = now, embedding = null, embedModel = null,
+                version = m.version + 1)
+            store.updateMemory(rewritten)
+            reindexed += rewritten
+        } else reindexed += m
+        p.summaries.forEach { s ->
+            store.updateSummary(s.copy(needsRewrite = true, embedding = null, embedModel = null))
+            store.index().purgeIndexFor(IndexItemType.SUMMARY, s.id)
         }
-        p.summaries.forEach { store.updateSummary(it.copy(needsRewrite = true, embedding = null, embedModel = null)) }
         p.loops.forEach { l ->
             store.putRecord(Loops.KIND, l.id, lenientJson.encodeToString(OpenLoop.serializer(),
                 l.copy(state = "cancelled", closedAt = now, updatedAt = now, needsReread = false)))
@@ -180,6 +188,35 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
         p.waiting.forEach { store.updateMessage(it.copy(deletedAt = now)) }
         Exclusions.save(store, p.exclusion.copy(id = id, summariesFlagged = p.exclusion.summariesFlagged + p.summaries.filter { !it.needsRewrite }.map { it.id },
             held = p.exclusion.held.map { it.copy(tombstoneId = tombstones[it.id] ?: it.tombstoneId) }))
+        val guard = Exclusions.guard(store)
+        MemoryConsolidator(store, clock).let { consolidator ->
+            reindexed.forEach { consolidator.indexMemory(it, guard) }
+        }
+        val bonds = BondLedger(store, clock)
+        for (msgId in p.exclusion.sources) {
+            val safe = store.message(msgId)?.let { guard.usable(it.text) }
+            if (safe == null) store.index().purgeIndexFor(IndexItemType.MSG, msgId)
+            else store.index().upsertFts(IndexItemType.MSG, msgId, "", safe, "")
+            bonds.revertForMessage(msgId, now)
+        }
+        val goneIds = p.gone.map { it.id }.toSet()
+        val droppedSummaries = p.summaries.map { it.id }.toSet()
+        val provenances = linkedMapOf<Long, ExchangeProvenance>()
+        for (goneId in goneIds) {
+            for (prov in store.index().provenancesReferencingMemory(goneId)) {
+                provenances[prov.exchangeId] = prov
+            }
+        }
+        for (prov in provenances.values) {
+            val updated = prov.copy(
+                memoryRefs = prov.memoryRefs.map { ref ->
+                    if (ref.id in goneIds) MemoryRefRecord(id = -1L, version = 0, recollection = "REDACTED", score = 0.0)
+                    else ref
+                },
+                summaryIds = prov.summaryIds.filter { it !in droppedSummaries },
+            )
+            if (updated != prov) store.index().saveProvenance(updated)
+        }
         return id
     }
 
@@ -224,6 +261,8 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
             store.memory(h.id)?.let { restored += it }
         }
         Exclusions.bump(store)
+        val guard = Exclusions.guard(store)
+        MemoryConsolidator(store, clock).let { consolidator -> restored.forEach { consolidator.indexMemory(it, guard) } }
         clearFlags(store, e.summariesFlagged)
         UndoForget.Restored(restored)
     }
@@ -260,6 +299,7 @@ class DetailForgetting(private val store: Store, private val clock: Clock) {
             embedding = null, embedModel = null)
         if (base == null) store.restoreMemory(next) else store.updateMemory(next)
         Exclusions.bump(store)
+        MemoryConsolidator(store, clock).indexMemory(next, Exclusions.guard(store))
         store.memory(h.id)
     }
 
