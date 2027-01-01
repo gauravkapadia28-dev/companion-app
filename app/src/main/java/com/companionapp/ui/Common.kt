@@ -565,6 +565,21 @@ fun DebouncedSave(key: Any?, delayMs: Long = 500, block: () -> Unit) {
     }
 }
 
+/** Increments whenever the host lifecycle resumes, so read-only screens can refresh external state. */
+@Composable
+fun rememberResumeTick(): Int {
+    var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return tick
+}
+
 /**
  * A full-height edit sheet (flow F12): Save in its top bar, an optional Delete in its overflow menu, and
  * Back or a tap outside asks before leaving when there is unsaved typing.

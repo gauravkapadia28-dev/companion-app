@@ -188,10 +188,9 @@ class Recall(
         fun isHistorical(m: Memory): Boolean = m.supersededBy != null || (m.validUntil != null && m.validUntil < now)
         val mems = store.memories().filter { m ->
             (historicalQuery || !isHistorical(m)) &&
-                !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT) &&
-                !matchesTombstone(m.text, m.embedding, m.embedModel, tombs) && !guard.states("${m.about}: ${m.text}")
+                !(m.sourceIds.isNotEmpty() && m.sourceIds.all { it >= windowStartId } && m.source == Memory.SOURCE_CHAT)
         }
-        val sums = store.summaries().filter { !it.needsRewrite && !guard.states(it.text) }
+        val sums = store.summaries().filter { !it.needsRewrite }
         // Summary ids are offset so they share one index with memories.
         val offset = 1L shl 40
 
@@ -264,6 +263,7 @@ class Recall(
         val scored = mutableListOf<ScoredCandidate>()
         for (m in mems) {
             if (candidateMemIds != null && m.id !in candidateMemIds) continue
+            if (matchesTombstone(m.text, m.embedding, m.embedModel, tombs) || guard.states("${m.about}: ${m.text}")) continue
             val kNorm = kwMem[m.id] ?: 0.0
             val tagScore = tagScoreOf(m)
             val entityScore = entityScoreOf(m)
@@ -288,6 +288,7 @@ class Recall(
         }
         for (s in sums) {
             if (candidateSumIds != null && s.id !in candidateSumIds) continue
+            if (guard.states(s.text)) continue
             val k = kwSum[s.id] ?: 0.0
             val hasEmbedding = queryVector != null && s.embedding != null && s.embedModel == queryModel
             val vAdj = if (hasEmbedding) ((Vectors.cosine(queryVector!!, s.embedding!!) - floor) / (1.0 - floor)).coerceIn(0.0, 1.0) else 0.0

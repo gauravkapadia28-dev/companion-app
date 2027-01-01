@@ -104,7 +104,7 @@
     {"id": "work_job_software_dev", "kind": "job", "question": "job_role", "label": "Software developer", "meaning": "They write software for a living.", "existing": true},
     {"id": "week_job_where_home", "kind": "job", "question": "job_where", "label": "Works from home", "meaning": "Does their paid job from their own home.", "aka": ["WFH", "work from home", "remote work"], "far": ["week_job_where_hybrid"], "mutexGroup": "job_where_mode"},
     {"id": "week_job_where_hybrid", "kind": "job", "question": "job_where", "label": "Works partly from home", "meaning": "Splits paid work between home and the workplace.", "aka": ["hybrid work"], "far": ["week_job_where_home"], "mutexGroup": "job_where_mode"},
-    {"id": "week_job_takes_opens_cafe", "kind": "job", "question": "job_takes", "label": "Opens the café", "meaning": "Unlocks the caf? and gets it ready to serve.", "aka": ["Opens the cafe"], "appliesTo": ["cafe"]},
+    {"id": "week_job_takes_opens_cafe", "kind": "job", "question": "job_takes", "label": "Opens the café", "meaning": "Unlocks the café and gets it ready to serve.", "aka": ["Opens the cafe"], "appliesTo": ["cafe"]},
     {"id": "week_job_takes_breakfast_rush", "kind": "job", "question": "job_takes", "label": "Handles the breakfast rush", "meaning": "Serves the busy morning stream of customers.", "appliesTo": ["cafe"]},
     {"id": "week_job_takes_trains_starters", "kind": "job", "question": "job_takes", "label": "Trains new starters", "meaning": "Shows new caf? staff how the job is done.", "appliesTo": ["cafe"]},
     {"id": "week_job_takes_closes_up", "kind": "job", "question": "job_takes", "label": "Closes up", "meaning": "Locks up and finishes the shift at the end.", "appliesTo": ["cafe"]},

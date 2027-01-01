@@ -259,10 +259,10 @@ class AD4IntegrationTest {
 
     @Test fun reviewedCatalogueCountsAndLegacyMappingsHold() {
         val all = options.values.flatMap { it.options }
-        assertEquals(2318, all.size, "bundled option items after the reviewed A-D2 corrections")
+        assertEquals(2319, all.size, "bundled option items after Round 5 Phase 2 catalogue additions")
         assertEquals(1063, all.count { it.qualify }, "stored assertions shown before selection")
         assertEquals(50, all.count { it.legacy }, "legacy-only catalogue ids")
-        assertEquals(2318, all.map { it.id }.toSet().size, "no duplicate catalogue ids")
+        assertEquals(2319, all.map { it.id }.toSet().size, "no duplicate catalogue ids")
 
         val dir = listOf(File("../docs/round-4/repairs/editorial"), File("docs/round-4/repairs/editorial")).first { it.exists() }
         val lines = File(dir, "catalogue.tsv").readLines(Charsets.UTF_8).filter { it.isNotBlank() }

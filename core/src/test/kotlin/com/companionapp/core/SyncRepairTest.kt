@@ -106,7 +106,7 @@ class SyncRepairTest {
 
         val sets = sync(srcWith { f ->
             f["settings/options_work.json"] = f.getValue("settings/options_work.json")
-                .replaceFirst("\"id\":  \"work_baker\",", "\"id\":  \"work_baker\", \"sets\": {\"sleepShift\": \"6\"},")
+                .replaceFirst(Regex("\"id\":\\s+\"work_baker\","), "\"id\": \"work_baker\", \"sets\": {\"sleepShift\": \"6\"},")
         })
         assertTrue("sets unknown 'sleepShift'" in sets.check(), sets.state().lastResult)
 

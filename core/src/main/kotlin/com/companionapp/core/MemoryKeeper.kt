@@ -72,6 +72,22 @@ class MemoryKeeper(
                 index.upsertFts(IndexItemType.MSG, before.id, "", safe, tags)
             }
         }
+        before.episodeId?.let { epId ->
+            index.episode(epId)?.let { ep ->
+                val guard = router.exclusions()
+                val remaining = store.messagesBetween(ep.startAt, ep.endAt + 1)
+                    .filter { it.episodeId == epId && it.deletedAt == null && it.role != Role.SYSTEM && it.kind != Message.KIND_NOTICE && guard.usable(it.text) != null }
+                val newLabel = EpisodeSegmenter(store, clock).labelFor(remaining)
+                val updatedEp = ep.copy(label = newLabel, messageCount = remaining.size)
+                index.saveEpisode(updatedEp)
+                if (newLabel.isBlank() && updatedEp.summaryText.isBlank()) {
+                    index.purgeIndexFor(IndexItemType.EPISODE, epId)
+                } else {
+                    val epTags = index.tagsForItem(IndexItemType.EPISODE, epId).joinToString(" ") { it.tag }
+                    index.upsertFts(IndexItemType.EPISODE, epId, newLabel, updatedEp.summaryText, epTags)
+                }
+            }
+        }
         store.summaries().filter { before.id in it.sourceMsgIds }.forEach { s ->
             store.updateSummary(s.copy(needsRewrite = true, embedding = null, embedModel = null))
             index.purgeIndexFor(IndexItemType.SUMMARY, s.id)

@@ -50,7 +50,7 @@ class WeekTypeChangeTest {
         assertEquals(studyBefore, change.plan.activities[0], "other activities are not touched")
         assertTrue(changed.custom.any { "Saturday mornings" in it.text }, "free text stays unless removed")
         assertEquals("Opens up before the rush.", changed.narrative, "saved narrative stays")
-        assertTrue(change.plan.unassigned.any { "Opens the café." == it.text },
+        assertTrue(change.plan.unassigned.any { "Unlocks the café and gets it ready to serve." == it.text },
             "details to reassign wait in Other week details")
         assertEquals(before, WeekEdit.undo(before), "undo restores the whole group")
 

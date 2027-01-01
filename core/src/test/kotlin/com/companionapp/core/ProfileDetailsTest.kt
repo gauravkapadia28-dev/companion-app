@@ -95,7 +95,7 @@ class ProfileDetailsTest {
             val restored = lenientJson.decodeFromString(codec, lenientJson.encodeToString(codec, removed))
             assertEquals(listOf("pf2", "pf3"), restored.profileFields.map { it.id })
             assertEquals(card.profileFields[1], restored.profileFields.first())
-            assertEquals("Residence › Sketches", ProfileDetails.location(restored, "pf3"))
+            assertEquals("Homes & city › Sketches", ProfileDetails.location(restored, "pf3"))
             assertEquals(card.profileEntries.map {
                 if (it.fieldId == "pf1") it.copy(fieldId = target, version = it.version + 1) else it
             }, restored.profileEntries)
