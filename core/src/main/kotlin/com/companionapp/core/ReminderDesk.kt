@@ -46,7 +46,7 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
             !s.outreach -> ReminderWhy.TEXTING_OFF
             !engine.reminderPhone().background -> ReminderWhy.BACKGROUND_OFF
             at <= now -> ReminderWhy.PASSED
-            engine.outreach.inQuietHours(at) -> ReminderWhy.QUIET_HOURS
+            !s.reminderBypassQuietHours && engine.outreach.inQuietHours(at) -> ReminderWhy.QUIET_HOURS
             engine.outreach.sentFirstOn(day) + reminders.active().count { it.id != ignoring && engine.life.dateOf(it.at) == day } >=
                 engine.outreach.dailyLimit() -> ReminderWhy.DAILY_LIMIT
             // Another day's plan isn't settled yet, so only today can clash with it.
@@ -70,7 +70,7 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
                         ?: engine.loops.add("user", r.about, "event", "", 4, r.sourceIds, now)
                     reminders.save(r.copy(planId = plan.id, text = text, at = at, usefulUntil = usefulUntil(at, plan),
                         approximate = !engine.reminderPhone().exact, zone = clock.zone().id, timeWords = "", state = Reminder.SET,
-                        why = "", hold = "", checkAt = 0, closedAt = null, updatedAt = now))
+                        why = "", hold = "", checkAt = 0, closedAt = null, updatedAt = now, revision = r.revision + 1))
                     null
                 }
             }
@@ -166,7 +166,7 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
         val same = all.filter { it.state != Reminder.NOT_SET && it.at == at }
         if (same.any { r -> r.sourceIds.any { it in ids } && Words.overlap(r.about, about) >= 0.6 }) return
         same.firstOrNull { it.active && (plan != null && it.planId == plan.id || Words.overlap(it.about, about) >= 0.6) }?.let {
-            reminders.save(it.copy(changeIds = (it.changeIds + ids).distinct(), hold = "", updatedAt = now))
+            reminders.save(it.copy(changeIds = (it.changeIds + ids).distinct(), hold = "", updatedAt = now, revision = it.revision + 1))
             return
         }
         // One they called off only comes back if this message asks for it again.
@@ -203,7 +203,8 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
     /** A reminder ahead of something is no use once that starts; otherwise it keeps for a while. */
     private fun usefulUntil(at: Long, plan: OpenLoop): Long {
         val due = plan.dueAt?.takeIf { ReminderTime.hasClock(plan.dueText) && it > at && it - at <= 3 * 3_600_000L }
-        return due ?: (at + engine.behaviour().outreach.reminderUsefulMinutes.coerceAtLeast(5) * 60_000L)
+        val mins = (engine.settings().reminderUsefulMinutes ?: engine.behaviour().outreach.reminderUsefulMinutes).coerceAtLeast(5)
+        return due ?: (at + mins * 60_000L)
     }
 
     private fun settle(ask: ReminderAsk, incoming: List<Message>, history: List<Message>, refs: Map<String, String>, ids: List<Long>, now: Long) {
@@ -377,7 +378,9 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
         if (reminders.couldNotSaveCancel(r.id)) return Wait(minutes(5), ReminderWhy.YOU_CANCELLED)
         // A message nobody has read yet may be calling it off.
         if (unread.any { ReminderWords.touches(it.text) }) return Wait(minutes(2), ReminderWhy.LIVE_CHAT)
-        if (engine.outreach.inQuietHours(now)) return Wait(engine.outreach.quietEndsAfter(now), ReminderWhy.QUIET_HOURS)
+        if (!engine.settings().reminderBypassQuietHours && engine.outreach.inQuietHours(now)) {
+            return Wait(engine.outreach.quietEndsAfter(now), ReminderWhy.QUIET_HOURS)
+        }
         if (engine.outreach.sentFirstOn(engine.life.dateOf(now)) >= engine.outreach.dailyLimit()) return Wait(r.usefulUntil, ReminderWhy.DAILY_LIMIT)
         if (engine.outreach.paused()) return Wait(minutes(10), ReminderWhy.NO_REPLY_YET)
         if (!canText(now)) return Wait(minutes(10), ReminderWhy.BUSY)
@@ -392,14 +395,29 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
     }
 
     /**
+     * Alarm entry point: if [reminderId] + [expectedRevision] identify a reminder that has been
+     * superseded or moved to a newer revision, skip ONLY that stale reminder — never block other
+     * due reminders or openings!
+     */
+    internal fun deliverForAlarm(reminderId: String?, expectedRevision: Int?, now: Long): List<Message> {
+        val skipIds = if (reminderId != null && expectedRevision != null) {
+            val r = reminders.get(reminderId)
+            if (r != null && (!r.active || r.revision != expectedRevision || r.supersededBy.isNotBlank())) {
+                setOf(reminderId)
+            } else emptySet()
+        } else emptySet()
+        return deliverDue(now, skipIds)
+    }
+
+    /**
      * Sends what is due, checking everything again in the same save that puts it in the chat, so a second wake finds
      * it done. After the phone was off at most one goes, the one that stops being useful first.
      */
-    internal fun deliverDue(now: Long): List<Message> {
+    internal fun deliverDue(now: Long, skipIds: Set<String> = emptySet()): List<Message> {
         reminders.prune(now)
         val lateMs = engine.behaviour().outreach.catchUpLateMinutes * 60_000L
         val sent = mutableListOf<Message>()
-        for (due in reminders.active().filter { reminders.wake(it) <= now }.sortedBy { it.usefulUntil }) {
+        for (due in reminders.active().filter { it.id !in skipIds && reminders.wake(it) <= now }.sortedBy { it.usefulUntil }) {
             store.transaction {
                 val r = reminders.get(due.id)?.takeIf { it.active } ?: return@transaction null
                 when (val g = gate(r, now)) {
@@ -412,21 +430,25 @@ class ReminderDesk internal constructor(private val engine: CompanionEngine) {
                         reminders.close(r, Reminder.MISSED, ReminderWhy.TOO_LATE, now); null
                     } else send(r, now, now + sent.size)
                 }
-            }?.let { sent += it }
+            }?.let {
+                sent += it
+                engine.indexCommittedMessage(it)
+            }
         }
         return sent
     }
 
     private fun send(r: Reminder, now: Long, exchangeId: Long): Message? {
         val text = wording(r)?.let { engine.sanitizeOutgoing(listOf(it)).firstOrNull() } ?: run {
-            reminders.save(r.copy(checkAt = r.usefulUntil, why = ReminderWhy.NO_WORDS.name, updatedAt = now))
+            reminders.save(r.copy(checkAt = r.usefulUntil, why = ReminderWhy.NO_WORDS.name, updatedAt = now,
+                revision = r.revision + 1))
             return null
         }
         // No typing first: the message counts from the moment it can be read.
-        val m = Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = now, kind = Message.KIND_OPENING, exchangeId = exchangeId)
+        val m = engine.stampMessage(Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = now, kind = Message.KIND_OPENING, exchangeId = exchangeId))
         val saved = m.copy(id = store.addMessage(m))
         store.put(Outreach.KEY_WHY + exchangeId, ReminderText.whyFirst(r))
-        reminders.save(r.copy(state = Reminder.SENT, why = "", sentAt = now, closedAt = now, updatedAt = now, messageId = saved.id))
+        reminders.save(r.copy(state = Reminder.SENT, why = "", sentAt = now, closedAt = now, updatedAt = now, messageId = saved.id, revision = r.revision + 1))
         return saved
     }
 

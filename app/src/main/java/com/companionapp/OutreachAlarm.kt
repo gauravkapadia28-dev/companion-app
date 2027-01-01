@@ -25,9 +25,17 @@ import java.util.concurrent.TimeUnit
  */
 object OutreachAlarm {
     private const val REQUEST = 41
+    const val EXTRA_REMINDER_ID = "reminder_id"
+    const val EXTRA_REMINDER_REV = "reminder_rev"
 
-    private fun intent(context: Context) = PendingIntent.getBroadcast(context, REQUEST,
-        Intent(context, OutreachReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun intent(context: Context, reminderId: String? = null, reminderRev: Int? = null): PendingIntent {
+        val i = Intent(context, OutreachReceiver::class.java)
+        if (reminderId != null && reminderRev != null) {
+            i.putExtra(EXTRA_REMINDER_ID, reminderId)
+            i.putExtra(EXTRA_REMINDER_REV, reminderRev)
+        }
+        return PendingIntent.getBroadcast(context, REQUEST, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
 
     fun canExact(context: Context): Boolean {
         val am = context.getSystemService(AlarmManager::class.java)
@@ -43,8 +51,14 @@ object OutreachAlarm {
         if (!app.backgroundAllowed() || !app.readiness().allowsWork) { cancelAll(app); return }
         val am = app.getSystemService(AlarmManager::class.java)
         val next = app.engine.outreach.nextAt()
-        val pi = intent(app)
-        if (next == null) { am.cancel(pi); return }
+        if (next == null) { am.cancel(intent(app)); return }
+        val nextReminder = app.engine.reminders.next()
+        val reminderAt = nextReminder?.let { app.engine.reminders.wake(it) }
+        val pi = if (nextReminder != null && reminderAt == next) {
+            intent(app, nextReminder.id, nextReminder.revision)
+        } else {
+            intent(app)
+        }
         val at = maxOf(next, app.clock.now() + 1_000L, notBefore)
         try {
             if (canExact(app)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
@@ -55,10 +69,15 @@ object OutreachAlarm {
     }
 
     /** Sends whatever is due. In the background the bubbles land together, each with a notification. */
-    suspend fun deliver(app: CompanionApp) {
-        if (!app.readiness().allowsWork) return
+    suspend fun deliver(app: CompanionApp, reminderId: String? = null, reminderRev: Int? = null) {
+        if (!app.backgroundAllowed() || !app.readiness().allowsWork) {
+            schedule(app)
+            return
+        }
         val fg = app.isForeground()
-        val r = runCatching { app.engine.outreach.deliverDue(background = !fg) }.getOrNull()
+        val r = runCatching {
+            app.engine.outreach.deliverDue(background = !fg, reminderId = reminderId, expectedRevision = reminderRev)
+        }.getOrNull()
         if (r != null) {
             app.store.put(Outreach.KEY_LAST, "${app.clock.now()}|sent ${r.sent.size}|dropped ${r.dropped.size}")
             if (!fg) r.sent.sortedBy { it.deliverAt }.forEach { Notifier.show(app, it) }
@@ -139,9 +158,11 @@ class OutreachPlanWorker(context: Context, params: WorkerParameters) : Coroutine
 class OutreachReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as CompanionApp
-        if (!app.backgroundAllowed() || !app.readiness().allowsWork) return
+        val reminderId = intent.getStringExtra(OutreachAlarm.EXTRA_REMINDER_ID)
+        val reminderRev = if (intent.hasExtra(OutreachAlarm.EXTRA_REMINDER_REV))
+            intent.getIntExtra(OutreachAlarm.EXTRA_REMINDER_REV, -1).takeIf { it >= 0 } else null
         val done = goAsync()
-        app.scope.launch { OutreachAlarm.deliver(app) }.invokeOnCompletion { done.finish() }
+        app.scope.launch { OutreachAlarm.deliver(app, reminderId, reminderRev) }.invokeOnCompletion { done.finish() }
     }
 }
 

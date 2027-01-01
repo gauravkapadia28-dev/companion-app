@@ -112,19 +112,23 @@ data class OutreachConfig(
     val transcriptMessages: Int = 40,
     /** How long a reminder they asked for stays useful after its time, when nothing else says. */
     val reminderUsefulMinutes: Int = 60,
+    val frictionMode: String = "pause_affectionate",
+    val semanticCoveredThreshold: Double = 0.62,
+    val kindsEnabled: Set<String> = setOf("followup", "its_news", "share", "callback", "affection", "picture"),
 )
 
 data class OutreachReport(val planned: Int, val note: String)
 data class DeliveryReport(val sent: List<Message>, val dropped: List<Opening>, val nextAt: Long?)
 
-internal fun expiredOpenings(openings: List<Opening>, now: Long, config: OutreachConfig): List<Opening> {
+internal fun expiredOpenings(openings: List<Opening>, now: Long, config: OutreachConfig,
+                             pauseAfterUnanswered: Int? = null): List<Opening> {
     // The prompt can look further back than the normal retention window. The balance and
     // same-day quota rules are already inside that window.
     val cutoff = now - maxOf(60, config.freshnessDays) * 86_400_000L
     // The pause never expires on its own, and delivery also needs the latest send for its gap.
     val lastSentIds = openings.asSequence().filter { it.status == "sent" }
         .sortedByDescending { it.sentAt ?: 0L }
-        .take(config.pauseAfterUnanswered.coerceAtLeast(1))
+        .take((pauseAfterUnanswered ?: config.pauseAfterUnanswered).coerceAtLeast(1))
         .map { it.id }.toSet()
     return openings.filter {
         (it.status == "sent" || it.status == "dropped") && it.id !in lastSentIds &&
@@ -142,6 +146,13 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     private val clock get() = engine.clock
     private val life get() = engine.life
     private fun cfg() = engine.behaviour().outreach
+    private fun kindsEnabled(): Set<String> = engine.settings().outreachKindsEnabled ?: cfg().kindsEnabled
+    private fun kindAllowed(kind: String): Boolean {
+        val enabled = kindsEnabled()
+        if (kind in enabled) return true
+        // Labels outside the configurable kind set (legacy records) stay allowed with default settings.
+        return engine.settings().outreachKindsEnabled == null && kind !in STANDARD_KINDS && kind !in cfg().kindsEnabled
+    }
     private val mutex = Mutex()
 
     // ---- records ----
@@ -183,7 +194,8 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     }
 
     private fun pruneOpenings(now: Long) {
-        expiredOpenings(openings(), now, cfg()).forEach { store.putRecord(K_OPENING, it.id, null) }
+        expiredOpenings(openings(), now, cfg(), engine.settings().outreachPauseAfterUnanswered)
+            .forEach { store.putRecord(K_OPENING, it.id, null) }
     }
 
     /** Why it wrote first, for the long-press view. */
@@ -297,7 +309,8 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     private fun rarelyDayAllowed(d: LocalDate): Boolean {
         val key = d.toString()
         store.record(K_RARE_DAY, key)?.let { return it == "1" }
-        val ok = rnd.nextDouble() < cfg().rareDayChance
+        val chance = (engine.settings().outreachRareDayChance ?: cfg().rareDayChance).coerceIn(0.0, 1.0)
+        val ok = rnd.nextDouble() < chance
         store.putRecord(K_RARE_DAY, key, if (ok) "1" else "0")
         return ok
     }
@@ -317,7 +330,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
 
     /** Two openings in a row with no reply: it waits for you. */
     fun paused(): Boolean {
-        val threshold = cfg().pauseAfterUnanswered
+        val threshold = engine.settings().outreachPauseAfterUnanswered ?: cfg().pauseAfterUnanswered
         if (threshold <= 0) return true
         val cutoff = openings().asSequence().filter { it.status == "sent" }.map { it.sentAt ?: 0L }
             .sortedDescending().drop(threshold - 1).firstOrNull() ?: return false
@@ -559,13 +572,16 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val sentRecent = openings().filter { it.status == "sent" && (it.sentAt ?: 0) > now - 7 * 86_400_000L }
         val sentToday = sentOn(d)
         fun about(kind: String) = if (kind == "its_news" || kind == "share") "it" else "you"
-        val dayStart = max(now + 10 * 60_000L, clock.at(d, hm(c.earliest) ?: LocalTime.of(8, 0)))
-        val dayEnd = clock.at(d, hm(c.latest) ?: LocalTime.of(22, 45))
+        val earliest = engine.settings().outreachEarliest ?: c.earliest
+        val latest = engine.settings().outreachLatest ?: c.latest
+        val dayStart = max(now + 10 * 60_000L, clock.at(d, hm(earliest) ?: LocalTime.of(8, 0)))
+        val dayEnd = clock.at(d, hm(latest) ?: LocalTime.of(22, 45))
         val taken = (sentToday.mapNotNull { it.sentAt } + existing.filter { life.dateOf(it.sendAt) == d }.map { it.sendAt }).toMutableList()
         val openLoops = engine.loops.open().take(12)
         val min = minScore()
         val chosen = mutableListOf<Choice>()
         val pool = ideas.filter { idea ->
+            if (!kindAllowed(idea.kind)) return@filter false
             // Something already said first today comes back once at most, and only when it's meant as a lighter second try.
             val sameToday = sentToday.count { Words.overlap(it.topic, idea.topic) >= 0.5 }
             sameToday == 0 || (sameToday == 1 && idea.again)
@@ -629,8 +645,17 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
             Words.overlap(l.what, idea.topic) >= 0.4 && l.followUps.any { !it.done }
         }
         // F-12: an idea drawn from the companion's (possibly evolved) interests has substance even without a link.
-        val interests = runCatching { engine.character().interests }.getOrDefault("")
-        val mentionsInterest = interests.isNotBlank() && Words.overlap(interests, raw) >= 0.3
+        val card = runCatching { engine.character() }.getOrNull()
+        val interestEntries = card?.interestEntries.orEmpty().filter { it.searchable }
+        val mentionsInterest = if (interestEntries.isNotEmpty()) {
+            interestEntries.any { e ->
+                val words = listOf(e.text, e.enjoys).filter { it.isNotBlank() }.joinToString(" ")
+                Words.overlap(words, raw) >= 0.3
+            }
+        } else {
+            val interests = card?.interests.orEmpty()
+            interests.isNotBlank() && Words.overlap(interests, raw) >= 0.3
+        }
         return when {
             hasLink || mentionsFind -> 0.16
             dueLoop || idea.kind == "followup" -> 0.14
@@ -654,6 +679,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
      * stopped or the day's allowance is used up, so picture ideas are dropped entirely.
      */
     private fun pictureSlotsLeft(d: LocalDate): Int? {
+        if (!PictureSettings.spontaneousEnabled(engine.settings(), engine.behaviour().models.images)) return null
         val maker = engine.imageMaker
         if (!maker.maySendUnasked()) return null
         val planned = openings().count {
@@ -676,7 +702,7 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
 
     private fun findSlot(from: Long, until: Long, taken: List<Long>): Long? {
         val c = cfg()
-        val gap = c.minGapMinutes * 60_000L
+        val gap = (engine.settings().outreachMinGapMinutes ?: c.minGapMinutes) * 60_000L
         val step = slotMillis(c)
         var t = from
         while (t <= until) {
@@ -744,11 +770,15 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
      * that are past saving, and moves any that only need to wait. [background] sends the bubbles
      * close together, as if typed before the phone buzzed.
      */
-    suspend fun deliverDue(background: Boolean): DeliveryReport = mutex.withLock {
+    suspend fun deliverDue(
+        background: Boolean,
+        reminderId: String? = null,
+        expectedRevision: Int? = null,
+    ): DeliveryReport = mutex.withLock {
         val now = clock.now()
         val c = cfg()
         // What they asked for goes before anything it only wanted to say.
-        val reminded = engine.reminderDesk.deliverDue(now)
+        val reminded = engine.reminderDesk.deliverForAlarm(reminderId, expectedRevision, now)
         val due = pending().filter { it.sendAt <= now }
         if (due.isEmpty()) {
             pruneOpenings(now)
@@ -795,11 +825,37 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     /** Only the reminders, for when the app is opened: they are checked again, and nothing else is sent. */
     suspend fun deliverReminders(): List<Message> = mutex.withLock { engine.reminderDesk.deliverDue(clock.now()) }
 
+    /** Paraphrased coverage from messages written after the draft, using text, tags and entities. */
+    private fun coveredSemantically(o: Opening, now: Long, c: OutreachConfig): Boolean {
+        val queryTokens = Words.tokens(o.topic).toSet()
+        if (queryTokens.isEmpty()) return false
+        val index = store.index()
+        val ids = LinkedHashSet<Long>()
+        runCatching { index.searchFts(o.topic, setOf(IndexItemType.MSG), 200) }.getOrDefault(emptyList())
+            .forEach { ids += it.itemId }
+        store.messagesBetween(o.createdAt, now + 1).forEach { ids += it.id }
+        return ids.any { id ->
+            val msg = store.message(id) ?: return@any false
+            if (msg.createdAt < o.createdAt || !msg.visibleAt(now) || msg.kind == Message.KIND_NOTICE) return@any false
+            val tags = runCatching {
+                index.tagsForItem(IndexItemType.MSG, id).joinToString(" ") { it.tag.replace('_', ' ') }
+            }.getOrDefault("")
+            val entities = runCatching {
+                index.entitiesForItem(IndexItemType.MSG, id).joinToString(" ") { it.entityId.replace('_', ' ') }
+            }.getOrDefault("")
+            val docTokens = Words.tokens(listOf(msg.text, tags, entities).joinToString(" ")).toSet()
+            if (docTokens.isEmpty()) return@any false
+            val score = queryTokens.intersect(docTokens).size.toDouble() / queryTokens.size
+            score >= c.semanticCoveredThreshold
+        }
+    }
+
     /** Null when the opening can go now; "wait:<time>" when it only needs to wait; otherwise why it's dropped. */
     fun gate(o: Opening, now: Long): String? {
         val c = cfg(); val s = engine.settings()
         val d = life.dateOf(now)
         if (!s.outreach) return "writing first is off"
+        if (!kindAllowed(o.kind)) return "that kind of outreach is turned off"
         if (now >= o.staleAt) return "went stale"
         if (o.kind != Message.KIND_PICTURE && o.bubbles.isNotEmpty() && withinLimits(o.bubbles).isEmpty()) return "it would break a word limit"
         if (engine.router.exclusions().states((listOf(o.topic, o.why) + o.bubbles).joinToString("\n"))) return DetailForgetting.FORGOTTEN_NOTE
@@ -817,10 +873,13 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         if (inQuietHours(now)) return "wait:${quietEndsAfter(now) + rnd.nextLong(5 * 60_000L)}"
         if (sentFirstOn(d) + promisedOn(d) >= perDay()) return "today's limit was reached"
         val last = (openings().filter { it.status == "sent" }.map { it.sentAt ?: 0 } + remindersSent()).maxOrNull() ?: 0L
-        if (now - last < c.minGapMinutes * 60_000L) return "wait:${last + c.minGapMinutes * 60_000L}"
-        // It came up anyway since the draft was written.
-        val since = store.messagesBetween(o.createdAt, now + 1).filter { it.kind != Message.KIND_NOTICE && it.visibleAt(now) }
+        val minGapMinutes = s.outreachMinGapMinutes ?: c.minGapMinutes
+        if (now - last < minGapMinutes * 60_000L) return "wait:${last + minGapMinutes * 60_000L}"
+        // It came up anyway since the draft was written. Never from a message written before the draft.
+        val since = store.messagesBetween(o.createdAt, now + 1)
+            .filter { it.createdAt >= o.createdAt && it.visibleAt(now) && it.kind != Message.KIND_NOTICE }
         if (since.any { Words.overlap(o.topic, it.text) >= c.coveredOverlap }) return "it already came up"
+        if (coveredSemantically(o, now, c)) return "it already came up"
         if (recentlyChatting(now)) return "wait:${now + c.deferMinutes * 60_000L}"
         if (!stateAllows(now)) {
             val step = slotMillis(c)
@@ -836,6 +895,9 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
      * under the message id. Returns the messages sent and, when nothing was sent, the reason.
      */
     private suspend fun deliverPicture(opening: Opening, now: Long, background: Boolean): Pair<List<Message>, String?> {
+        if (!PictureSettings.spontaneousEnabled(engine.settings(), engine.behaviour().models.images)) {
+            return emptyList<Message>() to "spontaneous pictures are off"
+        }
         val o = opening.copy(bubbles = withinLimits(engine.scout.guardLinks(opening.bubbles, now)))
         val madeId = "outreach_" + o.id
         val scene = engine.pictureMoments.sceneFor(now, runCatching { engine.life.liveState(now) }.getOrNull()?.activity)
@@ -846,13 +908,15 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val takes = PictureTakes.load(store, madeId)
         if (takes.isEmpty()) return emptyList<Message>() to "no picture could be made"
         // Making it takes a while: they may have started talking or called it off since.
-        return store.transaction {
+        val result = store.transaction {
             val stopped = if (!stillPending(o)) "called off while its picture was made" else gate(o, clock.now())
             if (stopped == null) sendPicture(o, takes, madeId, now, background) to null else {
                 PictureTakes.dropMessage(store, madeId, engine.deleteImageFile)
                 emptyList<Message>() to (if (stopped.startsWith("wait:")) "its moment passed while the picture was made" else stopped)
             }
         }
+        result.first.forEach { engine.indexCommittedMessage(it) }
+        return result
     }
 
     private fun stillPending(o: Opening) = pending().any { it.id == o.id }
@@ -863,8 +927,8 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         val caption = o.bubbles.firstOrNull() ?: ""
         val typing = if (background) 0L else engine.timing.typingMs(caption, engine.settings().wordsPerMinute)
         val deliver = if (background) now else now + typing
-        val m = Message(role = Role.COMPANION, text = caption, createdAt = now, deliverAt = deliver, typingMs = typing,
-            kind = Message.KIND_PICTURE, exchangeId = exchangeId)
+        val m = engine.stampMessage(Message(role = Role.COMPANION, text = caption, createdAt = now, deliverAt = deliver,
+            typingMs = typing, kind = Message.KIND_PICTURE, exchangeId = exchangeId))
         val saved = m.copy(id = store.addMessage(m))
         PictureTakes.save(store, saved.id.toString(), takes)
         PictureTakes.clear(store, madeId)
@@ -877,27 +941,31 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
     }
 
     /** The messages and the opening's new state are saved together, so a failure can't send it twice. */
-    private fun send(opening: Opening, now: Long, background: Boolean): List<Message> = store.transaction {
-        if (!stillPending(opening)) return@transaction emptyList()
-        val o = opening.copy(bubbles = withinLimits(engine.scout.guardLinks(opening.bubbles, now)))
-        val exchangeId = now
-        store.put("$KEY_WHY$exchangeId", o.why)
-        var t = now
-        val out = mutableListOf<Message>()
-        o.bubbles.forEachIndexed { i, text ->
-            val typing = if (background) 0L else engine.timing.typingMs(text, engine.settings().wordsPerMinute)
-            val deliver = if (background) now + i * (1_500L + rnd.nextLong(2_500L)) else t + typing
-            val m = Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = deliver, typingMs = typing,
-                kind = Message.KIND_OPENING, exchangeId = exchangeId)
-            out += m.copy(id = store.addMessage(m))
-            t = deliver + if (background) 0L else engine.timing.betweenBubblesMs()
+    private fun send(opening: Opening, now: Long, background: Boolean): List<Message> {
+        val out = store.transaction {
+            if (!stillPending(opening)) return@transaction emptyList<Message>()
+            val o = opening.copy(bubbles = withinLimits(engine.scout.guardLinks(opening.bubbles, now)))
+            val exchangeId = now
+            store.put("$KEY_WHY$exchangeId", o.why)
+            var t = now
+            val sent = mutableListOf<Message>()
+            o.bubbles.forEachIndexed { i, text ->
+                val typing = if (background) 0L else engine.timing.typingMs(text, engine.settings().wordsPerMinute)
+                val deliver = if (background) now + i * (1_500L + rnd.nextLong(2_500L)) else t + typing
+                val m = engine.stampMessage(Message(role = Role.COMPANION, text = text, createdAt = now, deliverAt = deliver,
+                    typingMs = typing, kind = Message.KIND_OPENING, exchangeId = exchangeId))
+                sent += m.copy(id = store.addMessage(m))
+                t = deliver + if (background) 0L else engine.timing.betweenBubblesMs()
+            }
+            saveOpening(o.copy(status = "sent", sentAt = now, messageIds = sent.map { it.id }))
+            o.bubbles.lastOrNull()?.let { life.noteMentions(o.bubbles, now) }
+            if (o.thread != null && o.followUpId != null) {
+                engine.loops.markDone(o.thread, o.followUpId, "opening", now)
+            }
+            sent
         }
-        saveOpening(o.copy(status = "sent", sentAt = now, messageIds = out.map { it.id }))
-        o.bubbles.lastOrNull()?.let { life.noteMentions(o.bubbles, now) }
-        if (o.thread != null && o.followUpId != null) {
-            engine.loops.markDone(o.thread, o.followUpId, "opening", now)
-        }
-        out
+        out.forEach { engine.indexCommittedMessage(it) }
+        return out
     }
 
     companion object {
@@ -910,5 +978,6 @@ class Outreach(private val engine: CompanionEngine, private val rnd: Random = Ra
         const val KEY_TOGGLE_VERSION = "outreach.toggle_version"
         const val K_RARE_DAY = "outreach.rare_day"
         const val KEY_MIGRATED = "loops.migrated"
+        private val STANDARD_KINDS = setOf("followup", "its_news", "share", "callback", "affection", "picture")
     }
 }

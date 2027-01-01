@@ -1014,8 +1014,8 @@ class CompanionEngine(
      * How a reaction alone reads to the model: which message it was on (the same #n the transcript and
      * compose use), and that a reaction often needs no reply.
      */
-    private fun reactionLine(history: List<Message>, card: CharacterCard, messageId: Long, emoji: String): String {
-        val n = history.takeLast(18).filter { it.role != Role.SYSTEM }.indexOfFirst { it.id == messageId } + 1
+    private fun reactionLine(recentTurns: List<Message>, card: CharacterCard, messageId: Long, emoji: String): String {
+        val n = recentTurns.filter { it.role != Role.SYSTEM }.indexOfFirst { it.id == messageId } + 1
         val where = if (n > 0) "your message #$n" else "one of your messages"
         return "${userName(card)} reacted $emoji to $where and wrote nothing. A reaction alone often needs no reply."
     }
@@ -1173,10 +1173,11 @@ class CompanionEngine(
         }.joinToString("\n")
         val ruleCrisis = incoming.any { it.kind == Message.KIND_CRISIS || guardrails.crisisByRule(it.text) }
         val rereads = if (ruleCrisis) emptyList() else loops.needingReread().take(4)
-        val cueLine = reactionCue?.let { reactionLine(history, card, it.first, it.second) }.orEmpty()
+        val assembledRead = contextAssembler.assembleForRead(card, incoming, noticeAt)
+        val readCue = reactionCue?.let { reactionLine(assembledRead.recentHistory, card, it.first, it.second) }.orEmpty()
         val reminderRefs = reminderDesk.refs()
         val reminderLines = reminderDesk.readerLines(reminderRefs, noticeAt)
-        val read = readMessage(card, state, history.takeLast(8), incoming, noticeAt, loopLines, rereads, cueLine, reminderLines)
+        val read = readMessage(card, state, assembledRead.recentHistory, incoming, noticeAt, loopLines, rereads, readCue, reminderLines, assembledRead)
         val crisis = read.crisis || ruleCrisis
         val effects = if (counted.isEmpty() || crisis) read
             else readMessage(card, state, (history.takeLast(8) + counted).takeLast(8), fresh, noticeAt, loopLines, rereads,
@@ -1352,7 +1353,33 @@ class CompanionEngine(
         }
 
         val pickedById = picked.associateBy { it.id }
-        val contextSelection = if (settings().selectiveContext) selectiveContext(card, read, incoming, history) else null
+        val lifeText = runCatching {
+            life.context(noticeAt, (incoming.map { it.text } + read.query).joinToString(" "))
+        }.getOrDefault("(no plan for today yet)")
+        val samplesText = pickSamples(card, read.situation, Random(0))
+        val findsText = runCatching { scout.promptLines(noticeAt) }.getOrDefault("")
+        val sharedText = runCatching {
+            if (settings().evolution) evolution.sharedLines(noticeAt) else ""
+        }.getOrDefault("")
+        val hardPromptTokens = TokenEstimator.estimate(
+            behaviour().prompt("compose_system") + cardText(card) + voiceText(card) +
+                behaviour().prompt("compose_situation")
+        )
+        val assembled = contextAssembler.assembleForCompose(
+            card = card,
+            read = read,
+            incoming = incoming,
+            exchangeId = noticeAt,
+            now = noticeAt,
+            hardPromptTokens = hardPromptTokens,
+            lifeText = lifeText,
+            samplesText = samplesText,
+            findsText = findsText,
+            sharedText = sharedText,
+            crisis = decision.crisis,
+            historicalQuery = read.historicalQuery,
+        )
+        val contextSelection = assembled.selection
         if (contextSelection != null) {
             decision = decision.copy(
                 contextMode = contextSelection.mode,
@@ -1361,6 +1388,7 @@ class CompanionEngine(
                 contextExcluded = contextSelection.excluded,
             )
         }
+        val cueLine = reactionCue?.let { reactionLine(assembled.recentTurns, card, it.first, it.second) }.orEmpty()
         val stanceExtra = stance?.let {
             "\nHow to answer this time: " + fill(it.card, mapOf("user" to userName(card), "name" to name(card)))
         }.orEmpty()
@@ -1408,22 +1436,14 @@ class CompanionEngine(
             }
         }
 
-        val windowStart = history.takeLast(18).firstOrNull()?.id ?: incoming.firstOrNull()?.id ?: reactionCue?.first ?: 0L
-        val query = listOf(read.query, decision.topics.joinToString(" "), incoming.joinToString(" ") { shownText(it) })
-            .filter { it.isNotBlank() }.joinToString(". ")
-        val recalled = if (decision.crisis) emptyList() else try {
-            memory.recallFor(query, windowStart)
-        } catch (e: CapReachedException) { throw e } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            emptyList()
-        }
-        val memories = recalled.joinToString("\n") { it.line }.ifBlank { "(nothing that seems relevant)" }
+        val recalled = assembled.memories
+        val memories = assembled.memoriesText.ifBlank { "(nothing that seems relevant)" }
         store.put(recallKey(noticeAt), lenientJson.encodeToString(
             STRINGS,
             recalled.map { it.line }))
 
-        val exchangeMap = (history.takeLast(18).filter { it.role != Role.SYSTEM } + incoming).mapIndexed { i, m -> i + 1 to m.id }.toMap()
-        var composed = compose(card, state, history, incoming, read, extra, null, memories, stanceExtra, contextSelection)
+        val exchangeMap = assembled.exchangeMap
+        var composed = compose(card, state, assembled.recentTurns, incoming, read, extra, null, memories, stanceExtra, contextSelection, assembled)
         if (!decision.canReact) composed = composed.copy(react = null)
         if (decision.crisis) composed = composed.copy(react = null, replyTo = null)
         var bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !decision.crisis)
@@ -1432,7 +1452,7 @@ class CompanionEngine(
         suspend fun recompose(extraLine: String, keepStance: String = stanceExtra): Boolean {
             if (composes >= MAX_COMPOSE_CALLS) return false
             composes++
-            composed = compose(card, state, history, incoming, read, extra + extraLine, null, memories, keepStance, contextSelection)
+            composed = compose(card, state, assembled.recentTurns, incoming, read, extra + extraLine, null, memories, keepStance, contextSelection, assembled)
             if (!decision.canReact) composed = composed.copy(react = null)
             if (decision.crisis) composed = composed.copy(react = null, replyTo = null)
             bubbles = polisher.polish(composed.bubbles, card, tired = isTired(card, noticeAt) && !decision.crisis)
@@ -1533,6 +1553,7 @@ class CompanionEngine(
             bubbles = s.bubbles
             correction = s.correction
         }
+        bubbles = quoteHydrator.injectVerbatimQuotes(bubbles, assembled.hydratedQuotes, card, router.exclusions())
 
         // Commit the whole set of bubbles, delivery bookkeeping and completion together.
         // No provider calls or suspension inside this transaction.
@@ -1554,7 +1575,9 @@ class CompanionEngine(
                 isHolding, decision.forced, exchangeMap, decision.canReact, decision.replay)
             val out = scheduled.messages
             decision = decision.copy(move = composed.move, holding = isHolding, replyTo = scheduled.replyTo, reacted = scheduled.reacted)
+            decision = decision.copy(provenanceExchangeId = noticeAt)
             saveDecision(decision)
+            store.index().saveProvenance(assembled.provenance)
             // A picture the read asked for is marked only now that the reply is saved, so an exchange that fails or
             // ends in a quiet acknowledgment leaves no marker behind for a later, unrelated reply to pick up. A retry
             // answers the same messages again, so a picture they already had is never asked for twice, and a crisis
@@ -1744,6 +1767,7 @@ class CompanionEngine(
     private suspend fun readMessage(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>, at: Long,
         loopLines: String, rereads: List<OpenLoop>, cue: String = "", reminderLines: String = "",
+        assembledRead: AssembledReadContext? = null,
     ): ReadResult {
         val revisedSources = rereads.mapIndexedNotNull { index, loop ->
             val sources = loop.sourceIds.mapNotNull { store.message(it) }.filter { it.isCaptureCandidate() && it.visibleAt(at) }
@@ -1779,6 +1803,20 @@ class CompanionEngine(
                 revisedSources.forEach { (ref, entry) ->
                     appendLine("$ref:")
                     appendLine(transcript(card, entry.second))
+                }
+            }
+            if (assembledRead != null) {
+                if (assembledRead.hydratedQuotes.isNotEmpty()) {
+                    appendLine()
+                    appendLine("HYDRATED QUOTE TARGET")
+                    assembledRead.hydratedQuotes.forEach { quote ->
+                        appendLine(quote.toPromptBlock(name(card), userName(card)))
+                    }
+                }
+                if (assembledRead.episodeHints.isNotEmpty()) {
+                    appendLine()
+                    appendLine("EPISODE HINTS")
+                    assembledRead.episodeHints.forEach { appendLine("- $it") }
                 }
             }
         }
@@ -1877,8 +1915,9 @@ class CompanionEngine(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>,
         read: ReadResult, extra: String, modelOverride: String?, memories: String = "(nothing yet)",
         stanceExtra: String = "", selection: ContextSelection? = null,
+        assembled: AssembledComposeContext? = null,
     ): ComposeResult {
-        val msgs = composeMessages(card, state, history, incoming, read, extra, memories, stanceExtra, selection)
+        val msgs = composeMessages(card, state, history, incoming, read, extra, memories, stanceExtra, selection, assembled)
         val r = router.call("compose", msgs, modelOverride = modelOverride)
         return parseCompose(r.text)
     }
@@ -1887,6 +1926,7 @@ class CompanionEngine(
         card: CharacterCard, state: LiveState, history: List<Message>, incoming: List<Message>,
         read: ReadResult, extra: String, memories: String = "(nothing yet)", stanceExtra: String = "",
         selection: ContextSelection? = null,
+        assembled: AssembledComposeContext? = null,
     ): List<ChatMessage> {
         val b = behaviour()
         val never = neverLists(card)
@@ -1905,7 +1945,14 @@ class CompanionEngine(
         val saidBefore = history.any { m -> excluded.any { m.text.contains(it, ignoreCase = true) } }
         val now = clock.now()
         // History is numbered #1..#k and the new messages continue from #k+1, matching the exchange's map.
-        val shown = history.takeLast(18).filter { it.role != Role.SYSTEM }
+        val shown = (assembled?.recentTurns ?: history.takeLast(18)).filter { it.role != Role.SYSTEM }
+        val bondExtra = runCatching {
+            if (!settings().evolution) return@runCatching ""
+            val bond = evolution.bond()
+            val dims = listOf(bond.familiarity, bond.trust, bond.warmth, bond.playfulness)
+            val spread = (dims.maxOrNull() ?: 0.0) - (dims.minOrNull() ?: 0.0)
+            if (spread >= 0.2) "\n" + evolution.registerText() else ""
+        }.getOrDefault("")
         val situation = fill(b.prompt("compose_situation"), mapOf(
             "name" to name(card),
             "datetime" to formatTime(now),
@@ -1915,7 +1962,14 @@ class CompanionEngine(
             "life" to runCatching { life.context(now, (incoming.map { it.text } + read.query).joinToString(" ")) }.getOrDefault("(no plan for today yet)"),
             "samples" to pickSamples(card, read.situation),
             "memories" to memories,
-            "transcript" to transcript(card, shown, numbered = true).ifBlank { "(this is the start of your chat)" },
+            "transcript" to transcript(card, shown, numbered = true, hydratedQuoteIds = assembled?.hydratedQuotes?.keys.orEmpty())
+                .ifBlank { "(this is the start of your chat)" },
+            "quoted_context" to assembled?.hydratedQuotes?.values?.joinToString("\n\n") {
+                it.toPromptBlock(name(card), userName(card))
+            }.orEmpty(),
+            "retrieved_episodes" to assembled?.retrievedEpisodesText.orEmpty(),
+            "interaction_prefs" to assembled?.interactionPrefsText.orEmpty(),
+            "clarify_hint" to assembled?.clarifyHint.orEmpty(),
             "plural" to if (incoming.size > 1) "S" else "",
             "incoming" to incoming.mapIndexed { i, m -> "#${shown.size + i + 1} ${shownText(m)}" }.joinToString("\n"),
             "finds" to runCatching { scout.promptLines(now) }.getOrDefault("").ifBlank { "(nothing in particular)" },
@@ -1927,7 +1981,7 @@ class CompanionEngine(
                     "point back to that message or say what it meant, and never present a paraphrase as the exact words." else null,
                 if (holdEmoji) "Hold back on emoji for now: recent messages have used more than your usual share of them." else null,
             ).joinToString("") { "\n$it" },
-            "extra" to extra,
+            "extra" to (extra + bondExtra),
         ))
         return listOf(ChatMessage("system", system + stanceExtra), ChatMessage("user", situation))
     }
@@ -2231,20 +2285,21 @@ class CompanionEngine(
         return parts.joinToString(" ").ifBlank { "(no notes)" }
     }
 
-    private fun pickSamples(c: CharacterCard, situation: String): String {
+    private fun pickSamples(c: CharacterCard, situation: String, random: Random = rnd): String {
         val lines = c.samples.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val tagged = lines.map { l ->
             val m = Regex("""^\[([^\]]+)]\s*(.*)$""").find(l)
             if (m != null) m.groupValues[1].lowercase() to m.groupValues[2] else "" to l
         }
-        val matching = tagged.filter { it.first.isNotEmpty() && situation.lowercase() in it.first }.shuffled(rnd)
-        val rest = tagged.filter { it !in matching }.shuffled(rnd)
+        val matching = tagged.filter { it.first.isNotEmpty() && situation.lowercase() in it.first }.shuffled(random)
+        val rest = tagged.filter { it !in matching }.shuffled(random)
         val samples = (matching + rest).take(5).joinToString("\n") { it.second }
         val feedback = editFeedback.examples(storedSettings().editsTeachStyle, clock.now())
         return listOf(samples, feedback).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "(none yet)" }
     }
 
-    fun transcript(card: CharacterCard, msgs: List<Message>, numbered: Boolean = false): String {
+    fun transcript(card: CharacterCard, msgs: List<Message>, numbered: Boolean = false,
+                   hydratedQuoteIds: Set<Long> = emptySet()): String {
         var lastAt = 0L
         val persisted = msgs.mapNotNull { it.id.takeIf { id -> id != 0L } }.distinct()
             .mapNotNull(store::message).associateBy { it.id }
@@ -2258,11 +2313,15 @@ class CompanionEngine(
             val stamp = if (at - lastAt > 30 * 60_000L) "[${formatTime(at)}] " else ""
             lastAt = at
             val replyNote = reactions.replyTo(m.id)?.let { targetId ->
-                val target = current.firstOrNull { it.id == targetId }
-                    ?: store.message(targetId)?.takeIf { it.deletedAt == null && it.visibleAt(visibleAt) }
-                target?.let {
-                    // Checked whole: a quote cut short can lose the words that show what it is about.
-                    guard.usable(shownText(it))?.let { text -> "(replying to \"${text.take(60)}\") " }
+                if (targetId in hydratedQuoteIds) {
+                    "(replying to #$targetId — see QUOTED CONTEXT) "
+                } else {
+                    val target = current.firstOrNull { it.id == targetId }
+                        ?: store.message(targetId)?.takeIf { it.deletedAt == null && it.visibleAt(visibleAt) }
+                    target?.let {
+                        // Checked whole: a quote cut short can lose the words that show what it is about.
+                        guard.usable(shownText(it))?.let { text -> "(replying to \"${text.take(240)}\") " }
+                    }
                 }
             } ?: ""
             val text = if (m.kind == Message.KIND_REACTION) "(reacted ${m.text})" else shownText(m)
@@ -2280,12 +2339,22 @@ class CompanionEngine(
 
     /** What it recalled for the exchange that produced a bubble, for the "what it remembered" view. */
     fun recalledFor(exchangeId: Long): List<String> {
+        val tombs = store.tombstones()
+        val guard = router.exclusions()
+        val provenance = store.index().provenance(exchangeId)
+        if (provenance != null) {
+            return provenance.memoryRefs.mapNotNull { ref ->
+                if (ref.id < 0L || ref.recollection == "REDACTED") return@mapNotNull null
+                val memory = store.memory(ref.id) ?: return@mapNotNull null
+                val usable = guard.usable(memory.text) ?: return@mapNotNull null
+                if (Recall.matchesTombstone(usable, null, null, tombs, 0.7)) return@mapNotNull null
+                usable
+            }
+        }
         val lines = store.get(recallKey(exchangeId))?.let {
             runCatching { lenientJson.decodeFromString(STRINGS, it) }.getOrNull()
         } ?: return emptyList()
         // Anything you've deleted since is left out here too.
-        val tombs = store.tombstones()
-        val guard = router.exclusions()
         return lines.filter { !Recall.matchesTombstone(it, null, null, tombs, 0.7) && !guard.states(it) }
     }
 

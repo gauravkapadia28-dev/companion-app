@@ -55,6 +55,8 @@ data class Reminder(
     val sentAt: Long? = null,
     /** Its message in the chat, once sent. */
     val messageId: Long? = null,
+    val revision: Int = 1,
+    val supersededBy: String = "",
 ) {
     val active get() = state == SET
     val waitsForWord get() = condition.isNotBlank() && conditionMetAt == null
@@ -106,22 +108,23 @@ class Reminders(private val store: Store, private val clock: Clock) {
     fun couldNotSaveCancel(id: String): Boolean = id in unsaved
 
     /** When [r] next needs looking at. */
-    internal fun wake(r: Reminder): Long = when {
+    fun wake(r: Reminder): Long = when {
         r.hold.isNotBlank() -> r.usefulUntil
         else -> maxOf(r.at, r.checkAt).coerceAtMost(maxOf(r.usefulUntil, r.at))
     }
-    fun nextAt(): Long? = active().minOfOrNull(::wake)
+    fun next(): Reminder? = active().minByOrNull(::wake)
+    fun nextAt(): Long? = next()?.let(::wake)
 
     internal fun close(r: Reminder, state: String, why: ReminderWhy?, now: Long, by: Collection<Long> = emptyList()): Reminder =
         r.copy(state = state, why = why?.name.orEmpty(), hold = "", closedAt = now, updatedAt = now,
-            changeIds = (r.changeIds + by).distinct()).also(::save)
+            changeIds = (r.changeIds + by).distinct(), revision = r.revision + 1).also(::save)
 
     private fun edit(id: String, change: (Reminder) -> Reminder?): Reminder? = store.transaction {
         get(id)?.takeIf { it.active }?.let(change)?.also(::save)
     }
 
     internal fun hold(r: Reminder, why: ReminderWhy, now: Long, by: Collection<Long> = emptyList()): Reminder =
-        r.copy(hold = why.name, updatedAt = now, changeIds = (r.changeIds + by).distinct()).also(::save)
+        r.copy(hold = why.name, updatedAt = now, changeIds = (r.changeIds + by).distinct(), revision = r.revision + 1).also(::save)
 
     /**
      * Cancels the text and keeps its plan. Returns what is saved now, which says so when it had already gone, or null
@@ -143,21 +146,21 @@ class Reminders(private val store: Store, private val clock: Clock) {
         val byHand = r.reason() == ReminderWhy.YOU_CANCELLED || r.reason() == ReminderWhy.PLAN_CLOSED
         if (r.state != Reminder.CANCELLED || !byHand || !before.active || before.at <= now || !planOpen(before.planId) ||
             clash(before.at, before.id) != null) return@transaction false
-        save(before.copy(updatedAt = now))
+        save(before.copy(updatedAt = now, revision = r.revision + 1))
         true
     }
 
     /** They said what it was waiting for ("I'm home"), at [said]. After its time that is too late. */
     fun confirm(id: String, said: Long = clock.now(), by: Collection<Long> = emptyList()): Reminder? =
         edit(id) { r -> if (!r.waitsForWord || said > r.at) null else
-            r.copy(conditionMetAt = said, checkAt = 0, updatedAt = clock.now(), changeIds = (r.changeIds + by).distinct()) }
+            r.copy(conditionMetAt = said, checkAt = 0, updatedAt = clock.now(), changeIds = (r.changeIds + by).distinct(), revision = r.revision + 1) }
 
     fun takeBackConfirm(id: String, by: Collection<Long> = emptyList()): Reminder? =
-        edit(id) { it.copy(conditionMetAt = null, updatedAt = clock.now(), changeIds = (it.changeIds + by).distinct()) }
+        edit(id) { it.copy(conditionMetAt = null, updatedAt = clock.now(), changeIds = (it.changeIds + by).distinct(), revision = it.revision + 1) }
 
     /** Lets a held one go ahead as it was. */
     fun keep(id: String, by: Collection<Long> = emptyList()): Reminder? =
-        edit(id) { it.copy(hold = "", updatedAt = clock.now(), changeIds = (it.changeIds + by).distinct()) }
+        edit(id) { it.copy(hold = "", updatedAt = clock.now(), changeIds = (it.changeIds + by).distinct(), revision = it.revision + 1) }
 
     /** Moves it to [at], or says why that time doesn't work and leaves it alone. */
     fun move(id: String, at: Long, now: Long = clock.now(), by: Collection<Long> = emptyList(), words: String = ""): ReminderWhy? {
@@ -165,7 +168,7 @@ class Reminders(private val store: Store, private val clock: Clock) {
         clash(at, id)?.let { return it }
         edit(id) { r -> r.copy(at = at, usefulUntil = at + (r.usefulUntil - r.at), checkAt = 0, hold = "", timeWords = words,
             zone = clock.zone().id, conditionMetAt = null, updatedAt = now, timeFrom = by.maxOrNull() ?: 0L,
-            changeIds = (r.changeIds + by).distinct()) }
+            changeIds = (r.changeIds + by).distinct(), revision = r.revision + 1) }
         return null
     }
 
@@ -196,7 +199,7 @@ class Reminders(private val store: Store, private val clock: Clock) {
             if (at == r.at) continue
             if (at <= now) { hold(r, ReminderWhy.PLAN_MOVED, now); continue }
             save(r.copy(at = at, usefulUntil = at + (r.usefulUntil - r.at), checkAt = 0, timeWords = "", conditionMetAt = null,
-                hold = clash(at, r.id)?.name.orEmpty(), updatedAt = now))
+                hold = clash(at, r.id)?.name.orEmpty(), updatedAt = now, revision = r.revision + 1))
         }
     }
 
@@ -484,7 +487,9 @@ object ReminderText {
     fun upFront(s: UserSettings, phone: ReminderPhone): List<String> = buildList {
         if (!s.outreach) add(because(ReminderWhy.TEXTING_OFF, s))
         if (!phone.background) add(because(ReminderWhy.BACKGROUND_OFF, s))
-        add("Quiet hours are ${s.quietStart.trim()} to ${s.quietEnd.trim()}. A reminder can't arrive between them.")
+        if (s.reminderBypassQuietHours) add("Quiet hours are ${s.quietStart.trim()} to ${s.quietEnd.trim()}. " +
+            "Explicitly requested reminders may arrive during quiet hours.")
+        else add("Quiet hours are ${s.quietStart.trim()} to ${s.quietEnd.trim()}. A reminder can't arrive between them.")
         if (!phone.exact) add("This phone can only deliver at around the time you choose.")
         if (!phone.alerts) add("Notifications are off, so it will wait in the chat without an alert.")
     }
